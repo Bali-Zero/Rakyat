@@ -7,6 +7,8 @@ Covers: AutonomousExecutor init, classify_task, generate_steps, create_plan,
 """
 
 import asyncio
+import sqlite3
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -340,6 +342,60 @@ class TestListPlans:
         assert len(plans) == 3
 
 
+class _SqlPlanPool:
+    """One stored plan. The executor's own SQL runs, so its WHERE clause decides."""
+
+    def __init__(self, status: ExecutionStatus) -> None:
+        self._db = sqlite3.connect(":memory:")
+        self._db.create_function("NOW", 0, lambda: "2026-01-01T00:00:00Z")
+        self._db.execute(
+            "CREATE TABLE execution_plans (plan_id TEXT, overall_status TEXT, updated_at TEXT)"
+        )
+        self._db.execute(
+            "INSERT INTO execution_plans VALUES ('plan_1', ?, NULL), ('plan_2', 'pending', NULL)",
+            (status.value,),
+        )
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self
+
+    async def fetchrow(self, sql: str, *args):
+        # SQLite reads $1 as a parameter named "1".
+        return self._db.execute(sql, {str(n): a for n, a in enumerate(args, 1)}).fetchone()
+
+    def stored_status(self) -> str:
+        other = "SELECT overall_status FROM execution_plans WHERE plan_id = 'plan_2'"
+        assert self._db.execute(other).fetchone() == ("pending",)
+        row = "SELECT overall_status FROM execution_plans WHERE plan_id = 'plan_1'"
+        return self._db.execute(row).fetchone()[0]
+
+
+def _executor_that_read_pending(pool: _SqlPlanPool) -> AutonomousExecutor:
+    """A process whose read of the plan is older than the row it then claims."""
+    executor = AutonomousExecutor(db_pool=pool)
+    steps = executor.generate_steps("npwp_registration")
+    for step in steps:
+        step["safety_level"] = StepSafety.SAFE
+    plan = {
+        "plan_id": "plan_1",
+        "user_email": "person@example.com",
+        "overall_status": "pending",
+        "current_step": 0,
+        "steps": steps,
+    }
+    executor._load_plan = AsyncMock(return_value=plan)
+    executor._execute_step = AsyncMock()
+    executor._persist_step_update = AsyncMock()
+    executor._persist_plan_completion = AsyncMock()
+
+    async def _status_in_memory(target, status):
+        target["overall_status"] = status
+
+    executor._update_plan_status = _status_in_memory
+    return executor
+
+
 # ============================================================================
 # TESTS: execute_plan — in-memory
 # ============================================================================
@@ -433,20 +489,34 @@ class TestExecutePlan:
         assert executor._execute_step.await_count == len(plan["steps"])
 
     @pytest.mark.asyncio
-    async def test_a_plan_claimed_by_another_process_is_not_run(
-        self, persistent_executor, mock_db_pool
-    ):
-        plan = persistent_executor.generate_steps("npwp_registration")
-        loaded = {"plan_id": "plan_1", "overall_status": "pending", "steps": plan}
-        persistent_executor._load_plan = AsyncMock(return_value=loaded)
-        persistent_executor._execute_step = AsyncMock()
-        mock_db_pool._mock_conn.fetchrow = AsyncMock(return_value=None)
+    @pytest.mark.parametrize("stored", list(ExecutionStatus), ids=str)
+    async def test_the_stored_status_decides_a_persistent_claim(self, stored):
+        """The plan was read as pending; what the row says at the claim wins."""
+        pool = _SqlPlanPool(stored)
+        executor = _executor_that_read_pending(pool)
 
-        with pytest.raises(PlanAlreadyStartedError):
-            await persistent_executor.execute_plan("plan_1")
+        if stored in STARTABLE_STATUSES:
+            result = await executor.execute_plan("plan_1")
+            assert result["overall_status"] == ExecutionStatus.COMPLETED
+            executor._execute_step.assert_awaited()
+            assert pool.stored_status() == ExecutionStatus.IN_PROGRESS
+        else:
+            with pytest.raises(PlanAlreadyStartedError):
+                await executor.execute_plan("plan_1")
+            executor._execute_step.assert_not_awaited()
+            assert pool.stored_status() == stored
 
-        mock_db_pool._mock_conn.fetchrow.assert_awaited_once()
-        persistent_executor._execute_step.assert_not_awaited()
+    @pytest.mark.asyncio
+    async def test_two_processes_that_both_read_pending_run_the_plan_once(self):
+        pool = _SqlPlanPool(ExecutionStatus.PENDING)
+        executors = [_executor_that_read_pending(pool) for _ in range(2)]
+
+        results = await asyncio.gather(
+            *(e.execute_plan("plan_1") for e in executors), return_exceptions=True
+        )
+
+        assert [type(r) for r in results].count(PlanAlreadyStartedError) == 1
+        assert sorted(e._execute_step.await_count > 0 for e in executors) == [False, True]
 
 
 # ============================================================================
