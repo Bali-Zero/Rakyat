@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import ArticleIndex from "@/components/blog/ArticleIndex";
 import styles from "@/components/blog/ArticleIndex.module.css";
+import { NotFoundBody } from "@/components/r19/NotFoundBody";
 import {
   getNewsPage,
   newsHref,
   parseNewsParams,
   type NewsSearchParams,
 } from "@/lib/blog/news-page";
+import SearchField from "./SearchField";
 
 // Force dynamic rendering to avoid prerender failures when APIs are unreachable
 export const dynamic = "force-dynamic";
@@ -75,9 +76,10 @@ export default async function NewsRoute({
   searchParams,
 }: NewsRouteProps): Promise<React.JSX.Element> {
   const request = parseNewsParams(await searchParams);
-  if (!request) notFound();
-  const news = await getNewsPage(request);
-  if (!news) notFound();
+  const news = request && (await getNewsPage(request));
+  // Not notFound(): its boundary resets only when the pathname changes, so the
+  // News link on that page would lead back to the same "doesn't exist".
+  if (!request || !news) return <NotFoundBody />;
 
   const { query, category, page, total } = news;
   const searching = query !== "";
@@ -103,17 +105,10 @@ export default async function NewsRoute({
     >
       <h1>Bali Zero News</h1>
       <p>Visas, business, tax and life in Indonesia.</p>
-      {/* Keyed: after a client navigation the field must show the new query. */}
-      <Form action="/news" role="search" className={styles.search} key={query}>
+      <Form action="/news" role="search" className={styles.search}>
         <label htmlFor="news-q">Search articles</label>
         <div className={styles.searchRow}>
-          <input
-            id="news-q"
-            type="search"
-            name="q"
-            defaultValue={query}
-            maxLength={100}
-          />
+          <SearchField query={query} />
           {category && <input type="hidden" name="category" value={category} />}
           <button type="submit">Search</button>
         </div>

@@ -26,7 +26,8 @@ const NEWS = [
   { label: "Visas", href: "/visas" },
   { label: "Business", href: "/business" },
   { label: "Taxes", href: "/taxes" },
-  { label: "Property", href: "/property" },
+  // /property is a landing page; this is the list of property articles.
+  { label: "Property", href: "/news?category=property" },
   { label: "Living", href: "/living" },
 ];
 

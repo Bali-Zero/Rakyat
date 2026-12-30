@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArticleListItem } from "@/lib/blog/types";
 
@@ -11,11 +17,6 @@ vi.mock("@/lib/blog/articles", () => ({
 }));
 vi.mock("@/components/blog/NewsletterForm", () => ({
   NewsletterSidebar: () => null,
-}));
-vi.mock("next/navigation", () => ({
-  notFound: () => {
-    throw new Error("NOT_FOUND");
-  },
 }));
 
 import NewsRoute, { generateMetadata } from "./page";
@@ -56,6 +57,13 @@ const pageHref = (name: string) =>
     .getByRole("link", { name })
     .getAttribute("href");
 
+const expectMissing = () => {
+  expect(
+    screen.getByRole("heading", { level: 1, name: "This page doesn't exist" }),
+  ).toBeInTheDocument();
+  expect(articleHrefs()).toEqual([]);
+};
+
 describe("browsing /news", () => {
   it("carries 24 of 60 articles, the newest first", async () => {
     await open();
@@ -90,16 +98,16 @@ describe("browsing /news", () => {
   });
 
   it.each(["1", "0", "02", "2x", "", "4", "999"])(
-    "is not found for page=%j",
+    "says page=%j does not exist",
     async (page) => {
-      await expect(NewsRoute(props({ page }))).rejects.toThrow("NOT_FOUND");
+      await open({ page });
+      expectMissing();
     },
   );
 
-  it("is not found for a repeated page parameter", async () => {
-    await expect(NewsRoute(props({ page: ["2", "3"] }))).rejects.toThrow(
-      "NOT_FOUND",
-    );
+  it("says a repeated page parameter does not exist", async () => {
+    await open({ page: ["2", "3"] });
+    expectMissing();
   });
 });
 
@@ -147,6 +155,18 @@ describe("searching /news", () => {
       }),
     ).toBeInTheDocument();
     expect(articleHrefs()).toEqual([]);
+  });
+
+  it("follows the address without replacing the field", async () => {
+    const { rerender } = await open({ q: "article" });
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "needle" } });
+    rerender(await NewsRoute(props({ q: "needle" })));
+    expect(screen.getByRole("searchbox")).toBe(input);
+    expect(input).toHaveValue("needle");
+    rerender(await NewsRoute(props({})));
+    expect(screen.getByRole("searchbox")).toBe(input);
+    expect(input).toHaveValue("");
   });
 
   it("caps the query at 100 characters", async () => {

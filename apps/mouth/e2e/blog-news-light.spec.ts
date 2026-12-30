@@ -85,6 +85,62 @@ test.describe("blog news light page Page", () => {
     await assertNoHorizontalOverflow(page);
   });
 
+  // Client navigations between /news addresses keep the page mounted, which
+  // server-render tests cannot see. The marker proves there was no reload.
+  const openNews = async (page: Page, path: string) => {
+    await page.goto(path, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.body.setAttribute("data-kept", ""));
+  };
+  const expectNoReload = (page: Page) =>
+    expect(page.locator("body[data-kept]")).toHaveCount(1);
+
+  test("/news search keeps the focus, and Clear empties the field", async ({
+    page,
+  }) => {
+    await openNews(page, "/news");
+    const field = page.getByRole("searchbox", { name: "Search articles" });
+    await field.fill("visa");
+    await field.press("Enter");
+    await expect(page.locator("main [role=status]").first()).toContainText(
+      "for “visa”",
+    );
+    await expect(field).toBeFocused();
+    await page
+      .locator("main")
+      .getByRole("link", { name: "Clear", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/news$/);
+    await expect(field).toHaveValue("");
+    await expectNoReload(page);
+  });
+
+  test("/news opens from the News link of its own missing page", async ({
+    page,
+  }) => {
+    await openNews(page, "/news?page=999");
+    await expect(page.locator("main h1")).toHaveText("This page doesn't exist");
+    await page
+      .locator("main")
+      .getByRole("link", { name: "News", exact: true })
+      .click();
+    await expect(page.locator("main h1")).toHaveText("Bali Zero News");
+    await expectNoReload(page);
+  });
+
+  test("/news resets the newsletter topics when the category goes", async ({
+    page,
+  }) => {
+    await openNews(page, "/news?category=visas");
+    const aside = page.locator("main aside");
+    await expect(aside).toContainText("1 topic selected");
+    await page
+      .getByRole("navigation", { name: "Article categories" })
+      .getByRole("link", { name: "All" })
+      .click();
+    await expect(aside).toContainText("2 topics selected");
+    await expectNoReload(page);
+  });
+
   test("article detail renders ink-on-paper with R19 chrome", async ({
     page,
   }) => {

@@ -207,7 +207,11 @@ export default function ArticleIndex({
         </div>
 
         <aside className={styles.aside}>
-          <NewsletterSidebar defaultCategories={newsletterCategories} />
+          {/* Keyed: the form reads its default topics only when it mounts. */}
+          <NewsletterSidebar
+            key={newsletterCategories?.join()}
+            defaultCategories={newsletterCategories}
+          />
         </aside>
       </div>
     </div>
