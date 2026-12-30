@@ -7,6 +7,24 @@ import { translate, type I18nKey } from "../_lib/i18n";
 import type { Language } from "../_lib/flow";
 import { VerdictReveal } from "./VerdictReveal";
 
+it("focuses a stationary verdict when the visitor paused motion", () => {
+  const { container, rerender } = render(
+    <div className="oracle-root" data-motion="paused">
+      <VerdictReveal language="en" state="NEEDS_INPUT" provenance="ENGINE" />
+    </div>,
+  );
+  expect(screen.getByRole("heading")).toHaveFocus();
+  const verdict = container.querySelector<HTMLElement>(".oracle-verdict-card")!;
+  expect(verdict.style.transform).toBe("");
+  rerender(
+    <div className="oracle-root" data-motion="on">
+      <VerdictReveal language="id" state="NEEDS_INPUT" provenance="ENGINE" />
+    </div>,
+  );
+  expect(container.querySelector(".oracle-verdict-card")).toBe(verdict);
+  expect(screen.getByRole("heading")).toHaveFocus();
+});
+
 it.each<Language>(["en", "id"])(
   "explains the change to an employment assessment in %s",
   (language) => {
