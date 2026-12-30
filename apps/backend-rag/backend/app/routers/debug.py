@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, require_team_member
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.middleware.request_tracing import (
     RequestTracingMiddleware,
     get_correlation_id,
@@ -97,6 +98,34 @@ def verify_debug_access(
         detail="Debug access requires valid API key or admin JWT token",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+def verify_raw_data_access(
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
+    request: Request = None,
+    _: bool = Depends(verify_debug_access),
+) -> bool:
+    """
+    Narrower than the debug gate: the admin key or the owner, no other admin.
+
+    A free query reads every table, the confidential ones included.
+    """
+    token = credentials.credentials if credentials else None
+    debug_key = request.headers.get("X-Debug-Key") if request else None
+    if settings.admin_api_key and settings.admin_api_key in (token, debug_key):
+        return True
+
+    if token:
+        from backend.app.utils.jwt_decode import decode_jwt
+
+        try:
+            payload = decode_jwt(token, settings.jwt_secret_key, algorithms=["HS256"])
+        except Exception:
+            payload = {}
+        if str(payload.get("email") or "").strip().lower() in OWNER_EMAILS:
+            return True
+
+    raise HTTPException(status_code=403, detail="Owner access required")
 
 
 @router.get("/request/{request_id}")
@@ -942,7 +971,7 @@ async def get_postgres_database_stats(
 async def execute_postgres_query(
     query_request: QueryRequest = Body(...),
     request: Request = None,
-    _: bool = Depends(verify_debug_access),
+    _: bool = Depends(verify_raw_data_access),
 ) -> dict[str, Any]:
     """
     Execute a read-only query safely.
