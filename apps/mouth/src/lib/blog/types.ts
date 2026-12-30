@@ -321,14 +321,6 @@ export interface NewsletterFormProps {
   className?: string;
 }
 
-export interface SearchBarProps {
-  placeholder?: string;
-  defaultValue?: string;
-  onSearch?: (query: string) => void;
-  showFilters?: boolean;
-  className?: string;
-}
-
 export interface TableOfContentsProps {
   content: string;
   className?: string;
