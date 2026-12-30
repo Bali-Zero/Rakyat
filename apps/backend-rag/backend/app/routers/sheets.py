@@ -3,9 +3,12 @@ Google Sheets API — Read/write spreadsheet data.
 
 Endpoints:
   GET  /api/sheets/read    — Read a range
-  POST /api/sheets/write   — Write to a range
-  POST /api/sheets/append  — Append rows
   POST /api/sheets/find    — Find row by value
+
+Admins and service keys only:
+  POST /api/sheets/write      — Write to a range
+  POST /api/sheets/append     — Append rows
+  POST /api/sheets/update-row — Write columns of one row
 """
 
 import logging
@@ -14,6 +17,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from backend.app.deps.admin import require_admin_or_service_key
 from backend.app.deps.auth import reject_portal_roles
 from backend.core.cache import invalidate_cache
 
@@ -95,7 +99,7 @@ async def read_range_post(req: ReadRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.post("/write")
+@router.post("/write", dependencies=[Depends(require_admin_or_service_key)])
 async def write_range(req: WriteRequest) -> dict[str, Any]:
     """Write values to a specific range."""
     try:
@@ -108,7 +112,7 @@ async def write_range(req: WriteRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.post("/append")
+@router.post("/append", dependencies=[Depends(require_admin_or_service_key)])
 async def append_rows(req: WriteRequest) -> dict[str, Any]:
     """Append rows after the last data row."""
     try:
@@ -143,7 +147,7 @@ async def find_row(req: FindRequest) -> dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.post("/update-row")
+@router.post("/update-row", dependencies=[Depends(require_admin_or_service_key)])
 async def update_row(req: UpdateRowRequest) -> dict[str, Any]:
     """
     Write values to a specific row starting at a given column.

@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from backend.app.deps.admin import require_admin_or_service_key
 from backend.app.deps.auth import reject_portal_roles
 from backend.core.cache import invalidate_cache
 from backend.services.rag.autonomous_executor import (
@@ -153,7 +154,10 @@ async def list_plans(user_email: str | None = None) -> PlanListResponse:
     return PlanListResponse(plans=plans, total=len(plans))
 
 
-@router.post("/plans/{plan_id}/steps/{step_id}/approve")
+@router.post(
+    "/plans/{plan_id}/steps/{step_id}/approve",
+    dependencies=[Depends(require_admin_or_service_key)],
+)
 async def approve_step(
     plan_id: str,
     step_id: str,
@@ -162,7 +166,8 @@ async def approve_step(
     """
     Approve or reject a critical step.
 
-    Called from Telegram webhook callback or admin dashboard.
+    Admins and service keys only: a critical step waits for someone with the
+    authority to decide it, not for any signed-in colleague.
     """
     executor = get_executor()
     plan = await executor.get_plan_status(plan_id)
