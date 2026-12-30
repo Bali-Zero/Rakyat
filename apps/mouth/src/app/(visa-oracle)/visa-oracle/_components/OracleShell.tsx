@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  type SyntheticEvent,
   useMemo,
   useRef,
   useState,
@@ -94,7 +95,17 @@ import { AtlasEntry } from "./AtlasEntry";
 import { planDays, type PlanHint } from "../_lib/plan-hint";
 import { QuestionScreen } from "./QuestionScreen";
 import { ConfirmationCard } from "./ConfirmationCard";
-import { isCurrentAssessment } from "../_lib/evaluation-expiry";
+import {
+  beginAttempt,
+  markAttempt,
+  receiveAttempt,
+  bindDisplay,
+  displayTime,
+  differentPacks,
+  liveOrigin,
+  type RuleOrigin,
+  useDisplayExpiry,
+} from "../_lib/public-display";
 import { verifiedVisit, singleVisit } from "../_lib/visit-diff";
 import { VisitMap } from "./VisitMap";
 import visitStyles from "./VisitMap.module.css";
@@ -438,34 +449,6 @@ function telemetryForFallback(
   }
 }
 
-function observeExpiry(outcome: OutcomeViewModel | null, expire: () => void) {
-  if (
-    !outcome ||
-    outcome.state !== "SUPPORTED_CANDIDATES" ||
-    outcome.provenance !== "ENGINE"
-  )
-    return;
-  const deadline = outcome.assessment.displayUntilMs ?? 0;
-  let timer: number;
-  function recheck() {
-    window.clearTimeout(timer);
-    if (!outcome) return;
-    const now = Date.now();
-    if (!isCurrentAssessment(outcome, now)) expire();
-    else timer = window.setTimeout(recheck, Math.max(1, deadline - now));
-  }
-  recheck();
-  document.addEventListener("visibilitychange", recheck);
-  window.addEventListener("pageshow", recheck);
-  window.addEventListener("focus", recheck);
-  return () => {
-    window.clearTimeout(timer);
-    document.removeEventListener("visibilitychange", recheck);
-    window.removeEventListener("pageshow", recheck);
-    window.removeEventListener("focus", recheck);
-  };
-}
-
 function OracleShellRuntime({
   initialSnapshot,
   restoreToday,
@@ -475,10 +458,16 @@ function OracleShellRuntime({
 }: OracleShellRuntimeProps) {
   const [plan, setPlan] = useState<PlanHint>({});
   const [theme, setTheme] = useState<OracleTheme>("light");
+  const [accepted, setAccepted] = useState<ReturnType<
+    typeof markAttempt
+  > | null>(null);
   const [retriedAt, setRetriedAt] = useState<Date | null>(null);
   const [outcome, setOutcome] = useState<OutcomeViewModel | null>(null);
+  const [origin, setOrigin] = useState<RuleOrigin | null>(null);
   const [visitNow, setVisitNow] = useState(0);
-  const [notice, setNotice] = useState<"expired" | "undo" | null>(null);
+  const [notice, setNotice] = useState<"expired" | "unknown" | "undo" | null>(
+    null,
+  );
   // One revision in memory. It deliberately never enters resume or telemetry.
   const [trial, setTrial] = useState<{
     original: FlowState;
@@ -499,7 +488,9 @@ function OracleShellRuntime({
   const activeControllerRef = useRef<AbortController | null>(null);
   const activeReleaseRef = useRef<(() => void) | null>(null);
   const evaluationGenerationRef = useRef(0);
-  const evaluationCacheRef = useRef(new EvaluationRunCache<OutcomeViewModel>());
+  const evaluationCacheRef = useRef(
+    new EvaluationRunCache<OutcomeViewModel | null | undefined>(),
+  );
   const lastEvaluationKeyRef = useRef<string | null>(null);
   const outcomeKeys = useRef(new WeakMap<OutcomeViewModel, string>());
   const referralRef = useRef<{
@@ -747,6 +738,7 @@ function OracleShellRuntime({
     setEvaluating(false);
     setOutcome(null);
     setRetriedAt(null);
+    setAccepted(null);
   }, [cancelEvaluation, clearAllEvaluationIdentities]);
 
   const hint =
@@ -793,12 +785,14 @@ function OracleShellRuntime({
   const handleEdit = useCallback(
     (questionId: string) => {
       const now = Date.now();
+      setOrigin(
+        questionId === "stay_days" && checkStay ? liveOrigin(outcome) : null,
+      );
       setTrial(
         questionId === "stay_days" &&
           hasVisitStay &&
           outcome &&
-          (checkStay ||
-            (verifiedVisit(outcome) && isCurrentAssessment(outcome, now)))
+          (checkStay || (verifiedVisit(outcome) && displayTime(outcome) > 0))
           ? {
               original: state,
               capturedAt: now,
@@ -829,6 +823,7 @@ function OracleShellRuntime({
   const handleAskFollowUp = useCallback(
     (questionId: string) => {
       leaveOutcome();
+      setOrigin(null);
       setTrial(null);
       askFollowUp(questionId);
     },
@@ -839,6 +834,7 @@ function OracleShellRuntime({
     (category: string) => {
       leaveOutcome();
       setNotice(null);
+      setOrigin(null);
       setTrial(null);
       selectCategory(category);
     },
@@ -847,30 +843,67 @@ function OracleShellRuntime({
 
   const handleReviewAnswers = useCallback(() => {
     leaveOutcome();
+    setOrigin(null);
     setTrial(null);
     reviewAnswers();
   }, [leaveOutcome, reviewAnswers]);
 
-  const expireVisit = useCallback(() => {
-    setNotice("expired");
-    handleReviewAnswers();
-  }, [handleReviewAnswers]);
-
-  useEffect(
-    () =>
-      trial ? observeExpiry(trial.outcome, () => setTrial(null)) : undefined,
-    [trial],
+  const withholdResult = useCallback(
+    (reason: "expired" | "unknown") => {
+      setNotice(reason);
+      setOrigin(null);
+      leaveOutcome();
+      setTrial((prior) => prior && { ...prior, outcome: null });
+      reviewAnswers();
+    },
+    [leaveOutcome, reviewAnswers],
+  );
+  const expireVisit = useCallback(
+    () => withholdResult("expired"),
+    [withholdResult],
   );
 
-  useEffect(
-    () => (internalMode ? undefined : observeExpiry(outcome, expireVisit)),
-    [outcome, expireVisit, internalMode],
+  // An old comparison can expire before the latest result. Undo restores
+  // answers for review, never the old decision.
+  const forgetComparison = useCallback(() => {
+    setTrial((prior) => prior && { ...prior, outcome: null });
+    setOrigin(null);
+  }, []);
+  const earlier = trial?.outcome ?? origin;
+  useDisplayExpiry(earlier, forgetComparison);
+  const pending =
+    !internalMode &&
+    mode === "ENGINE" &&
+    current.kind === "verdict" &&
+    !outcome;
+  useDisplayExpiry(
+    internalMode ? null : pending ? accepted : outcome,
+    expireVisit,
+    pending,
   );
+
+  const beforeUse = (event: SyntheticEvent) => {
+    if (!outcome || internalMode) return;
+    if (
+      event.type === "click" &&
+      event.target instanceof Element &&
+      event.target.closest("[data-review-undo]")
+    )
+      return;
+    if (!displayTime(outcome)) flushSync(expireVisit);
+    else if (earlier && !displayTime(earlier)) {
+      flushSync(forgetComparison);
+      if (!["copy", "dragstart", "contextmenu"].includes(event.type)) return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const handleRestart = useCallback(() => {
     setNotice(null);
     leaveOutcome();
     disableResumePersistence();
+    setOrigin(null);
     setTrial(null);
     evaluationCacheRef.current.clear();
     referralRef.current = null;
@@ -880,7 +913,13 @@ function OracleShellRuntime({
   }, [disableResumePersistence, leaveOutcome, restart]);
 
   useEffect(() => {
-    if (current.kind !== "verdict" || evaluating || !outcome) return;
+    if (
+      current.kind !== "verdict" ||
+      evaluating ||
+      !outcome ||
+      (!internalMode && !displayTime(outcome))
+    )
+      return;
     const outcomeKey = outcomeKeys.current.get(outcome);
     if (!outcomeKey) return;
 
@@ -916,7 +955,14 @@ function OracleShellRuntime({
         outcomeKey,
       });
     }
-  }, [current.kind, evaluating, outcome, state.attempt, state.facts]);
+  }, [
+    current.kind,
+    evaluating,
+    internalMode,
+    outcome,
+    state.attempt,
+    state.facts,
+  ]);
 
   useEffect(() => {
     const referral = referralRef.current;
@@ -949,12 +995,15 @@ function OracleShellRuntime({
   const revealVerdict = useCallback(() => {
     setNotice(null);
     const generation = ++evaluationGenerationRef.current;
+    const at = new Date();
+    const clock = markAttempt(at);
     const confirm = () => {
       // Editing or backing out while a view transition waits invalidates
       // the click. Only this callback may enter the evaluation screen.
       if (generation !== evaluationGenerationRef.current) return;
       setOutcome(null);
-      advance(new Date());
+      setAccepted((first) => first ?? clock);
+      advance(at);
     };
     const startViewTransition = (
       document as Document & {
@@ -977,7 +1026,10 @@ function OracleShellRuntime({
   }, [advance, motion]);
 
   useEffect(() => {
-    if (current.kind !== "verdict" || frozenToday === null) return;
+    if (current.kind !== "verdict" || frozenToday === null) {
+      if (accepted) setAccepted(null);
+      return;
+    }
 
     const generation = evaluationGenerationRef.current + 1;
     evaluationGenerationRef.current = generation;
@@ -1062,12 +1114,26 @@ function OracleShellRuntime({
             // from "an evaluation was submitted and flagged for human
             // review, but we couldn't render every detail safely".
             let response: VisaOracleEvaluateResponse | undefined;
+            const start = beginAttempt(
+              prepared.identity.createdAtIso,
+              accepted,
+            );
+            const guarded = !internalMode && mode === "ENGINE";
+            const expired = () => guarded && !accepted?.left(start.sent);
             try {
               response = await evaluateVisaOracle({
+                fetchImpl: guarded
+                  ? async (url, init) => {
+                      if (expired()) throw new VisaOracleClientError("ABORTED");
+                      return fetch(url, init);
+                    }
+                  : undefined,
                 request: prepared.request,
                 idempotencyKey: prepared.identity.idempotencyKey,
                 signal: requestSignal,
               });
+              if (expired()) return null;
+              const receipt = receiveAttempt(start);
               // Internal (PIN-unlocked) tester: show the REAL engine decision
               // even while the backend answers SHADOW/`mode:"CURATED"`, which
               // already carries the full decision. Checked BEFORE the
@@ -1123,7 +1189,7 @@ function OracleShellRuntime({
                 telemetryForFallback(update, telemetryCorrelationHash);
                 return update;
               }
-              const engineOutcome = buildEngineOutcome(response, {
+              const selected = buildEngineOutcome(response, {
                 assumptions,
                 facts: state.facts,
                 interviewBranchesRemaining,
@@ -1131,6 +1197,9 @@ function OracleShellRuntime({
                   node.kind === "question" ? [node.questionId] : [],
                 ),
               });
+              const engineOutcome = bindDisplay(response, selected, receipt);
+              if (!engineOutcome || !displayTime(engineOutcome))
+                return engineOutcome;
               emitVisaOracleTelemetry({
                 event: "visa_oracle_v2_engine_result",
                 state: engineOutcome.state,
@@ -1142,6 +1211,7 @@ function OracleShellRuntime({
               );
               return engineOutcome;
             } catch (error) {
+              if (expired()) return null;
               if (
                 requestSignal.aborted ||
                 (error instanceof VisaOracleClientError &&
@@ -1182,8 +1252,16 @@ function OracleShellRuntime({
         ) {
           return;
         }
+        if (nextOutcome === null) {
+          expireVisit();
+          return;
+        }
+        if (!nextOutcome) {
+          withholdResult("unknown");
+          return;
+        }
         const received = Date.now();
-        if (!internalMode && !isCurrentAssessment(nextOutcome, received)) {
+        if (!internalMode && !displayTime(nextOutcome)) {
           expireVisit();
           return;
         }
@@ -1220,12 +1298,14 @@ function OracleShellRuntime({
     canPersistResume,
     current.kind,
     expireVisit,
+    withholdResult,
     frozenToday,
     internalMode,
     interviewBranchesRemaining,
     mode,
     memoryIdentityStorage,
     retryNonce,
+    accepted,
     state.attempt,
     state.facts,
     state.history,
@@ -1260,6 +1340,7 @@ function OracleShellRuntime({
     clearAllEvaluationIdentities();
     setOutcome(null);
     setRetriedAt(now);
+    setAccepted(markAttempt(now));
     setRetryNonce((value) => value + 1);
   }, [clearAllEvaluationIdentities, frozenToday, handleReviewAnswers]);
 
@@ -1408,7 +1489,15 @@ function OracleShellRuntime({
         <main className="oracle-main oracle-atlas-main">
           <OracleScenery scene={scene} motion={motion} language={language} />
 
-          <div className="oracle-main__content">
+          <div
+            className="oracle-main__content"
+            onClickCapture={beforeUse}
+            onAuxClickCapture={beforeUse}
+            onSubmitCapture={beforeUse}
+            onContextMenuCapture={beforeUse}
+            onCopyCapture={beforeUse}
+            onDragStartCapture={beforeUse}
+          >
             {notice === "undo" && (
               <p role="status">
                 {language === "en"
@@ -1427,6 +1516,7 @@ function OracleShellRuntime({
                 )}
                 <button
                   type="button"
+                  data-review-undo=""
                   onClick={() => {
                     if (!undoRevision(trial.original, trial.capturedAt)) {
                       // Preserve the current answers. A verdict must return
@@ -1435,8 +1525,17 @@ function OracleShellRuntime({
                       handleReviewAnswers();
                       return;
                     }
+                    // A completed check supersedes the earlier one. While
+                    // waiting or on failure, keep only the last live stamp.
+                    const last =
+                      outcome && outcome.state !== "TEMPORARILY_UNAVAILABLE"
+                        ? liveOrigin(outcome)
+                        : trial.outcome
+                          ? liveOrigin(trial.outcome)
+                          : origin;
                     setNotice(null);
                     leaveOutcome();
+                    setOrigin(last);
                     setTrial(null);
                   }}
                 >
@@ -1539,6 +1638,7 @@ function OracleShellRuntime({
                 }
                 onSkip={() => skip(current.questionId)}
                 onBack={() => {
+                  setOrigin(null);
                   setTrial(null);
                   back();
                 }}
@@ -1575,6 +1675,13 @@ function OracleShellRuntime({
                   <AtlasGlyph category={state.facts.category ?? "other"} />
                   <span />
                 </div>
+                {notice === "unknown" && (
+                  <p role="status">
+                    {language === "en"
+                      ? "We can’t verify how long this result is valid. Review your answers before checking again."
+                      : "Masa berlaku hasil ini belum dapat dipastikan. Periksa jawaban Anda sebelum memeriksa kembali."}
+                  </p>
+                )}
                 {notice === "expired" && (
                   <p role="status">
                     {language === "en"
@@ -1589,6 +1696,7 @@ function OracleShellRuntime({
                   interviewBranchesRemaining={interviewBranchesRemaining}
                   onBack={() => {
                     setNotice(null);
+                    setOrigin(null);
                     setTrial(null);
                     back();
                   }}
@@ -1651,6 +1759,7 @@ function OracleShellRuntime({
                         language={language}
                         now={visitNow}
                         edit={handleEdit}
+                        packChanged={differentPacks(earlier, outcome)}
                         previous={
                           trial?.outcome
                             ? {
