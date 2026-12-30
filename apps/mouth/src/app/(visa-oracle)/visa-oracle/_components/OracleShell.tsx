@@ -129,6 +129,7 @@ const SESSION_COPY = {
     resume:
       "Optional: save the full interview, including sensitive immigration, nationality and family answers, in this browser session for up to 2 hours. It expires while this tab stays open and can be cleared at any time.",
     resumeOptIn: "Save my interview on this device for 2 hours",
+    until: "Saved until",
     clear: "Clear saved interview",
     retry: "Retry verified evaluation",
   },
@@ -139,6 +140,7 @@ const SESSION_COPY = {
     resume:
       "Opsional: simpan wawancara lengkap, termasuk jawaban sensitif tentang imigrasi, kewarganegaraan, dan keluarga, dalam sesi browser ini hingga 2 jam. Data kedaluwarsa saat tab ini tetap terbuka dan dapat dihapus kapan saja.",
     resumeOptIn: "Simpan wawancara saya di perangkat ini selama 2 jam",
+    until: "Tersimpan hingga",
     clear: "Hapus wawancara tersimpan",
     retry: "Coba lagi evaluasi terverifikasi",
   },
@@ -485,12 +487,14 @@ function OracleShellRuntime({
   } | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [hasLocalResume, setHasLocalResume] = useState(
-    initialSnapshot !== null,
+  const [resumeUntil, setResumeUntil] = useState(initialResumeExpiresAtIso);
+  const deadlineRef = useRef(
+    initialResumeExpiresAtIso === null
+      ? null
+      : Date.parse(initialResumeExpiresAtIso),
   );
   const [resumeEnabled, setResumeEnabled] = useState(initialSnapshot !== null);
   const resumeEnabledRef = useRef(initialSnapshot !== null);
-  const skipInitialResumeWriteRef = useRef(initialSnapshot !== null);
   const cancelResumeCleanupRef = useRef<(() => void) | null>(null);
   const activeControllerRef = useRef<AbortController | null>(null);
   const activeReleaseRef = useRef<(() => void) | null>(null);
@@ -549,18 +553,18 @@ function OracleShellRuntime({
     clearAllEvaluationIdentities();
     resumeEnabledRef.current = false;
     setResumeEnabled(false);
-    setHasLocalResume(false);
+    deadlineRef.current = null;
+    setResumeUntil(null);
   }, [clearAllEvaluationIdentities]);
 
   const scheduleResumeCleanup = useCallback(
     (expiresAtIso: string) => {
       cancelResumeCleanupRef.current?.();
-      const cancel = scheduleInterviewResumeCleanup(
-        expiresAtIso,
-        { onExpired: expireResumePersistence },
-      );
+      const cancel = scheduleInterviewResumeCleanup(expiresAtIso, {
+        onExpired: expireResumePersistence,
+      });
       // Expiry can run synchronously on an invalid read or at the boundary.
-      // Keep the empty handle so a later opt-in can make its first save.
+      // Expiry resets both the original deadline and the opt-in.
       if (resumeEnabledRef.current) cancelResumeCleanupRef.current = cancel;
       else cancel();
     },
@@ -569,53 +573,56 @@ function OracleShellRuntime({
 
   const disableResumePersistence = useCallback(() => {
     cancelResumeCleanupRef.current?.();
-    cancelResumeCleanupRef.current = null;
     clearInterviewResume();
-    clearAllEvaluationIdentities();
-    resumeEnabledRef.current = false;
-    setResumeEnabled(false);
-    setHasLocalResume(false);
-  }, [clearAllEvaluationIdentities]);
+    expireResumePersistence();
+  }, [expireResumePersistence]);
 
   // Timers can be late in a background tab. Once a draft exists, check its
-  // stored deadline before renewing it or using its request identifiers.
+  // stored deadline before updating it or using its request identifiers.
+  // Never extend a shorter lifetime, including one observed before a retry.
   const canPersistResume = useCallback(() => {
     if (!resumeEnabledRef.current) return false;
-    if (cancelResumeCleanupRef.current === null) return true; // First opt-in.
+    if (deadlineRef.current === null) return true; // First opt-in.
     const now = new Date();
     const saved = loadInterviewResumeWithExpiry(
       (value) => validateStoredSnapshot(value, now),
       { now },
     );
-    if (saved !== null) return true;
+    if (saved !== null) {
+      const end = Date.parse(saved.expiresAtIso);
+      if (end < deadlineRef.current) {
+        deadlineRef.current = end;
+        setResumeUntil(saved.expiresAtIso);
+        scheduleResumeCleanup(saved.expiresAtIso);
+      }
+      if (
+        resumeEnabledRef.current &&
+        end > now.getTime() &&
+        deadlineRef.current > now.getTime()
+      )
+        return true;
+    }
     disableResumePersistence();
     return false;
-  }, [disableResumePersistence]);
+  }, [disableResumePersistence, scheduleResumeCleanup]);
 
-  const saveSnapshot = useCallback(
-    (snapshot: InterviewSnapshot) => {
-      if (skipInitialResumeWriteRef.current) {
-        skipInitialResumeWriteRef.current = false;
-        return;
-      }
-      if (!canPersistResume()) return;
-      const savedAt = new Date();
-      if (!saveInterviewResume(snapshot, { now: savedAt })) {
-        disableResumePersistence();
-        return;
-      }
-      setHasLocalResume(true);
-      scheduleResumeCleanup(
-        new Date(savedAt.getTime() + VISA_ORACLE_RESUME_TTL_MS).toISOString(),
-      );
-    },
-    [canPersistResume, disableResumePersistence, scheduleResumeCleanup],
-  );
+  useEffect(() => {
+    const recheck = () => {
+      if (deadlineRef.current !== null) canPersistResume();
+    };
+    window.addEventListener("focus", recheck);
+    window.addEventListener("pageshow", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("pageshow", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [canPersistResume]);
 
   const flow = useOracleFlow({
     initialLanguage,
     initialSnapshot: initialSnapshot ?? undefined,
-    onSnapshot: saveSnapshot,
     restoreToday,
   });
   const {
@@ -636,7 +643,37 @@ function OracleShellRuntime({
     reviewAnswers,
     restart,
     setLanguage,
+    getSnapshot,
   } = flow;
+
+  // Hydration isn't a save. Even when React repeats effects, only a new
+  // interview state may write. The first save fixes the deadline for all
+  // subsequent answers, confirmations and automatic returns to review.
+  const previousSnapshot = useRef(getSnapshot);
+  useEffect(() => {
+    if (previousSnapshot.current === getSnapshot) return;
+    previousSnapshot.current = getSnapshot;
+    if (!canPersistResume()) return;
+    const snapshot = getSnapshot();
+    const now = new Date();
+    const end =
+      deadlineRef.current ??
+      Date.parse(snapshot.updatedAtIso) + VISA_ORACLE_RESUME_TTL_MS;
+    if (!saveInterviewResume(snapshot, { now, ttlMs: end - now.getTime() })) {
+      disableResumePersistence();
+      return;
+    }
+    const iso = new Date(end).toISOString();
+    deadlineRef.current = end;
+    setResumeUntil(iso);
+    scheduleResumeCleanup(iso);
+  }, [
+    getSnapshot,
+    canPersistResume,
+    disableResumePersistence,
+    scheduleResumeCleanup,
+  ]);
+
   const language = state.language;
   const frozenToday = useMemo(
     () =>
@@ -1351,14 +1388,20 @@ function OracleShellRuntime({
               />
             </div>
           )}
-          {hasLocalResume && (
-            <button
-              type="button"
-              className="oracle-question__back oracle-clear-save"
-              onClick={clearSavedInterview}
-            >
-              {sessionCopy.clear}
-            </button>
+          {resumeUntil && (
+            <div className="oracle-saved-interview">
+              <time dateTime={resumeUntil}>
+                {sessionCopy.until}{" "}
+                {new Date(resumeUntil).toTimeString().slice(0, 8)}
+              </time>
+              <button
+                type="button"
+                className="oracle-question__back oracle-clear-save"
+                onClick={clearSavedInterview}
+              >
+                {sessionCopy.clear}
+              </button>
+            </div>
           )}
         </header>
 

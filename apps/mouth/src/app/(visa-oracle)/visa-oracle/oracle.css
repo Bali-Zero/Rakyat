@@ -1617,9 +1617,20 @@ html[data-oracle-theme-bootstrap="dark"]
     white-space: nowrap;
   }
 }
+.oracle-saved-interview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 44rem) {
-  .oracle-atlas-header .oracle-clear-save {
+  .oracle-saved-interview {
     flex-basis: 100%;
+  }
+  .oracle-atlas-header .oracle-clear-save {
     font-size: var(--text-sm);
   }
 }
