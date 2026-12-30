@@ -1,7 +1,7 @@
 /*
  * Layer 3 — Theme: Editorial (public website)
  * Unified with the dominant R19 warm paper palette (#f7f4ee) so no public
- * route falls back to the retired pre-R19 navy gradient (#24406e/#1e3863).
+ * route falls back to the retired pre-R19 navy gradient.
  * Same components, same type scale, single unified background.
  * Cap: ≤40 declarations.
  */
@@ -26,12 +26,15 @@
   --nav-bg: #f7f4ee;
   --footer-bg: #eee9e1;
   --footer-text: var(--text-tertiary);
+  --footer-icon-color: #435464;
+  --accent-zantara: #a44b36;
 
   --accent-funnel: #a44b36;
   --accent-funnel-text: #a44b36;
+  color-scheme: light;
 }
 
-/* Visa funnel accent on warm paper: Merah Putih #c8102e (5.44:1 on #f7f4ee,
+/* Visa funnel accent on warm paper: Merah Putih #c8102e (5.36:1 on #f7f4ee,
    5.88:1 white-on-red — passes WCAG AA normal text). */
 [data-theme="editorial"] [data-funnel="visa"] {
   --accent-funnel: #c8102e;

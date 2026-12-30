@@ -11,7 +11,7 @@ export default function PrivacyPage() {
   return (
     <div
       className="max-w-3xl mx-auto py-8"
-      style={{ color: "var(--tx-primary)" }}
+      style={{ color: "var(--text-primary)" }}
     >
       <h1
         className="text-3xl font-bold mb-2"
@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       >
         Privacy Policy — Bali Zero — Visa
       </h1>
-      <p className="text-sm mb-10" style={{ color: "var(--tx-secondary)" }}>
+      <p className="text-sm mb-10" style={{ color: "var(--text-secondary)" }}>
         Last updated: December 2026
       </p>
 
@@ -30,12 +30,12 @@ export default function PrivacyPage() {
         >
           1. What We Collect
         </h2>
-        <p style={{ color: "var(--tx-secondary)" }}>
+        <p style={{ color: "var(--text-secondary)" }}>
           We collect the following information when you use Bali Zero — Visa:
         </p>
         <ul
           className="list-disc list-inside mt-2 space-y-1"
-          style={{ color: "var(--tx-secondary)" }}
+          style={{ color: "var(--text-secondary)" }}
         >
           <li>
             Nationality, purpose of stay, duration, and family situation — as
@@ -66,12 +66,12 @@ export default function PrivacyPage() {
         >
           2. What We Don&apos;t Collect
         </h2>
-        <p style={{ color: "var(--tx-secondary)" }}>
+        <p style={{ color: "var(--text-secondary)" }}>
           In the quiz and in the chat we do not ask for:
         </p>
         <ul
           className="list-disc list-inside mt-2 space-y-1"
-          style={{ color: "var(--tx-secondary)" }}
+          style={{ color: "var(--text-secondary)" }}
         >
           <li>Your name</li>
           <li>Email address</li>
@@ -90,7 +90,7 @@ export default function PrivacyPage() {
         </h2>
         <ul
           className="list-disc list-inside space-y-1"
-          style={{ color: "var(--tx-secondary)" }}
+          style={{ color: "var(--text-secondary)" }}
         >
           <li>
             In the systems we use, the answers of your visa quiz, your chat
@@ -120,7 +120,7 @@ export default function PrivacyPage() {
         >
           4. Data Protection
         </h2>
-        <p style={{ color: "var(--tx-secondary)" }}>
+        <p style={{ color: "var(--text-secondary)" }}>
           We comply with Indonesian Law No. 27/2022 on Personal Data Protection
           (UU PDP). In the quiz and in the chat we do not ask who you are, so
           our data footprint there is minimal.
@@ -134,7 +134,7 @@ export default function PrivacyPage() {
         >
           5. Third Parties
         </h2>
-        <p style={{ color: "var(--tx-secondary)" }}>
+        <p style={{ color: "var(--text-secondary)" }}>
           Our chat answers are written by Claude, an AI model made by Anthropic.
           If Claude is not available, ChatGPT, made by OpenAI, writes them:
           before that step, the phone numbers, email addresses and document
@@ -154,7 +154,7 @@ export default function PrivacyPage() {
         >
           6. Your Rights
         </h2>
-        <p style={{ color: "var(--tx-secondary)" }}>
+        <p style={{ color: "var(--text-secondary)" }}>
           You have the right to request information about your data, or to ask
           for its deletion. Contact us at{" "}
           <a
