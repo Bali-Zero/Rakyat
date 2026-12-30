@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.deps.owner import can_read_margins
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.accounting import (
     bank_import_service,
@@ -161,6 +162,14 @@ def _one_period(month: date | None, since: date | None) -> None:
         raise HTTPException(status_code=422, detail="send month or since, not both")
 
 
+def _without_price_parts(row: dict[str, Any]) -> dict[str, Any]:
+    """The row for an admin who may not see a margin.
+
+    The three cost parts go with it: the price minus them IS the margin, so hiding the margin alone hides nothing.
+    """
+    return {**row, "pnbp_idr": 0, "urgent_idr": 0, "rptka_imta_idr": 0, "margin_idr": 0}
+
+
 @router.get("/cashout")
 async def get_cashout(
     week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
@@ -176,7 +185,7 @@ async def get_cashout(
     _require_accounting_access(current_user)
     _one_period(month, since)
     async with db_pool.acquire() as conn:
-        return await cashout_service.list_cashout(
+        rows = await cashout_service.list_cashout(
             conn,
             week_label=week_label,
             type_filter=type_filter,
@@ -185,6 +194,7 @@ async def get_cashout(
             since=since,
             offset=offset,
         )
+    return rows if can_read_margins(current_user) else [_without_price_parts(r) for r in rows]
 
 
 @router.get("/cashout/count")
@@ -271,9 +281,12 @@ async def get_summary(
     """Cash-basis P&L summary over the cashout log."""
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
-        return await cashout_service.cashbook_summary(
+        summary = await cashout_service.cashbook_summary(
             conn, period_start=period_start, period_end=period_end
         )
+    if not can_read_margins(current_user):
+        summary = {**summary, "margin_total_idr": 0, "pnbp_total_idr": 0}
+    return summary
 
 
 # ── Cashout PDF import (Asya's weekly GABUNGAN worksheet) ────────────────────
