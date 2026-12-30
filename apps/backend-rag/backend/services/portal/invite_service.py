@@ -459,6 +459,42 @@ class InviteService:
         if not pin.isdigit() or len(pin) < 4 or len(pin) > 6:
             raise ValueError("PIN must be 4-6 digits")
 
+        return await self._redeem(token, pin)
+
+    @cache_invalidating(
+        [
+            "zantara:portal_invitations:*",
+            "zantara:crm_clients:*",
+        ]
+    )
+    async def enter(self, token: str) -> dict[str, Any]:
+        """
+        Redeem an invitation without choosing a PIN: the link itself signs the client in.
+
+        Same checks, locks and writes as `complete_registration`; the login keeps the
+        placeholder PIN hash, so the PIN form never matches it and the next sign-in is an
+        e-mail link. A deactivated login that is re-invited loses its old PIN here, as it
+        does when a new one is chosen.
+
+        Returns what `complete_registration` returns; `user_id` names the client login.
+        Raises ValueError when the invitation cannot be redeemed.
+        """
+        return await self._redeem(token, None)
+
+    async def address_on_record(self, token: str) -> str | None:
+        """The client's current address for an invitation in ANY state, or None.
+
+        Asked when an old invitation link is opened: a fresh sign-in link goes to the
+        address on the client record, never to one the holder of the token names.
+        """
+        async with self.pool.acquire() as conn:
+            invitation = await conn.fetchrow(_INVITATION_BY_TOKEN_SQL, _hash_token(token), token)
+        if not invitation:
+            return None
+        return (invitation["client_email"] or "").strip().lower() or None
+
+    async def _redeem(self, token: str, pin: str | None) -> dict[str, Any]:
+        """Redeem an invitation once, with the chosen PIN or (`None`) without one."""
         async with self.pool.acquire() as conn:
             async with conn.transaction():
                 # Get and validate invitation
@@ -495,8 +531,13 @@ class InviteService:
                 if refusal is not None:
                     raise ValueError(refusal[1])
 
-                # Hash PIN
-                pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
+                if pin is None:
+                    # The link opens a session, so it may only ever open a client's.
+                    if existing_user is not None and existing_user["role"] != "client":
+                        raise ValueError(_NOT_REGISTRABLE[1])
+                    pin_hash = PLACEHOLDER_PIN_HASH
+                else:
+                    pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
 
                 if existing_user:
                     # The login identity must be the address the invitation

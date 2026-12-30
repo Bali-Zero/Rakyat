@@ -593,6 +593,19 @@ _CLIENT_PORTAL = (
         "Client registration completion — token-based security",
     ),
     PublicEndpoint(
+        "/api/portal/invite/enter",
+        Category.CLIENT_PORTAL,
+        "Sign-in with a single-use invitation token — the token is the credential",
+        match="exact",
+    ),
+    PublicEndpoint(
+        "/api/portal/invite/renew",
+        Category.CLIENT_PORTAL,
+        "Fresh sign-in link for an old invitation — mailed only to the address on "
+        "the client record, same answer for every token",
+        match="exact",
+    ),
+    PublicEndpoint(
         "/api/hr/late-reply/",
         Category.CLIENT_PORTAL,
         "HR late check-in reply form — per-incident token-based security "

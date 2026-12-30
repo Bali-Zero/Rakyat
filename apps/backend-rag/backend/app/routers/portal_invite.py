@@ -13,11 +13,17 @@ from html import escape
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, field_validator
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.routers.auth import (
+    LoginResponse,
+    open_client_session,
+    refuse_sign_in_link,
+    send_sign_in_link,
+)
 from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_active_tax_department_member, verify_client_access
 from backend.app.utils.logging_utils import get_logger
@@ -73,6 +79,12 @@ class CompleteRegistrationRequest(BaseModel):
         if len(v) < 4 or len(v) > 6:
             raise ValueError("PIN must be 4-6 digits")
         return v
+
+
+class InvitationLinkRequest(BaseModel):
+    """The token of an invitation link, sent in the body so no access log holds it"""
+
+    token: str = Field(min_length=1, max_length=512)
 
 
 class RegistrationResponse(BaseModel):
@@ -585,3 +597,63 @@ async def complete_registration(
             status_code=500,
             detail="Registration failed. Please try again or contact support.",
         ) from e
+
+
+@router.post("/enter", response_model=LoginResponse)
+async def enter_portal(
+    body: InvitationLinkRequest,
+    background_tasks: BackgroundTasks,
+    req: Request,
+    response: Response,
+    invite_service: InviteService = Depends(get_invite_service),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> LoginResponse:
+    """
+    Sign in with an invitation link, no PIN to choose (public endpoint).
+
+    A POST, sent by the client's own press: mail scanners open links, and an
+    invitation opens one session only.
+    """
+    try:
+        login = await invite_service.enter(body.token)
+    except ValueError:
+        await refuse_sign_in_link(req, "Invitation not redeemable")
+
+    from backend.services.portal.challenge_events import publish_registration_goal
+
+    background_tasks.add_task(publish_registration_goal, invite_service.pool, login["client_id"])
+    user = {
+        "id": login["user_id"],
+        "email": login["email"],
+        "name": login["name"],
+        "role": "client",
+        "client_id": login["client_id"],
+        "portal_access": True,
+    }
+    return await open_client_session(user, req, response, db_pool)
+
+
+@router.post("/renew")
+async def renew_link(
+    body: InvitationLinkRequest,
+    req: Request,
+    invite_service: InviteService = Depends(get_invite_service),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """
+    Turn an old invitation link into a fresh sign-in link (public endpoint).
+
+    The link is mailed to the address on the client record and to nowhere else; the
+    answer is the same for every token and never names the address.
+    """
+    try:
+        address = await invite_service.address_on_record(body.token)
+    except Exception as e:
+        logger.error("Invitation renewal lookup failed: %s", type(e).__name__)
+        address = None
+    if address:
+        await send_sign_in_link(address, req, db_pool)
+    return {
+        "success": True,
+        "message": "If this invitation is yours, a new sign-in link is on its way.",
+    }

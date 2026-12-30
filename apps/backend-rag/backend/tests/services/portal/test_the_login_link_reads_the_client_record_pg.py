@@ -41,13 +41,16 @@ _TABLES = """
 CREATE TABLE clients (
     id integer PRIMARY KEY,
     full_name text,
+    email text,
     deleted_at timestamptz
 );
+CREATE TABLE client_invitations (client_id integer NOT NULL);
 CREATE TABLE team_members (
     id varchar(36) PRIMARY KEY DEFAULT gen_random_uuid()::text,
     email text NOT NULL UNIQUE,
     full_name text,
     name text,
+    pin_hash text,
     role text NOT NULL,
     active boolean NOT NULL DEFAULT true,
     portal_access boolean NOT NULL DEFAULT true,
