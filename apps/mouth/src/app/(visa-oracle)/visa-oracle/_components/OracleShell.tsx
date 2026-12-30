@@ -42,6 +42,8 @@ import {
   browserEvaluationIdentityStorage,
   clearEvaluationIdentities,
   createMemoryEvaluationIdentityStorage,
+  draftIdentityStorage,
+  shortenSavedIdentities,
   type EvaluationIdentityStorage,
 } from "../_lib/evaluation-identity-store";
 import { EvaluationRunCache } from "../_lib/evaluation-run-cache";
@@ -533,6 +535,7 @@ function OracleShellRuntime({
   const routeDialogRef = useRef<AtlasRouteHandle>(null);
   const resumeDescriptionId = useId();
   const resumeCheckboxId = useId();
+  const interviewRef = useRef<HTMLElement>(null);
 
   const clearAllEvaluationIdentities = useCallback(() => {
     clearEvaluationIdentities(memoryIdentityStorage);
@@ -556,8 +559,10 @@ function OracleShellRuntime({
       });
       // Expiry can run synchronously on an invalid read or at the boundary.
       // Expiry resets both the original deadline and the opt-in.
-      if (resumeEnabledRef.current) cancelResumeCleanupRef.current = cancel;
-      else cancel();
+      if (resumeEnabledRef.current) {
+        cancelResumeCleanupRef.current = cancel;
+        shortenSavedIdentities(Date.parse(expiresAtIso));
+      } else cancel();
     },
     [expireResumePersistence],
   );
@@ -755,6 +760,7 @@ function OracleShellRuntime({
 
   const clearSavedInterview = useCallback(() => {
     disableResumePersistence();
+    interviewRef.current?.focus({ preventScroll: true });
   }, [disableResumePersistence]);
 
   const handleResumeOptIn = useCallback(
@@ -1059,8 +1065,11 @@ function OracleShellRuntime({
     let releaseLease: (() => void) | null = null;
     const run = async () => {
       try {
-        const browserIdentityStorage = resumeEnabledRef.current
+        const session = resumeEnabledRef.current
           ? browserEvaluationIdentityStorage()
+          : null;
+        const browserIdentityStorage = session
+          ? draftIdentityStorage(session, () => deadlineRef.current)
           : null;
         const canUseStorage = () =>
           !controller.signal.aborted &&
@@ -1486,7 +1495,11 @@ function OracleShellRuntime({
           )}
         </header>
 
-        <main className="oracle-main oracle-atlas-main">
+        <main
+          ref={interviewRef}
+          tabIndex={-1}
+          className="oracle-main oracle-atlas-main"
+        >
           <OracleScenery scene={scene} motion={motion} language={language} />
 
           <div

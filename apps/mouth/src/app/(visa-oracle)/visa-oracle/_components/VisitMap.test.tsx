@@ -42,6 +42,40 @@ const props = {
   now: at,
 };
 describe("editable visit map", () => {
+  for (const language of ["en", "id"] as const) {
+    it.each([
+      "NEEDS_INPUT",
+      "HUMAN_REVIEW_REQUIRED",
+      "TEMPORARILY_UNAVAILABLE",
+    ] as const)(
+      `hides a stale rule update when the new result is %s in ${language}`,
+      (state) => {
+        const current = buildEngineOutcome(makeVisaOracleResponse(state), {
+          facts,
+        });
+        expect(current.state).toBe(state);
+        const el = render(
+          <VisitMap
+            {...props}
+            language={language}
+            packChanged={true}
+            outcome={current}
+          />,
+        );
+        expect(el.container).toBeEmptyDOMElement();
+        el.rerender(
+          <VisitMap
+            {...props}
+            language={language}
+            packChanged={true}
+            previous={{ outcome: current, facts }}
+          />,
+        );
+        expect(screen.queryByRole("status")).toBeNull();
+      },
+    );
+  }
+
   it.each(["en", "id"] as const)(
     "retires a no-path pack notice at its own boundary (%s)",
     (language) => {
