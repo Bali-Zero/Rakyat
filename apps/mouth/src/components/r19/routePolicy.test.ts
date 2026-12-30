@@ -38,6 +38,8 @@ describe("R19 public presentation boundary", () => {
   it.each([
     "/v2",
     "/v2/news",
+    "/v/a/b",
+    "/id/unknown/x",
     "/visa-oracle",
     "/visa/second-home/studio",
     "/visa",
