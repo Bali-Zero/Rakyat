@@ -2369,7 +2369,7 @@
     "citations": [
       "UU KUP Pasal 7 (SPT Masa Nihil late-filing fines)",
       "UU KUP Pasal 36(1)(a) · Coretax AS.26-03",
-      "PMK 71/2026 · KEP-239/PJ/2026"
+      "PMK 71/2026 · KEP-239/PJ/2026 (nil-return fine, no principal: 90% waived if 10% paid by 31 Dec 2026, or 75% if 25% paid by 30 Jun 2027; 100/50/25% apply only where tax principal is due; apply by 1 Oct 2028)"
     ],
     "durationSec": 45,
     "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part1/THE_BALI_FIRM_EP01_P1_ZERO_SALES_9x16_1080p.mp4",
@@ -2413,12 +2413,17 @@
     "featuredOnService": false,
     "citations": [
       "UU PPh Pasal 4(1) (undocumented inflow risk)",
-      "PP No. 94/2010 Pasal 12 (interest-free shareholder loan conditions)"
+      "PP No. 94/2010 Pasal 12 (4 cumulative interest-free shareholder loan conditions)"
     ],
     "durationSec": 42,
     "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/THE_BALI_FIRM_EP01_P2_WHO_SENT_THE_MONEY_9x16_1080p.mp4",
     "posterPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/covers/cover_9x16.jpg",
     "captionsPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/subtitles/THE_BALI_FIRM_EP01_P2_WHO_SENT_THE_MONEY.en.vtt",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/VLb-VUMgL1c",
+    "socialLinks": {
+      "youtube": "https://www.youtube.com/watch?v=VLb-VUMgL1c",
+      "instagram": "https://www.instagram.com/reel/DhjvpxiMIKL/"
+    },
     "aspectRatio": "9:16",
     "inLanguage": "en",
     "uploadDate": "2026-12-30T12:00:00+08:00",
@@ -2453,12 +2458,17 @@
     "citations": [
       "PP No. 94/2010 Pasal 12 (third-party wire exclusion)",
       "UU PPh Pasal 26 (20% cross-border withholding tax)",
-      "PMK 169/PMK.03/2015 (debt-to-equity ratio)"
+      "PMK 169/PMK.010/2015 (4:1 debt-to-equity ratio)"
     ],
     "durationSec": 41,
     "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/THE_BALI_FIRM_EP01_P3_THE_CHECKMATE_9x16_1080p.mp4",
     "posterPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/covers/cover_9x16.jpg",
     "captionsPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/subtitles/THE_BALI_FIRM_EP01_P3_THE_CHECKMATE.en.vtt",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/SlYRVf-MTWg",
+    "socialLinks": {
+      "youtube": "https://www.youtube.com/watch?v=SlYRVf-MTWg",
+      "instagram": "https://www.instagram.com/reel/DhkVcIYux9g/"
+    },
     "aspectRatio": "9:16",
     "inLanguage": "en",
     "uploadDate": "2026-12-30T17:30:00+08:00",
