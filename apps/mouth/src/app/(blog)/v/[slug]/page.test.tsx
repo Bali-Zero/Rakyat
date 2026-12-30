@@ -620,6 +620,12 @@ describe("ZeroVideoPlayer", () => {
     expect(p1.uploadDate).toBe("2026-12-29T18:28:00+08:00");
     expect(p2.uploadDate).toBe("2026-12-30T12:00:00+08:00");
     expect(p3.uploadDate).toBe("2026-12-30T17:30:00+08:00");
+    expect(p3.citations).toContain("PMK 169/PMK.010/2015 (4:1 debt-to-equity ratio)");
+    expect(p3.citations?.join(" ")).not.toMatch(/PMK\.03/);
+    expect(p2.socialLinks?.youtube).toBe("https://www.youtube.com/watch?v=VLb-VUMgL1c");
+    expect(p2.socialLinks?.instagram).toBe("https://www.instagram.com/reel/DhjvpxiMIKL/");
+    expect(p3.socialLinks?.youtube).toBe("https://www.youtube.com/watch?v=SlYRVf-MTWg");
+    expect(p3.socialLinks?.instagram).toBe("https://www.instagram.com/reel/DhkVcIYux9g/");
     const ld = buildVideoJsonLd(p1);
     expect(ld.episodeNumber).toBe(1);
     expect(ld.partOfSeries).toEqual({
