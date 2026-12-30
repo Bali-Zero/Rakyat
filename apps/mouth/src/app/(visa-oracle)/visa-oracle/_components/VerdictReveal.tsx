@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, CircleAlert, HelpCircle, Info } from "lucide-react";
 import type { Language } from "../_lib/flow";
 import type {
@@ -71,7 +70,6 @@ export function VerdictReveal({
   isNoPathWithoutDoors,
   workHandoff,
 }: VerdictRevealProps) {
-  const reducedMotion = useReducedMotion();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -118,6 +116,7 @@ export function VerdictReveal({
 
   const heading = (
     <h1
+      key="heading"
       className="oracle-headline"
       style={{
         marginTop: bodyFirst ? "var(--space-2)" : "var(--space-3)",
@@ -137,6 +136,7 @@ export function VerdictReveal({
   );
   const body = (
     <p
+      key="body"
       className="oracle-subhead"
       style={{ marginTop: bodyFirst ? "var(--space-3)" : "var(--space-2)" }}
     >
@@ -148,15 +148,7 @@ export function VerdictReveal({
   );
 
   return (
-    <motion.div
-      className="oracle-verdict-card"
-      initial={reducedMotion ? undefined : { y: 6 }}
-      animate={reducedMotion ? undefined : { y: 0 }}
-      transition={{
-        duration: reducedMotion ? 0 : 0.2,
-        ease: [0.4, 0, 0.2, 1],
-      }}
-    >
+    <div className="oracle-verdict-card oracle-verdict-reveal">
       {legalStatus && (
         <span
           className="oracle-verdict-chip"
@@ -183,6 +175,6 @@ export function VerdictReveal({
           {body}
         </>
       )}
-    </motion.div>
+    </div>
   );
 }
