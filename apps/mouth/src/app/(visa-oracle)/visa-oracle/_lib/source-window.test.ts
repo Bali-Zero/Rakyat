@@ -19,21 +19,18 @@ const reviewed = [
     "2026.12.15",
     "2026-12-15T20:48:48.182498Z",
     "2027-01-16T17:19:57.000000Z",
-    "46ddd6605c8e130d73dd50f9093463b50fbfceef772a880b5db9c8eef2fc96ae",
   ],
   [
     39,
     "2026.12.16",
     "2026-12-16T07:53:16.841068Z",
     "2027-01-16T17:19:57.000000Z",
-    "acce74ad1db2982679dba14ba51f6e7ca0d57cde7dfcd7561219ae8e2b80803c",
   ],
   [
     40,
     "2026.12.29",
     "2026-12-29T18:57:45.835891Z",
     "2027-01-30T01:17:51.000000Z",
-    "b0e753a168459a1d9b6b9559bdef4b68bd85d67e1403094bf3b1dca58fcde4f6",
   ],
 ] as const;
 const direct = new Set<string>();
@@ -63,7 +60,7 @@ it("matches only the public fields of each reviewed envelope", () => {
   expect(windows).toHaveLength(reviewed.length);
   for (const [
     index,
-    [sequence, version, from, through, pin],
+    [sequence, version, from, through],
   ] of reviewed.entries()) {
     const data = readFileSync(
       resolve(
@@ -71,12 +68,16 @@ it("matches only the public fields of each reviewed envelope", () => {
         "rulepack-prod-" + String(sequence).padStart(3, "0") + ".signed.json",
       ),
     );
-    expect(createHash("sha256").update(data).digest("hex")).toBe(pin);
     const {
       payload,
       payload_sha256,
       protected: header,
     } = JSON.parse(data.toString());
+    // The fullstack check pins each complete signed file. Independently
+    // verify the payload identity the browser matches to the rule pack.
+    expect(
+      createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
+    ).toBe(payload_sha256);
     expect(header.signed_at).toBe(from);
     expect([payload.sequence, payload.version]).toEqual([sequence, version]);
     expect(windows[index]).toEqual({
