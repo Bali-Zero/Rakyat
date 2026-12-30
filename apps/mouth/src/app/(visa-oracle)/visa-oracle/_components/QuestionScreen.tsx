@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import type { Language } from "../_lib/flow";
 import {
@@ -77,7 +84,17 @@ export interface QuestionScreenProps {
  * Back link, heading receives focus on mount for screen readers, a
  * one-sentence hint, options as large tappable cards (min 44px targets).
  */
-export function QuestionScreen({
+export function QuestionScreen(props: QuestionScreenProps) {
+  // Relocalization preserves a live edit. A different saved number must
+  // never inherit another field's value, selection or rejected transfer.
+  const key =
+    props.question.kind === "number"
+      ? props.question.id + ":" + (props.currentAnswer ?? "")
+      : props.question.id;
+  return <QuestionEditor key={key} {...props} />;
+}
+
+function QuestionEditor({
   language,
   question,
   onAnswer,
@@ -107,16 +124,117 @@ export function QuestionScreen({
       : "",
   );
   const numberField = useRef<HTMLInputElement>(null);
+  // A submit can run in the same event turn, before React commits the alert.
+  const rejectedTransfer = useRef(false);
+  type TransferKind = "insertFromPaste" | "insertFromDrop";
+  const pendingReplacement = useRef<{ kind: TransferKind } | null>(null);
   const [codeValue, setCodeValue] = useState("");
   const [countryCodes, setCountryCodes] = useState<readonly string[]>([]);
   const [inputError, setInputError] = useState<I18nKey | null>(null);
 
   // Browsers join the lines of pasted or dropped text in single-line
   // controls. Block the transfer and any stale value until the next edit.
-  function rejectMultiline(transfer: DataTransfer) {
-    if (!/[\r\n]/.test(transfer.getData("text/plain"))) return false;
-    setInputError("question.single_line");
+  const focusForReplacement = useCallback(() => {
+    // Retyping 45 after a refused transfer must replace 21, not produce 2145.
     numberField.current?.focus();
+    numberField.current?.select();
+  }, []);
+  const refuseTransfer = useCallback(() => {
+    pendingReplacement.current = null;
+    rejectedTransfer.current = true;
+    setInputError("question.single_line");
+    focusForReplacement();
+  }, [focusForReplacement]);
+
+  useLayoutEffect(() => {
+    const field = numberField.current;
+    if (!field) return;
+    // React's before-input polyfill can turn an Enter keypress into "\r".
+    // Inspect native edits instead. Some input methods cannot cancel them.
+    let rejectNextInput = false;
+    function multiline(edit: InputEvent) {
+      return (
+        /[\r\n]/.test(edit.data ?? "") ||
+        /[\r\n]/.test(edit.dataTransfer?.getData("text/plain") ?? "")
+      );
+    }
+    const before = (edit: InputEvent) => {
+      rejectNextInput = false;
+      if (
+        edit.inputType === "insertLineBreak" ||
+        edit.inputType === "insertParagraph"
+      )
+        return;
+      if (!multiline(edit)) return;
+      if (edit.cancelable) edit.preventDefault();
+      else rejectNextInput = true;
+      refuseTransfer();
+    };
+    const completed = (event: Event) => {
+      const edit = event as InputEvent;
+      const replacement = pendingReplacement.current;
+      pendingReplacement.current = null;
+      if (rejectNextInput || multiline(edit)) {
+        rejectNextInput = false;
+        // The browser may already have joined the lines. Restore the last
+        // controlled value before React can commit a change or submit it.
+        event.stopPropagation();
+        field.value = numberValue;
+        refuseTransfer();
+        return;
+      }
+      // A paste notification alone is not an edit. React may omit onChange
+      // for an identical replacement, including an insertion with null data.
+      if (
+        rejectedTransfer.current &&
+        edit.inputType?.startsWith("insert") &&
+        edit.inputType !== "insertLineBreak" &&
+        edit.inputType !== "insertParagraph" &&
+        !edit.isComposing &&
+        field.value === numberValue
+      ) {
+        const complete =
+          edit.data === null
+            ? replacement?.kind === edit.inputType
+            : !!edit.data && edit.data === field.value;
+        if (!complete) {
+          focusForReplacement();
+          return;
+        }
+        rejectedTransfer.current = false;
+        setInputError(null);
+      }
+    };
+    field.addEventListener("beforeinput", before);
+    field.addEventListener("input", completed);
+    return () => {
+      field.removeEventListener("beforeinput", before);
+      field.removeEventListener("input", completed);
+    };
+  }, [numberValue, refuseTransfer, focusForReplacement]);
+
+  function rejectMultiline(text: string, kind: TransferKind) {
+    // When input.data is null, only corroborate a same-value replacement
+    // with an exact full-field transfer in this task. Never retain its text.
+    const field = numberField.current;
+    pendingReplacement.current = null;
+    if (
+      rejectedTransfer.current &&
+      field &&
+      /^\d+$/.test(text) &&
+      text === field.value &&
+      field.selectionStart === 0 &&
+      field.selectionEnd === text.length
+    ) {
+      const replacement = { kind };
+      pendingReplacement.current = replacement;
+      window.setTimeout(() => {
+        if (pendingReplacement.current === replacement)
+          pendingReplacement.current = null;
+      }, 0);
+    }
+    if (!/[\r\n]/.test(text)) return false;
+    refuseTransfer();
     return true;
   }
 
@@ -125,7 +243,8 @@ export function QuestionScreen({
   );
 
   useEffect(() => {
-    headingRef.current?.focus();
+    if (numberField.current !== document.activeElement)
+      headingRef.current?.focus();
   }, [question.id]);
 
   useEffect(() => {
@@ -146,7 +265,8 @@ export function QuestionScreen({
             .filter((code) => isIsoAlpha2Code(code))
         : [],
     );
-    setInputError(null);
+    // Number screens mount with fresh state. Do not clear an early rejection.
+    if (question.kind !== "number") setInputError(null);
     setFlaggedItems(parseReviewGateAnswer(currentAnswer));
   }, [currentAnswer, question.id, question.kind]);
 
@@ -538,8 +658,8 @@ export function QuestionScreen({
             const { min, max } = question.numberInput!;
             const raw = numberField.current?.value ?? "";
             const value = parseWholeNumberInput(raw, min, max);
-            if (inputError === "question.single_line") {
-              numberField.current?.focus();
+            if (rejectedTransfer.current) {
+              focusForReplacement();
               return;
             }
             if (value === null) {
@@ -573,15 +693,27 @@ export function QuestionScreen({
                 autoCorrect="off"
                 value={numberValue}
                 onChange={(event) => {
+                  pendingReplacement.current = null;
+                  rejectedTransfer.current = false;
                   setNumberValue(event.target.value);
                   setInputError(null);
                 }}
                 onPaste={(event) => {
-                  if (rejectMultiline(event.clipboardData))
+                  if (
+                    rejectMultiline(
+                      event.clipboardData.getData("text/plain"),
+                      "insertFromPaste",
+                    )
+                  )
                     event.preventDefault();
                 }}
                 onDrop={(event) => {
-                  if (rejectMultiline(event.dataTransfer))
+                  if (
+                    rejectMultiline(
+                      event.dataTransfer.getData("text/plain"),
+                      "insertFromDrop",
+                    )
+                  )
                     event.preventDefault();
                 }}
                 aria-invalid={inputError !== null}
