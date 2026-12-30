@@ -36,20 +36,24 @@ describe("/v Video Briefings Hub", () => {
     }
   });
 
-  it("renders all 57 briefing watch links, CollectionPage JSON-LD, and zero <video> tags", () => {
+  it("renders all 60 briefing watch links including The Bali Firm trilogy, CollectionPage JSON-LD, and zero <video> tags", () => {
     const { container } = render(<VideoBriefingsHubPage />);
 
     const ldScript = container.querySelector('script[type="application/ld+json"]');
     expect(ldScript?.textContent).toContain('"@type":"CollectionPage"');
     expect(ldScript?.textContent).toContain('"@type":"ItemList"');
-    expect(ldScript?.textContent).toContain('"numberOfItems":57');
+    expect(ldScript?.textContent).toContain('"numberOfItems":60');
 
     const watchLinks = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("/v/"));
-    expect(watchLinks).toHaveLength(57);
+    expect(watchLinks).toHaveLength(60);
+    expect(screen.getByText("The Bali Firm — Episode 01 Trilogy")).toBeDefined();
+    expect(
+      watchLinks.some((link) => link.getAttribute("href") === "/v/the-bali-firm-ep01-part1-zero-sales"),
+    ).toBe(true);
 
-    // Hub stays poster-first for CWV/LCP — never embeds 57 <video> elements.
+    // Hub stays poster-first for CWV/LCP — never embeds 60 <video> elements.
     expect(container.querySelectorAll("video")).toHaveLength(0);
   });
 });

@@ -4,7 +4,7 @@ import type { Funnel } from "@/lib/whatsapp-utm";
 export type VideoAspectRatio = "9:16" | "16:9";
 export type VideoLanguage = "en" | "id";
 export type VideoChannel = "b2b" | "id" | "en";
-export type VideoSeries = "visa-oracle" | "real-estate" | "villa-delulu";
+export type VideoSeries = "visa-oracle" | "real-estate" | "villa-delulu" | "the-bali-firm";
 
 export const PARTNER_QR_CARD_PDF_PATH = "partners/bali-zero-b2b-qr-pocket-card-10x15cm.pdf";
 export const PARTNER_QR_CARD_PDF_FALLBACK =
@@ -41,12 +41,19 @@ export interface VideoShortEntry {
   embedUrl?: string;
   uploadDate?: string;
   series?: VideoSeries;
+  seriesTitle?: string;
+  episodeNumber?: number;
+  episodeTotal?: number;
+  socialLinks?: {
+    youtube?: string;
+    instagram?: string;
+  };
   featuredOnService?: boolean;
   citations?: string[];
   chapters?: VideoChapter[];
 }
 
-export interface ResolvedVideoShort extends Omit<VideoShortEntry, "embedUrl" | "uploadDate" | "series" | "featuredOnService"> {
+export interface ResolvedVideoShort extends Omit<VideoShortEntry, "embedUrl" | "uploadDate" | "series" | "seriesTitle" | "episodeNumber" | "episodeTotal" | "featuredOnService" | "socialLinks"> {
   aspectRatio: VideoAspectRatio;
   inLanguage: VideoLanguage;
   videoUrl: string | null;
@@ -55,9 +62,24 @@ export interface ResolvedVideoShort extends Omit<VideoShortEntry, "embedUrl" | "
   embedUrl: string | null;
   uploadDate: string | null;
   series: VideoSeries | null;
+  seriesTitle: string | null;
+  episodeNumber: number | null;
+  episodeTotal: number | null;
+  socialLinks: {
+    youtube: string | null;
+    instagram: string | null;
+  };
   featuredOnService: boolean;
   citations: string[];
   chapters: VideoChapter[];
+}
+
+export interface SeriesNavigation {
+  series: VideoSeries;
+  seriesTitle: string;
+  episodes: ResolvedVideoShort[];
+  prev: ResolvedVideoShort | null;
+  next: ResolvedVideoShort | null;
 }
 
 const ALLOWED_MEDIA_ORIGINS = new Set([
@@ -67,6 +89,13 @@ const ALLOWED_MEDIA_ORIGINS = new Set([
 const ALLOWED_EMBED_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
   "https://www.youtube.com",
+]);
+const ALLOWED_YOUTUBE_LINK_ORIGINS = new Set([
+  "https://www.youtube.com",
+  "https://youtu.be",
+]);
+const ALLOWED_INSTAGRAM_LINK_ORIGINS = new Set([
+  "https://www.instagram.com",
 ]);
 export const PARTNER_REF_PATTERN = /^[A-Za-z0-9_-]{2,32}$/;
 
@@ -217,6 +246,20 @@ export function resolveEmbedUrl(raw?: string | null): string | null {
   }
 }
 
+function resolveSocialLink(raw: string | undefined | null, allowed: Set<string>): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "" || parsed.port !== "") {
+      return null;
+    }
+    if (!allowed.has(parsed.origin) || parsed.pathname === "/") return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizePartnerRef(raw: string | string[] | null | undefined): string | null {
   const candidate = Array.isArray(raw) ? raw[0] : raw;
   if (typeof candidate !== "string") return null;
@@ -287,6 +330,16 @@ export function buildVideoJsonLd(
       ? { thumbnailUrl: [short.posterUrl.startsWith("/") ? `${origin}${short.posterUrl}` : short.posterUrl] }
       : {}),
     transcript: short.transcript.join(" "),
+    ...(short.series && short.seriesTitle && short.episodeNumber !== null
+      ? {
+          partOfSeries: {
+            "@type": "CreativeWorkSeries",
+            name: short.seriesTitle,
+            url: `${origin}/v#${short.series}`,
+          },
+          episodeNumber: short.episodeNumber,
+        }
+      : {}),
     ...(short.citations.length > 0 ? { citation: short.citations } : {}),
     ...(short.chapters.length > 0
       ? {
@@ -527,6 +580,13 @@ function resolveEntry(
     embedUrl: resolveEmbedUrl(entry.embedUrl),
     uploadDate: entry.uploadDate?.trim() || null,
     series: entry.series ?? null,
+    seriesTitle: entry.seriesTitle?.trim() || null,
+    episodeNumber: typeof entry.episodeNumber === "number" ? entry.episodeNumber : null,
+    episodeTotal: typeof entry.episodeTotal === "number" ? entry.episodeTotal : null,
+    socialLinks: {
+      youtube: resolveSocialLink(entry.socialLinks?.youtube, ALLOWED_YOUTUBE_LINK_ORIGINS),
+      instagram: resolveSocialLink(entry.socialLinks?.instagram, ALLOWED_INSTAGRAM_LINK_ORIGINS),
+    },
     featuredOnService: entry.featuredOnService ?? false,
     citations: entry.citations ?? [],
     chapters: entry.chapters ?? [],
@@ -569,8 +629,31 @@ export function getVideoShortsBySlugs(
     .filter((entry): entry is ResolvedVideoShort => Boolean(entry));
 }
 
+export function getSeriesNavigation(
+  current: Pick<ResolvedVideoShort, "slug" | "series" | "seriesTitle" | "episodeNumber">,
+  cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
+): SeriesNavigation | null {
+  if (!current.series || current.episodeNumber === null) return null;
+  const episodes = getAllVideoShorts(cdnBase)
+    .filter((entry) => entry.series === current.series && entry.episodeNumber !== null)
+    .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
+  if (episodes.length === 0) return null;
+  const idx = episodes.findIndex((entry) => entry.slug === current.slug);
+  if (idx === -1) return null;
+  const title = current.seriesTitle ?? episodes[0].seriesTitle ?? current.series;
+  return {
+    series: current.series,
+    seriesTitle: title,
+    episodes,
+    prev: idx > 0 ? episodes[idx - 1] : null,
+    next: idx < episodes.length - 1 ? episodes[idx + 1] : null,
+  };
+}
+
 export function getRelatedVideoShorts(
-  current: Pick<ResolvedVideoShort, "slug" | "code" | "inLanguage" | "funnel">,
+  current: Pick<ResolvedVideoShort, "slug" | "code" | "inLanguage" | "funnel"> & {
+    series?: VideoSeries | null;
+  },
   cdnBase = process.env.NEXT_PUBLIC_SHORTS_CDN_BASE,
   limit = 8,
 ): ResolvedVideoShort[] {
@@ -578,7 +661,17 @@ export function getRelatedVideoShorts(
   const sameChannel = getAllVideoShorts(cdnBase).filter(
     (entry) => entry.slug !== current.slug && getVideoShortChannel(entry) === channel,
   );
-  const sameFunnel = sameChannel.filter((entry) => entry.funnel === current.funnel);
-  const otherFunnels = sameChannel.filter((entry) => entry.funnel !== current.funnel);
-  return [...sameFunnel, ...otherFunnels].slice(0, limit);
+  const sameSeries = current.series
+    ? sameChannel
+        .filter((entry) => entry.series === current.series)
+        .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0))
+    : [];
+  const sameSeriesSlugs = new Set(sameSeries.map((entry) => entry.slug));
+  const sameFunnel = sameChannel.filter(
+    (entry) => entry.funnel === current.funnel && !sameSeriesSlugs.has(entry.slug),
+  );
+  const otherFunnels = sameChannel.filter(
+    (entry) => entry.funnel !== current.funnel && !sameSeriesSlugs.has(entry.slug),
+  );
+  return [...sameSeries, ...sameFunnel, ...otherFunnels].slice(0, limit);
 }
