@@ -1239,6 +1239,28 @@ async def reconciliation_inbox(
     return items
 
 
+def _without_case(item: dict[str, Any]) -> dict[str, Any]:
+    """The debit for an admin who may not see a margin: what it is, not whose case it paid for.
+
+    A cost tied to a case, beside that case's price in the cash book, gives the margin back. The free texts go too:
+    they name the client or the service.
+    """
+    justification = item["justification"]
+    if justification is None:
+        return item
+    hidden = {"practice_id": None, "case": None}
+    return {
+        **item,
+        "justification": {
+            **justification,
+            **hidden,
+            "recipient": None,
+            "note": None,
+            "lines": [{**line, **hidden, "note": ""} for line in justification["lines"]],
+        },
+    }
+
+
 @router.get("/outgoings")
 async def outgoings(
     company_key: str | None = Query(None, min_length=1),
@@ -1257,9 +1279,12 @@ async def outgoings(
             kwargs: dict[str, Any] = {"limit": limit, "state": state, "month": month, "since": since}
             if company_key is not None:
                 kwargs["company_key"] = company_key
-            return await load_outgoings(conn, **kwargs)
+            listed = await load_outgoings(conn, **kwargs)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not can_read_margins(current_user):
+        listed = {**listed, "items": [_without_case(i) for i in listed["items"]]}
+    return listed
 
 
 class JustifyLine(BaseModel):

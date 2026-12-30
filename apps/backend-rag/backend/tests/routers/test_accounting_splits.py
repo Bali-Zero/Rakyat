@@ -183,6 +183,45 @@ async def test_the_cash_book_of_another_admin_gives_no_way_to_the_margin(user) -
     assert summary == {**SUMMARY, "margin_total_idr": 0, "pnbp_total_idr": 0}
 
 
+_CASE = {"practice_id": 7, "case": {"client": "CONTOH KLIEN", "service": "C1"}}
+OUTGOINGS = {
+    "items": [
+        {"id": 1, "amount_idr": 40, "state": "to_justify", "justification": None},
+        {
+            "id": 2, "amount_idr": 60, "state": "justified",
+            "justification": {
+                "category": "vendor_case", **_CASE, "recipient": "SOMEONE", "note": "for CONTOH KLIEN",
+                "lines": [{"amount_idr": 60, "category": "vendor_case", "note": "KLIEN", **_CASE}],
+                "by": "asya@balizero.com",
+            },
+        },
+    ],
+    "n": 1,
+    "total_idr": 40,
+}  # fmt: skip
+
+
+async def _outgoings(user: dict) -> dict:
+    with (
+        patch.object(accounting, "is_crm_admin", return_value=True),
+        patch.object(accounting, "load_outgoings", AsyncMock(return_value=OUTGOINGS)),
+    ):
+        async with _client(user, _a_db()) as client:
+            return (await client.get("/api/crm/accounting/outgoings?state=all")).json()
+
+
+@pytest.mark.asyncio
+async def test_a_cost_is_tied_to_its_case_only_for_who_may_see_margins() -> None:
+    for user in (OWNER, ACCOUNTANT):
+        assert await _outgoings(user) == OUTGOINGS
+    for user in OTHERS[:5]:
+        seen = await _outgoings(user)
+        assert [i["amount_idr"] for i in seen["items"]] == [40, 60]
+        assert (seen["n"], seen["items"][1]["justification"]["category"]) == (1, "vendor_case")
+        text = json.dumps(seen)
+        assert "KLIEN" not in text and "SOMEONE" not in text and '"practice_id": 7' not in text
+
+
 # ── on a real Postgres ───────────────────────────────────────────────────────
 
 
