@@ -59,11 +59,11 @@ export function investmentVisit(
               en:
                 "For this " +
                 days +
-                "-day visit your sponsor can request the 180-day C12 option.",
+                "-day visit, ask Immigration about the 180-day C12 option.",
               id:
                 "Untuk kunjungan " +
                 days +
-                " hari ini, penjamin Anda dapat mengajukan opsi C12 selama 180 hari.",
+                " hari ini, tanyakan kepada Imigrasi tentang opsi C12 selama 180 hari.",
             }
           : {
               en: "C12 covers one entry. Your initial stay depends on the permit granted on arrival, up to 60 or 180 days.",
