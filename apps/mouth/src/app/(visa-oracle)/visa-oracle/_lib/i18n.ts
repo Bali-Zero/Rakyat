@@ -201,6 +201,15 @@ const en = {
   "q.boolean.yes": "Yes",
   "q.boolean.no": "No",
   "q.boolean.check_evidence": "I need to check",
+  "outcome.family_initial_title": "Initial visa application",
+  "outcome.family_change_title": "Changing your stay permit in Indonesia",
+  "outcome.family_change_check":
+    "Ask Immigration whether you can change your visit stay permit (ITK) to a limited stay permit (ITAS) and which family documents you need.",
+  "outcome.family_change_source":
+    "Check the change of status requirements on the Immigration website",
+  "outcome.family_method_title": "Check how to apply",
+  "outcome.family_method_check":
+    "Tell Immigration which permit you hold. Ask which application process and family documents apply to you.",
   "outcome.family_filing_statement":
     "Before applying, prepare three months of bank statements showing at least USD 2,000 in your name or your sponsor’s.",
   "outcome.family_filing_child":
@@ -1491,6 +1500,15 @@ const id: Record<Keys, string> = {
   "q.boolean.yes": "Ya",
   "q.boolean.no": "Tidak",
   "q.boolean.check_evidence": "Saya perlu memeriksa",
+  "outcome.family_initial_title": "Permohonan visa awal",
+  "outcome.family_change_title": "Alih status izin tinggal di Indonesia",
+  "outcome.family_change_check":
+    "Tanyakan kepada Imigrasi apakah Izin Tinggal Kunjungan (ITK) Anda bisa dialihkan menjadi Izin Tinggal Terbatas (ITAS) dan dokumen keluarga apa saja yang diperlukan.",
+  "outcome.family_change_source":
+    "Lihat persyaratan alih status di situs Imigrasi",
+  "outcome.family_method_title": "Periksa cara pengajuan",
+  "outcome.family_method_check":
+    "Sampaikan kepada Imigrasi izin tinggal yang Anda miliki. Tanyakan cara pengajuan dan dokumen keluarga yang sesuai dengan kondisi Anda.",
   "outcome.family_filing_statement":
     "Sebelum mengajukan permohonan, siapkan rekening koran tiga bulan terakhir atas nama Anda atau sponsor dengan saldo minimal USD 2.000.",
   "outcome.family_filing_child":

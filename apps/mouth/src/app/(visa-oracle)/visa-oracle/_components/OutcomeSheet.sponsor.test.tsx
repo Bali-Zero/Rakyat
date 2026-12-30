@@ -139,9 +139,10 @@ describe.each<Language>(["en", "id"])("%s sponsor requirements", (language) => {
     },
   );
   it.each(["E31E", "E31H"])(
-    "shows the filing evidence and official document source for %s",
+    "shows the initial visa filing evidence and official document source for %s",
     (code) => {
-      const outcome = result(code, {});
+      const facts = { in_indonesia: "no" };
+      const outcome = result(code, facts);
       if (outcome.state !== "SUPPORTED_CANDIDATES")
         throw new Error("Expected a candidate");
       const candidate = { ...outcome.candidates[0], documents: [] };
@@ -149,9 +150,10 @@ describe.each<Language>(["en", "id"])("%s sponsor requirements", (language) => {
         <OutcomeSheet
           language={language}
           outcome={{ ...outcome, candidates: [candidate] }}
-          facts={{}}
+          facts={facts}
         />,
       );
+      expect(screen.getByText(initialTitle)).toBeInTheDocument();
       expect(screen.getByText(/USD 2[,.]000/)).toBeInTheDocument();
       const source = screen.getByRole("link", {
         name: /Immigration website|situs Imigrasi/i,
@@ -162,6 +164,143 @@ describe.each<Language>(["en", "id"])("%s sponsor requirements", (language) => {
       );
     },
   );
+  const familyConversion = {
+    in_indonesia: "yes",
+    holds_stay_permit: "no",
+    current_status_code: "C1",
+    wants_onshore_conversion: "yes",
+    application_channel: "ONSHORE_CONVERSION",
+  };
+
+  function showFiling(code: string, facts: OracleFacts, structured = false) {
+    const outcome = result(code, facts);
+    if (outcome.state !== "SUPPORTED_CANDIDATES")
+      throw new Error("Expected a candidate");
+    const document = {
+      id: "document",
+      status: "REQUIRED" as const,
+      label: { en: "Family record", id: "Dokumen keluarga" },
+      sourceIds: [],
+    };
+    const candidate = {
+      ...outcome.candidates[0],
+      documents: structured ? [document] : [],
+    };
+    const view = render(
+      <OutcomeSheet
+        language={language}
+        outcome={{ ...outcome, candidates: [candidate] }}
+        facts={facts}
+      />,
+    );
+    return view.container.querySelector("article")!;
+  }
+
+  const methodTitle =
+    language === "en" ? "Check how to apply" : "Periksa cara pengajuan";
+  const initialTitle =
+    language === "en" ? "Initial visa application" : "Permohonan visa awal";
+  const conversionPage =
+    "https://www.imigrasi.go.id/id/saat-berada-di-indonesia";
+
+  for (const code of ["E31E", "E31H"]) {
+    it.each(["C1", "C2", "C6", "ITK_FROM_VISIT_C", "ITK_FROM_VISIT_D"])(
+      code +
+        " points to the status change process for %s without importing the entry checklist",
+      (permit) => {
+        const card = showFiling(code, {
+          ...familyConversion,
+          current_status_code: permit,
+        });
+        expect(card).toHaveTextContent("(ITK)");
+        expect(card).toHaveTextContent("(ITAS)");
+        expect(card).not.toHaveTextContent(/USD 2[,.]000/);
+        expect(card.querySelector('a[href$="/' + code + '"]')).toBeNull();
+        expect(
+          card.querySelector('a[href="' + conversionPage + '"]'),
+        ).toHaveAttribute("rel", "noopener noreferrer");
+        expect(card.querySelector('a[href$="#page=98"]')).toHaveTextContent(
+          /(Art\.|Pasal) 168/,
+        );
+        expect(card).toHaveTextContent("2023-08-24");
+      },
+    );
+
+    const missingStatus = { ...familyConversion } as OracleFacts;
+    delete missingStatus.current_status_code;
+    const uncertain: OracleFacts[] = [
+      {},
+      { in_indonesia: "unsure" },
+      { in_indonesia: "no", application_channel: "STATUS_BRIDGING" },
+      { in_indonesia: "yes", wants_onshore_conversion: "yes" },
+      missingStatus,
+      { ...familyConversion, current_status_code: "ITK_PERALIHAN" },
+      { ...familyConversion, current_status_code: "other" },
+      { ...familyConversion, current_status_code: "A1" },
+      { ...familyConversion, current_status_code: "unsure" },
+      { ...familyConversion, stay_permit_code: "E23" },
+      { ...missingStatus, holds_stay_permit: "yes", stay_permit_code: "E23" },
+      { ...familyConversion, application_channel: "STATUS_BRIDGING" },
+      { ...familyConversion, application_channel: "OFFSHORE" },
+      { ...familyConversion, wants_onshore_conversion: "unsure" },
+      { ...familyConversion, wants_onshore_conversion: "no" },
+    ];
+    it.each(uncertain.map((facts) => [facts] as const))(
+      code + " asks to verify the filing process for case %#",
+      (facts) => {
+        const card = showFiling(code, facts);
+        expect(card).toHaveTextContent(methodTitle);
+        expect(card).not.toHaveTextContent(/USD 2[,.]000/);
+        expect(card.querySelector('a[href$="/' + code + '"]')).toBeNull();
+        expect(
+          card.querySelector('a[href="' + conversionPage + '"]'),
+        ).toBeNull();
+      },
+    );
+
+    it(
+      code +
+        " keeps the initial guide for an explicit application after departure",
+      () => {
+        const card = showFiling(code, {
+          ...familyConversion,
+          application_channel: "OFFSHORE",
+          wants_onshore_conversion: "no",
+        });
+        expect(card).toHaveTextContent(initialTitle);
+        expect(card).toHaveTextContent(/USD 2[,.]000/);
+        expect(
+          card.querySelector('a[href="' + conversionPage + '"]'),
+        ).toBeNull();
+      },
+    );
+
+    it(
+      code + " preserves structured rows instead of adding a second checklist",
+      () => {
+        const card = showFiling(code, familyConversion, true);
+        expect(
+          card.querySelector('input[type="checkbox"]'),
+        ).toBeInTheDocument();
+        expect(card).toHaveTextContent(
+          language === "en" ? "Family record" : "Dokumen keluarga",
+        );
+        expect(card).not.toHaveTextContent(methodTitle);
+        expect(card).not.toHaveTextContent(initialTitle);
+        expect(
+          card.querySelector('a[href="' + conversionPage + '"]'),
+        ).toBeNull();
+      },
+    );
+  }
+
+  it("does not apply the fallback to other products", () => {
+    const card = showFiling("E31A", familyConversion);
+    expect(card).not.toHaveTextContent(methodTitle);
+    expect(card).not.toHaveTextContent(initialTitle);
+    expect(card.querySelector('a[href="' + conversionPage + '"]')).toBeNull();
+  });
+
   it.each(cases)(
     "preserves the %s sponsor requirement when copying the result",
     async (code, facts, reasonCode) => {
