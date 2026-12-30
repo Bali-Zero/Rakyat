@@ -7,6 +7,8 @@ describe("R19 public presentation boundary", () => {
     "/news",
     "/team/",
     "/v",
+    "/v/activity-code-trap",
+    "/v/the-bali-firm-ep01-part1-zero-sales",
     "/contact",
     "/services",
     "/services/visa",
@@ -32,7 +34,6 @@ describe("R19 public presentation boundary", () => {
   it.each([
     "/v2",
     "/v2/news",
-    "/v/activity-code-trap",
     "/visa-oracle",
     "/visa/second-home/studio",
     "/visa",

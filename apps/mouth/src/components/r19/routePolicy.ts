@@ -43,6 +43,7 @@ export function isR19Route(pathname: string): boolean {
     return true;
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "services" && parts.length === 2) return true;
+  if (parts[0] === "v" && parts.length === 2) return true;
   if (!editorialCategories.has(parts[0])) return false;
   if (["/taxes/gap"].includes(path)) return false;
   // /<category>, /<category>/<slug> and the later pages /<category>/page/<n>
