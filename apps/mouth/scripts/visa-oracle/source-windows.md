@@ -11,8 +11,7 @@ millisecond. Do not infer a new end time from receipt or cache age.
 Use a clean checkout at the repository root with the locked backend environment.
 The replay driver imports backend settings. Use only the disposable test environment
 from the source window step in CI. It needs no database, active credentials or traffic.
-Include a new signed envelope
-in the review before activation. Independently confirm its provenance and add the reviewed
+Include a new signed envelope in the review before activation. Independently confirm its provenance and add the reviewed
 file SHA-256 to `REVIEWED` in `generate-source-windows.py`. Keep historical rows.
 
 ```sh
@@ -23,8 +22,11 @@ shasum -a 256 'apps/mouth/src/app/(visa-oracle)/visa-oracle/_lib/source-windows.
 
 Check the version, identity, predecessor, start and earliest source deadline against the
 reviewed input. A change to an older row or an unsupported interval needs investigation.
-After review, pin the table digest in `assert-source-windows.mjs` and run the same checks
-as the Visa Oracle fullstack job.
+The pack must cover the entire window. A rule or product can remain inactive throughout.
+An activation or deactivation after the start up to and including the last instant
+requires another interval. After review, pin the table digest in `assert-source-windows.mjs`
+and run the same checks as the Visa Oracle fullstack job. Audit the scanner findings
+against the reviewed envelope, payload and table hashes when updating these pins.
 
 ```sh
 python -IB apps/mouth/scripts/visa-oracle/generate-source-windows.py --check

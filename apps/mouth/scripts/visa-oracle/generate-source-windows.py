@@ -30,6 +30,13 @@ def stamp(value: datetime) -> str:
     )
 
 
+def changes_during(period, start: datetime, through: datetime) -> bool:
+    """A [from, to) period changes state at an edge in (start, through]."""
+    return start < period.from_ <= through or (
+        period.to is not None and start < period.to <= through
+    )
+
+
 def generate() -> bytes:
     from backend.scripts.visa_engine.activate_pack import (
         MAX_SIGNED_BUNDLE_BYTES,
@@ -118,13 +125,11 @@ def generate() -> bytes:
         )
         # Require one stable interval. Stop on rule changes, a closing legal
         # period or any individual citation with an earlier deadline.
-        periods = [
-            p.valid_period,
-            *(r.valid_period for r in p.rules),
-            *(v.valid_period for v in p.products),
-        ]
-        if through <= start or any(
-            t.from_ > start or (t.to is not None and t.to <= through) for t in periods
+        if (
+            through <= start
+            or (p.valid_period.to is not None and p.valid_period.to <= through)
+            or any(changes_during(r.valid_period, start, through) for r in p.rules)
+            or any(changes_during(v.valid_period, start, through) for v in p.products)
         ):
             raise ValueError("A single stable interval cannot cover this pack")
         for instant in (start, through):

@@ -5,7 +5,9 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +23,26 @@ class SourceWindowTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+
+    def test_half_open_periods_across_inclusive_source_window(self):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        tick = timedelta(microseconds=1)
+        through = start + 3 * tick
+        for left in range(-2, 6):
+            for right in [None, *range(left + 1, 7)]:
+                with self.subTest(left=left, right=right):
+                    period = SimpleNamespace(
+                        from_=start + left * tick,
+                        to=None if right is None else start + right * tick,
+                    )
+                    active = {
+                        left <= moment and (right is None or moment < right)
+                        for moment in range(4)
+                    }
+                    self.assertEqual(
+                        PROJECT["changes_during"](period, start, through),
+                        len(active) > 1,
+                    )
 
     def test_release_history(self):
         rows = json.loads(TABLE.read_bytes())
