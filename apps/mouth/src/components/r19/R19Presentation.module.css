@@ -39,22 +39,6 @@
 .root :where(input, textarea) {
   min-width: 0;
 }
-.root :global(.r19-news-masthead) {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 40px clamp(24px, 4vw, 40px) 12px;
-}
-.root :global(.r19-news-masthead h1) {
-  font-size: clamp(38px, 5vw, 68px);
-  line-height: 1.06;
-  letter-spacing: -0.04em;
-  margin: 12px 0;
-}
-.root :global(.r19-news-masthead p) {
-  max-width: 48rem;
-  color: var(--text-secondary);
-  line-height: 1.7;
-}
 @media (min-width: 981px) {
   .root,
   .drawer {
@@ -86,14 +70,6 @@
   outline-color: var(--r19-paper);
   box-shadow: 0 0 0 6px var(--r19-ink);
 }
-.root :global(.r19-search):focus-within {
-  outline: 2px solid var(--r19-copper);
-  outline-offset: 4px;
-}
-.root :global(.r19-search input):focus-visible {
-  outline: none;
-}
-
 /* The mobile photograph needs a darker base beneath the existing gradient
    so the 10px dateline meets 4.5:1 at its brightest sampled glyph. */
 @media (max-width: 767px) {

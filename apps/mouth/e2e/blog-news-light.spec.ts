@@ -47,13 +47,19 @@ test.describe("blog news light page Page", () => {
   }) => {
     await page.goto("/news");
 
-    // The Rumah Putih wrapper is marked with .rumah-putih and paints paper.
-    const wrapper = page.locator(".rumah-putih").first();
-    await expect(wrapper).toBeVisible();
-    const wrapperBg = await wrapper.evaluate(
-      (el) => getComputedStyle(el).backgroundColor,
-    );
-    expect(wrapperBg).toBe(PAPER);
+    // The page paints nothing itself: what shows behind the heading is paper.
+    const heading = page.locator("main h1");
+    await expect(heading).toBeVisible();
+    const paintedBg = await heading.evaluate((el) => {
+      let node: Element | null = el;
+      let color = "rgba(0, 0, 0, 0)";
+      while (node && color === "rgba(0, 0, 0, 0)") {
+        color = getComputedStyle(node).backgroundColor;
+        node = node.parentElement;
+      }
+      return color;
+    });
+    expect(paintedBg).toBe(PAPER);
 
     // The converted masthead uses R19 paper.
     const nav = page.locator("nav").first();
@@ -75,7 +81,7 @@ test.describe("blog news light page Page", () => {
   test("/news has no horizontal overflow at 390px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/news");
-    await page.locator(".rumah-putih").first().waitFor();
+    await page.locator("main h1").waitFor();
     await assertNoHorizontalOverflow(page);
   });
 

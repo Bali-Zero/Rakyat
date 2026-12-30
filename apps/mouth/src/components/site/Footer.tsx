@@ -23,11 +23,11 @@ const SERVICES = [
 ];
 
 const NEWS = [
-  { label: "Visas", href: "/news?category=visas" },
-  { label: "Business", href: "/news?category=business" },
-  { label: "Taxes", href: "/news?category=taxes" },
-  { label: "Property", href: "/news?category=property" },
-  { label: "Living", href: "/news?category=living" },
+  { label: "Visas", href: "/visas" },
+  { label: "Business", href: "/business" },
+  { label: "Taxes", href: "/taxes" },
+  { label: "Property", href: "/property" },
+  { label: "Living", href: "/living" },
 ];
 
 // Only links with a REAL destination (Subhi audit F7). The #team/#careers/
