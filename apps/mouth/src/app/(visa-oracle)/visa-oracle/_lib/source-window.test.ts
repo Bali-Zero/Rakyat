@@ -299,6 +299,45 @@ it("leaves non-definitive responses and internal projections out", () => {
 describe("display budget for cached decisions", () => {
   const sent = Date.parse("2026-12-30T12:00:00Z");
   const received = sent + 1;
+  it.each([10_000, 1_800_000])(
+    "charges every switch between stalled clocks over %i ms",
+    (length) => {
+      const half = length / 2;
+      for (const reverse of [false, true]) {
+        const remaining = displayBudget(
+          { evaluatedCeilMs: sent, displayUntilMs: sent + length },
+          sent,
+          sent,
+          0,
+        );
+        const read = (a: number, b: number) =>
+          reverse ? remaining(sent + b, a) : remaining(sent + a, b);
+        expect(read(half, 0)).toBe(half);
+        expect(read(half, half - 1)).toBe(1);
+        expect(read(half + 1, half - 1)).toBe(0);
+        expect(read(half, half - 1)).toBe(0);
+      }
+    },
+  );
+
+  it("debits alternating advances across receipt without rounding each observation", () => {
+    const bounds = {
+      evaluatedCeilMs: sent - 60_000,
+      displayUntilMs: sent + 10_000,
+    };
+    const remaining = displayBudget(bounds, sent, sent + 2000, 3000);
+    expect(remaining(sent + 2000, 3000)).toBe(7000);
+    for (let i = 1; i <= 2000; i++) {
+      const now = sent + 2000 + i;
+      const elapsed = 3000 + i * 0.25;
+      expect(remaining(now, elapsed)).toBe(
+        7000 - i - Math.ceil((i - 1) * 0.125),
+      );
+      expect(remaining(now, elapsed + 0.125)).toBe(
+        7000 - i - Math.ceil(i * 0.125),
+      );
+    }
+  });
 
   it.each([
     [1999, 1],

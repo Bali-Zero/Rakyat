@@ -42,6 +42,33 @@ const props = {
   now: at,
 };
 describe("editable visit map", () => {
+  it.each(["en", "id"] as const)(
+    "retires a no-path pack notice at its own boundary (%s)",
+    (language) => {
+      const denied = buildEngineOutcome(
+        makeVisaOracleResponse("NO_SUPPORTED_PATH"),
+        { facts },
+      );
+      if (denied.state !== "NO_SUPPORTED_PATH" || !denied.assessment)
+        throw Error("fixture");
+      denied.assessment.displayUntilMs = at + 1;
+      const input = { ...props, language, packChanged: true, outcome: denied };
+      const el = render(<VisitMap {...input} />);
+      expect(screen.getByRole("status")).toBeVisible();
+      el.rerender(<VisitMap {...input} now={at + 1} />);
+      expect(el.container).toBeEmptyDOMElement();
+      el.rerender(
+        <VisitMap
+          {...input}
+          outcome={props.outcome}
+          previous={{ outcome: denied, facts }}
+          now={at + 1}
+        />,
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+    },
+  );
+
   it.each([
     ["en", false],
     ["en", true],

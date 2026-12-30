@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { SOURCELESS_NO_PATH_CODES } from "./engine-adapter";
 import { nextBaliMidnight } from "./tree";
 import { isCurrentAssessment } from "./evaluation-expiry";
-import { definitiveWindow, displayBudget } from "./source-window";
+import { definitiveWindow, displayBudget, observedAge } from "./source-window";
 import type { OutcomeViewModel as Outcome } from "./outcome-view-model";
 import type { VisaOracleEvaluateResponse as Response } from "./visa-oracle-contract";
 
@@ -64,34 +64,11 @@ export function differentPacks(before: Reference | null, current: Outcome) {
 export function markAttempt(at: Date) {
   const started = at.getTime();
   const origin = performance.now();
-  let wall = started;
-  let tick = origin;
-  let closed = !Number.isFinite(tick) || tick < 0;
+  const measure = observedAge(started, origin);
+  let closed = false;
+  const age = (wall: number, tick: number) =>
+    closed ? Infinity : measure(wall, tick);
   let stop = Math.min(started + 1_800_000, nextBaliMidnight(at));
-  // Once either clock has led, a stall must not give back that margin.
-  // Stable offsets (not accumulated per-sample rounding) keep the ordinary
-  // 30-minute case exact when both clocks run together.
-  let wallLead = 0;
-  let tickLead = 0;
-  function age(now: number, counter: number) {
-    if (
-      closed ||
-      !Number.isSafeInteger(now) ||
-      !Number.isFinite(counter) ||
-      now < wall ||
-      counter < tick
-    ) {
-      closed = true;
-      return Infinity;
-    }
-    wall = now;
-    tick = counter;
-    const w = wall - started;
-    const t = tick - origin;
-    wallLead = Math.max(wallLead, w - t);
-    tickLead = Math.max(tickLead, t - w);
-    return Math.max(w + tickLead, t + wallLead);
-  }
   return {
     started,
     origin,

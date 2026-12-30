@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { markAttempt } from "../_lib/public-display";
 import { renderToString } from "react-dom/server";
 import {
   act,
@@ -454,7 +455,8 @@ describe("OracleShell authoritative evaluate integration", () => {
             }),
         );
         const expires = () =>
-          JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso;
+          JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!)
+            .expiresAtIso;
         const view = render(<OracleShell initialLanguage={language} />);
         await confirmReview(0, language);
         await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
@@ -487,9 +489,11 @@ describe("OracleShell authoritative evaluate integration", () => {
           <OracleShell />
         </StrictMode>,
       );
-      expect(await screen.findByRole("heading", {
-        name: translate("en", "confirmation.title"),
-      })).toBeVisible();
+      expect(
+        await screen.findByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeVisible();
       expect(global.fetch).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBe(initial);
     });
@@ -820,6 +824,47 @@ describe("OracleShell authoritative evaluate integration", () => {
         ).toBeNull();
       },
     );
+    for (const first of ["wall", "tick"]) {
+      it.each([support, denial])(
+        "withdraws after a second clock switch starting with " +
+          first +
+          " (%s)",
+        async (state) => {
+          await start(reply(state));
+          function observe(a: number, b: number) {
+            const [wall, tick] = first === "wall" ? [a, b] : [b, a];
+            at(baseTime + wall);
+            elapsed = tick;
+            fireEvent(window, new Event("focus"));
+          }
+          observe(900_000, 0);
+          observe(900_000, 899_000);
+          expect(document.querySelector(".oracle-outcome")).toBeVisible();
+          observe(900_999, 899_000);
+          expect(document.querySelector(".oracle-outcome")).toBeVisible();
+          observe(901_000, 899_000);
+          await closed();
+          expect(global.fetch).toHaveBeenCalledOnce();
+        },
+      );
+      it(
+        "charges two clock switches before a retry starting with " + first,
+        () => {
+          const attempt = markAttempt(new Date(baseTime));
+          function left(a: number, b: number) {
+            const [wall, tick] = first === "wall" ? [a, b] : [b, a];
+            at(baseTime + wall);
+            elapsed = tick;
+            return attempt.left();
+          }
+          expect(left(900_000, 0)).toBe(900_000);
+          expect(left(900_000, 899_000)).toBe(1000);
+          expect(left(900_999, 899_000)).toBe(1);
+          expect(left(901_000, 899_000)).toBe(0);
+          expect(left(900_000, 899_000)).toBe(0);
+        },
+      );
+    }
     it.each([support, denial])(
       "keeps a short remaining lifetime when the two clocks stop in turn (%s)",
       async (state) => {

@@ -29,6 +29,20 @@ type Props = Visit & {
   packChanged?: boolean;
 };
 
+// A denial has no itinerary, but it can carry a pack-change notice.
+// Only use a bounded public assessment on either side of that notice.
+function live(out: OutcomeViewModel, now: number) {
+  if (out.provenance !== "ENGINE" || out.state !== "NO_SUPPORTED_PATH")
+    return isCurrentAssessment(out, now);
+  const a = out.assessment;
+  return (
+    !!a?.ruleset &&
+    Number.isFinite(a.displayUntilMs) &&
+    Date.parse(a.evaluatedAtIso) <= now + 60_000 &&
+    now < (a.displayUntilMs ?? 0)
+  );
+}
+
 export function VisitMap({
   outcome,
   facts,
@@ -45,8 +59,8 @@ export function VisitMap({
     "The two checks used different rule packs. Review the latest result.",
     "Kedua pemeriksaan menggunakan paket aturan yang berbeda. Tinjau hasil terbaru.",
   );
-  if (!isCurrentAssessment(outcome, now)) return null;
-  const previousLive = !previous || isCurrentAssessment(previous.outcome, now);
+  if (!live(outcome, now)) return null;
+  const previousLive = !previous || live(previous.outcome, now);
   const updated = previousLive && packChanged;
   if (!verifiedVisit(outcome) || !singleVisit(facts))
     return updated ? <p role="status">{packNotice}</p> : null;

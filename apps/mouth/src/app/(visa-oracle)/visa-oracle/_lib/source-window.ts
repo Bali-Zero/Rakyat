@@ -212,47 +212,58 @@ export function remainingDisplayMs(
   return Math.max(0, Math.min(30 * 60_000 - age, absolute));
 }
 
-// A live result is bounded by the shortest observed margin on **both**
-// clocks. After waking, wall time can be well ahead of performance.now().
-// If one clock then stops, the other still consumes the observed margin.
-// Keep this object only in memory and bind it to one decoded result.
+// Charge each interval to the clock that advanced further. A stall may
+// alternate more than once. Keep fractions until the deadline comparison,
+// including when a browser samples the same instant more than once.
+export function observedAge(wall: number, tick: number) {
+  let total = 0;
+  let closed =
+    !Number.isSafeInteger(wall) || !Number.isFinite(tick) || tick < 0;
+  return (now: number, counter: number) => {
+    if (
+      closed ||
+      !Number.isSafeInteger(now) ||
+      !Number.isFinite(counter) ||
+      now < wall ||
+      counter < tick
+    ) {
+      closed = true;
+      return Infinity;
+    }
+    total += Math.max(now - wall, counter - tick);
+    wall = now;
+    tick = counter;
+    return total;
+  };
+}
+
+// Anchor at the first receipt: already elapsed time belongs to this
+// attempt once. Progress after receipt only consumes the remaining margin.
 export function displayBudget(
   bounds: Bounds,
   sent: number,
   received: number,
   durationAtReceipt: number,
 ) {
+  const prior = Math.max(received - sent, durationAtReceipt);
+  const elapsed = observedAge(received, durationAtReceipt);
   let latest = received;
-  let latestElapsedMs = durationAtReceipt;
-  let wallEnd = Infinity;
-  let monotonicEnd = Infinity;
+  let latestElapsedMs = prior;
   let closed = false;
   function remaining(now: number, elapsedSinceSendMs: number) {
     if (closed) return 0;
-    const available = remainingDisplayMs(bounds, {
+    const age = prior + elapsed(now, elapsedSinceSendMs);
+    const left = remainingDisplayMs(bounds, {
       sent,
       received,
       latest,
       latestElapsedMs,
       now,
-      elapsedSinceSendMs,
+      elapsedSinceSendMs: age,
     });
-    if (!available) {
-      closed = true;
-      return 0;
-    }
-    wallEnd = Math.min(wallEnd, now + available);
-    monotonicEnd = Math.min(monotonicEnd, elapsedSinceSendMs + available);
-    const left = Math.min(
-      wallEnd - now,
-      Math.floor(monotonicEnd - elapsedSinceSendMs),
-    );
-    if (left <= 0) {
-      closed = true;
-      return 0;
-    }
+    if (!left) closed = true;
     latest = now;
-    latestElapsedMs = elapsedSinceSendMs;
+    latestElapsedMs = age;
     return left;
   }
   remaining(received, durationAtReceipt);
