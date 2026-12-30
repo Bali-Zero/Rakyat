@@ -555,6 +555,7 @@ describe("client messages", () => {
       await screen.findByLabelText("Message");
       write("Message", "my own words");
       for (const [i, no] of answers.entries()) {
+        await waitFor(() => expect(button("Send")).toBeEnabled());
         crm.approveAndSendClientDraft.mockRejectedValueOnce(no);
         press(button("Send"));
         await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(i + 1));

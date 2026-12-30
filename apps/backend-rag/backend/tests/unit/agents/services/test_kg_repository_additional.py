@@ -98,6 +98,28 @@ class TestKnowledgeGraphRepositoryAdditional:
             )
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("relationships", [None, ["requires"]])
+    async def test_memory_context_preserves_entity_details_and_edges(self, relationships):
+        pool = MagicMock()
+        conn = pool.acquire.return_value.__aenter__.return_value
+        entity = {
+            "entity_id": "topic_example",
+            "type": "topic",
+            "name": "Example",
+            "description": "Synthetic topic",
+            "properties": {"source": "fixture"},
+        }
+        conn.fetch = AsyncMock(
+            return_value=[{**entity, "mention_count": 3, "relationship_types": relationships}]
+        )
+
+        result = await KnowledgeGraphRepository(pool).get_entity_context_for_query("example")
+
+        conn.fetch.assert_awaited_once()
+        assert conn.fetch.await_args.args[1:] == ("%example%", 5)
+        assert result == [{**entity, "mentions": 3, "relationships": relationships or []}]
+
+    @pytest.mark.asyncio
     async def test_get_entity_by_id(self, kg_repository, mock_db_pool):
         """Test getting entity by ID"""
         if hasattr(kg_repository, "get_entity_by_id"):
