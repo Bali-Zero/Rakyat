@@ -352,6 +352,41 @@ export interface ConfirmResponse {
   historical?: boolean;
 }
 
+/** One service of the price and split list. A null share is "not in the list", never zero. */
+export interface SplitAmounts {
+  section: string;
+  service: string;
+  practice_codes: string[];
+  price_idr: number;
+  cost_idr: number;
+  partner_share_idr: number | null;
+  reseller_price_idr: number | null;
+  /** Only when it differs from partner_share_idr. */
+  reseller_partner_share_idr: number | null;
+  note: string | null;
+  margin_idr: number | null;
+  reseller_margin_idr: number | null;
+}
+
+export interface SplitService extends SplitAmounts {
+  /** The same service in the list before this one. */
+  previous: SplitAmounts | null;
+}
+
+/** GET /splits: confidential, the owner and the accountant only (403 for anyone else). */
+export interface SplitListResponse {
+  /** The dates a list is valid from, newest first. */
+  versions: string[];
+  list: {
+    valid_from: string;
+    previous_valid_from: string | null;
+    partner_label: string;
+    reseller_label: string;
+    saved_at: string;
+    rows: SplitService[];
+  } | null;
+}
+
 export interface ExportSheetResponse {
   spreadsheet_id: string;
   rows_exported: number;
@@ -853,6 +888,13 @@ export const accountingApi = {
         period_start: opts?.periodStart,
         period_end: opts?.periodEnd,
       })}`,
+    );
+  },
+
+  /** The confidential price and split list; the newest one when no date is given. */
+  async getSplits(validFrom?: string): Promise<SplitListResponse> {
+    return api.get<SplitListResponse>(
+      `/api/crm/accounting/splits${qs({ valid_from: validFrom })}`,
     );
   },
 
