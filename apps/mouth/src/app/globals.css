@@ -1114,10 +1114,10 @@ html {
 }
 
 /* The browser themes the viewport scrollbar and native controls from the ROOT
-   element only. The R19 home and the Rumah Putih article pages paint light
-   paper (#F7F4EE) but used to set color-scheme: light on an inner <div>, so
-   they got dark scrollbars (web audit panel 2026-11-01). */
-html:has([data-r19-home], .rumah-putih) {
+   element only. The R19 pages and the Rumah Putih article pages paint light
+   paper (#F7F4EE) but set color-scheme: light on an inner <div>, so without
+   this rule they get dark scrollbars (web audit panel 2026-11-01). */
+html:has([data-presentation="r19"], .rumah-putih) {
   color-scheme: light;
 }
 

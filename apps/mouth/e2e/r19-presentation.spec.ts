@@ -350,6 +350,20 @@ test.describe("R19 integration page Page", () => {
     }
   }
 
+  for (const path of ["/", "/news", "/business", "/property", "/kbli"]) {
+    test(`${path} gives the browser a light scrollbar`, async ({ page }) => {
+      await page.goto(path);
+      await expect(
+        page.locator('[data-presentation="r19"]').first(),
+      ).toBeAttached();
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).colorScheme,
+        ),
+      ).toBe("light");
+    });
+  }
+
   test("/property uses the R19 paper navigation", async ({ page }) => {
     await page.goto("/property");
     await expect(page.locator('[data-presentation="r19"]')).toHaveCount(1);
