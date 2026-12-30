@@ -974,6 +974,106 @@ function Price({
   );
 }
 
+// This is an extra guide for cards without document rows. A visa's
+// checklist cannot establish requirements for an in-country change of
+// status. Keep the engine's eligibility decision and documents intact.
+function FamilyFilingGuide({
+  language,
+  code,
+  facts,
+}: {
+  language: Language;
+  code: "E31E" | "E31H";
+  facts?: OracleFacts;
+}) {
+  const channel = facts?.application_channel;
+  const intent = facts?.wants_onshore_conversion;
+  const location = facts?.in_indonesia;
+  const initial =
+    (location === "no" &&
+      (channel === undefined || channel === "OFFSHORE") &&
+      (intent === undefined || intent === "no")) ||
+    (location === "yes" && channel === "OFFSHORE" && intent === "no");
+
+  if (initial) {
+    return (
+      <section>
+        <h3 className="oracle-outcome__section-title">
+          {translate(language, "outcome.family_initial_title")}
+        </h3>
+        <p>
+          {translate(language, "outcome.family_filing_statement")}{" "}
+          {translate(
+            language,
+            code === "E31E"
+              ? "outcome.family_filing_child"
+              : "outcome.family_filing_parent",
+          )}
+        </p>
+        <a
+          href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${code}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {translate(language, "outcome.family_filing_source")}
+        </a>
+      </section>
+    );
+  }
+
+  const permit = facts?.current_status_code;
+  if (
+    location === "yes" &&
+    channel === "ONSHORE_CONVERSION" &&
+    intent === "yes" &&
+    facts?.holds_stay_permit === "no" &&
+    facts.stay_permit_code === undefined &&
+    (permit === "C1" ||
+      permit === "C2" ||
+      permit === "C6" ||
+      permit === "ITK_FROM_VISIT_C" ||
+      permit === "ITK_FROM_VISIT_D")
+  ) {
+    return (
+      <section>
+        <h3 className="oracle-outcome__section-title">
+          {translate(language, "outcome.family_change_title")}
+        </h3>
+        <p>{translate(language, "outcome.family_change_check")}</p>
+        <a
+          href="https://www.imigrasi.go.id/id/saat-berada-di-indonesia"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {translate(language, "outcome.family_change_source")}
+        </a>
+        <p className="oracle-question__hint">
+          <a
+            href="https://peraturan.bpk.go.id/Download/330147/Permenkumham%20Nomor%2022%20Tahun%202023.pdf#page=98"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Permenkumham 22/2023, {language === "id" ? "Pasal" : "Art."} 168
+          </a>
+          {" · "}
+          {language === "id" ? "Berlaku" : "Effective"} 2023-08-24
+          {" · "}
+          {language === "id" ? "Diperiksa" : "Checked"} 2026-12-30
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <h3 className="oracle-outcome__section-title">
+        {translate(language, "outcome.family_method_title")}
+      </h3>
+      <p>{translate(language, "outcome.family_method_check")}</p>
+    </section>
+  );
+}
+
 function CandidateCard({
   language,
   candidate,
@@ -1137,27 +1237,11 @@ function CandidateCard({
 
       {candidate.documents.length === 0 &&
         (candidate.code === "E31E" || candidate.code === "E31H") && (
-          <section>
-            <h3 className="oracle-outcome__section-title">
-              {translate(language, "outcome.checklist_title")}
-            </h3>
-            <p>
-              {translate(language, "outcome.family_filing_statement")}{" "}
-              {translate(
-                language,
-                candidate.code === "E31E"
-                  ? "outcome.family_filing_child"
-                  : "outcome.family_filing_parent",
-              )}
-            </p>
-            <a
-              href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${candidate.code}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {translate(language, "outcome.family_filing_source")}
-            </a>
-          </section>
+          <FamilyFilingGuide
+            language={language}
+            code={candidate.code}
+            facts={facts}
+          />
         )}
 
       {candidate.documents.length > 0 && (
