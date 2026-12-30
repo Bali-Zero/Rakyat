@@ -31,9 +31,6 @@ export {
   ALL_CATEGORIES,
 } from "./CategoryNav";
 
-// Search
-export { SearchBar, SearchTrigger, SearchModal } from "./SearchBar";
-
 // Newsletter
 export {
   NewsletterForm,
