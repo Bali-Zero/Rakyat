@@ -29,7 +29,7 @@ export async function generateMetadata({
   searchParams,
 }: NewsRouteProps): Promise<Metadata> {
   const request = parseNewsParams(await searchParams);
-  if (!request) {
+  if (!request || !(await getNewsPage(request))) {
     return { title: "Page not found", robots: { index: false, follow: false } };
   }
   const title = request.page > 1 ? `${TITLE} – Page ${request.page}` : TITLE;
@@ -96,8 +96,8 @@ export default async function NewsRoute({
       withLead={!searching}
       emptyMessage={
         searching
-          ? "No articles match your search. Try another term or clear the search."
-          : "No articles are available yet. Check back soon."
+          ? "No articles match your search."
+          : "No articles are available yet."
       }
       newsletterCategories={category && [category]}
     >
@@ -118,14 +118,14 @@ export default async function NewsRoute({
           <button type="submit">Search</button>
         </div>
       </Form>
-      {searching && (
-        <div className={styles.results}>
-          <p role="status">
-            {total} {total === 1 ? "result" : "results"} for “{query}”
-          </p>
-          <Link href="/news">Clear</Link>
-        </div>
-      )}
+      {/* The status stays mounted, so screen readers announce a new count. */}
+      <div className={styles.results}>
+        <p role="status">
+          {searching &&
+            `${total} ${total === 1 ? "result" : "results"} for “${query}”`}
+        </p>
+        {searching && <Link href="/news">Clear</Link>}
+      </div>
     </ArticleIndex>
   );
 }

@@ -139,7 +139,9 @@ export default function ArticleIndex({
 
       <div className={styles.body}>
         <div>
-          {articles.length === 0 && <p>{emptyMessage}</p>}
+          {articles.length === 0 && (
+            <h2 className={styles.month}>{emptyMessage}</h2>
+          )}
           {groups.map((group) => (
             <section key={group.month} aria-label={group.month}>
               <h2 className={styles.month}>{group.month}</h2>

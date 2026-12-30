@@ -63,7 +63,7 @@ describe("browsing /news", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: "Article 0" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(pageHref("Page 2")).toBe("/news?page=2");
   });
 
@@ -83,7 +83,7 @@ describe("browsing /news", () => {
 
   it("treats a whitespace query as browsing", async () => {
     await open({ q: "   " });
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
     expect(
       screen.getByRole("heading", { level: 2, name: "Article 0" }),
     ).toBeInTheDocument();
@@ -110,6 +110,7 @@ describe("searching /news", () => {
     expect(input).toHaveAttribute("name", "q");
     const form = input.closest("form")!;
     expect(form).toHaveAttribute("action", "/news");
+    expect(form.method).toBe("get");
     expect(new FormData(form).get("category")).toBe("visas");
     expect(
       within(form).getByRole("button", { name: "Search" }),
@@ -140,7 +141,10 @@ describe("searching /news", () => {
     await open({ q: "no-such-thing" });
     expect(screen.getByRole("status")).toHaveTextContent("0 results");
     expect(
-      screen.getByText(/No articles match your search/),
+      screen.getByRole("heading", {
+        level: 2,
+        name: "No articles match your search.",
+      }),
     ).toBeInTheDocument();
     expect(articleHrefs()).toEqual([]);
   });
@@ -190,4 +194,26 @@ describe("/news metadata", () => {
       expect(meta.robots).toEqual({ index: false, follow: true });
     },
   );
+
+  it.each<Params>([{ q: "" }, { q: "  " }, { category: "" }])(
+    "treats %j as plain /news",
+    async (params) => {
+      const meta = await generateMetadata(props(params));
+      expect(meta.alternates?.canonical).toBe("https://balizero.com/news");
+      expect(meta.robots).toBeUndefined();
+    },
+  );
+
+  it.each<Params>([
+    { page: "4" },
+    { page: "999" },
+    { page: "1" },
+    { page: ["2", "3"] },
+    { q: "needle", page: "2" },
+  ])("names nothing for the missing page %j", async (params) => {
+    expect(await generateMetadata(props(params))).toEqual({
+      title: "Page not found",
+      robots: { index: false, follow: false },
+    });
+  });
 });

@@ -82,6 +82,8 @@
   flex-wrap: wrap;
   gap: 4px 20px;
   align-items: center;
+}
+.results > :not(:empty) {
   margin-top: 16px;
 }
 .results p {

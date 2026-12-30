@@ -12,7 +12,7 @@ export interface NewsRequest {
   /** As asked, aliases included; the article list resolves it. */
   category?: string;
   page: number;
-  /** True when the URL narrows the list, so it must not be indexed. */
+  /** True when a query or category is in force, so it must not be indexed. */
   filtered: boolean;
 }
 
@@ -33,11 +33,12 @@ export function parseNewsParams(params: NewsSearchParams): NewsRequest | null {
     .slice(0, QUERY_MAX_LENGTH)
     .join("")
     .trim();
+  const category = first(params.category)?.trim() || undefined;
   return {
     query,
-    category: first(params.category)?.trim() || undefined,
+    category,
     page,
-    filtered: params.q !== undefined || params.category !== undefined,
+    filtered: query !== "" || category !== undefined,
   };
 }
 
