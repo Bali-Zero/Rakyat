@@ -681,6 +681,44 @@ html[data-oracle-theme-bootstrap="dark"]
   padding-left: var(--space-3);
   max-width: 46ch;
 }
+/* Start on insertion. Changing the motion setting must never replay a
+   reveal. Without @starting-style the final content appears immediately. */
+.oracle-disclosure-motion {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.oracle-disclosure-clip {
+  min-height: 0;
+  overflow: hidden;
+}
+.oracle-disclosure-motion[data-phase="closing"] {
+  opacity: 0;
+  grid-template-rows: 0fr;
+}
+.oracle-root[data-motion="paused"]
+  .oracle-disclosure-motion[data-phase="closing"] {
+  display: none;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .oracle-root[data-motion="on"] .oracle-disclosure-motion {
+    transition:
+      grid-template-rows 0.2s cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .oracle-root[data-motion="on"] .oracle-verdict-reveal {
+    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  @starting-style {
+    .oracle-root[data-motion="on"]
+      .oracle-disclosure-motion[data-phase="open"] {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+    .oracle-root[data-motion="on"] .oracle-verdict-reveal {
+      transform: translateY(6px);
+    }
+  }
+}
 /* ─── Not sure ──────────────────────────────────────────────────────────── */
 .oracle-notsure {
   display: inline-flex;
@@ -2082,6 +2120,10 @@ html[data-oracle-theme-bootstrap="dark"]
   background: var(--oracle-bg-elevated);
   padding: 10px 14px;
   border: 1px solid var(--atlas-rule);
+}
+/* Keep the shadow outside the clip used while the panel opens. */
+[data-presentation="world"] .oracle-disclosure-motion,
+[data-presentation="world"] .oracle-whyweask--inline .oracle-whyweask__panel {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
@@ -2751,7 +2793,8 @@ html[data-oracle-theme-bootstrap="dark"]
     max-width: 100%;
     gap: 0;
   }
-  [data-presentation="world"] .oracle-whyweask__panel {
+  [data-presentation="world"] .oracle-disclosure-motion,
+  [data-presentation="world"] .oracle-whyweask--inline .oracle-whyweask__panel {
     box-shadow: none;
   }
   [data-presentation="world"] .oracle-atlas-choices,

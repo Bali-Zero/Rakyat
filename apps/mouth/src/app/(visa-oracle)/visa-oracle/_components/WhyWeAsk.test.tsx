@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WhyWeAsk } from "./WhyWeAsk";
 
 const factMapping = {
@@ -48,6 +48,65 @@ describe("WhyWeAsk", () => {
 
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(whyText)).toBeInTheDocument();
+  });
+
+  it("uses the current pause setting for both edges of an open disclosure", async () => {
+    const user = userEvent.setup();
+    const view = (motion: string) => (
+      <div className="oracle-root" data-motion={motion}>
+        <WhyWeAsk
+          language="en"
+          i18nKey="why.in_indonesia"
+          decisionMapping={factMapping}
+        />
+      </div>
+    );
+    const { rerender } = render(view("paused"));
+    const trigger = screen.getByRole("button");
+    await user.click(trigger);
+    const panel = screen.getByText(whyText).parentElement!;
+    expect(panel.id).toBe(trigger.getAttribute("aria-controls"));
+    expect(panel.style).toHaveProperty("height", "");
+    expect(panel.style).toHaveProperty("opacity", "");
+    rerender(view("on"));
+    expect(screen.getByText(whyText).parentElement).toBe(panel);
+    rerender(view("paused"));
+    await user.keyboard("{Enter}");
+    expect(screen.queryByText(whyText)).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("ignores an interrupted exit after reopening, then cleans up without transition events", () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <div className="oracle-root" data-motion="on">
+          <WhyWeAsk
+            language="en"
+            i18nKey="why.in_indonesia"
+            decisionMapping={factMapping}
+          />
+        </div>,
+      );
+      const trigger = screen.getByRole("button");
+      fireEvent.click(trigger);
+      fireEvent.click(trigger);
+      expect(
+        screen.getByText(whyText).closest('[aria-hidden="true"]'),
+      ).not.toBeNull();
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(trigger);
+      act(() => vi.advanceTimersByTime(600));
+      expect(
+        screen.getByText(whyText).closest('[aria-hidden="true"]'),
+      ).toBeNull();
+      expect(trigger).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(trigger);
+      act(() => vi.advanceTimersByTime(600));
+      expect(screen.queryByText(whyText)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the visible label in the accessible name when switching languages with the panel open", async () => {
