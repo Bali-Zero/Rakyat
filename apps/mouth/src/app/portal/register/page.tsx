@@ -1,52 +1,51 @@
 "use client";
 
 /**
- * Register — invite-token validation + PIN creation.
- *
- * WS3 final slice (GARUDA Day Edition, 2026-07-26): aligned to the day
- * tokens (was a forced-dark #2a2a2a/#242424 page with teal #4FD1C5 accents
- * and near-white #E6E7EB text — including on the isComplete screen, which
- * rendered a WHITE slate-50 card with that same near-white heading:
- * ~1.2:1, unreadable; fixed as part of the pass). Paper shell (--bz-base),
- * warm card (--bz-card + --bz-border + concept .panel shadow), serif-grade
- * ink headings (--tx-pure), forms = warm paper inputs + token borders +
- * copper focus rings, CTAs = darker copper step --bz-copper-text with
- * theme-aware --bz-on-warm fg (5.70:1 light; 6.74:1 dark — the base
- * copper step with white would be 4.37:1, below the 4.5:1 AA floor).
- * Status colors read --state-* AA tokens. Layout unchanged.
+ * Invitation landing. One press signs the client in; a PIN is optional.
+ * `enter` runs only on that press: mail scanners open links.
  */
 
-import React, { useState, useEffect, Suspense } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
-import Image from "next/image";
-import Link from "next/link";
-import { Lock, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useSearchParams } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
-
-const CARD_STYLE = {
-  background: "var(--bz-card)",
-  borderColor: "var(--bz-border)",
-  boxShadow: "0 14px 34px rgba(22, 33, 58, 0.07)",
-} as const;
-
-const CTA_STYLE = {
-  background: "var(--bz-copper-text)",
-  color: "var(--bz-on-warm)",
-} as const;
+import { CheckInbox } from "@/components/portal/door/CheckInbox";
+import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
+import { SignInForm } from "@/components/portal/door/SignInForm";
+import { rememberDoorMethod } from "@/components/portal/door/remember-method";
 
 const REGISTRATION_FAILED =
-  "Registration failed. Please try again or contact support.";
+  "We couldn’t set your PIN. Please try again or write to us.";
+
+const DEAD_LINKS = {
+  expired: "This invitation has expired.",
+  already_used: "This invitation has already been used.",
+  already_registered: "Your portal account is already set up.",
+  refused: "This invitation link no longer works.",
+} as const;
+
+type Screen =
+  | { name: "checking" }
+  | { name: "check_failed" }
+  | { name: "welcome" }
+  | { name: "set_pin" }
+  | { name: "dead"; reason: keyof typeof DEAD_LINKS }
+  | { name: "renewed" }
+  | { name: "email" }
+  | { name: "pin_ready" };
 
 /**
  * POST /api/portal/invite/complete answers a refusal the client can act on
- * with 400 and a sentence written for them ("Invitation expired",
- * "This client already has an active portal account", "Another account
- * already uses this email address" — portal_invite.py, invite_service.py).
- * The page used to discard it and show the same generic line it shows for a
- * 500, so neither the client nor staff could tell the cases apart.
- * Only a 400 is passed through; 5xx, 422 and network errors keep the
- * generic line.
+ * with 400 and a sentence written for them (portal_invite.py,
+ * invite_service.py). Only a 400 is passed through; 5xx, 422 and network
+ * errors keep the generic line.
  */
 function registrationErrorMessage(err: unknown): string {
   const status = (err as { statusCode?: unknown } | null)?.statusCode;
@@ -56,362 +55,375 @@ function registrationErrorMessage(err: unknown): string {
   return REGISTRATION_FAILED;
 }
 
-const INPUT_CLASS =
-  "w-full px-4 py-3 bg-[var(--bz-base)] border border-[var(--bz-border)] rounded-lg text-[var(--tx-primary)] placeholder:text-[var(--tx-tertiary)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_srgb,var(--bz-copper)_25%,transparent)] focus:border-[var(--bz-copper)]";
+function firstName(fullName: string): string {
+  const words = fullName.trim().split(/\s+/);
+  const first = /^(mr|mrs|ms|dr)\.?$/i.test(words[0]) ? words[1] : words[0];
+  return first ?? "";
+}
 
-function ValidatingScreen({ message }: { message: string }) {
+function Checking() {
   return (
-    <div className="min-h-screen bg-[var(--bz-base)] flex items-center justify-center">
-      <div className="text-center">
-        <Loader2 className="w-12 h-12 text-[var(--bz-copper)] animate-spin mx-auto mb-4" />
-        <p className="text-[var(--tx-secondary)]">{message}</p>
-      </div>
-    </div>
+    <>
+      <DoorTitle>One moment.</DoorTitle>
+      <p className="r19-hint" role="status">
+        Checking your invitation…
+      </p>
+    </>
   );
 }
 
-function RegisterContent() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const token = searchParams?.get("token");
+function Busy() {
+  return <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />;
+}
 
-  const [isValidating, setIsValidating] = useState(true);
-  const [isValid, setIsValid] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Backend code from /invite/validate ("already_used" | "expired" | "invalid_token").
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [clientName, setClientName] = useState("");
-  const [clientEmail, setClientEmail] = useState("");
+function RegisterContent() {
+  const token = useSearchParams()?.get("token") ?? "";
+  const [screen, setScreen] = useState<Screen>(
+    token ? { name: "checking" } : { name: "email" },
+  );
+  const [client, setClient] = useState({ name: "", email: "" });
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isComplete, setIsComplete] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState<{
+    field: "enter" | "pin" | "confirm" | "renew";
+    message: string;
+  } | null>(null);
+  const inFlightRef = useRef(false);
+  const pinRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!token) {
-      setIsValidating(false);
-      setError("Invalid invitation link. Please check the link in your email.");
-      return;
-    }
-
-    const validateToken = async () => {
-      try {
-        const result = await api.portal.validateInviteToken(token);
-        if (result.valid) {
-          setIsValid(true);
-          setClientName(result.clientName || "");
-          setClientEmail(result.email || "");
-        } else {
-          setErrorCode(result.error ?? null);
-          setError(result.message || "This invitation is no longer valid.");
-        }
-      } catch (err) {
-        logger.error(
-          "Token validation failed",
-          {},
-          err instanceof Error ? err : new Error(String(err)),
-        );
-        setError("Failed to validate invitation. Please try again.");
-      } finally {
-        setIsValidating(false);
-      }
-    };
-
-    validateToken();
-  }, [token]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (pin !== confirmPin) {
-      setError("PINs do not match");
-      return;
-    }
-
-    if (pin.length < 4 || pin.length > 6 || !/^\d+$/.test(pin)) {
-      setError("PIN must be 4-6 digits");
-      return;
-    }
-
-    setIsSubmitting(true);
-    setError(null);
-
+  const validate = useCallback(async () => {
+    if (!token) return;
+    setScreen({ name: "checking" });
     try {
-      const result = await api.portal.completeRegistration({
-        token: token!,
-        pin,
-      });
-
-      if (result.success) {
-        setIsComplete(true);
-        // Redirect to login after 3 seconds
-        setTimeout(() => {
-          router.push("/portal/login-upgraded");
-        }, 3000);
+      const result = await api.portal.validateInviteToken(token);
+      if (result.valid) {
+        setClient({
+          name: firstName(result.clientName ?? ""),
+          email: result.email ?? "",
+        });
+        setScreen({ name: "welcome" });
+      } else if (result.error === "invalid_token") {
+        setScreen({ name: "email" });
+      } else if (
+        result.error === "expired" ||
+        result.error === "already_used" ||
+        result.error === "already_registered"
+      ) {
+        setScreen({ name: "dead", reason: result.error });
       } else {
-        setError(result.message || "Registration failed. Please try again.");
+        setScreen({ name: "check_failed" });
       }
     } catch (err) {
-      logger.error(
-        "Registration failed",
-        {},
-        err instanceof Error ? err : new Error(String(err)),
-      );
-      setError(registrationErrorMessage(err));
-    } finally {
-      setIsSubmitting(false);
+      logger.error("Invitation check failed", {
+        component: "RegisterPage",
+        code: (err as { statusCode?: number } | null)?.statusCode ?? 0,
+      });
+      setScreen({ name: "check_failed" });
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void validate();
+  }, [validate]);
+
+  const run = async (action: () => Promise<void>) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setIsBusy(true);
+    setError(null);
+    await action();
+    inFlightRef.current = false;
+    setIsBusy(false);
+  };
+
+  const enter = () =>
+    run(async () => {
+      try {
+        await api.portal.enterWithInvite(token);
+        rememberDoorMethod("link");
+        globalThis.location.replace("/portal");
+      } catch (err) {
+        if ((err as { statusCode?: number } | null)?.statusCode === 401) {
+          setScreen({ name: "dead", reason: "refused" });
+          return;
+        }
+        setError({
+          field: "enter",
+          message: "We couldn’t open your portal. Please try again.",
+        });
+      }
+    });
+
+  const renew = () =>
+    run(async () => {
+      try {
+        await api.portal.renewInvite(token);
+        setScreen({ name: "renewed" });
+      } catch {
+        setError({
+          field: "renew",
+          message: "We couldn’t send the link. Please try again.",
+        });
+      }
+    });
+
+  const submitPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4,6}$/.test(pin)) {
+      setError({ field: "pin", message: "Choose a PIN of 4 to 6 digits." });
+      pinRef.current?.focus();
+      return;
+    }
+    if (pin !== confirmPin) {
+      setError({ field: "confirm", message: "The two PINs don’t match." });
+      confirmRef.current?.focus();
+      return;
+    }
+
+    void run(async () => {
+      try {
+        const result = await api.portal.completeRegistration({ token, pin });
+        if (!result.success) {
+          setError({
+            field: "confirm",
+            message: result.message || REGISTRATION_FAILED,
+          });
+          return;
+        }
+      } catch (err) {
+        logger.error("Registration failed", {
+          component: "RegisterPage",
+          code: (err as { statusCode?: number } | null)?.statusCode ?? 0,
+        });
+        setError({ field: "confirm", message: registrationErrorMessage(err) });
+        return;
+      }
+
+      rememberDoorMethod("pin");
+      try {
+        await api.login(client.email, pin);
+        globalThis.location.replace("/portal");
+      } catch {
+        // The PIN is saved; only the automatic sign-in failed.
+        setScreen({ name: "pin_ready" });
+      }
+    });
+  };
+
+  const inlineError = (field: NonNullable<typeof error>["field"]) =>
+    error?.field === field ? (
+      <p id={`invite-${field}-error`} className="r19-error" role="alert">
+        {error.message}
+      </p>
+    ) : null;
+
+  const renderScreen = () => {
+    switch (screen.name) {
+      case "checking":
+        return <Checking />;
+
+      case "check_failed":
+        return (
+          <>
+            <DoorTitle focus>We couldn’t check your invitation.</DoorTitle>
+            <p className="r19-hint" role="alert">
+              Your link may still be fine. Check your connection and try again.
+            </p>
+            <button type="button" className="r19-btn" onClick={validate}>
+              Try again
+            </button>
+          </>
+        );
+
+      case "email":
+        return (
+          <SignInForm
+            title="Let’s get you in."
+            hint="This invitation link isn’t valid. Enter the email your Bali Zero contact has on file."
+            initialMethod="link"
+            focusTitle
+          />
+        );
+
+      case "pin_ready":
+        return (
+          <SignInForm
+            title="Your PIN is set."
+            hint="Sign in with your email and PIN."
+            initialMethod="pin"
+            focusTitle
+          />
+        );
+
+      case "dead":
+        return (
+          <>
+            <DoorTitle focus>{DEAD_LINKS[screen.reason]}</DoorTitle>
+            <p className="r19-hint">
+              We can send a fresh sign-in link to the email your Bali Zero
+              contact has on file.
+            </p>
+            <button
+              type="button"
+              className="r19-btn"
+              onClick={renew}
+              aria-disabled={isBusy}
+            >
+              {isBusy && <Busy />}
+              Email me a new link
+            </button>
+            {inlineError("renew")}
+          </>
+        );
+
+      case "renewed":
+        return (
+          <CheckInbox
+            resend={() => api.portal.renewInvite(token)}
+            onUseAnotherEmail={() => setScreen({ name: "email" })}
+          />
+        );
+
+      case "welcome":
+        return (
+          <>
+            <DoorTitle focus>
+              {client.name ? `Welcome, ${client.name}.` : "Welcome."}
+            </DoorTitle>
+            <p className="r19-hint">
+              Your portal is ready. One press signs you in.
+            </p>
+            <button
+              type="button"
+              className="r19-btn"
+              onClick={enter}
+              aria-disabled={isBusy}
+            >
+              {isBusy && <Busy />}
+              Open my portal
+            </button>
+            {inlineError("enter")}
+            <div className="r19-alt">
+              <button
+                type="button"
+                className="r19-link"
+                onClick={() => {
+                  setError(null);
+                  setScreen({ name: "set_pin" });
+                }}
+                disabled={isBusy}
+              >
+                I prefer to set a PIN
+              </button>
+            </div>
+            <p className="r19-note">
+              By continuing you agree to our Terms of Service and Privacy
+              Policy.
+            </p>
+          </>
+        );
+
+      case "set_pin": {
+        const pinField = (
+          id: "pin" | "confirm",
+          label: string,
+          value: string,
+          onChange: (next: string) => void,
+          ref: React.RefObject<HTMLInputElement | null>,
+        ) => (
+          <div className="r19-field">
+            <label className="r19-eyebrow" htmlFor={`invite-${id}`}>
+              {label}
+            </label>
+            <input
+              ref={ref}
+              id={`invite-${id}`}
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              maxLength={6}
+              value={value}
+              onChange={(e) => {
+                onChange(e.target.value.replace(/\D/g, ""));
+                setError(null);
+              }}
+              placeholder="••••••"
+              aria-invalid={error?.field === id}
+              aria-describedby={
+                error?.field === id ? `invite-${id}-error` : undefined
+              }
+              className="r19-input r19-pin"
+            />
+            {inlineError(id)}
+          </div>
+        );
+        return (
+          <form onSubmit={submitPin} noValidate>
+            <DoorTitle focus>Set your PIN.</DoorTitle>
+            <p className="r19-hint">4 to 6 digits. You’ll sign in with it.</p>
+            {client.email && (
+              <div className="r19-field">
+                <label className="r19-eyebrow" htmlFor="invite-email">
+                  Email
+                </label>
+                <input
+                  id="invite-email"
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  value={client.email}
+                  readOnly
+                  className="r19-input"
+                />
+              </div>
+            )}
+            {pinField("pin", "PIN", pin, setPin, pinRef)}
+            {pinField(
+              "confirm",
+              "Repeat PIN",
+              confirmPin,
+              setConfirmPin,
+              confirmRef,
+            )}
+            <button type="submit" className="r19-btn" disabled={isBusy}>
+              {isBusy && <Busy />}
+              Save PIN and open my portal
+            </button>
+            <div className="r19-alt">
+              <button
+                type="button"
+                className="r19-link"
+                onClick={() => {
+                  setError(null);
+                  setScreen({ name: "welcome" });
+                }}
+                disabled={isBusy}
+              >
+                Open without a PIN
+              </button>
+            </div>
+            <p className="r19-note">
+              By continuing you agree to our Terms of Service and Privacy
+              Policy.
+            </p>
+          </form>
+        );
+      }
     }
   };
 
-  if (isValidating) {
-    return <ValidatingScreen message="Validating your invitation..." />;
-  }
-
-  if (isComplete) {
-    return (
-      <div className="min-h-screen bg-[var(--bz-base)] flex items-center justify-center p-4">
-        <div
-          className="rounded-2xl border p-8 max-w-md w-full text-center"
-          style={CARD_STYLE}
-        >
-          <div
-            className="p-4 rounded-full w-20 h-20 mx-auto mb-6 flex items-center justify-center"
-            style={{
-              background:
-                "color-mix(in srgb, var(--state-success) 12%, transparent)",
-            }}
-          >
-            <CheckCircle2
-              className="w-10 h-10"
-              style={{ color: "var(--state-success)" }}
-            />
-          </div>
-          <div className="flex items-center justify-center mb-4">
-            <div className="relative w-16 h-16 rounded-full overflow-hidden">
-              <Image
-                src="/assets/logo/balizero-logo-clean.png"
-                alt="Bali Zero"
-                fill
-                className="object-cover scale-110"
-              />
-            </div>
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--tx-pure)] mb-2">
-            Welcome to Bali Zero!
-          </h1>
-          <p className="text-[var(--tx-secondary)] mb-6">
-            Your portal account has been activated. Redirecting you to login...
-          </p>
-          <div className="flex items-center justify-center gap-2 text-[var(--bz-copper-text)]">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm">Redirecting...</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isValid) {
-    // A used invitation means the account already exists: send the client to
-    // sign in instead of support (reported 25 Sep, client 12536).
-    const alreadyUsed = errorCode === "already_used";
-    return (
-      <div className="min-h-screen bg-[var(--bz-base)] flex items-center justify-center p-4">
-        <div
-          className="rounded-2xl border p-8 max-w-md w-full text-center"
-          style={CARD_STYLE}
-        >
-          <div
-            className="p-4 rounded-full w-20 h-20 mx-auto mb-6 flex items-center justify-center"
-            style={{
-              background:
-                "color-mix(in srgb, var(--state-danger) 12%, transparent)",
-            }}
-          >
-            <AlertCircle
-              className="w-10 h-10"
-              style={{ color: "var(--state-danger)" }}
-            />
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--tx-pure)] mb-2">
-            {alreadyUsed ? "Invitation Already Used" : "Invalid Invitation"}
-          </h1>
-          <p className="text-[var(--tx-secondary)] mb-6">
-            {alreadyUsed
-              ? "Your account is already set up. Sign in with your email and PIN."
-              : error ||
-                "This invitation link is no longer valid. Please contact your account manager for a new invitation."}
-          </p>
-          {alreadyUsed ? (
-            <>
-              <Link
-                href="/portal/login-upgraded"
-                className="inline-block px-6 py-3 rounded-lg font-medium transition-opacity hover:opacity-90"
-                style={CTA_STYLE}
-              >
-                Sign In
-              </Link>
-              <a
-                href="mailto:zantara@balizero.com"
-                className="block mt-4 text-sm text-[var(--tx-secondary)] underline"
-              >
-                Contact Support
-              </a>
-            </>
-          ) : (
-            <a
-              href="mailto:zantara@balizero.com"
-              className="inline-block px-6 py-3 rounded-lg font-medium transition-opacity hover:opacity-90"
-              style={CTA_STYLE}
-            >
-              Contact Support
-            </a>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-[var(--bz-base)] flex items-center justify-center p-4">
-      <div
-        className="rounded-2xl border p-8 max-w-md w-full"
-        style={CARD_STYLE}
-      >
-        <div className="text-center mb-8">
-          <div className="flex items-center justify-center mb-4">
-            <div className="relative w-16 h-16 rounded-full overflow-hidden">
-              <Image
-                src="/assets/logo/balizero-logo-clean.png"
-                alt="Bali Zero"
-                fill
-                className="object-cover scale-110"
-              />
-            </div>
-          </div>
-          <div
-            className="p-4 rounded-full w-20 h-20 mx-auto mb-6 flex items-center justify-center"
-            style={{
-              background:
-                "color-mix(in srgb, var(--bz-copper) 12%, transparent)",
-            }}
-          >
-            <Lock className="w-10 h-10" style={{ color: "var(--bz-copper)" }} />
-          </div>
-          <h1 className="text-2xl font-bold text-[var(--tx-pure)] mb-2">
-            Create Your PIN
-          </h1>
-          <p className="text-[var(--tx-secondary)]">
-            Welcome,{" "}
-            <span className="font-medium text-[var(--tx-pure)]">
-              {clientName}
-            </span>
-            !
-            <br />
-            Set a 4-6 digit PIN to secure your portal access.
-          </p>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div>
-            <label className="block text-sm font-medium text-[var(--tx-primary)] mb-2">
-              Email
-            </label>
-            <input
-              type="email"
-              value={clientEmail}
-              disabled
-              className={`${INPUT_CLASS} disabled:text-[var(--tx-secondary)] disabled:opacity-70`}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-[var(--tx-primary)] mb-2">
-              Create PIN (4-6 digits)
-            </label>
-            <input
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-              placeholder="Enter PIN"
-              className={`${INPUT_CLASS} text-center text-2xl tracking-widest`}
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-[var(--tx-primary)] mb-2">
-              Confirm PIN
-            </label>
-            <input
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              value={confirmPin}
-              onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ""))}
-              placeholder="Confirm PIN"
-              className={`${INPUT_CLASS} text-center text-2xl tracking-widest`}
-            />
-          </div>
-
-          {error && (
-            <div
-              className="p-3 rounded-lg border"
-              style={{
-                background:
-                  "color-mix(in srgb, var(--state-danger) 8%, transparent)",
-                borderColor:
-                  "color-mix(in srgb, var(--state-danger) 30%, transparent)",
-              }}
-            >
-              <p
-                className="text-sm text-center"
-                style={{ color: "var(--state-danger)" }}
-              >
-                {error}
-              </p>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting || pin.length < 4 || confirmPin.length < 4}
-            className="w-full py-3 rounded-lg font-medium transition-opacity disabled:cursor-not-allowed"
-            style={
-              isSubmitting || pin.length < 4 || confirmPin.length < 4
-                ? {
-                    background: "var(--bz-border)",
-                    color: "var(--tx-secondary)",
-                  }
-                : CTA_STYLE
-            }
-          >
-            {isSubmitting ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Creating Account...
-              </span>
-            ) : (
-              "Activate My Portal"
-            )}
-          </button>
-        </form>
-
-        <p className="text-xs text-[var(--tx-secondary)] text-center mt-6">
-          By continuing, you agree to our Terms of Service and Privacy Policy.
-        </p>
-      </div>
-    </div>
-  );
+  // A new screen is a new heading: the key makes focus follow it.
+  return <React.Fragment key={screen.name}>{renderScreen()}</React.Fragment>;
 }
 
 export default function RegisterPage() {
   return (
-    <Suspense fallback={<ValidatingScreen message="Loading..." />}>
-      <RegisterContent />
-    </Suspense>
+    <PortalDoor>
+      <Suspense fallback={<Checking />}>
+        <RegisterContent />
+      </Suspense>
+    </PortalDoor>
   );
 }
