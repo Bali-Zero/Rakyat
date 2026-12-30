@@ -60,7 +60,8 @@ describe("/video-sitemap.xml route & builder", () => {
     );
     const xml = buildVideoSitemapXml(shorts, "https://balizero.com");
     const urlCount = (xml.match(/<url>/g) ?? []).length;
-    expect(urlCount).toBe(41);
+    expect(urlCount).toBe(44);
+    expect(xml).toContain("<loc>https://balizero.com/v/the-bali-firm-ep01-part1-zero-sales</loc>");
     expect(xml).not.toContain("<loc>https://balizero.com/v/pt-pma-playbook-2026</loc>");
     expect(xml).not.toContain(
       "<loc>https://balizero.com/v/b2b-brokers-zoning-before-deposit</loc>",
@@ -145,6 +146,10 @@ describe("/video-sitemap.xml route & builder", () => {
       embedUrl: null,
       uploadDate: "2026-12-14T12:00:00+08:00",
       series: null,
+      seriesTitle: null,
+      episodeNumber: null,
+      episodeTotal: null,
+      socialLinks: { youtube: null, instagram: null },
       featuredOnService: false,
       citations: [],
       chapters: [],

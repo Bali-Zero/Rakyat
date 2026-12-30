@@ -694,6 +694,9 @@ describe("sitemap lists HTML pages only", () => {
       `${BASE}/v/e23-working-kitas-sponsor-lock`,
       `${BASE}/v/c7a-paid-dj-set-bali`,
       `${BASE}/v/tax-penalty-relief-principal-psa`,
+      `${BASE}/v/the-bali-firm-ep01-part1-zero-sales`,
+      `${BASE}/v/the-bali-firm-ep01-part2-who-sent-the-money`,
+      `${BASE}/v/the-bali-firm-ep01-part3-the-checkmate`,
     ]);
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();
