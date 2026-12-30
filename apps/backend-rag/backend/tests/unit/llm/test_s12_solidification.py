@@ -131,36 +131,38 @@ class TestFix2RetryClassification:
 # ---------------------------------------------------------------------------
 class TestFix4OllamaStructuredLogging:
     @pytest.mark.asyncio
-    async def test_ollama_generate_logs_structured(self, caplog):
-        """ollama_generate must emit a structured INFO log with provider/model/latency_ms."""
-        import logging
-
-        import httpx
-
+    @pytest.mark.parametrize(
+        ("method", "args", "data", "expected"),
+        [
+            ("ollama_generate", ("hello",), {"response": " result ", "eval_count": 3}, "result"),
+            ("ollama_chat", ([],), {"message": {"content": " "}, "prompt_eval_count": 5}, ""),
+            ("ollama_chat_kg", ("hello", {}), {"message": {"content": " "}}, None),
+        ],
+    )
+    async def test_log_and_metric_agree(self, caplog, method, args, data, expected):
         import backend.llm.ollama_client as oc
 
-        oc._client = None
+        with (
+            patch.object(oc, "_get_client") as client,
+            patch.object(oc, "emit_llm_metric") as emit,
+            caplog.at_level(logging.INFO, logger=oc.__name__),
+        ):
+            response = MagicMock()
+            response.json.return_value = data
+            client.return_value.post = AsyncMock(return_value=response)
+            assert await getattr(oc, method)(*args, model="fixture") == expected
 
-        mock_response = MagicMock(spec=httpx.Response)
-        mock_response.status_code = 200
-        mock_response.raise_for_status = MagicMock()
-        mock_response.json.return_value = {
-            "response": "result",
-            "prompt_eval_count": 5,
-            "eval_count": 3,
+        client.return_value.post.assert_awaited_once()
+        (record,) = [r for r in caplog.records if r.name == oc.__name__ and r.msg == "LLM call"]
+        fields = {
+            "provider": "ollama",
+            "model": "fixture",
+            "latency_ms": record.latency_ms,
+            "prompt_tokens": data.get("prompt_eval_count", 0),
+            "completion_tokens": data.get("eval_count", 0),
         }
-
-        mock_client = MagicMock()
-        mock_client.post = AsyncMock(return_value=mock_response)
-        mock_client.is_closed = False
-
-        with patch("backend.llm.ollama_client._get_client", return_value=mock_client):
-            with caplog.at_level(logging.INFO, logger="backend.llm.ollama_client"):
-                result = await oc.ollama_generate("hello", model="qwen3.5:9b")
-
-        assert result == "result"
-        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
-        assert len(info_records) >= 1
+        assert all(getattr(record, key) == value for key, value in fields.items())
+        emit.assert_awaited_once_with(**fields)
 
     @pytest.mark.asyncio
     async def test_ollama_generate_returns_none_on_connect_error(self):

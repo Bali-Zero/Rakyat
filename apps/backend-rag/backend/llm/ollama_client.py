@@ -62,6 +62,42 @@ async def close_ollama_client() -> None:
 # ── API Functions ─────────────────────────────────────────────
 
 
+async def _request(
+    endpoint: str, payload: dict[str, Any], timeout: float, *, label: str
+) -> str | None:
+    """Send one native request and report one set of metrics for the response."""
+    model = payload["model"]
+    started = time.perf_counter()
+    try:
+        response = await _get_client().post(
+            f"{OLLAMA_BASE_URL}/api/{endpoint}", json=payload, timeout=timeout
+        )
+        response.raise_for_status()
+        data = response.json()
+        if endpoint == "generate":
+            text = data.get("response", "").strip()
+        else:
+            text = data.get("message", {}).get("content", "").strip()
+
+        metric: dict[str, Any] = {
+            "provider": "ollama",
+            "model": model,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+            "prompt_tokens": data.get("prompt_eval_count", 0),
+            "completion_tokens": data.get("eval_count", 0),
+        }
+        logger.info("LLM call", extra=metric.copy())
+        await emit_llm_metric(**metric)
+        return text
+    except httpx.ConnectError:
+        logger.debug("Ollama not running at %s", OLLAMA_BASE_URL)
+    except httpx.TimeoutException:
+        logger.warning(f"{label} timeout (%ss) for model %s", timeout, model)
+    except Exception as e:
+        logger.warning(f"{label} error (%s): %s", model, e)
+    return None
+
+
 async def ollama_generate(
     prompt: str,
     model: str = MODEL_FAST,
@@ -88,46 +124,7 @@ async def ollama_generate(
     if system:
         payload["system"] = system
 
-    t0 = time.perf_counter()
-    try:
-        client = _get_client()
-        response = await client.post(
-            f"{OLLAMA_BASE_URL}/api/generate",
-            json=payload,
-            timeout=timeout,
-        )
-        response.raise_for_status()
-        data = response.json()
-        text = data.get("response", "").strip()
-        latency_ms = round((time.perf_counter() - t0) * 1000)
-        logger.info(
-            "LLM call",
-            extra={
-                "provider": "ollama",
-                "model": model,
-                "latency_ms": latency_ms,
-                "prompt_tokens": data.get("prompt_eval_count", 0),
-                "completion_tokens": data.get("eval_count", 0),
-            },
-        )
-        await emit_llm_metric(
-            provider="ollama",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_tokens=data.get("prompt_eval_count", 0),
-            completion_tokens=data.get("eval_count", 0),
-        )
-        return text
-
-    except httpx.ConnectError:
-        logger.debug("Ollama not running at %s", OLLAMA_BASE_URL)
-        return None
-    except httpx.TimeoutException:
-        logger.warning("Ollama timeout (%ss) for model %s", timeout, model)
-        return None
-    except Exception as e:
-        logger.warning("Ollama error (%s): %s", model, e)
-        return None
+    return await _request("generate", payload, timeout, label="Ollama")
 
 
 async def ollama_chat(
@@ -153,46 +150,7 @@ async def ollama_chat(
         },
     }
 
-    t0 = time.perf_counter()
-    try:
-        client = _get_client()
-        response = await client.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json=payload,
-            timeout=timeout,
-        )
-        response.raise_for_status()
-        data = response.json()
-        text = data.get("message", {}).get("content", "").strip()
-        latency_ms = round((time.perf_counter() - t0) * 1000)
-        logger.info(
-            "LLM call",
-            extra={
-                "provider": "ollama",
-                "model": model,
-                "latency_ms": latency_ms,
-                "prompt_tokens": data.get("prompt_eval_count", 0),
-                "completion_tokens": data.get("eval_count", 0),
-            },
-        )
-        await emit_llm_metric(
-            provider="ollama",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_tokens=data.get("prompt_eval_count", 0),
-            completion_tokens=data.get("eval_count", 0),
-        )
-        return text
-
-    except httpx.ConnectError:
-        logger.debug("Ollama not running at %s", OLLAMA_BASE_URL)
-        return None
-    except httpx.TimeoutException:
-        logger.warning("Ollama chat timeout (%ss) for model %s", timeout, model)
-        return None
-    except Exception as e:
-        logger.warning("Ollama chat error (%s): %s", model, e)
-        return None
+    return await _request("chat", payload, timeout, label="Ollama chat")
 
 
 async def ollama_chat_kg(
@@ -209,53 +167,15 @@ async def ollama_chat_kg(
 
     Returns raw JSON string, or None if unavailable/failed.
     """
-    t0 = time.perf_counter()
-    try:
-        client = _get_client()
-        resp = await client.post(
-            f"{OLLAMA_BASE_URL}/api/chat",
-            json={
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-                "think": False,
-                "format": json_schema,
-                "options": {"temperature": 0},
-            },
-            timeout=timeout,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        text = data.get("message", {}).get("content", "").strip() or None
-        latency_ms = round((time.perf_counter() - t0) * 1000)
-        logger.info(
-            "LLM call",
-            extra={
-                "provider": "ollama",
-                "model": model,
-                "latency_ms": latency_ms,
-                "prompt_tokens": data.get("prompt_eval_count", 0),
-                "completion_tokens": data.get("eval_count", 0),
-            },
-        )
-        await emit_llm_metric(
-            provider="ollama",
-            model=model,
-            latency_ms=latency_ms,
-            prompt_tokens=data.get("prompt_eval_count", 0),
-            completion_tokens=data.get("eval_count", 0),
-        )
-        return text
-
-    except httpx.ConnectError:
-        logger.debug("Ollama not running at %s", OLLAMA_BASE_URL)
-        return None
-    except httpx.TimeoutException:
-        logger.warning("Ollama KG timeout (%ss) for model %s", timeout, model)
-        return None
-    except Exception as e:
-        logger.warning("Ollama KG error (%s): %s", model, e)
-        return None
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "think": False,
+        "format": json_schema,
+        "options": {"temperature": 0},
+    }
+    return await _request("chat", payload, timeout, label="Ollama KG") or None
 
 
 async def is_ollama_available(model: str | None = None) -> bool:
