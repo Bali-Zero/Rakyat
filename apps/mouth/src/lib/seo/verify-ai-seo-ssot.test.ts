@@ -31,7 +31,7 @@ function makeFixtureRoot() {
     [
       "Operating company: PT BAYU BALI NOL (trading as Bali Zero; heritage CV BAYU SANTERO, 2006)",
       "Email: zantara@balizero.com",
-      "Working KITAS Onshore: IDR 36,500,000",
+      "Working KITAS Onshore: IDR 38,500,000",
       "PT PMA setup: IDR 25,000,000",
       "SLHS: IDR 10,000,000 (fixed fee; KAN lab pass-through)",
     ].join("\n"),
@@ -60,7 +60,7 @@ function makeFixtureRoot() {
           "SLHS (Sertifikat Laik Higiene Sanitasi)": { price: "10.000.000 IDR" },
         },
         kitas_permits: {
-          "Working KITAS (Altus/Onshore)": { price: "36.500.000 IDR" },
+          "Working KITAS (Altus/Onshore)": { price: "38.500.000 IDR" },
         },
       },
     }),
@@ -110,7 +110,7 @@ describe("verify-ai-seo-ssot guardrail", () => {
             "SLHS (Sertifikat Laik Higiene Sanitasi)": { price: "110.000.000 IDR" },
           },
           kitas_permits: {
-            "Working KITAS (Altus/Onshore)": { price: "136.500.000 IDR" },
+            "Working KITAS (Altus/Onshore)": { price: "138.500.000 IDR" },
           },
         },
       }),
@@ -126,7 +126,7 @@ describe("verify-ai-seo-ssot guardrail", () => {
     expect(res.errors.some((e) => e.includes("fractured 'ALI' text node"))).toBe(true);
     expect(res.errors.some((e) => e.includes("fractured ALIZER string"))).toBe(true);
     expect(res.errors.some((e) => e.includes("SLHS price is not 10.000.000 IDR"))).toBe(true);
-    expect(res.errors.some((e) => e.includes("Working KITAS Onshore price is not 36.500.000 IDR"))).toBe(true);
+    expect(res.errors.some((e) => e.includes("Working KITAS Onshore price is not 38.500.000 IDR"))).toBe(true);
     expect(res.errors.some((e) => e.includes("**##"))).toBe(true);
     expect(res.errors.some((e) => e.includes("E26/E32"))).toBe(true);
   });

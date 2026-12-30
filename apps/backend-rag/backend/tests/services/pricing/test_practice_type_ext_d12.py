@@ -24,12 +24,12 @@ _CODE = "ext_d12"
 _KEY = "D12 Extension"
 _ROW = {
     "name": "D12 Business Investigation — Extension",
-    "price": "3.750.000 IDR",
+    "price": "3.500.000 IDR",
     "tier_range": None,
     "duration": "180 days",
     "validity": "Extension only",
     "notes": "",
-    "verified_on": "2026-11-23",
+    "verified_on": "2026-12-31",
     "description_en": (
         "One extension of the D12 Business Investigation stay permit for a further 180 days."
     ),
@@ -55,7 +55,7 @@ def test_the_sheet_carries_exactly_the_ruled_row() -> None:
 
 def test_the_site_snapshot_carries_the_same_price() -> None:
     row = _multiple_entry(_SNAPSHOT, "services_by_category")[_KEY]
-    assert row["price"] == "3.750.000 IDR"
+    assert row["price"] == "3.500.000 IDR"
     assert row["name"] == _ROW["name"]
 
 
