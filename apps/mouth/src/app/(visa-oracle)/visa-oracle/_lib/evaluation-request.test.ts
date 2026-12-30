@@ -28,6 +28,33 @@ function deterministicHash(value: string): Promise<string> {
 }
 
 describe("Visa Oracle durable evaluation request", () => {
+  it("uses no durable identity when consent ends during the hash", async () => {
+    const storage = memoryStorage();
+    const shared = {
+      facts: { category: "tourism", stay_days: "30", review_gate: "none" },
+      attempt: 4,
+      storage,
+      createId: () => IDS[0],
+      hash: deterministicHash,
+    };
+    const original = await prepareEvaluationRequest(shared);
+    let allowed = true;
+    const pending = prepareEvaluationRequest({
+      ...shared,
+      createId: () => IDS[1],
+      canUseStorage: () => allowed,
+    });
+    allowed = false;
+    const isolated = await pending;
+    expect(isolated.identity.assessmentId).toBe(IDS[1]);
+    expect(isolated.evaluationHash).toBe(original.evaluationHash);
+    const renewed = await prepareEvaluationRequest({
+      ...shared,
+      createId: () => IDS[2],
+    });
+    expect(renewed.identity).toEqual(original.identity);
+  });
+
   it("replays a byte-identical body and key after reload with an advanced clock", async () => {
     const storage = memoryStorage();
     let idIndex = 0;
