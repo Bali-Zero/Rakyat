@@ -108,11 +108,11 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
   it.each([
     [
       "en",
-      "For this 150-day visit your sponsor can request the 180-day C12 option.",
+      "For this 150-day visit, ask Immigration about the 180-day C12 option.",
     ],
     [
       "id",
-      "Untuk kunjungan 150 hari ini, penjamin Anda dapat mengajukan opsi C12 selama 180 hari.",
+      "Untuk kunjungan 150 hari ini, tanyakan kepada Imigrasi tentang opsi C12 selama 180 hari.",
     ],
   ] as const)(
     "shows the C12 guidance from the structured service terms without a quote in %s",
