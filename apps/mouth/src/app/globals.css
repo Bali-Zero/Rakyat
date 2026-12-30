@@ -1770,7 +1770,7 @@ main,
   border-top-color: var(--r19-line, #e3e1da) !important;
 }
 
-/* Category index "Popular in …" sidebar card + icon chip */
+/* Raised card + icon chip */
 .rumah-putih .bg-white\/5.border.border-white\/10:not(.absolute *) {
   background: var(--r19-surface, #ffffff) !important;
   border-color: var(--r19-line, #e3e1da) !important;

@@ -103,16 +103,15 @@ test.describe("R19 mobile touch page Page", () => {
     for (const b of boxes) expect(b.h, b.label).toBeGreaterThanOrEqual(MIN_TAP);
   });
 
-  test("category page: category chips are at least 44px tall", async ({
+  test("category page: category links are at least 44px tall", async ({
     page,
   }) => {
     await page.goto("/business");
-    const chips = page
-      .locator("nav")
-      .filter({ has: page.getByRole("button", { name: "Trends" }) })
-      .getByRole("button");
-    await expect(chips.first()).toBeVisible();
-    const boxes = await heights(chips);
+    const links = page
+      .getByRole("navigation", { name: "Article categories" })
+      .getByRole("link");
+    await expect(links.first()).toBeVisible();
+    const boxes = await heights(links);
     expect(boxes.length).toBeGreaterThanOrEqual(7);
     for (const b of boxes) expect(b.h, b.label).toBeGreaterThanOrEqual(MIN_TAP);
   });

@@ -1,7 +1,11 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BLOG_TIME_ZONE, formatArticleDate } from "./format-article-date";
+import {
+  BLOG_TIME_ZONE,
+  formatArticleDate,
+  formatArticleMonth,
+} from "./format-article-date";
 
 // The article date must render identically on the server (Vercel runs in UTC)
 // and in the reader's browser (Asia/Makassar for the Bali audience). The
@@ -79,4 +83,15 @@ describe("blog/news/article date rendering is zone-pinned", () => {
       );
     },
   );
+});
+
+describe("formatArticleMonth", () => {
+  it("names the WITA month, not the UTC one", () => {
+    expect(formatArticleMonth("2026-11-30T20:00:00Z")).toBe("December 2026");
+  });
+
+  it("is empty for a missing or unreadable date", () => {
+    expect(formatArticleMonth(null)).toBe("");
+    expect(formatArticleMonth("not a date")).toBe("");
+  });
 });

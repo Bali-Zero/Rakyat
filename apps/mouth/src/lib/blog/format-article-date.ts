@@ -17,12 +17,31 @@ const ARTICLE_DATE = new Intl.DateTimeFormat("en-US", {
   timeZone: BLOG_TIME_ZONE,
 });
 
+const ARTICLE_MONTH = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  year: "numeric",
+  timeZone: BLOG_TIME_ZONE,
+});
+
 /** "Jan 4, 2026" — the calendar day in WITA, identical on server and client. */
 export function formatArticleDate(
   value: Date | string | number | null | undefined,
 ): string {
+  return formatWith(ARTICLE_DATE, value);
+}
+
+/** "January 2026" — the calendar month in WITA. */
+export function formatArticleMonth(
+  value: Date | string | number | null | undefined,
+): string {
+  return formatWith(ARTICLE_MONTH, value);
+}
+
+function formatWith(
+  format: Intl.DateTimeFormat,
+  value: Date | string | number | null | undefined,
+): string {
   if (value === null || value === undefined || value === "") return "";
   const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return ARTICLE_DATE.format(date);
+  return Number.isNaN(date.getTime()) ? "" : format.format(date);
 }
