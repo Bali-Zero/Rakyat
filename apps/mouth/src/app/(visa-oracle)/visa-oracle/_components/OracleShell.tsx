@@ -573,13 +573,28 @@ function OracleShellRuntime({
     setHasLocalResume(false);
   }, [clearAllEvaluationIdentities]);
 
+  // Timers can be late in a background tab. Once a draft exists, check its
+  // stored deadline before renewing it or using its request identifiers.
+  const canPersistResume = useCallback(() => {
+    if (!resumeEnabledRef.current) return false;
+    if (cancelResumeCleanupRef.current === null) return true; // First opt-in.
+    const now = new Date();
+    const saved = loadInterviewResumeWithExpiry(
+      (value) => validateStoredSnapshot(value, now),
+      { now },
+    );
+    if (saved !== null) return true;
+    disableResumePersistence();
+    return false;
+  }, [disableResumePersistence]);
+
   const saveSnapshot = useCallback(
     (snapshot: InterviewSnapshot) => {
       if (skipInitialResumeWriteRef.current) {
         skipInitialResumeWriteRef.current = false;
         return;
       }
-      if (!resumeEnabledRef.current) return;
+      if (!canPersistResume()) return;
       const savedAt = new Date();
       if (!saveInterviewResume(snapshot, { now: savedAt })) {
         disableResumePersistence();
@@ -590,7 +605,7 @@ function OracleShellRuntime({
         new Date(savedAt.getTime() + VISA_ORACLE_RESUME_TTL_MS).toISOString(),
       );
     },
-    [disableResumePersistence, scheduleResumeCleanup],
+    [canPersistResume, disableResumePersistence, scheduleResumeCleanup],
   );
 
   const flow = useOracleFlow({
@@ -954,11 +969,16 @@ function OracleShellRuntime({
         const browserIdentityStorage = resumeEnabledRef.current
           ? browserEvaluationIdentityStorage()
           : null;
+        const canUseStorage = () =>
+          !controller.signal.aborted &&
+          generation === evaluationGenerationRef.current &&
+          (!browserIdentityStorage || canPersistResume());
         const options = {
           facts: state.facts,
           attempt: state.attempt,
           now: frozenToday,
           storage: browserIdentityStorage ?? memoryIdentityStorage,
+          canUseStorage,
         };
         let prepared = await prepareEvaluationRequest(options);
         if (controller.signal.aborted) return;
@@ -971,7 +991,7 @@ function OracleShellRuntime({
             frozenToday,
           );
         if (!currentDay()) {
-          clearEvaluationIdentities(options.storage);
+          if (canUseStorage()) clearEvaluationIdentities(options.storage);
           prepared = await prepareEvaluationRequest(options);
           if (controller.signal.aborted) return;
           if (!currentDay()) {
@@ -1156,6 +1176,7 @@ function OracleShellRuntime({
     };
   }, [
     assumptions,
+    canPersistResume,
     current.kind,
     expireVisit,
     frozenToday,

@@ -32,6 +32,7 @@ import {
 import { VISA_ORACLE_IDENTITY_KEY } from "../_lib/evaluation-identity-store";
 import {
   VISA_ORACLE_RESUME_KEY,
+  VISA_ORACLE_RESUME_TTL_MS,
   saveInterviewResume,
 } from "../_lib/resume-store";
 import {
@@ -1137,6 +1138,131 @@ describe("OracleShell authoritative evaluate integration", () => {
       expect(
         screen.queryByRole("button", { name: "Retry verified evaluation" }),
       ).toBeNull();
+    },
+  );
+
+  it.each(["clear", "expired", "removed", "unmount", "replace", "keep"])(
+    "checks the saved interview again after hashing (%s)",
+    async (path) => {
+      let finish!: (digest: string) => void;
+      nonReversibleHash.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      // Observe the write before a terminal response clears both keys.
+      const request = vi.fn<typeof fetch>(
+        () => new Promise<Response>(() => {}),
+      );
+      global.fetch = request;
+      const shell = render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledOnce());
+      expect(request).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+
+      if (path === "clear") {
+        const clear = document.querySelector(".oracle-clear-save");
+        if (!clear) throw Error("missing deletion control");
+        fireEvent.click(clear);
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      } else if (path === "expired") {
+        // Simulate a throttled tab. The cleanup timer has not run yet.
+        const saved = JSON.parse(
+          sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!,
+        );
+        saved.expiresAtIso = new Date(Date.parse(TEST_NOW) + 100).toISOString();
+        sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(saved));
+        vi.setSystemTime(Date.parse(saved.expiresAtIso));
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+      } else if (path === "removed") {
+        sessionStorage.clear();
+      } else if (path === "unmount" || path === "replace") {
+        shell.unmount();
+        if (path === "replace") {
+          render(<OracleShell initialLanguage="id" />);
+          await confirmReview(0, "id");
+          await waitFor(() => expect(request).toHaveBeenCalledOnce());
+          expect(
+            sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
+          ).not.toBeNull();
+        }
+      }
+
+      const previous = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => finish("d".repeat(64)));
+      expect(request).toHaveBeenCalledTimes(path === "unmount" ? 0 : 1);
+      const identity = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+      if (path === "keep") {
+        expect(identity).toContain("d".repeat(64));
+      } else {
+        expect(writes).not.toHaveBeenCalledWith(
+          VISA_ORACLE_IDENTITY_KEY,
+          expect.anything(),
+        );
+        expect(identity).toBe(previous);
+      }
+      if (path === "clear" || path === "expired" || path === "removed") {
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      }
+    },
+  );
+
+  it("uses the current opted-in draft until a terminal reply arrives", async () => {
+    sessionStorage.clear();
+    let finish!: (response: Response) => void;
+    const request = vi.fn<typeof fetch>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    global.fetch = request;
+    render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: /save my interview on this device for 2 hours/i,
+      }),
+    );
+    await completeFreshInterview();
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+    await act(async () => finish(Response.json(makeVisaOracleResponse())));
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+  });
+
+  it.each(["expired", "removed"])(
+    "does not save over the %s interview on a late return to review",
+    async (path) => {
+      let finish!: (response: Response) => void;
+      const request = vi.fn<typeof fetch>(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(request).toHaveBeenCalledOnce());
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+      if (path === "removed") sessionStorage.clear();
+      vi.setSystemTime(Date.parse(TEST_NOW) + VISA_ORACLE_RESUME_TTL_MS);
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => finish(Response.json(makeVisaOracleResponse())));
+      expect(await screen.findByText(/your result expired/i)).toBeVisible();
+      expect(writes).not.toHaveBeenCalledWith(
+        VISA_ORACLE_RESUME_KEY,
+        expect.anything(),
+      );
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      expect(document.querySelector(".oracle-clear-save")).toBeNull();
     },
   );
 
