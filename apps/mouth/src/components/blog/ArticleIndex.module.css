@@ -1,4 +1,4 @@
-/* Category index. Colours and type come from the R19 tokens the (blog) layout
+/* /news and the category indexes. Colours and type come from the R19 tokens the (blog) layout
    sets; nothing here names a colour of its own. */
 .page {
   max-width: 1200px;
@@ -37,6 +37,67 @@
 }
 .answer:hover {
   text-decoration-thickness: 2px;
+}
+
+.search {
+  max-width: 44rem;
+  margin-top: 24px;
+}
+.search label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--r19-muted);
+  font-size: 14px;
+}
+.searchRow {
+  display: flex;
+  gap: 8px;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 14px;
+  color: var(--r19-ink);
+  font-size: 16px;
+  background: transparent;
+  border: 1px solid var(--r19-line-strong);
+  border-radius: 6px;
+}
+.search button {
+  min-height: 48px;
+  padding: 0 20px;
+  color: var(--r19-ink);
+  font-size: 15px;
+  background: var(--r19-active-bg);
+  border: 1px solid var(--r19-line-strong);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.search button:hover {
+  background: var(--r19-wash);
+}
+.results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: center;
+}
+.results > :not(:empty) {
+  margin-top: 16px;
+}
+.results p {
+  overflow-wrap: anywhere;
+}
+.results a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--r19-copper);
+  text-decoration: underline;
+  text-underline-offset: 6px;
 }
 
 .categories {

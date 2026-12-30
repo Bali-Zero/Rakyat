@@ -47,13 +47,19 @@ test.describe("blog news light page Page", () => {
   }) => {
     await page.goto("/news");
 
-    // The Rumah Putih wrapper is marked with .rumah-putih and paints paper.
-    const wrapper = page.locator(".rumah-putih").first();
-    await expect(wrapper).toBeVisible();
-    const wrapperBg = await wrapper.evaluate(
-      (el) => getComputedStyle(el).backgroundColor,
-    );
-    expect(wrapperBg).toBe(PAPER);
+    // The page paints nothing itself: what shows behind the heading is paper.
+    const heading = page.locator("main h1");
+    await expect(heading).toBeVisible();
+    const paintedBg = await heading.evaluate((el) => {
+      let node: Element | null = el;
+      let color = "rgba(0, 0, 0, 0)";
+      while (node && color === "rgba(0, 0, 0, 0)") {
+        color = getComputedStyle(node).backgroundColor;
+        node = node.parentElement;
+      }
+      return color;
+    });
+    expect(paintedBg).toBe(PAPER);
 
     // The converted masthead uses R19 paper.
     const nav = page.locator("nav").first();
@@ -75,8 +81,64 @@ test.describe("blog news light page Page", () => {
   test("/news has no horizontal overflow at 390px", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/news");
-    await page.locator(".rumah-putih").first().waitFor();
+    await page.locator("main h1").waitFor();
     await assertNoHorizontalOverflow(page);
+  });
+
+  // Client navigations between /news addresses keep the page mounted, which
+  // server-render tests cannot see. The marker proves there was no reload.
+  const openNews = async (page: Page, path: string) => {
+    await page.goto(path, { waitUntil: "networkidle" });
+    await page.evaluate(() => document.body.setAttribute("data-kept", ""));
+  };
+  const expectNoReload = (page: Page) =>
+    expect(page.locator("body[data-kept]")).toHaveCount(1);
+
+  test("/news search keeps the focus, and Clear empties the field", async ({
+    page,
+  }) => {
+    await openNews(page, "/news");
+    const field = page.getByRole("searchbox", { name: "Search articles" });
+    await field.fill("visa");
+    await field.press("Enter");
+    await expect(page.locator("main [role=status]").first()).toContainText(
+      "for “visa”",
+    );
+    await expect(field).toBeFocused();
+    await page
+      .locator("main")
+      .getByRole("link", { name: "Clear", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/news$/);
+    await expect(field).toHaveValue("");
+    await expectNoReload(page);
+  });
+
+  test("/news opens from the News link of its own missing page", async ({
+    page,
+  }) => {
+    await openNews(page, "/news?page=999");
+    await expect(page.locator("main h1")).toHaveText("This page doesn't exist");
+    await page
+      .locator("main")
+      .getByRole("link", { name: "News", exact: true })
+      .click();
+    await expect(page.locator("main h1")).toHaveText("Bali Zero News");
+    await expectNoReload(page);
+  });
+
+  test("/news resets the newsletter topics when the category goes", async ({
+    page,
+  }) => {
+    await openNews(page, "/news?category=visas");
+    const aside = page.locator("main aside");
+    await expect(aside).toContainText("1 topic selected");
+    await page
+      .getByRole("navigation", { name: "Article categories" })
+      .getByRole("link", { name: "All" })
+      .click();
+    await expect(aside).toContainText("2 topics selected");
+    await expectNoReload(page);
   });
 
   test("article detail renders ink-on-paper with R19 chrome", async ({

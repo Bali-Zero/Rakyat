@@ -23,11 +23,12 @@ const SERVICES = [
 ];
 
 const NEWS = [
-  { label: "Visas", href: "/news?category=visas" },
-  { label: "Business", href: "/news?category=business" },
-  { label: "Taxes", href: "/news?category=taxes" },
+  { label: "Visas", href: "/visas" },
+  { label: "Business", href: "/business" },
+  { label: "Taxes", href: "/taxes" },
+  // /property is a landing page; this is the list of property articles.
   { label: "Property", href: "/news?category=property" },
-  { label: "Living", href: "/news?category=living" },
+  { label: "Living", href: "/living" },
 ];
 
 // Only links with a REAL destination (Subhi audit F7). The #team/#careers/
