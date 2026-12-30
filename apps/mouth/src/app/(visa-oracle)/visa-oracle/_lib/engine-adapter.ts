@@ -480,6 +480,49 @@ export const RETIRED_SUPPORT_REASON_KEYS: readonly string[] = [
   ...RETIRED_NEVER_EMITTED_SUPPORT_REASON_KEYS,
 ];
 
+// The C12 product page lists a guarantor. PP 40/2023 art. 90 distinguishes
+// filing from evidence of a guarantee. Never infer the filer or an exemption.
+const c12Requirement = text(
+  "Immigration’s C12 page lists a sponsor as a requirement.",
+  "Halaman C12 Imigrasi mencantumkan penjamin sebagai persyaratan.",
+);
+const c12Check = text(
+  "Ask Immigration who can apply and what proof you need.",
+  "Tanyakan kepada Imigrasi siapa yang dapat mengajukan permohonan dan bukti apa yang diperlukan.",
+);
+const c12Support = {
+  yes: text(
+    "You said a company or guarantor confirmed support, but selected no sponsor for your stay. Check both answers and correct any mistakes.",
+    "Anda menyatakan bahwa perusahaan atau penjamin sudah mengonfirmasi dukungan, tetapi memilih tanpa sponsor untuk masa tinggal Anda. Periksa kedua jawaban dan perbaiki jika ada yang keliru.",
+  ),
+  no: text(
+    "You said support from a company or guarantor was unconfirmed and selected no sponsor for your stay.",
+    "Anda menyatakan bahwa perusahaan atau penjamin belum mengonfirmasi dukungan dan memilih tanpa sponsor untuk masa tinggal Anda.",
+  ),
+  unsure: text(
+    "You were unsure whether a company or guarantor had confirmed support and selected no sponsor for your stay.",
+    "Anda belum yakin apakah perusahaan atau penjamin sudah mengonfirmasi dukungan dan memilih tanpa sponsor untuk masa tinggal Anda.",
+  ),
+};
+
+function c12SupportReason(facts?: OracleFacts): LocalizedText | undefined {
+  // Support for the process and sponsorship of the stay are separate answers.
+  if (
+    !facts ||
+    !isPreinvestmentBusinessVisit(facts) ||
+    facts.sponsor_category !== "NONE"
+  )
+    return undefined;
+  const answer = facts.business_sponsor_confirmed;
+  if (answer !== "yes" && answer !== "no" && answer !== "unsure")
+    return undefined;
+  const support = c12Support[answer];
+  return text(
+    `${c12Requirement.en} ${support.en} ${c12Check.en}`,
+    `${c12Requirement.id} ${support.id} ${c12Check.id}`,
+  );
+}
+
 export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
   A1_BVK_ELIGIBLE: text(
     "Your nationality is on the visa-free (BVK) list for tourism or transit, and your stay is 30 days or less.",
@@ -595,12 +638,12 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "Untuk survei lokasi atau studi kelayakan, kami menilai visa prainvestasi. C2 dapat dipertimbangkan jika perjalanan Anda juga mencakup rapat bisnis atau negosiasi.",
   ),
   C12_GUARANTOR_REQUIRED: text(
-    "A sponsor must submit the C12 application. You indicated that you have no sponsor.",
-    "Permohonan C12 harus diajukan oleh penjamin. Anda menyatakan tidak memiliki penjamin.",
+    `${c12Requirement.en} ${c12Check.en}`,
+    `${c12Requirement.id} ${c12Check.id}`,
   ),
   C12_SINGLE_ENTRY_PREINVESTMENT: text(
-    "The C12 covers a single visit for site surveys or a feasibility study. Your sponsor submits the application.",
-    "C12 mencakup satu kali kunjungan untuk survei lapangan atau studi kelayakan. Penjamin Anda mengajukan permohonannya.",
+    "C12 covers a single visit for site surveys or a feasibility study. Immigration’s C12 page explains how a sponsor can apply for you.",
+    "C12 mencakup satu kali kunjungan untuk survei lapangan atau studi kelayakan. Halaman C12 Imigrasi menjelaskan cara penjamin mengajukan permohonan untuk Anda.",
   ),
   PURPOSE_PRODUCT_MATCH: text(
     "Your stated purpose and the circumstances you confirmed match what this visa covers.",
@@ -3682,6 +3725,10 @@ function buildValidatedOutcome(
                     )
                   : undefined,
               );
+              if (item.code === "C12_GUARANTOR_REQUIRED") {
+                const message = c12SupportReason(options.facts);
+                if (message) return { ...mapped, message };
+              }
               const collaborationMessage =
                 item.code === "E33A_SPONSOR_NOT_GOVERNMENT"
                   ? e33bCollaborationNotCommittedReason(options.facts ?? {})
