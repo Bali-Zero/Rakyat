@@ -50,8 +50,6 @@ async def main():
 
     if args.staging:
         endpoint = "https://nuzantara-rag-staging.fly.dev"
-    elif args.local:
-        endpoint = "http://localhost:8080"
     else:
         endpoint = "http://localhost:8080"
 
