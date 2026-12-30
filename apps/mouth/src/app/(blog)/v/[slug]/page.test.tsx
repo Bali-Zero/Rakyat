@@ -24,6 +24,7 @@ import {
   formatTimestamp,
   getAllVideoShorts,
   getRelatedVideoShorts,
+  getSeriesNavigation,
   getVideoShortBySlug,
   getVideoShortChannel,
   resolveEmbedUrl,
@@ -90,12 +91,15 @@ const EXPECTED_SLUGS = [
   "e23-working-kitas-sponsor-lock",
   "c7a-paid-dj-set-bali",
   "tax-penalty-relief-principal-psa",
+  "the-bali-firm-ep01-part1-zero-sales",
+  "the-bali-firm-ep01-part2-who-sent-the-money",
+  "the-bali-firm-ep01-part3-the-checkmate",
 ];
 
-const R2_TIER1_SLUGS = EXPECTED_SLUGS.slice(41);
+const R2_TIER1_SLUGS = EXPECTED_SLUGS.slice(41, 57);
 
 describe("Video briefings manifest and /v/[slug] metadata", () => {
-  it("exposes all 57 canonical slugs (legacy + 16 R2 TIER 1) in generateStaticParams", () => {
+  it("exposes all 60 canonical slugs (legacy + 19 R2 TIER 1) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -222,7 +226,7 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(57);
+    expect(getAllVideoShorts()).toHaveLength(60);
 
     for (const r2Slug of R2_TIER1_SLUGS) {
       const r2Entry = getVideoShortBySlug(r2Slug, "")!;
@@ -592,5 +596,52 @@ describe("ZeroVideoPlayer", () => {
         `https://storage.googleapis.com/balizero-public-media/shorts/wave0_v3/${code}_${slug}.vtt`,
       );
     }
+  });
+
+  it("links The Bali Firm trilogy with getSeriesNavigation, Prev/Next UI, and CreativeWorkSeries JSON-LD", async () => {
+    const p1 = getVideoShortBySlug("the-bali-firm-ep01-part1-zero-sales")!;
+    const p2 = getVideoShortBySlug("the-bali-firm-ep01-part2-who-sent-the-money")!;
+    const p3 = getVideoShortBySlug("the-bali-firm-ep01-part3-the-checkmate")!;
+
+    const nav1 = getSeriesNavigation(p1)!;
+    expect(nav1.episodes.map((e) => e.slug)).toEqual([p1.slug, p2.slug, p3.slug]);
+    expect(nav1.prev).toBeNull();
+    expect(nav1.next?.slug).toBe(p2.slug);
+
+    const nav2 = getSeriesNavigation(p2)!;
+    expect(nav2.prev?.slug).toBe(p1.slug);
+    expect(nav2.next?.slug).toBe(p3.slug);
+
+    const nav3 = getSeriesNavigation(p3)!;
+    expect(nav3.prev?.slug).toBe(p2.slug);
+    expect(nav3.next).toBeNull();
+
+    expect(p1.videoUrl).toMatch(/^https:\/\/media\.balizero\.com\/series\/the-bali-firm\//);
+    expect(p1.uploadDate).toBe("2026-12-29T18:28:00+08:00");
+    expect(p2.uploadDate).toBe("2026-12-30T12:00:00+08:00");
+    expect(p3.uploadDate).toBe("2026-12-30T17:30:00+08:00");
+    const ld = buildVideoJsonLd(p1);
+    expect(ld.episodeNumber).toBe(1);
+    expect(ld.partOfSeries).toEqual({
+      "@type": "CreativeWorkSeries",
+      name: "The Bali Firm — Episode 01: The Ghost Company",
+      url: "https://balizero.com/v#the-bali-firm",
+    });
+    expect(getRelatedVideoShorts(p1).slice(0, 2).map((e) => e.slug)).toEqual([
+      p2.slug,
+      p3.slug,
+    ]);
+
+    const el = await VideoShortPage({
+      params: Promise.resolve({ slug: p2.slug }),
+      searchParams: Promise.resolve({ ref: "PARTNER9" }),
+    });
+    render(el);
+    expect(
+      screen.getByRole("link", { name: /Previous Episode \(Part 1\)/i }).getAttribute("href"),
+    ).toBe(`/v/${p1.slug}?ref=PARTNER9`);
+    expect(
+      screen.getByRole("link", { name: /Next Episode \(Part 3\)/i }).getAttribute("href"),
+    ).toBe(`/v/${p3.slug}?ref=PARTNER9`);
   });
 });
