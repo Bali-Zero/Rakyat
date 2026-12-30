@@ -125,6 +125,25 @@ describe.each(windows)(
       expect(sourceCurrentThrough(r)).toBeNull();
       expect(sourceCurrentThrough(response(TEST_NOW))).toBeNull();
     });
+    it("uses the earliest quote deadline and rejects invalid or elapsed terms", () => {
+      const r = response();
+      const evaluated = Date.parse(observation);
+      const quote = (valid_until: string) =>
+        ({ valid_until }) as (typeof r.decision.quotes)[number];
+      const at = (delta: number) => new Date(evaluated + delta).toISOString();
+      r.decision.quotes = [quote(at(3600000)), quote(at(1000))];
+      expect(definitiveWindow(r, direct)?.displayUntilMs).toBe(
+        evaluated + 1000,
+      );
+      r.decision.quotes.reverse();
+      expect(definitiveWindow(r, direct)?.displayUntilMs).toBe(
+        evaluated + 1000,
+      );
+      for (const end of [at(0), at(-1), "invalid"]) {
+        r.decision.quotes[1] = quote(end);
+        expect(definitiveWindow(r, direct)).toBeNull();
+      }
+    });
     it("excludes other states even with known identifiers and coherent clocks", () => {
       const r = response();
       expect(sourceCurrentThrough({ ...r, mode: "CURATED" })).toBeNull();
@@ -183,10 +202,12 @@ describe.each(windows)(
           }
           const last = Date.parse(through.slice(0, 23) + "Z");
           const finalMs = new Date(last - 1).toISOString();
-          expect(definitiveWindow(response(finalMs, negative), direct)).toEqual({
-            evaluatedCeilMs: last - 1,
-            displayUntilMs: last,
-          });
+          expect(definitiveWindow(response(finalMs, negative), direct)).toEqual(
+            {
+              evaluatedCeilMs: last - 1,
+              displayUntilMs: last,
+            },
+          );
           expect(
             sourceCurrentThrough(response(shiftMicros(through, 1), negative)),
           ).toBeNull();

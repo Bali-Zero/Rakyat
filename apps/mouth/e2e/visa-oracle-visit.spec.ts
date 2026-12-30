@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { translate } from "../src/app/(visa-oracle)/visa-oracle/_lib/i18n";
-import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
-import { startVisaScenario } from "./visa-oracle-scenario";
+import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
+import { startPublicVisaScenario as startVisaScenario } from "./visa-oracle-scenario";
 
 const resumeKey = "visa-oracle:v2:resume:v1";
 
