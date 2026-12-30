@@ -358576,7 +358576,7 @@ Le transfert de KITAS entre sponsors en Indonésie est bureaucratiquement comple
 
 Le **traitement onshore** (38,5 millions IDR) est préférable si vous ne pouvez pas quitter l'Indonésie ; le **traitement offshore** (36,5 millions IDR + vols) est mieux si vous souhaitez une rupture légale nette et pouvez vous permettre de voyager.
 
-Le délai est **confirmé dans le devis** ; prévoyez **40 à 50 millions IDR au total** (y compris l'annulation, les frais d'agent et les coûts divers). Utilisez un agent réputé pour naviguer dans la bureaucratie de l'immigration et assurez-vous que votre ancien employeur coopère pleinement à l'annulation.
+Le délai est **confirmé dans le devis** ; prévoyez **42 à 52 millions IDR au total** (y compris l'annulation, les frais d'agent et les coûts divers). Utilisez un agent réputé pour naviguer dans la bureaucratie de l'immigration et assurez-vous que votre ancien employeur coopère pleinement à l'annulation.
 
 Si vous prévoyez un transfert de KITAS à Bali ou ailleurs en Indonésie, [contactez Bali Zero](https://balizero.com) pour des conseils d'experts et une tarification transparente. Nous gérons l'ensemble du processus – de l'annulation de l'ancien sponsor à la collecte du nouveau KITAS – afin que vous puissiez vous concentrer sur votre nouvel emploi.
 
@@ -359046,7 +359046,7 @@ Trasferire il KITAS tra sponsor in Indonesia è burocraticamente complesso, ma d
 
 L'**elaborazione onshore** (IDR 38,5M) è la scelta migliore se non puoi lasciare Indonesia; l'**elaborazione offshore** (IDR 36,5M + voli) è preferibile se desideri una netta separazione giuridica e puoi permetterti di viaggiare.
 
-Il tempo è **confermato in preventivo**; prevedi **IDR 40-50 milioni in totale** (inclusi annullamento, tariffe dell'agente e costi vari). Affidati a un agente affidabile per affrontare la burocrazia dell'immigrazione e assicurati che il vecchio datore di lavoro collabori pienamente all'annullamento.
+Il tempo è **confermato in preventivo**; prevedi **IDR 42-52 milioni in totale** (inclusi annullamento, tariffe dell'agente e costi vari). Affidati a un agente affidabile per affrontare la burocrazia dell'immigrazione e assicurati che il vecchio datore di lavoro collabori pienamente all'annullamento.
 
 Se stai pianificando un trasferimento KITAS a Bali o altrove in Indonesia, [contatta Bali Zero](https://balizero.com) per una consulenza esperta e prezzi trasparenti. Gestiamo l'intero processo, dall'annullamento del vecchio sponsor al ritiro del nuovo KITAS, così puoi concentrarti sul tuo nuovo lavoro.
 
@@ -359516,7 +359516,7 @@ Transferring KITAS between sponsors in Indonesia is bureaucratically complex but
 
 **Onshore processing** (IDR 38.5M) is best if you cannot leave Indonesia; **offshore processing** (IDR 36.5M + flights) is better if you want a clean legal break and can afford to travel.
 
-Timing is **confirmed in the quote**; budget **IDR 40-50 million total** (including cancellation, agent fees, and miscellaneous costs). Use a reputable agent to navigate immigration bureaucracy, and ensure your old employer cooperates fully with cancellation.
+Timing is **confirmed in the quote**; budget **IDR 42-52 million total** (including cancellation, agent fees, and miscellaneous costs). Use a reputable agent to navigate immigration bureaucracy, and ensure your old employer cooperates fully with cancellation.
 
 If you're planning a KITAS transfer in Bali or elsewhere in Indonesia, [contact Bali Zero](https://balizero.com) for expert guidance and transparent pricing. We handle the entire process—from old sponsor cancellation to new KITAS collection—so you can focus on your new job.
 
@@ -359980,7 +359980,7 @@ _Цены через Bali Zero (тарифы 2026 года). Оффшорные 
 
 **Наземная обработка** (38,5 млн IDR) лучше всего, если вы не можете покинуть Индонезию; **оффшорная обработка** (36,5 млн IDR + перелеты) лучше, если вы хотите чистого юридического разделения и можете позволить себе путешествовать.
 
-Срок **уточняется в коммерческом предложении**; предусмотрите **40-50 миллионов IDR всего** (включая аннулирование, гонорары агентов и прочие расходы). Используйте авторитетного агента для навигации по иммиграционной бюрократии и убедитесь, что ваш старый работодатель полностью сотрудничает с аннулированием.
+Срок **уточняется в коммерческом предложении**; предусмотрите **42-52 миллионов IDR всего** (включая аннулирование, гонорары агентов и прочие расходы). Используйте авторитетного агента для навигации по иммиграционной бюрократии и убедитесь, что ваш старый работодатель полностью сотрудничает с аннулированием.
 
 Если вы планируете передачу KITAS на Бали или в другом месте Индонезии, [свяжитесь с Bali Zero](https://balizero.com) для получения экспертного руководства и прозрачных цен. Мы обрабатываем весь процесс — от аннулирования старого спонсора до получения нового KITAS — чтобы вы могли сосредоточиться на своей новой работе.
 
@@ -380545,7 +380545,7 @@ Ce sont les frais de service de Bali Zero, distincts des exigences de capital st
       id: "kitas",
       label: "Demander un KITAS de directeur (E25B)",
       description:
-        "RPTKA + DKP-TKA + visa E25B. KITAS de travail Bali Zero à partir de 33,5 millions IDR",
+        "RPTKA + DKP-TKA + visa E25B. KITAS de travail Bali Zero à partir de 36,5 millions IDR",
       required: true,
       category: "immigration",
     },
@@ -380956,7 +380956,7 @@ Questi sono i costi di servizio Bali Zero, separati dai requisiti statuti di cap
       id: "kitas",
       label: "Richiedi KITAS per Direttore (E25B)",
       description:
-        "RPTKA + DKP-TKA + Visto E25B. KITAS Lavorativo Bali Zero da IDR 33,5M",
+        "RPTKA + DKP-TKA + Visto E25B. KITAS Lavorativo Bali Zero da IDR 36,5M",
       required: true,
       category: "immigration",
     },
@@ -381371,7 +381371,7 @@ These are Bali Zero service fees, separate from the statutory capital requiremen
       id: "kitas",
       label: "Apply for Director KITAS (E25B)",
       description:
-        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 33.5M",
+        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 36.5M",
       required: true,
       category: "immigration",
     },
@@ -381778,7 +381778,7 @@ CONTENT:
       id: "kitas",
       label: "Подайте заявку на Director KITAS (E25B)",
       description:
-        "RPTKA + DKP-TKA + виза E25B. Bali Zero Рабочий KITAS от 33,5 млн IDR",
+        "RPTKA + DKP-TKA + виза E25B. Bali Zero Рабочий KITAS от 36,5 млн IDR",
       required: true,
       category: "immigration",
     },

@@ -108291,7 +108291,7 @@ Mentransfer KITAS antar sponsor di Indonesia rumit secara birokratis, tetapi sep
 
 **Pemrosesan onshore** (IDR 38,5 juta) paling baik jika Anda tidak dapat meninggalkan Indonesia; **pemrosesan offshore** (IDR 36,5 juta + penerbangan) lebih baik jika Anda menginginkan pemutusan hukum yang bersih dan mampu bepergian.
 
-Waktunya **dikonfirmasi dalam penawaran**; anggarkan **total IDR 40-50 juta** (termasuk pembatalan, biaya agen, dan biaya lainnya). Gunakan agen bereputasi baik untuk menangani birokrasi imigrasi, dan pastikan pemberi kerja lama Anda bekerja sama sepenuhnya dalam pembatalan.
+Waktunya **dikonfirmasi dalam penawaran**; anggarkan **total IDR 42-52 juta** (termasuk pembatalan, biaya agen, dan biaya lainnya). Gunakan agen bereputasi baik untuk menangani birokrasi imigrasi, dan pastikan pemberi kerja lama Anda bekerja sama sepenuhnya dalam pembatalan.
 
 Jika Anda merencanakan transfer KITAS di Bali atau wilayah lain di Indonesia, [hubungi Bali Zero](https://balizero.com) untuk panduan ahli dan harga transparan. Kami menangani seluruh proses—mulai dari pembatalan sponsor lama hingga pengambilan KITAS baru—agar Anda dapat fokus pada pekerjaan baru Anda.
 
@@ -113601,7 +113601,7 @@ Ini adalah biaya layanan Bali Zero, terpisah dari persyaratan modal berdasarkan 
       id: "kitas",
       label: "Apply for Director KITAS (E25B)",
       description:
-        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 33.5M",
+        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 36.5M",
       required: true,
       category: "immigration",
     },
