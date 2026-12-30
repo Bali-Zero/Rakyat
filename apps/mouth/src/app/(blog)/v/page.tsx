@@ -40,6 +40,9 @@ interface BriefingGroup {
 }
 
 function buildGroups(shorts: readonly ResolvedVideoShort[]): BriefingGroup[] {
+  const baliFirm = shorts
+    .filter((s) => s.series === "the-bali-firm")
+    .sort((a, b) => (a.episodeNumber ?? 0) - (b.episodeNumber ?? 0));
   const enVisa = shorts.filter(
     (s) => getVideoShortChannel(s) === "en" && s.funnel === "visa",
   );
@@ -49,12 +52,21 @@ function buildGroups(shorts: readonly ResolvedVideoShort[]): BriefingGroup[] {
   const enCorporateTax = shorts.filter(
     (s) =>
       getVideoShortChannel(s) === "en" &&
+      s.series !== "the-bali-firm" &&
       (s.funnel === "kbli" || s.funnel === "tax"),
   );
   const idBriefings = shorts.filter((s) => getVideoShortChannel(s) === "id");
   const b2bBriefings = shorts.filter((s) => getVideoShortChannel(s) === "b2b");
 
   return [
+    {
+      id: "the-bali-firm",
+      eyebrow: "Bali Zero Originals · Serialized Drama",
+      heading: "The Bali Firm — Episode 01 Trilogy",
+      description:
+        "Follow Part 1 through Part 3 to see how zero-sales PT PMA filings, undocumented shareholder transfers, and third-party foreign wires trigger real Indonesian tax exposure.",
+      items: baliFirm,
+    },
     {
       id: "visa",
       eyebrow: "Immigration & Stay Permits",
