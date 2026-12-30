@@ -124,7 +124,7 @@ describe("Prices and splits", () => {
     );
     render(<SplitsPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "only for Zero and Asya",
+      "only for the owner and the accountant",
     );
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });

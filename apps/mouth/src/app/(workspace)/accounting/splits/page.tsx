@@ -275,7 +275,7 @@ export default function SplitsPage() {
       <Masthead
         eyebrow="Confidential"
         title="Prices and splits"
-        sub="What the client pays, what it costs, what we owe and what stays with us. Only Zero and Asya can open this page."
+        sub="What the client pays, what it costs, what we owe and what stays with us. Only the owner and the accountant can open this page."
         actions={
           versions.length > 0 ? (
             <label className="flex items-center gap-2 text-sm text-[var(--bz-text-2)]">
@@ -298,7 +298,7 @@ export default function SplitsPage() {
       {failed ? (
         <Notice role="alert">
           {failed.refused
-            ? "This page is only for Zero and Asya."
+            ? "This page is only for the owner and the accountant."
             : "The list could not be loaded. Reload the page; if it happens again, tell Zero."}
         </Notice>
       ) : !data ? (
