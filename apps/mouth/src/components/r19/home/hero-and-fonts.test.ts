@@ -30,6 +30,14 @@ describe("hero image (LCP) ships responsive candidates", () => {
     expect(hero![0]).toMatch(/height=\{\d+\}/);
     expect(hero![0]).toMatch(/sizes="/);
   });
+
+  it("includes an 828w mobile candidate and preloads the exact same responsive srcSet in (marketing)/page.tsx", () => {
+    const entrySrcSet = hero![0].match(/srcSet="([^"]+)"/)?.[1];
+    expect(entrySrcSet).toContain("/assets/r19/hero-sunset-future-828w.webp 828w");
+    const pageSrcSet = PAGE.match(/R19_HERO_SRCSET\s*=\s*\n?\s*"([^"]+)"/)?.[1];
+    expect(pageSrcSet).toBe(entrySrcSet);
+    expect(PAGE).toMatch(/preload\(R19_HERO_SRC,\s*\{[\s\S]*?as:\s*"image"[\s\S]*?imageSrcSet:\s*R19_HERO_SRCSET[\s\S]*?fetchPriority:\s*"high"/);
+  });
 });
 
 describe("R19 home fonts are preloaded, and only the ones home.css declares", () => {
