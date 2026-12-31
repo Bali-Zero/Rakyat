@@ -67,15 +67,15 @@ function buildItalianFaqs(summary: { totalCodes: number; pmaVerifiedCount: numbe
   return [
     {
       q: "Cosa cambia da KBLI 2020 (55193) a KBLI 2025 (55203) per le ville a Bali?",
-      a: "Con il Regolamento BPS n. 7/2025 il codice storico KBLI 2020 55193 (Vila) è confluito nel codice KBLI 2025 55203 (Aktivitas Vila). La gestione di ville resta riservata a cooperative e micro-piccole imprese locali (UMKM) secondo l'Allegato II del Perpres 49/2021 (quota estera 0% per PT PMA), salvo strutture alberghiere qualificate verificate su OSS.",
+      a: "Con il Regolamento BPS n. 7/2025 il codice storico KBLI 2020 55193 (Vila) è confluito nel codice KBLI 2025 55203 (Aktivitas Vila). La gestione di ville è riservata in tutta l'Indonesia a cooperative e micro, piccole e medie imprese locali (UMKM) secondo l'Allegato II del Perpres 49/2021: quota estera 0% per PT PMA. Gli hotel hanno codici distinti (55101–55103), con proprie restrizioni a Bali.",
     },
     {
       q: "Quale codice KBLI 2025 serve per aprire un ristorante a Bali con PT PMA?",
-      a: "Il codice principale per ristoranti è KBLI 56101 (Restoran), mentre i caffè ricadono in 56303 (verifica la postura provinciale Bali su OSS). Oltre al NIB su oss.go.id, i locali F&B richiedono la certificazione igienico-sanitaria SLHS, la verifica di zonizzazione KKPR e le eventuali licenze alcolici (SKPL/NPBBKC).",
+      a: "Il codice principale per ristoranti è KBLI 56101 (Restoran), aperto al 100% a PT PMA: su scala piccola, media e grande il rischio è Menengah Tinggi e richiede NIB, Sertifikat Standar, certificazione igienico-sanitaria SLHS, verifica di zonizzazione KKPR ed eventuali licenze alcolici (SKPL/NPBBKC). I caffè (KBLI 56303) risultano invece chiusi a nuove PT PMA a Bali secondo la postura provinciale conservativa.",
     },
     {
       q: "Quali sono il capitale versato e il piano di investimento per codice KBLI di una PT PMA?",
-      a: "Ai sensi del Regolamento BKPM 5/2025 come modificato dal Perka BKPM 7/2026 Art. 26, il capitale versato minimo (Modal Disetor) è di IDR 2,5 miliardi (vincolato sul conto bancario della società per almeno 12 mesi ai sensi dell'Art. 27(1), salvo acquisto di beni strumentali, costruzioni o macchinari) e la regola generale prevede un piano di investimento superiore a IDR 10 miliardi per codice KBLI a 5 cifre per sede (esclusi terreno ed edificio, fatte salve le eccezioni settoriali di legge).",
+      a: "Ai sensi del Regolamento BKPM 5/2025 come modificato dal Perka BKPM 7/2026 Art. 26, il capitale versato minimo (Modal Disetor) è di IDR 2,5 miliardi (vincolato sul conto bancario della società per almeno 12 mesi ai sensi dell'Art. 27(1), salvo acquisto di beni strumentali, costruzioni o macchinari) e la regola generale prevede un piano di investimento superiore a IDR 10 miliardi per codice KBLI a 5 cifre per sede (esclusi terreno ed edificio, con eccezioni settoriali di legge tra cui F&B aggregato per KBLI a 2 cifre per kabupaten/kota ex Art. 26(3)(b) e 26(4), e strutture ricettive comprensive di terreno ed edificio ex Art. 26(5)).",
     },
     {
       q: `Perché ${summary.pmaUnverifiedCount.toLocaleString("it-IT")} codici KBLI 2025 su ${summary.totalCodes.toLocaleString("it-IT")} sono segnati come NOT_VERIFIED?`,
@@ -115,7 +115,7 @@ export default function ItalianKbliHubPage() {
     { label: "Codici KBLI 2025 Totali", value: summary.totalCodes.toLocaleString("it-IT") },
     { label: "PMA Verificati", value: summary.pmaVerifiedCount.toLocaleString("it-IT") },
     { label: "Non Verificati", value: summary.pmaUnverifiedCount.toLocaleString("it-IT") },
-    { label: "Chiusi L4 Bali", value: summary.baliClosedCount.toLocaleString("it-IT") },
+    { label: "Chiusi a Bali", value: summary.baliClosedCount.toLocaleString("it-IT") },
   ];
 
   return (
@@ -176,8 +176,8 @@ export default function ItalianKbliHubPage() {
                     <Link href={`/kbli/${entry.code}`} className="underline underline-offset-4">{entry.code}</Link>
                   </th>
                   <td className="px-3 py-2.5">
-                    <div className="font-medium">{entry.titleEn}</div>
-                    <div className="text-xs text-[var(--text-secondary)]">{entry.titleId}</div>
+                    <div lang="en" className="font-medium">{entry.titleEn}</div>
+                    <div lang="id" className="text-xs text-[var(--text-secondary)]">{entry.titleId}</div>
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">{entry.pmaDisplayStatus} ({formatPmaCapIt(entry.pmaMaxForeignDisplay)})</td>
                   <td className="px-3 py-2.5">{formatRiskIt(entry.riskTiers)}</td>
@@ -194,7 +194,7 @@ export default function ItalianKbliHubPage() {
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {sections.map((s) => (
             <Link key={s.id} href={`/kbli/sectors/${s.id}`} className="rounded-xl border border-[var(--border-default)] p-3.5 text-sm hover:opacity-80">
-              <span className="font-mono font-bold">Settore {s.id}</span> · {s.nameEn}{" "}
+              <span className="font-mono font-bold">Settore {s.id}</span> · <span lang="en">{s.nameEn}</span>{" "}
               <span className="text-xs text-[var(--text-secondary)]">({s.codeCount} codici)</span>
             </Link>
           ))}

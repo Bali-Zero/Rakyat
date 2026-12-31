@@ -39,6 +39,10 @@ describe("/it/kbli native Italian KBLI 2025 hub", () => {
     expect(html).toContain("56101");
     expect(html).toContain("superficie edificata inferiore a 6.000 m²");
     expect(html).toContain("Esplora i 21 Settori Economici KBLI 2025");
+    expect(html).toContain("micro, piccole e medie imprese locali (UMKM)");
+    expect(html).toContain("Sertifikat Standar");
+    expect(html).toContain("Art. 26(5)");
+    expect(html).not.toContain("salvo strutture alberghiere");
     expect(html).not.toContain("NOT_VERIFIED (0%");
 
     const scripts = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
