@@ -11,6 +11,7 @@ import {
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
 import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
+import { COMPANY_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-company-service";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
@@ -76,14 +77,16 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services)
-  const servicePaths = [
-    "/services/visa",
-    "/services/company",
-    "/services/tax",
-    "/services/property",
-  ];
-  routes.push(...servicePaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
+  // 3. Service money pages (4 main services + localized PT PMA hubs)
+  const companyAlternates = { languages: { ...COMPANY_SERVICE_ALTERNATES } };
+  routes.push(
+    { url: `${SITEMAP_BASE_URL}/services/visa` },
+    { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/tax` },
+    { url: `${SITEMAP_BASE_URL}/services/property` },
+  );
 
   // 4. Category hubs (match actual routes: /{category})
   const categories = [
