@@ -192,9 +192,7 @@ test.describe("@offline Visa Oracle opening", () => {
     await expect(opening).toHaveCount(0);
   });
 
-  test("Tab continues at the interview if a recovery link disappears on load", async ({
-    page,
-  }) => {
+  async function whileLoading(page: Page, exercise: () => Promise<void>) {
     let resume!: () => void;
     const paused = new Promise<void>((done) => {
       resume = done;
@@ -205,15 +203,40 @@ test.describe("@offline Visa Oracle opening", () => {
     });
     try {
       await page.goto("/visa-oracle", { waitUntil: "commit" });
-      const retry = page.getByRole("link", { name: "Reload interview" });
-      await retry.focus();
-      await expect(retry).toBeFocused();
+      await exercise();
     } finally {
       resume();
     }
+  }
+
+  test("Tab continues at the interview if a recovery link disappears on load", async ({
+    page,
+  }) => {
+    await whileLoading(page, async () => {
+      const retry = page.getByRole("link", { name: "Reload interview" });
+      await retry.focus();
+      await expect(retry).toBeFocused();
+    });
     await expect(page.getByRole("main")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("radio").first()).toBeFocused();
+  });
+
+  test("the guide referral stays focused and visible when the interview loads", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const referral = page.locator('.oracle-guide a[href="/services/tax"]');
+    await whileLoading(page, async () => {
+      await page.locator(".oracle-opening-actions a").last().focus();
+      await page.keyboard.press("Tab");
+      await expect(referral).toBeFocused();
+      await expect(referral).toBeInViewport();
+    });
+    await expect(page.locator(".oracle-loading")).toHaveCount(0);
+    await expect(page.getByRole("radio")).toHaveCount(3);
+    await expect(referral).toBeFocused();
+    await expect(referral).toBeInViewport();
   });
 });
 

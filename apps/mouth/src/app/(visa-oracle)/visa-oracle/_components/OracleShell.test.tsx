@@ -3538,6 +3538,42 @@ describe("OracleShell persistent consultant contact", () => {
     },
   );
 
+  it.each([
+    ["en", false],
+    ["id", false],
+    ["en", true],
+    ["id", true],
+  ] as const)(
+    "keeps focus on the guide referral in %s when resuming is %s",
+    (language, resume) => {
+      if (resume) installVerdictResume();
+      const container = document.body.appendChild(
+        document.createElement("div"),
+      );
+      const shell = <OracleShell initialLanguage={language} />;
+      container.innerHTML = renderToString(shell);
+      const referral = () =>
+        container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+      referral().focus();
+      expect(referral()).toHaveFocus();
+      render(shell, { container, hydrate: true });
+      expect(container.querySelector(".oracle-loading")).toBeNull();
+      if (resume) {
+        expect(
+          screen.getByRole("heading", {
+            name: translate(language, "confirmation.title"),
+          }),
+        ).toBeInTheDocument();
+      } else {
+        expect(screen.getAllByRole("radio")).toHaveLength(3);
+      }
+      expect(referral()).toHaveFocus();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["en", "id"] as const)(
     "offers the first question and recovery before scripts load in %s",
     (language) => {

@@ -237,8 +237,10 @@ function referralReason(
   return "other_no_path";
 }
 
+type OpeningFocus = "interview" | "guide" | null;
+
 interface HydratedShell {
-  focusFromOpening: boolean;
+  focusFromOpening: OpeningFocus;
   snapshot: InterviewSnapshot | null;
   restoredAt: Date;
   resumeExpiresAtIso: string | null;
@@ -280,6 +282,7 @@ export function OracleShell({
   initialLanguage = "en",
 }: OracleShellProps = {}) {
   const opening = useRef<HTMLDivElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
   const [hydrated, setHydrated] = useState<HydratedShell | null>(null);
 
   useEffect(() => {
@@ -288,9 +291,14 @@ export function OracleShell({
       validateStoredSnapshot(value, restoredAt),
     );
     if (restored === null) clearEvaluationIdentities();
+    const active = document.activeElement;
     setHydrated({
       focusFromOpening:
-        opening.current?.contains(document.activeElement) ?? false,
+        active && active === guideLink.current
+          ? "guide"
+          : opening.current?.contains(active)
+            ? "interview"
+            : null,
       snapshot: restored?.snapshot ?? null,
       restoredAt,
       resumeExpiresAtIso: restored?.expiresAtIso ?? null,
@@ -329,7 +337,7 @@ export function OracleShell({
             </a>
           </div>
         </div>
-        <OracleGuide language={initialLanguage} />
+        <OracleGuide language={initialLanguage} taxLinkRef={guideLink} />
       </div>
     );
   }
@@ -347,7 +355,7 @@ export function OracleShell({
 }
 
 interface OracleShellRuntimeProps {
-  focusFromOpening: boolean;
+  focusFromOpening: OpeningFocus;
   initialSnapshot: InterviewSnapshot | null;
   restoreToday: Date;
   initialResumeExpiresAtIso: string | null;
@@ -561,9 +569,20 @@ function OracleShellRuntime({
   const resumeDescriptionId = useId();
   const resumeCheckboxId = useId();
   const interviewRef = useRef<HTMLElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    // Removing a focused recovery link would otherwise restart Tab at the header.
-    if (focusFromOpening && document.activeElement === document.body) {
+    const active = document.activeElement;
+    if (focusFromOpening === "guide") {
+      // A resumed screen focuses its heading on mount. Keep a reader who
+      // was already in the guide at the same link, even if it moved down.
+      if (
+        active === document.body ||
+        (active?.matches('h1[tabindex="-1"]') &&
+          interviewRef.current?.contains(active))
+      ) {
+        guideLink.current?.focus();
+      }
+    } else if (focusFromOpening === "interview" && active === document.body) {
       interviewRef.current?.focus({ preventScroll: true });
     }
   }, [focusFromOpening]);
@@ -733,8 +752,11 @@ function OracleShellRuntime({
   useEffect(() => {
     setPreviewCategory(null);
     setDebouncedPreviewCategory(null);
-    document.documentElement.scrollTop = 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // The guide sits below the interview. Do not scroll its focused link
+    // out of view when the first step mounts or a saved result expires.
+    if (document.activeElement !== guideLink.current) {
+      document.documentElement.scrollTop = 0;
+    }
   }, [stepKey]);
 
   // "Your route" only once the interview has something to recap — mirrors
@@ -1926,7 +1948,7 @@ function OracleShellRuntime({
           onSelectCategory={handleSelectCategory}
         />
       </div>
-      <OracleGuide language={language} />
+      <OracleGuide language={language} taxLinkRef={guideLink} />
     </div>
   );
 }
