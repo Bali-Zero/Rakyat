@@ -85,13 +85,13 @@ describe("flagship EN/ID/IT tax & property pillars batch 2 keep visible FAQ pari
     },
   );
 
-  it("double-tax-agreement-claiming-benefits.mdx reflects PMK 112/2025 Form DGT Parts I-VI, Art. 8(4), Art. 9(1)(a), Art. 10(3), and Art. 15", () => {
+  it("double-tax-agreement-claiming-benefits.mdx reflects PMK 112/2025 Form DGT Lampiran D Parts I-VI, Guidance 2-4, Art. 8(4), Art. 9(1)(a), Art. 10(3), Art. 11(1)–(2), and Art. 15", () => {
     const raw = fs.readFileSync(
       path.join(ARTICLES_DIR, "tax/double-tax-agreement-claiming-benefits.mdx"),
       "utf8",
     );
     expect(raw).not.toMatch(
-      /\*\*DGT Form [12]\*\*|Completes DGT Form [12]|### DGT Form 1|DGT Form 1 submission|Indonesian withholding agent details|One DGT form per calendar year|certified Indonesian translation/,
+      /\*\*DGT Form [12]\*\*|Completes DGT Form [12]|### DGT Form 1|DGT Form 1 submission|Indonesian withholding agent details|One DGT form per calendar year|certified Indonesian translation|Part III — General Declaration/,
     );
     expect(raw).toContain("PMK 112/2025");
     expect(raw).toContain("Form DGT");
@@ -99,6 +99,12 @@ describe("flagship EN/ID/IT tax & property pillars batch 2 keep visible FAQ pari
     expect(raw).toContain("Art. 8(4)");
     expect(raw).toContain("Art. 9(1)(a)");
     expect(raw).toContain("Art. 10(3)");
+    expect(raw).toContain("Art. 11(1)–(2)");
     expect(raw).toContain("Art. 15");
+    expect(raw.toLowerCase()).toContain("banking institution");
+    expect(raw.toLowerCase()).toContain("pension fund");
+    expect(raw).toContain("Parts I–III");
+    expect(raw).toContain("Parts I, II, IV, and VI");
+    expect(raw).toContain("Parts I, II, V, and VI");
   });
 });
