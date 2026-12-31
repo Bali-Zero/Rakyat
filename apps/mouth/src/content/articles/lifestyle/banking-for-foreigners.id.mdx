@@ -74,7 +74,7 @@ locale: "id"
 canonicalUrl: "https://balizero.com/id/lifestyle/banking-for-foreigners"
 ogImage: "/static/insights/lifestyle/banking.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "1afbb44e6a8967717f594a976de66882aa824d2ed01e795e8833f8f65e5557bd"
+source_sha256: "628038e221171cbfab8cf15b06f46ab5cc9f9187ce2eebbc919a3c8a47bcced5"
 ---
 
 import {
@@ -91,7 +91,7 @@ Memiliki rekening bank Indonesia membuat hidup jauh lebih mudah. Inilah cara war
 
 ## Bisakah Warga Asing Membuka Rekening Bank?
 
-<InfoCard variant="note" title="Ya, dengan Persyaratan">
+<InfoCard variant="note" title="Yes, With Requirements">
 Warga asing dapat membuka rekening bank Indonesia jika memiliki:
 - Paspor yang valid
 - **KITAS atau KITAP** (untuk rekening penuh)
@@ -107,38 +107,48 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 ## Jenis Rekening
 
 <ComparisonTable
-  title="Jenis Rekening Bank"
-  description="Pilihan bagi warga asing"
+  title="Bank Account Types"
+  description="Options for foreigners"
   items={[
     {
-      name: "Tabungan",
-      subtitle: "Rekening standar",
+      name: "Savings (Tabungan)",
+      subtitle: "Standard account",
       values: {
-        "Setoran Minimum": "Rp 500rb - 1jt",
-        "Kartu ATM": "Ya",
-        "Online Banking": "Ya",
-        "Terbaik Untuk": "Penggunaan harian",
+        "Minimum Deposit": "IDR 500K-1M",
+        "ATM Card": "Yes",
+        "Online Banking": "Yes",
+        "Best For": "Daily use",
       },
       highlight: true,
     },
     {
-      name: "Giro",
-      subtitle: "Rekening bisnis",
+      name: "Current (Giro)",
+      subtitle: "Business account",
       values: {
-        "Setoran Minimum": "Rp 1 - 5jt",
-        "Kartu ATM": "Terkadang",
-        "Online Banking": "Ya",
-        "Terbaik Untuk": "Transaksi bisnis",
+        "Minimum Deposit": "IDR 1-5M",
+        "ATM Card": "Sometimes",
+        "Online Banking": "Yes",
+        "Best For": "Business transactions",
       },
     },
     {
-      name: "Mata Uang Asing",
-      subtitle: "USD, SGD, dll.",
+      name: "Foreign Currency",
+      subtitle: "USD, SGD, etc.",
       values: {
-        "Setoran Minimum": "Bervariasi",
-        "Kartu ATM": "Tidak",
-        "Online Banking": "Terbatas",
-        "Terbaik Untuk": "Menyimpan valuta asing",
+        "Minimum Deposit": "Varies",
+        "ATM Card": "No",
+        "Online Banking": "Limited",
+        "Best For": "Holding foreign currency",
+      },
+    },
+    {
+      name: "Tourist Account",
+      subtitle: "Without KITAS",
+      values: {
+        "Minimum Deposit": "Varies",
+        "ATM Card": "Limited",
+        "Online Banking": "Limited",
+        "Best For": "Short-term visitors",
       },
     },
   ]}
@@ -151,13 +161,14 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 ### Bank yang Direkomendasikan
 
 | Bank           | Keunggulan                           | Catatan                      |
-| :------------- | :----------------------------------- | :--------------------------- |
+| -------------- | ------------------------------------ | ---------------------------- |
 | **BCA**        | Paling populer, jaringan ATM terbaik | Ramah warga asing            |
 | **Mandiri**    | Bank negara, stabil                  | Cakupan luas                 |
 | **CIMB Niaga** | Koneksi regional                     | Bagus untuk urusan Singapura |
+| **Permata**    | Transfer internasional               | Tarif kompetitif             |
 | **HSBC**       | Internasional                        | Perbankan premium            |
 
-<InfoCard variant="tip" title="BCA adalah Pilihan Utama">
+<InfoCard variant="tip" title="BCA is the Default Choice">
 
   Kebanyakan ekspatriat memilih **BCA** karena: - Jaringan ATM terbesar di
   Indonesia - Diterima di mana saja - Aplikasi mobile yang bagus - Relatif mudah
@@ -169,66 +180,82 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 ## Proses Pembukaan Rekening
 
 <JourneyMap
-  title="Membuka Rekening Bank"
-  description="Langkah demi langkah bagi warga asing"
-  estimatedTotal="1-2 jam"
+  title="Opening a Bank Account"
+  description="Step by step for foreigners"
+  estimatedTotal="1-2 hours"
   steps={[
     {
       id: "choose",
-      title: "Pilih Bank & Cabang",
-      description: "Tentukan bank Anda",
-      duration: "Sebelum berkunjung",
+      title: "Choose Bank & Branch",
+      description: "Pick your bank",
+      duration: "Before visit",
       status: "required",
       tips: [
-        "Pilih bank di dekat area Anda",
-        "Beberapa cabang lebih terbiasa melayani warga asing",
-        "Tanya komunitas ekspatriat untuk rekomendasi",
+        "Choose bank near your area",
+        "Some branches better for foreigners",
+        "Ask expat community for recommendations",
       ],
     },
     {
       id: "documents",
-      title: "Siapkan Dokumen",
-      description: "Kumpulkan persyaratan",
-      duration: "Sebelum berkunjung",
+      title: "Prepare Documents",
+      description: "Gather requirements",
+      duration: "Before visit",
       status: "required",
       documents: [
-        "Paspor (asli + fotokopi)",
-        "KITAS/KITAP (asli + fotokopi)",
-        "NPWP (jika ada)",
-        "Bukti alamat domisili",
-        "Uang tunai setoran awal",
+        "Passport (original + copy)",
+        "KITAS/KITAP (original + copy)",
+        "NPWP (if available)",
+        "Proof of address",
+        "Initial deposit cash",
       ],
     },
     {
       id: "visit",
-      title: "Kunjungi Cabang",
-      description: "Datang langsung",
-      duration: "30-60 menit",
+      title: "Visit Branch",
+      description: "Go in person",
+      duration: "30-60 min",
       status: "required",
       tips: [
-        "Datang pagi (hindari jam makan siang)",
-        "Bawa semua dokumen asli",
-        "Bersabar",
+        "Go early (avoid lunch rush)",
+        "Bring all originals",
+        "Be patient",
       ],
     },
     {
       id: "forms",
-      title: "Isi Formulir",
-      description: "Dokumen aplikasi",
-      duration: "15-30 menit",
+      title: "Complete Forms",
+      description: "Application paperwork",
+      duration: "15-30 min",
       status: "required",
-      tips: ["Isi formulir aplikasi", "Spesimen tanda tangan", "Setoran awal"],
+      tips: [
+        "Fill out application form",
+        "Specimen signature",
+        "Initial deposit",
+      ],
     },
     {
       id: "card",
-      title: "Terima Kartu ATM",
-      description: "Dapatkan kartu Anda",
-      duration: "Hari yang sama atau pengambilan",
+      title: "Receive ATM Card",
+      description: "Get your card",
+      duration: "Same day or pickup",
       status: "required",
       tips: [
-        "Beberapa bank menerbitkan langsung",
-        "Lainnya perlu diambil beberapa hari kemudian",
-        "Aktivasi kartu",
+        "Some banks issue immediately",
+        "Others require return visit",
+        "Activate card",
+      ],
+    },
+    {
+      id: "setup",
+      title: "Set Up Mobile Banking",
+      description: "Digital access",
+      duration: "15 min",
+      status: "final",
+      tips: [
+        "Download bank app",
+        "Register for mobile banking",
+        "Set up transfer limits",
       ],
     },
   ]}
@@ -239,54 +266,136 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 ## Dokumen yang Diperlukan
 
 <Checklist
-  title="Dokumen Rekening Bank"
-  description="Apa yang perlu dibawa"
+  title="Bank Account Documents"
+  description="What you need to bring"
   persistKey="bank-docs-checklist"
   items={[
     {
       id: "passport",
-      label: "Paspor (asli + fotokopi)",
-      description: "Halaman foto",
+      label: "Passport (original + copy)",
+      description: "Photo page",
       required: true,
       category: "identity",
     },
     {
       id: "kitas",
-      label: "KITAS atau KITAP (asli + fotokopi)",
-      description: "Izin tinggal yang valid",
+      label: "KITAS or KITAP (original + copy)",
+      description: "Valid stay permit",
       required: true,
       category: "identity",
     },
     {
       id: "npwp",
       label: "NPWP",
-      description: "Nomor pajak Indonesia",
+      description: "Indonesian tax number",
       required: false,
       category: "tax",
     },
     {
       id: "address",
-      label: "Bukti domisili",
-      description: "Tagihan utilitas, kontrak sewa, atau surat domisili",
+      label: "Proof of address",
+      description: "Utility bill, lease, or domicile letter",
       required: true,
       category: "address",
     },
     {
+      id: "photos",
+      label: "Passport photos",
+      description: "Some banks require",
+      required: false,
+      category: "identity",
+    },
+    {
       id: "cash",
-      label: "Setoran awal",
-      description: "Minimal Rp 500rb - 1jt",
+      label: "Initial deposit",
+      description: "IDR 500K-1M minimum",
       required: true,
       category: "financial",
     },
   ]}
   categories={[
-    { id: "identity", label: "Identitas", color: "blue" },
-    { id: "tax", label: "Pajak", color: "green" },
-    { id: "address", label: "Alamat", color: "amber" },
-    { id: "financial", label: "Keuangan", color: "purple" },
+    { id: "identity", label: "Identity", color: "blue" },
+    { id: "tax", label: "Tax", color: "green" },
+    { id: "address", label: "Address", color: "amber" },
+    { id: "financial", label: "Financial", color: "purple" },
   ]}
   showProgress={true}
 />
+
+---
+
+## Perbankan Tanpa KITAS
+
+Jika Anda tidak memiliki KITAS:
+
+### Pilihan
+
+1. **Rekening tabungan turis** - Terbatas, ditawarkan oleh beberapa bank
+2. **Bank digital** - Beberapa mengizinkan pendaftaran hanya dengan paspor
+3. **Bank internasional** - HSBC dengan hubungan perbankan global
+4. **Aplikasi pembayaran** - GoPay, OVO (fungsi terbatas)
+
+<InfoCard variant="warning" title="Limited Without KITAS">
+
+  Tanpa KITAS, pilihan perbankan sangat terbatas. Pertimbangkan: - Menggunakan
+  kartu internasional (Wise, Revolut) - Menarik uang dari ATM dengan kartu asing
+  - Aplikasi pembayaran digital untuk pengeluaran sehari-hari
+</InfoCard>
+
+---
+
+## Transfer Internasional
+
+### Menerima Uang ke Indonesia
+
+| Metode            | Kecepatan  | Biaya  | Catatan              |
+| ----------------- | ---------- | ------ | -------------------- |
+| **Wise**          | 1-2 hari   | Rendah | Kurs terbaik         |
+| **Transfer bank** | 2-5 hari   | Tinggi | Tradisional          |
+| **PayPal**        | Instan     | Sedang | Penarikan terbatas   |
+| **Western Union** | Instan     | Tinggi | Pengambilan tunai    |
+
+### Mengirim Uang ke Luar Negeri
+
+- Tunduk pada persyaratan dokumentasi
+- Mungkin perlu menunjukkan sumber dana
+- Mungkin ada implikasi pajak
+- Ada batasan jumlah tertentu
+
+---
+
+## Mobile Banking
+
+Sebagian besar bank di Indonesia memiliki aplikasi:
+
+### BCA Mobile
+
+- Transfer
+- Pembayaran tagihan
+- Pembayaran QR (QRIS)
+- Pemeriksaan saldo
+
+### Fitur yang Perlu Dicari
+
+- Pilihan bahasa Inggris
+- Kemampuan transfer internasional
+- UI/UX yang baik
+- Notifikasi yang andal
+
+---
+
+## Biaya
+
+### Biaya Umum
+
+| Jenis Biaya                        | Kisaran             | Catatan                         |
+| ---------------------------------- | ------------------- | ------------------------------- |
+| Administrasi bulanan               | Rp 0-15 ribu        | Beberapa rekening gratis        |
+| Penarikan ATM (bank sendiri)       | Gratis              | Di jaringan bank sendiri        |
+| Penarikan ATM (bank lain)          | Rp 7.500-15 ribu    | Per transaksi                   |
+| Transfer (bank yang sama)          | Gratis-5 ribu       | Biasanya gratis                 |
+| Transfer (bank lain)               | Rp 6.500-10 ribu    | Antarbank                       |
+| SWIFT internasional                | Rp 50-200 ribu      | Ditambah biaya bank koresponden |
 
 ---
 
@@ -294,11 +403,12 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 
 <AskZantara
   context="Banking Indonesia, foreigner bank account, expat banking, money transfer"
-  placeholder="Tanya tentang perbankan..."
+  placeholder="Ask about banking..."
   suggestedQuestions={[
-    "Bisakah saya buka rekening tanpa NPWP?",
-    "Bank mana yang punya dukungan bahasa Inggris terbaik?",
-    "Bagaimana cara menerima transfer internasional?",
+    "Can I open account without NPWP?",
+    "Which bank has best English support?",
+    "How do I receive international transfers?",
+    "What are ATM limits for foreigners?",
   ]}
 />
 
@@ -306,6 +416,6 @@ Beberapa bank mengizinkan rekening terbatas untuk turis, tetapi layanan penuh me
 
 ## Artikel Terkait
 
-- [NPWP untuk Warga Asing](/insights/tax-legal/npwp-foreigners-guide)
+- [NPWP untuk Warga Asing](/taxes/npwp-foreigners-guide)
 - [Biaya Hidup di Bali](/insights/lifestyle/cost-of-living-bali)
 - [Opsi Transfer Uang](/insights/lifestyle/money-transfer-indonesia)
