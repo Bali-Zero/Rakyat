@@ -11,6 +11,7 @@ import {
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
 import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
+import { COMPANY_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-company-service";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
@@ -71,19 +72,22 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/team",
     "/contact",
     "/property/eligibility",
+    "/taxes/183-day-calculator",
     "/taxes/gap",
     "/v",
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services)
-  const servicePaths = [
-    "/services/visa",
-    "/services/company",
-    "/services/tax",
-    "/services/property",
-  ];
-  routes.push(...servicePaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
+  // 3. Service money pages (4 main services + localized PT PMA hubs)
+  const companyAlternates = { languages: { ...COMPANY_SERVICE_ALTERNATES } };
+  routes.push(
+    { url: `${SITEMAP_BASE_URL}/services/visa` },
+    { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/tax` },
+    { url: `${SITEMAP_BASE_URL}/services/property` },
+  );
 
   // 4. Category hubs (match actual routes: /{category})
   const categories = [
@@ -153,10 +157,29 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         lastModified: kbliLastModified,
       })),
     );
-    routes.push({
-      url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      lastModified: kbliLastModified,
-    });
+    const kbliForeignAlternates = {
+      languages: {
+        en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        id: `${SITEMAP_BASE_URL}/id/kbli`,
+        "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+      },
+    };
+    routes.push(
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/id/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/2020-to-2025`,
+        lastModified: kbliLastModified,
+      },
+    );
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",

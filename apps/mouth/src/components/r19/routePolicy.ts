@@ -28,6 +28,7 @@ export function isR19Route(pathname: string): boolean {
     [
       "/",
       "/id",
+      "/id/kbli",
       "/it",
       "/ru",
       "/fr",
@@ -47,6 +48,13 @@ export function isR19Route(pathname: string): boolean {
     return true;
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "services" && parts.length === 2) return true;
+  if (
+    parts.length === 3 &&
+    ["id", "it"].includes(parts[0]) &&
+    parts[1] === "services" &&
+    parts[2] === "company"
+  )
+    return true;
   if (parts[0] === "v" && parts.length === 2) return true;
   if (
     parts.length === 3 &&

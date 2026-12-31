@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, lazy } from "react";
 import {
@@ -105,6 +106,7 @@ export async function generateMetadata({
       title,
       description,
       type: "article",
+      siteName: "Bali Zero",
       url: `https://balizero.com/kbli/${kbli.code}`,
       images: [
         {
@@ -119,9 +121,10 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary_large_image",
+      site: "@balizero",
+      creator: "@balizero",
       title,
       description,
-      images: [`https://balizero.com/api/og/kbli/${kbli.code}`],
     },
     alternates: {
       canonical: `https://balizero.com/kbli/${kbli.code}`,
@@ -994,6 +997,30 @@ export default async function KBLICodePage({
               </div>
             </section>
           )}
+
+          {/* FOREIGN OWNERSHIP INDEX & PT PMA HUB LINKS */}
+          <nav
+            aria-label="KBLI Foreign Ownership Index and PT PMA Company Setup"
+            className="mt-10 rounded-xl border border-[var(--border)] px-5 py-4 text-sm text-[var(--foreground-secondary)]"
+            style={{ background: "var(--kbli-bg-elevated)" }}
+          >
+            Compare foreign-ownership caps, PP 28/2025 risk tiers, and Bali
+            rules across all 1,559 codes in the{" "}
+            <Link
+              href="/kbli/foreign-ownership-index"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4 hover:opacity-80"
+            >
+              KBLI 2025 Foreign Ownership Index
+            </Link>
+            , or review our{" "}
+            <Link
+              href="/services/company"
+              className="font-medium text-[var(--foreground)] underline underline-offset-4 hover:opacity-80"
+            >
+              PT PMA Company Setup Service
+            </Link>
+            .
+          </nav>
 
           {/* CONSULTATION CTA — pricing + WhatsApp */}
           <KBLIConsultationCTA

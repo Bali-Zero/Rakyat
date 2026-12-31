@@ -66,7 +66,8 @@ import {
   getIndexableArticleLocaleInventory,
   getNoIndexSlugs,
 } from "@/lib/blog/articles";
-import sitemap, { revalidate as sitemapRevalidate } from "@/app/sitemap";
+import sitemap, { dynamic as sitemapDynamic } from "@/app/sitemap";
+import { dynamic as feedDynamic } from "@/app/feed/route";
 import { GET as getSitemapIndex } from "@/app/sitemap-index.xml/route";
 import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
 import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
@@ -290,8 +291,9 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     }
   });
 
-  it("keeps /sitemap.xml on ISR (revalidate=60) while serving the 5 locale article sitemaps force-dynamic with CDN s-maxage=3600 to prevent build-worker OOM stampedes", async () => {
-    expect(sitemapRevalidate).toBe(60);
+  it("serves /sitemap.xml, /feed, and the 5 locale article sitemaps force-dynamic to eliminate build-time MDX corpus scans on the 8 GB build container", async () => {
+    expect(sitemapDynamic).toBe("force-dynamic");
+    expect(feedDynamic).toBe("force-dynamic");
     expect(sitemapArticlesEnDynamic).toBe("force-dynamic");
     expect(sitemapArticlesIdDynamic).toBe("force-dynamic");
     expect(sitemapArticlesItDynamic).toBe("force-dynamic");

@@ -67,6 +67,30 @@ function expectedMagazineUrls() {
   ]) {
     expected.set(url, secondHomeLanguages);
   }
+  const companyServiceLanguages: Record<string, string> = {
+    en: `${BASE_URL}/services/company`,
+    it: `${BASE_URL}/it/services/company`,
+    id: `${BASE_URL}/id/services/company`,
+    "x-default": `${BASE_URL}/services/company`,
+  };
+  for (const url of [
+    `${BASE_URL}/services/company`,
+    `${BASE_URL}/it/services/company`,
+    `${BASE_URL}/id/services/company`,
+  ]) {
+    expected.set(url, companyServiceLanguages);
+  }
+  const kbliForeignLanguages: Record<string, string> = {
+    en: `${BASE_URL}/kbli/foreign-ownership-index`,
+    id: `${BASE_URL}/id/kbli`,
+    "x-default": `${BASE_URL}/kbli/foreign-ownership-index`,
+  };
+  for (const url of [
+    `${BASE_URL}/kbli/foreign-ownership-index`,
+    `${BASE_URL}/id/kbli`,
+  ]) {
+    expected.set(url, kbliForeignLanguages);
+  }
   for (const folder of fs.readdirSync(ARTICLES, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
     const dir = path.join(ARTICLES, folder.name);
