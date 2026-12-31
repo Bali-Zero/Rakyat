@@ -66,15 +66,30 @@ import {
   getIndexableArticleLocaleInventory,
   getNoIndexSlugs,
 } from "@/lib/blog/articles";
-import sitemap from "@/app/sitemap";
+import sitemap, { revalidate as sitemapRevalidate } from "@/app/sitemap";
 import { GET as getSitemapIndex } from "@/app/sitemap-index.xml/route";
 import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
 import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
-import { GET as getSitemapArticlesEn } from "@/app/sitemap-articles-en.xml/route";
-import { GET as getSitemapArticlesId } from "@/app/sitemap-articles-id.xml/route";
-import { GET as getSitemapArticlesIt } from "@/app/sitemap-articles-it.xml/route";
-import { GET as getSitemapArticlesRu } from "@/app/sitemap-articles-ru.xml/route";
-import { GET as getSitemapArticlesFr } from "@/app/sitemap-articles-fr.xml/route";
+import {
+  GET as getSitemapArticlesEn,
+  revalidate as sitemapArticlesEnRevalidate,
+} from "@/app/sitemap-articles-en.xml/route";
+import {
+  GET as getSitemapArticlesId,
+  revalidate as sitemapArticlesIdRevalidate,
+} from "@/app/sitemap-articles-id.xml/route";
+import {
+  GET as getSitemapArticlesIt,
+  revalidate as sitemapArticlesItRevalidate,
+} from "@/app/sitemap-articles-it.xml/route";
+import {
+  GET as getSitemapArticlesRu,
+  revalidate as sitemapArticlesRuRevalidate,
+} from "@/app/sitemap-articles-ru.xml/route";
+import {
+  GET as getSitemapArticlesFr,
+  revalidate as sitemapArticlesFrRevalidate,
+} from "@/app/sitemap-articles-fr.xml/route";
 import {
   buildAllSitemapEntries,
   buildArticleSitemapEntriesByLocale,
@@ -295,5 +310,14 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     await buildArticleSitemapEntriesForLocale("en");
     await buildArticleSitemapEntriesForLocale("id");
     expect(getAllMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("pins explicit ISR revalidate on /sitemap.xml and all 5 locale article sitemaps so build-phase memoization cannot freeze them", () => {
+    expect(sitemapRevalidate).toBe(60);
+    expect(sitemapArticlesEnRevalidate).toBe(3600);
+    expect(sitemapArticlesIdRevalidate).toBe(3600);
+    expect(sitemapArticlesItRevalidate).toBe(3600);
+    expect(sitemapArticlesRuRevalidate).toBe(3600);
+    expect(sitemapArticlesFrRevalidate).toBe(3600);
   });
 });
