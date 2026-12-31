@@ -39,7 +39,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Kapan WNA menjadi subjek pajak dalam negeri Indonesia dan bagaimana pelaporan CoreTax?",
         answer:
-          "Sesuai PER-23/PJ/2025, orang pribadi asing menjadi Subjek Pajak Dalam Negeri (SPDN) jika berada di Indonesia lebih dari 183 hari dalam jangka waktu 12 bulan atau bertempat tinggal dengan niat menetap. Wajib pajak terdaftar menggunakan NPWP 16 digit dan melaporkan kewajiban pajak melalui portal CoreTax DJP (coretaxdjp.pajak.go.id), sedangkan pemanfaatan Persetujuan Penghindaran Pajak Berganda (P3B) menggunakan Form DGT sesuai PMK 112/2025.",
+          "Sesuai PER-23/PJ/2025, orang pribadi asing menjadi Subjek Pajak Dalam Negeri (SPDN) jika berada di Indonesia lebih dari 183 hari dalam jangka waktu 12 bulan atau bertempat tinggal dengan niat menetap. Wajib pajak terdaftar menggunakan NPWP 16 digit dan melaporkan kewajiban pajak melalui portal CoreTax DJP (coretaxdjp.pajak.go.id). Berdasarkan PMK 112/2025, subjek pajak luar negeri (WPLN) yang memenuhi syarat menggunakan Form DGT untuk manfaat P3B atas pemotongan pajak di Indonesia, sedangkan wajib pajak dalam negeri (SPDN) menggunakan Surat Keterangan Domisili (SKD SPDN) dari DJP untuk manfaat P3B di luar negeri.",
         ctaHref: "/services/tax",
         ctaLabel: "Lihat layanan pajak & CoreTax",
       },
@@ -78,7 +78,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Quando un cittadino straniero diventa residente fiscale in Indonesia e come funziona CoreTax?",
         answer:
-          "Secondo PER-23/PJ/2025, una persona fisica straniera diventa soggetto fiscale residente (SPDN) superando 183 giorni in un periodo di 12 mesi oppure risiedendo in Indonesia con intenzione di stabilirvisi. Registrazione NPWP a 16 cifre e dichiarazioni passano dal portale CoreTax della DJP (coretaxdjp.pajak.go.id). Per applicare i trattati contro le doppie imposizioni, inclusa la convenzione Italia–Indonesia, si utilizza il Form DGT disciplinato dal PMK 112/2025.",
+          "Secondo PER-23/PJ/2025, una persona fisica straniera diventa soggetto fiscale residente (SPDN) superando 183 giorni in un periodo di 12 mesi oppure risiedendo in Indonesia con intenzione di stabilirvisi. Registrazione NPWP a 16 cifre e dichiarazioni passano dal portale CoreTax della DJP (coretaxdjp.pajak.go.id). Ai sensi del PMK 112/2025, i non residenti idonei usano il Form DGT per chiedere i benefici del trattato (inclusa la convenzione Italia–Indonesia) sulle ritenute indonesiane, mentre i residenti fiscali indonesiani (SPDN) usano il certificato di domicilio fiscale della DJP (SKD SPDN) per farli valere all'estero.",
         ctaHref: "/services/tax",
         ctaLabel: "Consulta i servizi fiscali e CoreTax",
       },
@@ -117,7 +117,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Когда иностранец становится налоговым резидентом Индонезии и как работает CoreTax?",
         answer:
-          "По регламенту PER-23/PJ/2025 иностранец признаётся налоговым резидентом Индонезии (SPDN) при пребывании более 183 дней за 12-месячный период либо при проживании с намерением остаться. Регистрация 16-значного NPWP и подача отчётности выполняются в системе CoreTax DJP (coretaxdjp.pajak.go.id), а применение соглашений об избежании двойного налогообложения требует Form DGT по правилам PMK 112/2025.",
+          "По регламенту PER-23/PJ/2025 иностранец признаётся налоговым резидентом Индонезии (SPDN) при пребывании более 183 дней за 12-месячный период либо при проживании с намерением остаться. Регистрация 16-значного NPWP и подача отчётности выполняются в системе CoreTax DJP (coretaxdjp.pajak.go.id). По правилам PMK 112/2025 имеющие право нерезиденты (WPLN) подают Form DGT для применения льгот по соглашению об избежании двойного налогообложения к индонезийским налогам у источника, тогда как налоговые резиденты Индонезии (SPDN) используют сертификат налогового резидентства DJP (SKD SPDN) за рубежом.",
         ctaHref: "/services/tax",
         ctaLabel: "Налоговое сопровождение и CoreTax",
       },
@@ -156,7 +156,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Quand un expatrié devient-il résident fiscal indonésien et comment fonctionne CoreTax ?",
         answer:
-          "Selon PER-23/PJ/2025, un étranger devient résident fiscal indonésien (SPDN) s'il séjourne plus de 183 jours sur une période de 12 mois ou réside en Indonésie avec l'intention de s'y établir. L'immatriculation NPWP à 16 chiffres et les déclarations s'effectuent sur le portail CoreTax de la DJP (coretaxdjp.pajak.go.id). L'application des conventions fiscales bilatérales, dont la convention France–Indonésie, repose sur le formulaire Form DGT régi par le PMK 112/2025.",
+          "Selon PER-23/PJ/2025, un étranger devient résident fiscal indonésien (SPDN) s'il séjourne plus de 183 jours sur une période de 12 mois ou réside en Indonésie avec l'intention de s'y établir. L'immatriculation NPWP à 16 chiffres et les déclarations s'effectuent sur le portail CoreTax de la DJP (coretaxdjp.pajak.go.id). En vertu du PMK 112/2025, les non-résidents éligibles (WPLN) utilisent le Form DGT pour bénéficier d'une convention fiscale (dont la convention France–Indonésie) sur les retenues à la source en Indonésie, tandis que les résidents fiscaux indonésiens (SPDN) utilisent le certificat de domicile fiscal de la DJP (SKD SPDN) à l'étranger.",
         ctaHref: "/services/tax",
         ctaLabel: "Voir nos services fiscaux et CoreTax",
       },
