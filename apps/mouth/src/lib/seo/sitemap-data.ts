@@ -71,6 +71,7 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/team",
     "/contact",
     "/property/eligibility",
+    "/business/pt-pma-cost-calculator",
     "/taxes/gap",
     "/v",
   ];
