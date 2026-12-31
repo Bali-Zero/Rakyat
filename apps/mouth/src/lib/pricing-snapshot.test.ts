@@ -18,9 +18,9 @@ const SERVICE_PRICING_COMPONENT = path.join(
   REPO_ROOT,
   "apps/mouth/src/components/services/ServicePricing.tsx",
 );
-const DYNAMIC_JSON_LD_COMPONENT = path.join(
+const SERVICE_SCHEMA_COMPONENT = path.join(
   REPO_ROOT,
-  "apps/mouth/src/components/seo/DynamicJsonLd.tsx",
+  "apps/mouth/src/components/seo/service-schema.tsx",
 );
 const PUBLIC_VISA_PRICING_CATEGORIES = [
   "single_entry_visas",
@@ -194,7 +194,7 @@ describe("generated PricingTool snapshot", () => {
     expect(component).not.toMatch(/\bpkg\.price\b/);
     expect(component).toMatch(/return livePrice \?\? "Contact"/);
 
-    const jsonLd = fs.readFileSync(DYNAMIC_JSON_LD_COMPONENT, "utf-8");
+    const jsonLd = fs.readFileSync(SERVICE_SCHEMA_COMPONENT, "utf-8");
     expect(jsonLd).not.toMatch(/\bpkg\.price\b/);
     expect(jsonLd).toMatch(/getExactSnapshotPrice/);
   });

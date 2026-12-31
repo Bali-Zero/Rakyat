@@ -12,12 +12,34 @@ import {
   Sparkles,
 } from "lucide-react";
 import { GoogleReviewsBlock } from "../_components/GoogleReviewsBlock";
+import { ServicesItemListJsonLd } from "@/components/seo/service-schema";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
-  title: "Services",
+  title: "Bali Visa, PT PMA, Tax & Property Services",
   description:
-    "Visa, PT PMA, tax, property — handled in Bali by a licensed Indonesian team since 2020.",
+    "Visa, KITAS, PT PMA company setup, tax compliance and property due diligence — handled in Bali by a licensed Indonesian team since 2020.",
+  alternates: {
+    canonical: "https://balizero.com/services",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "Bali Zero",
+    title: "Bali Visa, PT PMA, Tax & Property Services | Bali Zero",
+    description:
+      "Visa, KITAS, PT PMA company setup, tax compliance and property due diligence — handled in Bali by a licensed Indonesian team since 2020.",
+    url: "https://balizero.com/services",
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1024,
+        height: 1024,
+        alt: "Bali Zero Services — Visa, PT PMA, Tax & Property in Bali",
+      },
+    ],
+  },
 };
 
 interface Service {
@@ -30,6 +52,7 @@ interface Service {
   icon: typeof IdCard;
   bullets: string[];
   cta: { label: string; href: string };
+  secondaryCta: { label: string; href: string };
 }
 
 const SERVICES: Service[] = [
@@ -47,7 +70,8 @@ const SERVICES: Service[] = [
       "Dependent family visa packaging",
       "Overstay & obsolete-status recovery",
     ],
-    cta: { label: "Open Visa Check", href: "/visa" },
+    cta: { label: "Visa Services & Pricing", href: "/services/visa" },
+    secondaryCta: { label: "Second Home E33 Guide", href: "/visa/second-home" },
   },
   {
     slug: "business",
@@ -63,7 +87,8 @@ const SERVICES: Service[] = [
       "OSS, SKK, operational licenses",
       "Shareholder structures, nominee-free",
     ],
-    cta: { label: "Open KBLI Navigator", href: "/kbli" },
+    cta: { label: "PT PMA Setup & Pricing", href: "/services/company" },
+    secondaryCta: { label: "Open KBLI Navigator", href: "/kbli" },
   },
   {
     slug: "tax",
@@ -79,7 +104,8 @@ const SERVICES: Service[] = [
       "BPJS and LKPM quarterly reporting",
       "Cross-border tax residency analysis",
     ],
-    cta: { label: "See Tax Calendar", href: "/tax-calendar" },
+    cta: { label: "Tax & BPJS Services", href: "/services/tax" },
+    secondaryCta: { label: "See Tax Calendar", href: "/tax-calendar" },
   },
   {
     slug: "property",
@@ -96,7 +122,8 @@ const SERVICES: Service[] = [
       "Tsunami, flooding, erosion risk score",
       "7-day due diligence turnaround",
     ],
-    cta: { label: "Check a plot", href: "/property/eligibility" },
+    cta: { label: "Property Due Diligence", href: "/services/property" },
+    secondaryCta: { label: "Check a plot", href: "/property/eligibility" },
   },
 ];
 
@@ -108,9 +135,9 @@ const TRUST_STRIP = [
 
 export default function ServicesPage() {
   return (
-    // MYTHOS Stage-B Batch 2: Rumah Putih light, scoped per-page (NEVER on
-    // the shared (blog)/layout.tsx). NavShell + Footer stay navy anchors
-    // because they read --nav-bg / --footer-bg, not --surface-base.
+    /* MYTHOS Stage-B Batch 2: Rumah Putih light, scoped per-page (NEVER on
+       the shared (blog)/layout.tsx). NavShell + Footer stay navy anchors
+       because they read --nav-bg / --footer-bg, not --surface-base. */
     <div
       className={`min-h-screen ${RUMAH_CLASS}`}
       style={{
@@ -119,6 +146,7 @@ export default function ServicesPage() {
         color: "var(--text-primary)",
       }}
     >
+      <ServicesItemListJsonLd />
       {/* Hero */}
       <section
         style={{
@@ -290,7 +318,14 @@ export default function ServicesPage() {
                     ))}
                   </ul>
 
-                  <div className="flex items-center justify-end gap-4 flex-wrap">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <Link
+                      href={s.secondaryCta.href}
+                      className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {s.secondaryCta.label}
+                    </Link>
                     <Link
                       href={s.cta.href}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md text-[13px] font-semibold"

@@ -4,6 +4,10 @@ import { isR19Route } from "./routePolicy";
 describe("R19 public presentation boundary", () => {
   it.each([
     "/",
+    "/id",
+    "/it",
+    "/ru",
+    "/fr",
     "/news",
     "/team/",
     "/v",
