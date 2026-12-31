@@ -328,6 +328,12 @@ const nextConfig: NextConfig = {
   // Redirect legacy /kbli-navigator to new Next.js /kbli app
   async redirects() {
     return [
+      // The first page of a category index is the category URL itself.
+      {
+        source: "/:category(visas|business|taxes|living|trends)/page/1",
+        destination: "/:category",
+        permanent: true,
+      },
       // The zones map used to be answered by a route that re-proxied 33 MB
       // past the CDN's cache limit. The address stays for old callers and
       // points at the current versioned file, so it is temporary (307): the

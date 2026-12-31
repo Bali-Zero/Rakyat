@@ -2071,6 +2071,18 @@ jobs:
           echo "::error::uv install did not succeed (outcome=${{ steps.uv_install.outcome }}, timed_out=${{ steps.uv_install.outputs.timed_out }}, retry=${{ steps.uv_install_retry.outcome }})."
           exit 1
 
+      - name: Check Visa Oracle source windows and web release pin
+        env:
+          # Importing the replay driver initializes Settings. Use the same
+          # non-secret fixtures as the disposable smoke below. No database.
+          JWT_SECRET_KEY: test_jwt_secret_key_for_testing_only_min_32_chars_long
+          API_KEYS: test_api_key_1,test_api_key_2
+        run: |
+          set -eu
+          python -IB apps/mouth/scripts/visa-oracle/generate-source-windows.py --check
+          node apps/mouth/scripts/visa-oracle/assert-source-windows.mjs --ci
+          python -IB apps/mouth/scripts/visa-oracle/test_source_windows.py
+
       - name: Install postgresql-client (bounded, fail-closed — scripts/ci/apt_install.sh)
         run: bash scripts/ci/apt_install.sh psql postgresql-client
 

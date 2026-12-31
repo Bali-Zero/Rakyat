@@ -1,68 +1,126 @@
 import type { Metadata } from "next";
-import { getAllArticles } from "@/lib/blog/articles";
-import NewsPageClient from "../NewsPageClient";
+import Form from "next/form";
+import Link from "next/link";
+import ArticleIndex from "@/components/blog/ArticleIndex";
+import styles from "@/components/blog/ArticleIndex.module.css";
+import { NotFoundBody } from "@/components/r19/NotFoundBody";
+import {
+  getNewsPage,
+  newsHref,
+  parseNewsParams,
+  type NewsSearchParams,
+} from "@/lib/blog/news-page";
+import SearchField from "./SearchField";
 
 // Force dynamic rendering to avoid prerender failures when APIs are unreachable
 export const dynamic = "force-dynamic";
 
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
-
-export const metadata: Metadata = {
-  title: "Indonesia News & Regulatory Intelligence",
-  description:
-    "Latest Indonesia news on visas, immigration policy, business regulations, tax updates, and KBLI changes. AI-curated intelligence from Bali Zero.",
-  openGraph: {
-    type: "website",
-    locale: "en_US",
-    url: `${baseUrl}/news`,
-    title: "Indonesia News & Regulatory Intelligence | Bali Zero",
-    description:
-      "Latest Indonesia news on visas, immigration policy, business regulations, tax updates, and KBLI changes. AI-curated intelligence from Bali Zero.",
-    siteName: "Bali Zero",
-    images: [
-      {
-        url: `${baseUrl}/static/og-image.jpg`,
-        width: 1200,
-        height: 630,
-        alt: "Indonesia News & Regulatory Intelligence",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "Indonesia News & Regulatory Intelligence | Bali Zero",
-    description:
-      "Latest Indonesia news on visas, immigration, business regulations, and tax updates.",
-    creator: "@balizero",
-  },
-  alternates: {
-    canonical: `${baseUrl}/news`,
-  },
-};
+const TITLE = "Indonesia News & Regulatory Intelligence";
+const DESCRIPTION =
+  "Latest Indonesia news on visas, immigration policy, business regulations, tax updates, and KBLI changes. AI-curated intelligence from Bali Zero.";
+const TWITTER_DESCRIPTION =
+  "Latest Indonesia news on visas, immigration, business regulations, and tax updates.";
 
 interface NewsRouteProps {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+  searchParams: Promise<NewsSearchParams>;
+}
+
+export async function generateMetadata({
+  searchParams,
+}: NewsRouteProps): Promise<Metadata> {
+  const request = parseNewsParams(await searchParams);
+  if (!request || !(await getNewsPage(request))) {
+    return { title: "Page not found", robots: { index: false, follow: false } };
+  }
+  const title = request.page > 1 ? `${TITLE} – Page ${request.page}` : TITLE;
+  // Always this URL: a filtered one is noindex, and naming another page as
+  // canonical as well would give a crawler two contradicting answers.
+  const url = `${baseUrl}${newsHref(request)}`;
+
+  return {
+    title,
+    description: DESCRIPTION,
+    openGraph: {
+      type: "website",
+      locale: "en_US",
+      url,
+      title: `${title} | Bali Zero`,
+      description: DESCRIPTION,
+      siteName: "Bali Zero",
+      images: [
+        {
+          url: `${baseUrl}/static/og-image.jpg`,
+          width: 1200,
+          height: 630,
+          alt: TITLE,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} | Bali Zero`,
+      description: TWITTER_DESCRIPTION,
+      creator: "@balizero",
+    },
+    alternates: { canonical: url },
+    ...(request.filtered && { robots: { index: false, follow: true } }),
+  };
 }
 
 /**
- * /news route - Same editorial layout as homepage
- * Uses real MDX articles from filesystem via ISR
- *
- * The homepage topic pills link here with ?category= or ?q=; both are read
- * server-side. `category` filters the fetch, `q` is seeded into the client
- * search box so the text filter runs on first paint (no Suspense boundary,
- * no flash of the unfiltered list).
+ * The news index, rendered on the server: 24 articles to a page, and a search
+ * that is a plain GET form, so the whole list never travels to the browser.
  */
-export default async function NewsRoute({ searchParams }: NewsRouteProps) {
-  const sp = await searchParams;
+export default async function NewsRoute({
+  searchParams,
+}: NewsRouteProps): Promise<React.JSX.Element> {
+  const request = parseNewsParams(await searchParams);
+  const news = request && (await getNewsPage(request));
+  // Not notFound(): its boundary resets only when the pathname changes, so the
+  // News link on that page would lead back to the same "doesn't exist".
+  if (!request || !news) return <NotFoundBody />;
 
-  const rawCategory = Array.isArray(sp.category) ? sp.category[0] : sp.category;
-  const category = rawCategory?.trim() ? rawCategory : undefined;
+  const { query, category, page, total } = news;
+  const searching = query !== "";
 
-  const rawQuery = Array.isArray(sp.q) ? sp.q[0] : sp.q;
-  const initialQuery = rawQuery ?? "";
-
-  const { articles } = await getAllArticles(category ? { category } : {});
-
-  return <NewsPageClient articles={articles} initialQuery={initialQuery} />;
+  return (
+    <ArticleIndex
+      articles={news.articles}
+      page={page}
+      totalPages={news.totalPages}
+      pageHref={(n) => newsHref({ query, category, page: n })}
+      current={
+        request.category
+          ? category && { key: category, value: "true" }
+          : { key: "all", value: page === 1 && !searching ? "page" : "true" }
+      }
+      withLead={!searching}
+      emptyMessage={
+        searching
+          ? "No articles match your search."
+          : "No articles are available yet."
+      }
+      newsletterCategories={category && [category]}
+    >
+      <h1>Bali Zero News</h1>
+      <p>Visas, business, tax and life in Indonesia.</p>
+      <Form action="/news" role="search" className={styles.search}>
+        <label htmlFor="news-q">Search articles</label>
+        <div className={styles.searchRow}>
+          <SearchField query={query} />
+          {category && <input type="hidden" name="category" value={category} />}
+          <button type="submit">Search</button>
+        </div>
+      </Form>
+      {/* The status stays mounted, so screen readers announce a new count. */}
+      <div className={styles.results}>
+        <p role="status">
+          {searching &&
+            `${total} ${total === 1 ? "result" : "results"} for “${query}”`}
+        </p>
+        {searching && <Link href="/news">Clear</Link>}
+      </div>
+    </ArticleIndex>
+  );
 }

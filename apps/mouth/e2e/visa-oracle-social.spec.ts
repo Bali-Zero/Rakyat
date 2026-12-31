@@ -1,3 +1,4 @@
+import { startPublicVisaScenario as startVisaScenario } from "./visa-oracle-scenario";
 import { expect, test } from "@playwright/test";
 import {
   createInterviewSnapshot,
@@ -9,7 +10,7 @@ import {
   translate,
   type I18nKey,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/i18n";
-import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
+import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
 
 const cases = [
   {
@@ -41,17 +42,28 @@ for (const language of ["en", "id"] as const) {
       page,
       baseURL,
     }, testInfo) => {
-      let state = flowReducer(initialFlowState(language), { type: "ADVANCE" });
+      const now = await startVisaScenario(page);
+      let state = flowReducer(initialFlowState(language), {
+        type: "ADVANCE",
+        today: now,
+      });
       for (const [questionId, value] of Object.entries({
         in_indonesia: "no",
         holds_stay_permit: "no",
         nationalities: "IT",
         birth_date: "1990-02-03",
       })) {
-        expect(state.history.at(-1)).toEqual({ kind: "question", questionId });
-        state = flowReducer(state, { type: "ANSWER", questionId, value });
+        expect(state.history[state.history.length - 1]).toEqual({
+          kind: "question",
+          questionId,
+        });
+        state = flowReducer(state, {
+          type: "ANSWER",
+          questionId,
+          value,
+          today: now,
+        });
       }
-      const now = new Date();
       const envelope = JSON.stringify({
         schemaVersion: 1,
         savedAtIso: now.toISOString(),

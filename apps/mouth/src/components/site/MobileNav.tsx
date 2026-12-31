@@ -51,11 +51,11 @@ export function MobileNav({ items, funnel, paper }: MobileNavProps) {
           aria-label={open ? "Close menu" : "Open menu"}
           className={`${isR19 ? "min-[981px]:hidden w-11 h-11" : "md:hidden w-10 h-10"} inline-flex items-center justify-center flex-shrink-0 rounded-lg`}
           style={{
-            color: lightTrigger ? "#1D2C3B" : "#ffffff",
-            background: lightTrigger ? "#FFFCF7" : "rgba(255,255,255,0.06)",
+            color: lightTrigger ? "#1D2C3B" : "var(--text-primary)",
+            background: lightTrigger ? "#FFFCF7" : "var(--surface-raised)",
             border: lightTrigger
               ? "1px solid #DAD8D1"
-              : "1px solid rgba(255,255,255,0.14)",
+              : "1px solid var(--border-default)",
           }}
         >
           <Menu size={22} strokeWidth={2.2} />

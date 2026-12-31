@@ -4,6 +4,8 @@ import {
   browserEvaluationIdentityStorage,
   clearEvaluationIdentities,
   getOrCreateEvaluationIdentity,
+  draftIdentityStorage,
+  shortenSavedIdentities,
 } from "./evaluation-identity-store";
 
 const NOW = new Date("2026-08-03T12:00:00.000Z");
@@ -26,6 +28,81 @@ function memoryStorage() {
     values,
   };
 }
+
+describe("interview deadline for saved attempts", () => {
+  const now = Date.now();
+  function example() {
+    const raw = memoryStorage();
+    let end: number | null = now + 80000;
+    let i = 0;
+    const storage = draftIdentityStorage(raw, () => end);
+    const get = (attempt = 1) =>
+      getOrCreateEvaluationIdentity({
+        attempt,
+        evaluationHash: HASH,
+        now: new Date(now),
+        storage,
+        createId: () => IDS[i++],
+      });
+    const read = () => JSON.parse(raw.getItem(VISA_ORACLE_IDENTITY_KEY)!);
+    return {
+      get,
+      read,
+      raw,
+      set: (n: number | null) => {
+        end = n;
+      },
+    };
+  }
+
+  it("uses the current draft deadline for later writes", () => {
+    const x = example();
+    const first = x.get();
+    expect(x.get()).toEqual(first);
+    expect(x.read().expiresAtIso).toBe(new Date(now + 80000).toISOString());
+    x.set(now + 40000);
+    x.get(2);
+    expect(x.read().expiresAtIso).toBe(new Date(now + 40000).toISOString());
+    expect(x.get()).toEqual(first);
+  });
+
+  it.each([null, NaN, Infinity, 0, now - 1])(
+    "cannot save or recover a request after loss of the grant (%s)",
+    (limit) => {
+      const x = example();
+      const first = x.get();
+      x.set(limit);
+      expect(x.get().idempotencyKey).not.toBe(first.idempotencyKey);
+      expect(x.raw.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    },
+  );
+
+  it("keeps a shorter identity deadline and retires malformed dates", () => {
+    const x = example();
+    x.get();
+    const before = x.read();
+    shortenSavedIdentities(now + 180000, x.raw);
+    expect(x.read()).toEqual(before);
+    x.raw.setItem(
+      VISA_ORACLE_IDENTITY_KEY,
+      JSON.stringify({ ...before, expiresAtIso: "not a date" }),
+    );
+    shortenSavedIdentities(now + 40000, x.raw);
+    expect(x.raw.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+  });
+
+  it("clears an older grant if its deadline cannot be shortened", () => {
+    const x = example();
+    x.get();
+    shortenSavedIdentities(now + 40000, {
+      ...x.raw,
+      setItem() {
+        throw Error("denied");
+      },
+    });
+    expect(x.raw.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+  });
+});
 
 describe("evaluation identity store", () => {
   it("uses browser session storage only when the caller explicitly opts in", () => {

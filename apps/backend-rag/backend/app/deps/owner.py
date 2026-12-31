@@ -1,7 +1,10 @@
-"""Owner-only access dependency.
+"""Owner-only access dependency, and the narrower-than-admin gate on margins.
 
 Only zero@balizero.com and antonellosiano@balizero.com (alias of zero)
-are allowed. All other admins (asya, adit, etc.) receive 403.
+are allowed by `require_owner`. All other admins (asya, adit, etc.) receive 403.
+
+`can_read_margins` adds the accountant and nobody else: a margin is confidential
+even to the other admins (owner, 2026-12-31).
 """
 
 from __future__ import annotations
@@ -42,4 +45,23 @@ async def require_owner(
             status_code=403,
             detail="Owner access required",
         )
+    return user
+
+
+MARGIN_READER_EMAILS: frozenset[str] = OWNER_EMAILS | {"asya@balizero.com"}
+
+
+def can_read_margins(user: dict[str, Any] | None) -> bool:
+    """The owner and the accountant. By email only: no role or admin list opens it."""
+    email = str((user or {}).get("email") or "").strip().lower()
+    return email in MARGIN_READER_EMAILS
+
+
+async def require_margin_reader(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Gate an endpoint that shows a margin. 403 for everyone else, other admins included."""
+    if not can_read_margins(user):
+        logger.warning("Margin access denied role=%s", user.get("role"))
+        raise HTTPException(status_code=403, detail="This page is not available to you")
     return user

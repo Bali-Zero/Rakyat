@@ -1,18 +1,9 @@
 """Federation Alert Dispatcher — main daemon loop.
 
-PR #2 scope:
-    * LISTEN federation_alert (PG NOTIFY)
-    * Replay unconsumed events_outbox rows on startup (B7)
-    * Mode-aware processing:
-        observe        — persist + JSONL audit only
-        dry_deliberate — same as observe in PR #2 (consiglio added in PR #3)
-        dry_action     — execute action with dry_run=True
-        production     — execute action with dry_run=False
-                         (only for ALLOWED_L2 actions; rest → quarantine
-                         or HITL_ONLY which is fully wired in PR #3)
-
-The daemon is intentionally simple here. Multi-LLM consensus + Telegram
-approval gate land in PR #3.
+Listen for federation_alert notifications and replay unconsumed outbox rows.
+Observe mode records proposals without acting. In other modes the policy can
+block an action or require approval. For registered actions allowed to run,
+dry_deliberate stops at PROPOSED, dry_action simulates, and production executes.
 
 Crash safety:
     * On SIGTERM/SIGINT: cancels listener task, releases lease, exits 0.
@@ -561,83 +552,6 @@ class FederationAlertDaemon:
                 "telegram_message_id": message_id,
                 "telegram_delivered": message_id is not None,
             },
-        )
-
-    async def _run_consiglio_if_configured(
-        self,
-        proposal: Any,
-        timeout_sec: int,
-    ) -> dict[str, Any] | None:
-        """Run ConsiglioV1.deliberate() asynchronously, with a hard deadline.
-
-        Returns the normalized deliberation result (see
-        ``dispatcher.deliberate_with_deadline``) or None if Consiglio
-        is not importable in this runtime (e.g. missing CLI binaries).
-        """
-        try:
-            from backend.services.federation_alerts.dispatcher import (
-                deliberate_with_deadline,
-            )
-            from backend.services.research.consiglio_orchestrator import (
-                ConsiglioV1,
-            )
-        except ImportError as exc:
-            logger.warning("ConsiglioV1 unavailable: %s", exc)
-            return None
-
-        consiglio = ConsiglioV1()
-        prompt = self._build_consiglio_prompt(proposal)
-        return await deliberate_with_deadline(
-            consiglio,
-            prompt,
-            deadline_sec=timeout_sec,
-        )
-
-    @staticmethod
-    def _build_consiglio_prompt(proposal: Any) -> str:
-        """Compose the prompt string sent to each LLM in ConsiglioV1.
-
-        Keeps payload minimal — full alert context lives in the DB row,
-        but Consiglio voters only need enough to vote on whether the
-        action is appropriate for the alert.
-
-        The prompt includes the full whitelist (V1 + V2) so voters can
-        compare the proposed action against alternatives. A voter that
-        thinks ``codex_xhigh_fix`` is overkill can lower confidence and
-        hint ``codex_overnight_queue`` would be a better fit.
-        """
-        action = getattr(proposal, "requested_action", None) or "(none)"
-        alert_type = getattr(proposal, "alert_type", "alert")
-        severity = getattr(proposal, "severity", "medium")
-        target_file = getattr(proposal, "target_file", None) or "(none)"
-        return (
-            "Federation Alert Dispatcher proposal review.\n\n"
-            f"alert_type: {alert_type}\n"
-            f"severity: {severity}\n"
-            f"requested_action: {action}\n"
-            f"target_file: {target_file}\n\n"
-            "Available action whitelist (V2):\n"
-            "  V1 maintenance ops (autonomous L2):\n"
-            "    - cleanup_log: delete old log files in ~/logs/**\n"
-            "    - ack_outbox_event: ack a stuck events_outbox row\n"
-            "    - quarantine_alert: park alert without further action\n"
-            "    - prune_consumed_outbox: GC consumed outbox rows\n"
-            "  V2 Codex 5.5 capabilities (OAuth Pro $200, no API key):\n"
-            "    - codex_xhigh_fix (HITL_ONLY): deep agentic fix via Codex "
-            "gpt-5.5 xhigh; use for complex bugs needing code changes spanning "
-            "multiple files\n"
-            "    - codex_overnight_queue (autonomous L2): enqueue spec for "
-            "overnight runner; use for non-urgent feature/refactor that can wait "
-            "until 22:00 WITA\n"
-            "    - codex_image_gen (HITL_ONLY): single image via gpt-image-2; "
-            "use for isolated artifact (hero, story slide, social card)\n"
-            "    - codex_visual_dispatch (HITL_ONLY): full 15-asset bundle for "
-            "BZ Instagram dispatch; use ONLY on editorial dispatch days\n\n"
-            "Vote whether the requested_action is appropriate for the alert. "
-            "If you would propose a different action, lower the confidence "
-            "and indicate the alternative in your reasoning. "
-            'Respond with JSON: {"claims":[{"key":"action_appropriate",'
-            '"value":"yes|no","confidence":0.0-1.0}]}'
         )
 
 

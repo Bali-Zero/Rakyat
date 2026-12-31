@@ -17,6 +17,8 @@ export interface PrepareEvaluationRequestOptions {
   attempt: number;
   now?: Date;
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** Recheck cancellation and consent after the asynchronous hash. */
+  canUseStorage?: () => boolean;
   createId?: () => string;
   hash?: (value: string) => Promise<string>;
 }
@@ -47,7 +49,7 @@ export async function prepareEvaluationRequest(
   const identity = getOrCreateEvaluationIdentity({
     attempt: options.attempt,
     evaluationHash,
-    storage: options.storage,
+    storage: options.canUseStorage?.() === false ? null : options.storage,
     now,
     createId: options.createId,
   });
