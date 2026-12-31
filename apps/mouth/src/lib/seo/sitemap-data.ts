@@ -74,6 +74,7 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/book",
     "/team",
     "/contact",
+    "/property/due-diligence-checklist",
     "/property/eligibility",
     "/business/pt-pma-cost-calculator",
     "/taxes/183-day-calculator",
