@@ -113,6 +113,7 @@ describe("robots.txt — innocence: public hosts keep the full ruleset", () => {
     expect(allAgents).toContain("Claude-SearchBot");
     expect(allAgents).toContain("Perplexity-User");
     expect(result.sitemap).toEqual([
+      "https://balizero.com/sitemap-index.xml",
       "https://balizero.com/sitemap.xml",
       "https://balizero.com/video-sitemap.xml",
     ]);

@@ -164,6 +164,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       },
     ],
     sitemap: [
+      "https://balizero.com/sitemap-index.xml",
       "https://balizero.com/sitemap.xml",
       "https://balizero.com/video-sitemap.xml",
     ],
