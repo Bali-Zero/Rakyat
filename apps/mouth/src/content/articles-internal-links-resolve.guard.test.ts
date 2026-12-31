@@ -33,6 +33,7 @@ const SECTION: Record<string, string> = {
 };
 // Pages of the app that live under a section and are not articles.
 const APP_PAGES = new Set([
+  "business/pt-pma-cost-calculator",
   "property/eligibility",
   "taxes/183-day-calculator",
   "taxes/gap",
