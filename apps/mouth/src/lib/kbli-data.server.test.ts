@@ -8,7 +8,16 @@ import {
   mapPmaStatus,
 } from "./kbli-data.server";
 import { hasPublishablePmaCap } from "./kbli-pma-disclosure";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const rawData = JSON.parse(
+  readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../../data/KBLI_2025_FINAL_CLEAN.json"),
+    "utf8",
+  ),
+);
 
 /**
  * Mandate 12 (2026-08-09, PENDING-ARMS.md "sektor_id is not a malformed

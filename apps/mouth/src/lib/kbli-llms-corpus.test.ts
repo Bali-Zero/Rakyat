@@ -26,7 +26,12 @@ import {
   UNVERIFIED_PMA_STATUS,
   type CorpusRecord,
 } from "./kbli-llms-corpus";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
+const rawData = JSON.parse(
+  readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../../data/KBLI_2025_FINAL_CLEAN.json"),
+    "utf8",
+  ),
+);
 
 const RECORDS = (rawData as { data: CorpusRecord[] }).data;
 // The header dates itself from this, so the pin below breaks if a re-ingestion
