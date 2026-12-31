@@ -242,4 +242,39 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       expect(entry?.alternates?.languages).toEqual(EXPECTED_HOME_LANGUAGES);
     }
   });
+
+  it.each(LOCALE_HUBS)(
+    "/%s renders visible native FAQ matching FAQPage JSON-LD text verbatim (BZ-013 parity)",
+    (locale) => {
+      const mod = HUB_MODULES[locale];
+      const html = renderToString(mod.default());
+      const doc = new DOMParser().parseFromString(html, "text/html");
+
+      const dts = Array.from(
+        doc.querySelectorAll('[data-locale-hub-faq="true"] dt'),
+        (el) => el.textContent?.trim() ?? "",
+      );
+      const dds = Array.from(
+        doc.querySelectorAll('[data-locale-hub-faq="true"] dd'),
+        (el) => el.textContent?.trim() ?? "",
+      );
+      expect(dts).toHaveLength(4);
+      expect(dds).toHaveLength(4);
+
+      const scripts = Array.from(
+        doc.querySelectorAll('script[type="application/ld+json"]'),
+      ).map((s) => JSON.parse(s.textContent || "{}"));
+      const faqSchemas = scripts.filter((s) => s["@type"] === "FAQPage");
+      expect(faqSchemas).toHaveLength(1);
+      expect(faqSchemas[0].inLanguage).toBe(locale);
+      expect(faqSchemas[0].mainEntity).toHaveLength(4);
+
+      faqSchemas[0].mainEntity.forEach(
+        (q: { name: string; acceptedAnswer: { text: string } }, i: number) => {
+          expect(q.name).toBe(dts[i]);
+          expect(q.acceptedAnswer.text).toBe(dds[i]);
+        },
+      );
+    },
+  );
 });
