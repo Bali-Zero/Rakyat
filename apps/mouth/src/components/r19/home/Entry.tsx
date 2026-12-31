@@ -120,16 +120,23 @@ const categories = [
 export function Hero() {
   return (
     <section aria-labelledby="hero-title" className="hero entry-hero">
-      <img
-        alt="Balinese artisans by a river linked by a bridge to a modern design studio at sunset"
-        fetchPriority="high"
-        decoding="async"
-        src="/assets/r19/hero-sunset-future.webp"
-        srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-828w.webp 828w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
-        sizes="100vw"
-        width={1800}
-        height={750}
-      />
+      <picture>
+        <source
+          type="image/avif"
+          srcSet="/assets/r19/hero-sunset-future-640w.avif 640w, /assets/r19/hero-sunset-future-828w.avif 828w, /assets/r19/hero-sunset-future-1280w.avif 1280w, /assets/r19/hero-sunset-future.avif 1800w"
+          sizes="100vw"
+        />
+        <img
+          alt="Balinese artisans by a river linked by a bridge to a modern design studio at sunset"
+          fetchPriority="high"
+          decoding="async"
+          src="/assets/r19/hero-sunset-future.webp"
+          srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-828w.webp 828w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
+          sizes="100vw"
+          width={1800}
+          height={750}
+        />
+      </picture>
       <div className="hero-copy">
         <span className="eyebrow">Bali · Indonesia</span>
         <h1 id="hero-title">
