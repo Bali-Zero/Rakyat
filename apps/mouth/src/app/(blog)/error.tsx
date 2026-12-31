@@ -27,7 +27,7 @@ export default function BlogError({
   }, [error]);
 
   return (
-    // Forced: some paths under (blog), like /v/<slug>, are outside routePolicy.
+    // Forced: unmatched paths under (blog) are outside routePolicy.
     <R19Presentation force>
       <MessageBody
         eyebrow="Something went wrong"
