@@ -7,7 +7,7 @@ import {
   type CompliancePlanMode, type KitasLocationMode, type SectorPermitMode,
 } from "@/lib/business/pt-pma-cost-planner";
 
-const FIELD_CLS = "w-full rounded-lg border border-[#d6d2c9] px-3 py-2 text-sm bg-white";
+const FIELD_CLS = "w-full rounded-lg border border-[#78716c] px-3 py-2 text-sm bg-white text-[#1a1a1a]";
 
 export function PtPmaCostCalculator() {
   const [kbliLocationPairs, setKbliLocationPairs] = useState(1);
@@ -65,7 +65,7 @@ export function PtPmaCostCalculator() {
       </div>
 
       <label className="inline-flex items-center gap-2.5 text-sm text-[#1a1a1a]">
-        <input type="checkbox" checked={includeVirtualOffice} onChange={(e) => setIncludeVirtualOffice(e.target.checked)} className="h-4 w-4 rounded border-[#d6d2c9]" />
+        <input type="checkbox" checked={includeVirtualOffice} onChange={(e) => setIncludeVirtualOffice(e.target.checked)} className="h-4 w-4 rounded border-[#78716c]" />
         <span>Include 1-year Virtual Office registered address</span>
       </label>
 
