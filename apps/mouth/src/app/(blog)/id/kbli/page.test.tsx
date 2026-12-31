@@ -4,6 +4,8 @@ import { isR19Route } from "@/components/r19/routePolicy";
 import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
 import { extractJsonLdBlocks } from "@/lib/seo/ssr-html-contract";
 import { metadata as enIndexMeta } from "@/app/kbli/foreign-ownership-index/page";
+import { buildKbliSitemapEntries } from "@/lib/seo/sitemap-data";
+import { getSections } from "@/lib/kbli-data";
 import IndonesianKbliHubPage, { metadata } from "./page";
 
 describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
@@ -35,8 +37,9 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
     expect(tw?.images).toBeUndefined();
   });
 
-  it("renders native Indonesian table, 22 sectors, Dataset + BreadcrumbList + verbatim FAQPage JSON-LD", () => {
+  it("renders native Indonesian table with hotel scope qualifier, dynamic active sectors, and verbatim visible FAQPage JSON-LD", () => {
     const html = renderToStaticMarkup(<IndonesianKbliHubPage />);
+    const activeSectionCount = getSections().filter((s) => s.codeCount > 0).length;
     expect(html.match(/<h1\b/g)?.length).toBe(1);
     expect(html).toContain('lang="id"');
     expect(html).toContain('scope="col"');
@@ -46,6 +49,11 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
     expect(html).toContain('href="/kbli/foreign-ownership-index"');
     expect(html).toContain('href="/services/company"');
     expect(html).toContain('href="/kbli/sectors/I"');
+    expect(html).toContain(`Jelajahi ${activeSectionCount} Sektor Ekonomi KBLI 2025`);
+    expect(html).not.toContain("Tertutup / 0% PMA di Bali");
+    expect(html).toContain("luas bangunan di bawah 6.000 m²");
+    expect(html).not.toContain("(Not verified)");
+    expect(buildKbliSitemapEntries().some((e) => e.url === "https://balizero.com/id/kbli")).toBe(true);
 
     const blocks = extractJsonLdBlocks(html);
     const types = blocks.map((b) => (b as Record<string, unknown>)["@type"]);
@@ -62,9 +70,12 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
         }
       | undefined;
     expect(faq?.mainEntity?.length).toBe(4);
+    const visibleHtml = html
+      .replace(/<script\b[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g, "")
+      .replace(/&#x27;/g, "'");
     for (const q of faq?.mainEntity ?? []) {
-      expect(html).toContain(q.name ?? "");
-      expect(html).toContain(q.acceptedAnswer?.text ?? "");
+      expect(visibleHtml).toContain(q.name ?? "");
+      expect(visibleHtml).toContain(q.acceptedAnswer?.text ?? "");
     }
   });
 });

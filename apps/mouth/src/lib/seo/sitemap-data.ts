@@ -61,18 +61,6 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     { url: `${SITEMAP_BASE_URL}/fr`, alternates: homeAlternates },
   );
 
-  const kbliForeignAlternates = {
-    languages: {
-      en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      id: `${SITEMAP_BASE_URL}/id/kbli`,
-      "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-    },
-  };
-  routes.push({
-    url: `${SITEMAP_BASE_URL}/id/kbli`,
-    alternates: kbliForeignAlternates,
-  });
-
   // 2. Core static & hub HTML pages (llms*.txt excluded — HTML pages only;
   // /tax-calendar excluded because its canonical points to tax.balizero.com)
   const staticPaths = [
@@ -165,17 +153,25 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         lastModified: kbliLastModified,
       })),
     );
-    routes.push({
-      url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      lastModified: kbliLastModified,
-      alternates: {
-        languages: {
-          en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-          id: `${SITEMAP_BASE_URL}/id/kbli`,
-          "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-        },
+    const kbliForeignAlternates = {
+      languages: {
+        en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        id: `${SITEMAP_BASE_URL}/id/kbli`,
+        "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
       },
-    });
+    };
+    routes.push(
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/id/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+    );
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",

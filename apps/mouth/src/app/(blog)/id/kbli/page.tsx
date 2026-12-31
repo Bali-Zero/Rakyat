@@ -13,10 +13,9 @@ export const revalidate = 3600;
 
 const PAGE_URL = "https://balizero.com/id/kbli";
 const EN_INDEX_URL = "https://balizero.com/kbli/foreign-ownership-index";
-const PAGE_TITLE =
-  "Cek KBLI 2025 & Kepemilikan Asing PT PMA — Panduan OSS RBA & Bali";
+const PAGE_TITLE = "Cek KBLI 2025 & Kepemilikan Asing PT PMA";
 const PAGE_DESCRIPTION =
-  "Periksa 1.559 kode KBLI 2025 (Peraturan BPS 7/2025), batas kepemilikan saham asing PT PMA (Perpres 10/2021 jo. 49/2021), tingkat risiko PP 28/2025, dan aturan Bali.";
+  "Periksa kode KBLI 2025 (Peraturan BPS 7/2025), batas kepemilikan saham asing PT PMA (Perpres 10/2021 jo. 49/2021), tingkat risiko PP 28/2025, dan aturan Bali.";
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
@@ -54,12 +53,31 @@ export const metadata: Metadata = {
   },
 };
 
-const BALI_TONE_ID: Record<BaliPostureTone, string> = {
-  closed: "Tertutup / 0% PMA di Bali",
-  caution: "Waspada — cek zonasi & lingkup OSS",
-  open: "Terbuka — cek KKPR & zonasi",
-  unverified: "Belum terverifikasi (cek OSS)",
-};
+function formatBaliPostureId(tone: BaliPostureTone, rawPosture: string): string {
+  const scopeMatch = /building area under 6,000 m²/i.test(rawPosture);
+  if (scopeMatch) {
+    return "Postur konservatif Bali: tertutup bagi PT PMA (luas bangunan di bawah 6.000 m²)";
+  }
+  const byTone: Record<BaliPostureTone, string> = {
+    closed: "Postur konservatif Bali: tertutup bagi PT PMA (verifikasi lingkup OSS)",
+    caution: "Postur konservatif Bali: verifikasi daftar OSS & zonasi",
+    open: "Postur konservatif Bali: tidak di daftar tutup — cek KKPR & zonasi",
+    unverified: "Belum terverifikasi (cek OSS & zonasi Bali)",
+  };
+  return byTone[tone];
+}
+
+function formatPmaCapId(raw: string): string {
+  if (raw === "Not verified") return "Belum terverifikasi";
+  if (raw === "0% (Closed to PMA)") return "0% (Tertutup PMA)";
+  if (raw === "Special conditions") return "Syarat khusus";
+  if (raw === "Conditions apply") return "Dengan persyaratan";
+  return raw;
+}
+
+function formatRiskId(raw: string): string {
+  return raw === "Not classified" ? "Belum diklasifikasi" : raw;
+}
 
 function buildIndonesianFaqs(summary: {
   totalCodes: number;
@@ -69,7 +87,7 @@ function buildIndonesianFaqs(summary: {
   return [
     {
       q: "Apa dasar hukum KBLI 2025 dan batas kepemilikan asing PT PMA?",
-      a: "KBLI 2025 ditetapkan melalui Peraturan BPS Nomor 7 Tahun 2025 (1.559 kode 5 digit). Batas kepemilikan modal asing PT PMA mengacu pada Daftar Positif Investasi (Perpres 10/2021 jo. Perpres 49/2021), perizinan berbasis risiko mengacu pada PP 28/2025 (OSS RBA), dan ketentuan modal PT PMA mengacu pada Permeninvest/BKPM 5/2025 dan 7/2026.",
+      a: `KBLI 2025 ditetapkan melalui Peraturan BPS Nomor 7 Tahun 2025 (${summary.totalCodes.toLocaleString("id-ID")} kode 5 digit). Batas kepemilikan modal asing PT PMA mengacu pada Daftar Positif Investasi (Perpres 10/2021 jo. Perpres 49/2021), perizinan berbasis risiko mengacu pada PP 28/2025 (OSS RBA), dan ketentuan modal PT PMA mengacu pada Permeninvest/BKPM 5/2025 dan 7/2026.`,
     },
     {
       q: "Berapa modal disetor dan nilai investasi minimum per kode KBLI untuk PT PMA?",
@@ -148,7 +166,7 @@ export default function IndonesianKbliHubPage() {
         </p>
         <div className="flex flex-wrap gap-3 text-sm font-medium pt-1">
           <Link href="/kbli/foreign-ownership-index" className="rounded-xl bg-[#1a1a1a] px-4 py-2.5 text-white hover:opacity-90">
-            Buka Pencarian Interaktif 1.559 Kode →
+            Buka Pencarian Interaktif {summary.totalCodes.toLocaleString("id-ID")} Kode →
           </Link>
           <Link href="/kbli" className="rounded-xl border border-[var(--border)] px-4 py-2.5 hover:opacity-80">
             Navigator KBLI 2025 (EN)
@@ -170,7 +188,7 @@ export default function IndonesianKbliHubPage() {
 
       <section aria-labelledby="top-codes-heading" className="space-y-3">
         <h2 id="top-codes-heading" className="text-xl font-bold">
-          50 Kode KBLI 2025 Paling Banyak Dicari Investor PT PMA
+          50 Kode KBLI 2025 Pilihan untuk Investor PT PMA
         </h2>
         <p className="text-sm text-[var(--foreground-muted,var(--text-secondary))]">
           Klik kode 5 digit untuk melihat dasar pasal Perpres, persyaratan perizinan OSS RBA, padanan KBLI 2020, dan analisis lokal Bali.
@@ -199,10 +217,10 @@ export default function IndonesianKbliHubPage() {
                     <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{entry.titleEn}</div>
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">
-                    {entry.pmaDisplayStatus} ({entry.pmaMaxForeignDisplay})
+                    {entry.pmaDisplayStatus} ({formatPmaCapId(entry.pmaMaxForeignDisplay)})
                   </td>
-                  <td className="px-3 py-2.5">{entry.riskTiers}</td>
-                  <td className="px-3 py-2.5 text-xs">{BALI_TONE_ID[entry.baliTone]}</td>
+                  <td className="px-3 py-2.5">{formatRiskId(entry.riskTiers)}</td>
+                  <td className="px-3 py-2.5 text-xs">{formatBaliPostureId(entry.baliTone, entry.baliPosture)}</td>
                 </tr>
               ))}
             </tbody>
@@ -211,11 +229,11 @@ export default function IndonesianKbliHubPage() {
       </section>
 
       <section aria-labelledby="sectors-heading" className="space-y-3">
-        <h2 id="sectors-heading" className="text-xl font-bold">Jelajahi 22 Sektor Ekonomi KBLI 2025</h2>
+        <h2 id="sectors-heading" className="text-xl font-bold">Jelajahi {sections.length} Sektor Ekonomi KBLI 2025</h2>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {sections.map((s) => (
             <Link key={s.id} href={`/kbli/sectors/${s.id}`} className="rounded-xl border border-[var(--border)] p-3.5 text-sm hover:opacity-80">
-              <span className="font-mono font-bold">Sektor {s.id}</span> · {s.nameEn}{" "}
+              <span className="font-mono font-bold">Sektor {s.id}</span> · {s.nameId || s.nameEn}{" "}
               <span className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">({s.codeCount} kode)</span>
             </Link>
           ))}
