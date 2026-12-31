@@ -15,6 +15,14 @@ export interface KbliCrosswalkRow {
 
 export type CrosswalkSectorFilter = "all" | "hospitality_fb";
 
+export interface CrosswalkFilterResult {
+  rows: KbliCrosswalkRow[];
+  totalMatches: number;
+}
+
+const SEARCH_DISPLAY_LIMIT = 150;
+const BROWSE_DISPLAY_LIMIT = 200;
+
 function isHospitalityOrFb(row: KbliCrosswalkRow): boolean {
   const isDiv55or56 = (code: string) => code.startsWith("55") || code.startsWith("56");
   return isDiv55or56(row.code2025) || row.codes2020.some(isDiv55or56);
@@ -26,26 +34,36 @@ export function filterCrosswalkRows(
   query: string,
   sectorFilter: CrosswalkSectorFilter,
   showAllChanged: boolean,
-): KbliCrosswalkRow[] {
+): CrosswalkFilterResult {
   const q = query.trim().toLowerCase();
-  if (sectorFilter === "hospitality_fb" && !q) {
-    return allRows.filter((r) => r.isChanged && isHospitalityOrFb(r)).slice(0, 150);
-  }
-  if (!q) {
-    return showAllChanged
-      ? allRows.filter((r) => r.isChanged).slice(0, 200)
-      : featuredRows;
-  }
-  const pool = sectorFilter === "hospitality_fb" ? allRows.filter(isHospitalityOrFb) : allRows;
-  return pool
-    .filter(
+  if (q) {
+    const matched = allRows.filter(
       (r) =>
         r.code2025.includes(q) ||
         r.codes2020.some((old) => old.includes(q)) ||
         r.titleEn.toLowerCase().includes(q) ||
         r.titleId.toLowerCase().includes(q),
-    )
-    .slice(0, 150);
+    );
+    return {
+      rows: matched.slice(0, SEARCH_DISPLAY_LIMIT),
+      totalMatches: matched.length,
+    };
+  }
+  if (sectorFilter === "hospitality_fb") {
+    const matched = allRows.filter((r) => r.isChanged && isHospitalityOrFb(r));
+    return {
+      rows: matched.slice(0, SEARCH_DISPLAY_LIMIT),
+      totalMatches: matched.length,
+    };
+  }
+  if (showAllChanged) {
+    const matched = allRows.filter((r) => r.isChanged);
+    return {
+      rows: matched.slice(0, BROWSE_DISPLAY_LIMIT),
+      totalMatches: matched.length,
+    };
+  }
+  return { rows: featuredRows, totalMatches: featuredRows.length };
 }
 
 export function KbliCrosswalkFinder({
@@ -61,7 +79,7 @@ export function KbliCrosswalkFinder({
   const [sectorFilter, setSectorFilter] = useState<CrosswalkSectorFilter>("all");
   const [showAllChanged, setShowAllChanged] = useState(false);
 
-  const visibleRows = useMemo(
+  const { rows: visibleRows, totalMatches } = useMemo(
     () => filterCrosswalkRows(allRows, featuredRows, query, sectorFilter, showAllChanged),
     [allRows, featuredRows, query, sectorFilter, showAllChanged],
   );
@@ -74,6 +92,12 @@ export function KbliCrosswalkFinder({
     { label: "Hospitality & F&B (Div. 55–56)", onClick: () => { setQuery(""); setSectorFilter("hospitality_fb"); setShowAllChanged(false); }, active: sectorFilter === "hospitality_fb" && !query },
   ];
 
+  const statusText = query.trim()
+    ? totalMatches > visibleRows.length
+      ? `Showing first ${visibleRows.length} of ${totalMatches.toLocaleString("en-US")} matches across all ${allRows.length.toLocaleString("en-US")} KBLI 2025 codes (refine your search to narrow results).`
+      : `Showing ${visibleRows.length} match${visibleRows.length === 1 ? "" : "es"} across all ${allRows.length.toLocaleString("en-US")} KBLI 2025 codes (changed and unchanged).`
+    : `Showing ${visibleRows.length} of ${changedCount.toLocaleString("en-US")} changed KBLI 2025 codes (${allRows.length.toLocaleString("en-US")} total searchable above).`;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -84,7 +108,10 @@ export function KbliCrosswalkFinder({
           id="kbli-crosswalk-search"
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSectorFilter("all");
+          }}
           placeholder="Search any KBLI 2020/2025 code (e.g. 55193, 70201, 10216, 56101) or activity..."
           className="w-full rounded-xl border border-[var(--border)] bg-transparent px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--kbli-accent,#d01033)]"
         />
@@ -113,11 +140,7 @@ export function KbliCrosswalkFinder({
         ))}
       </div>
 
-      <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">
-        {query.trim()
-          ? `Showing ${visibleRows.length} match${visibleRows.length === 1 ? "" : "es"} across all ${allRows.length.toLocaleString("en-US")} KBLI 2025 codes (changed and unchanged).`
-          : `Showing ${visibleRows.length} of ${changedCount.toLocaleString("en-US")} changed KBLI 2025 codes (${allRows.length.toLocaleString("en-US")} total searchable above).`}
-      </p>
+      <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{statusText}</p>
 
       <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
         <table className="w-full text-left text-sm border-collapse">
