@@ -59,10 +59,25 @@ const R19_HOME_FONTS = [
   "/fonts/fraunces-r19-home.woff2",
 ];
 
+// Preload the responsive hero LCP image with the exact same srcSet/sizes as
+// Entry.tsx (checked by hero-and-fonts.test.ts) so the browser starts fetching
+// the right viewport candidate before parsing CSS/JS.
+const R19_HERO_SRC = "/assets/r19/hero-sunset-future.webp";
+const R19_HERO_SRCSET =
+  "/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-828w.webp 828w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w";
+const R19_HERO_SIZES = "100vw";
+
 export default function HomePage() {
   for (const href of R19_HOME_FONTS) {
     preload(href, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   }
+  preload(R19_HERO_SRC, {
+    as: "image",
+    type: "image/webp",
+    imageSrcSet: R19_HERO_SRCSET,
+    imageSizes: R19_HERO_SIZES,
+    fetchPriority: "high",
+  });
   return (
     <R19HomeProvider>
       <div

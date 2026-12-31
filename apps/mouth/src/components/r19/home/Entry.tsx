@@ -124,8 +124,9 @@ export function Hero() {
       <img
         alt="Balinese artisans by a river linked by a bridge to a modern design studio at sunset"
         fetchPriority="high"
+        decoding="async"
         src="/assets/r19/hero-sunset-future.webp"
-        srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
+        srcSet="/assets/r19/hero-sunset-future-640w.webp 640w, /assets/r19/hero-sunset-future-828w.webp 828w, /assets/r19/hero-sunset-future-1280w.webp 1280w, /assets/r19/hero-sunset-future.webp 1800w"
         sizes="100vw"
         width={1800}
         height={750}
