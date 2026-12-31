@@ -81,15 +81,31 @@ describe("striking-distance commercial article metadata hygiene", () => {
     },
   );
 
-  it("visa timeline comparison guides cite current C1/C2 visit visas in metadata", async () => {
-    for (const locale of ["en", "id"] as const) {
-      const article = await getArticleByLocale(
-        "visas",
-        "indonesia-visa-timeline-comparison",
-        locale,
-      );
-      expect(article?.seoDescription).toMatch(/C1\/C2/);
-    }
+  it("visa timeline comparison guides cite current C1/C2 visit visas and retain Bali Zero estimate qualification", async () => {
+    const en = await getArticleByLocale(
+      "visas",
+      "indonesia-visa-timeline-comparison",
+      "en",
+    );
+    expect(en?.seoDescription).toMatch(/C1\/C2/);
+    expect(en?.seoDescription).toMatch(/5 working days/);
+    expect(en?.seoDescription).toMatch(/Bali Zero estimate/i);
+
+    const id = await getArticleByLocale(
+      "visas",
+      "indonesia-visa-timeline-comparison",
+      "id",
+    );
+    expect(id?.seoDescription).toMatch(/C1\/C2/);
+    expect(id?.seoDescription).toMatch(/5 hari kerja/);
+    expect(id?.seoDescription).toMatch(/estimasi Bali Zero/i);
+
+    const passport = await getArticleByLocale(
+      "visas",
+      "passport-renewal-active-kitas-guide",
+      "en",
+    );
+    expect(passport?.seoDescription).toMatch(/3-7 working days/);
   });
 
   it("cannibalizing commercial pairs use distinct seoTitle focus", async () => {
