@@ -17,13 +17,13 @@ _DATA = Path(__file__).resolve().parents[3] / "data" / _PRICING_FILENAME
 
 # sha256 of format_for_llm_context(key) taken BEFORE the change. "other" was taken again when the two IMTA rows became
 # "Process RPTKA Only" (2026-12-16), and again when their two prices were swapped (2026-12-25): only those two lines differ.
-# "visa" and "kitas" were taken again for the owner's 2027 price list (2026-12-31): only the changed price lines differ.
+# "visa", "kitas" and "other" (the EPO) were taken again for the owner's 2027 price list (2026-12-31): only the changed price lines differ.
 _PINNED = {
     "visa": "a18623422bc37e6e2bc7708ef3bc2f5d87613640411209beb6ed21e65165045a",  # pragma: allowlist secret
     "kitas": "256f8b385419848b1873e95d4a5d0883b1f2e27f57dce44066f90c52856d4006",  # pragma: allowlist secret
     "business": "fb631da701dfc5b3ccc61027057ef4eb86fc62956b9ced3d507dddcce4b6cf4e",  # pragma: allowlist secret
     "tax": "69472699ecca4c814bf86330b8edb59e6743e55ffdb8f9ab2532bf015cf7a9d3",  # pragma: allowlist secret
-    "other": "cce089996170dd1482ede6ba5f618594eed4089a38448b3f4e06b3835d412bea",  # pragma: allowlist secret
+    "other": "2fcaf2d88598e3e0323810f9463e85be3011a994facfe142e2835d2947f1de20",  # pragma: allowlist secret
 }
 
 

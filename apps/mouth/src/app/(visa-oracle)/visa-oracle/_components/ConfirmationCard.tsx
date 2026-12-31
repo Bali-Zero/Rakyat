@@ -143,6 +143,16 @@ export function ConfirmationCard({
     headingRef.current?.focus();
   }, []);
 
+  // Keep the action distinguishable outside its row without repeating the
+  // person's answer. An uncertain answer can have custom explanatory text.
+  function editName(id: string) {
+    if (!Object.prototype.hasOwnProperty.call(QUESTIONS, id)) return undefined;
+    const prompt = questionPromptI18nKey(QUESTIONS[id], facts) as I18nKey;
+    return translate(language, "outcome.review_cause_edit_aria", {
+      question: translate(language, prompt),
+    });
+  }
+
   const rows = DISPLAY_ORDER.filter(
     (id) => facts[id] !== undefined && facts[id] !== "unsure",
   ).map((id) => {
@@ -193,6 +203,7 @@ export function ConfirmationCard({
                     <button
                       type="button"
                       className="oracle-confirmation__edit"
+                      aria-label={editName(row.id)}
                       onClick={() => onEdit(row.id)}
                     >
                       {translate(language, "confirmation.edit")}
@@ -224,6 +235,7 @@ export function ConfirmationCard({
                 <button
                   type="button"
                   className="oracle-confirmation__edit"
+                  aria-label={editName(a.questionId)}
                   onClick={() => onEdit(a.questionId)}
                 >
                   {translate(language, "confirmation.edit")}

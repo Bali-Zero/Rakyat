@@ -68,9 +68,18 @@ import {
 } from "@/lib/blog/articles";
 import sitemap, { dynamic as sitemapDynamic } from "@/app/sitemap";
 import { dynamic as feedDynamic } from "@/app/feed/route";
-import { GET as getSitemapIndex } from "@/app/sitemap-index.xml/route";
-import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
-import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
+import {
+  GET as getSitemapIndex,
+  dynamic as sitemapIndexDynamic,
+} from "@/app/sitemap-index.xml/route";
+import {
+  GET as getSitemapCore,
+  dynamic as sitemapCoreDynamic,
+} from "@/app/sitemap-core.xml/route";
+import {
+  GET as getSitemapKbli,
+  dynamic as sitemapKbliDynamic,
+} from "@/app/sitemap-kbli.xml/route";
 import {
   GET as getSitemapArticlesEn,
   dynamic as sitemapArticlesEnDynamic,
@@ -291,16 +300,50 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     }
   });
 
-  it("serves /sitemap.xml, /feed, and the 5 locale article sitemaps force-dynamic to eliminate build-time MDX corpus scans on the 8 GB build container", async () => {
+  it("serves /sitemap.xml, /feed, and all split sitemap routes force-dynamic to bound build-time heap on CI and Vercel containers", async () => {
     expect(sitemapDynamic).toBe("force-dynamic");
     expect(feedDynamic).toBe("force-dynamic");
+    expect(sitemapIndexDynamic).toBe("force-dynamic");
+    expect(sitemapCoreDynamic).toBe("force-dynamic");
+    expect(sitemapKbliDynamic).toBe("force-dynamic");
     expect(sitemapArticlesEnDynamic).toBe("force-dynamic");
     expect(sitemapArticlesIdDynamic).toBe("force-dynamic");
     expect(sitemapArticlesItDynamic).toBe("force-dynamic");
     expect(sitemapArticlesRuDynamic).toBe("force-dynamic");
     expect(sitemapArticlesFrDynamic).toBe("force-dynamic");
 
-    const res = await getSitemapArticlesEn();
-    expect(res.headers.get("cache-control")).toContain("s-maxage=3600");
+    for (const res of [
+      getSitemapIndex(),
+      getSitemapCore(),
+      getSitemapKbli(),
+      await getSitemapArticlesEn(),
+    ]) {
+      expect(res.headers.get("cache-control")).toContain("s-maxage=3600");
+    }
+  });
+
+  it("keeps sitemap-data.ts and services/[slug]/page.tsx decoupled from heavy TSX page components via pure hreflang-alternates module", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const sitemapDataSrc = fs.readFileSync(
+      path.resolve(__dirname, "sitemap-data.ts"),
+      "utf8",
+    );
+    const serviceSlugSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../app/(blog)/services/[slug]/page.tsx"),
+      "utf8",
+    );
+    expect(sitemapDataSrc).toContain("@/lib/seo/hreflang-alternates");
+    expect(sitemapDataSrc).not.toContain("@/app/(blog)/_lib/");
+    expect(serviceSlugSrc).toContain("@/lib/seo/hreflang-alternates");
+    expect(serviceSlugSrc).not.toContain("@/app/(blog)/_lib/");
+
+    const pure = await import("@/lib/seo/hreflang-alternates");
+    const homeHub = await import("@/app/(blog)/_lib/locale-home-hub");
+    const companyHub = await import("@/app/(blog)/_lib/localized-company-service");
+    expect(pure.LOCALE_HOME_ALTERNATES).toEqual(homeHub.LOCALE_HOME_ALTERNATES);
+    expect(pure.COMPANY_SERVICE_ALTERNATES).toEqual(
+      companyHub.COMPANY_SERVICE_ALTERNATES,
+    );
   });
 });
