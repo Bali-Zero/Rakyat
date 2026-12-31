@@ -17,7 +17,7 @@ from fastapi import Response
 from backend.app.routers.auth import open_client_session
 from backend.app.routers.team_invites_messaging import get_portal_status
 from backend.services.portal.invite_service import InviteService, _hash_token
-from backend.services.portal.magic_link_service import MagicLinkService
+from backend.services.portal.magic_link_service import _MOVE_LOGIN_SQL, MagicLinkService
 from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
 
 REAL_PIN = "$2b$12$registeredhashregisteredhashregisteredhashregisteredha"
@@ -108,6 +108,36 @@ async def test_two_presses_at_once_open_one_session(portal_pg_pool, make_client)
 
     assert sorted(type(outcome).__name__ for outcome in outcomes) == ["ValueError", "dict"]
     assert len(await _logins(portal_pg_pool)) == 1
+
+
+async def test_a_sibling_that_was_waiting_does_not_open_a_second_session(
+    portal_pg_pool, make_client
+):
+    pool = portal_pg_pool
+    client = await make_client("Client", MAIL)
+    await _invite(pool, client, "first")
+    await _invite(pool, client, "second")
+
+    async with pool.acquire() as holder, holder.transaction():
+        await holder.execute(
+            "SELECT 1 FROM client_invitations WHERE token = $1 FOR UPDATE", _hash_token("second")
+        )
+        waiting = asyncio.create_task(InviteService(pool).enter("second"))
+        await asyncio.sleep(0.05)
+        await InviteService(pool).enter("first")
+
+    with pytest.raises(ValueError, match="already used"):
+        await waiting
+
+
+async def test_a_later_invitation_opens_again(portal_pg_pool, make_client):
+    client = await make_client("Client", MAIL)
+    service = InviteService(portal_pg_pool)
+    await _invite(portal_pg_pool, client, "first")
+    await service.enter("first")
+    await _invite(portal_pg_pool, client, "later")
+
+    assert (await service.enter("later"))["client_id"] == client
 
 
 @pytest.mark.parametrize("case", ["expired", "used", "moved", "archived", "registered", "unknown"])
@@ -222,6 +252,43 @@ async def test_an_address_that_opens_nothing_changes_nothing(portal_pg_pool, mak
     assert minted == {"email": MAIL, "token": None, "is_client": False}
     assert await _logins(pool) == before
     assert await pool.fetchval("SELECT count(*) FROM magic_link_tokens") == 0
+
+
+@pytest.mark.parametrize("earlier", [None, "earlier@example.test"])
+async def test_an_address_edit_waits_for_the_login_being_written(
+    portal_pg_pool, make_client, earlier
+):
+    """The record cannot change between the read of the address and the write of the login."""
+    pool = portal_pg_pool
+    client = await make_client("Client", MAIL)
+    await _invite(pool, client, "old", state="expired")
+    if earlier:
+        await _login(pool, client, earlier)
+    edit = "UPDATE clients SET email = 'replacement@example.test' WHERE id = $1"
+
+    async with pool.acquire() as holder, holder.transaction():
+        await holder.execute("LOCK TABLE team_members IN SHARE MODE")
+        asked = asyncio.create_task(MagicLinkService(pool).request_magic_link(MAIL))
+        await asyncio.sleep(0.05)
+        edited = asyncio.create_task(pool.execute(edit, client))
+        await asyncio.sleep(0.05)
+        assert not edited.done(), "the edit waits: the client row is held"
+    await asyncio.gather(asked, edited)
+
+    assert [row[0] for row in await _logins(pool)] == [MAIL]
+
+
+async def test_an_address_taken_meanwhile_is_not_given_a_second_login(portal_pg_pool, make_client):
+    pool = portal_pg_pool
+    client = await make_client("Client", MAIL)
+    await _invite(pool, client, "old", state="expired")
+    own = await _login(pool, client, "earlier@example.test")
+    await _login(pool, None, "Client@Example.test", pin=REAL_PIN, role="Tax Lead")
+    before = await _logins(pool)
+
+    await pool.execute(_MOVE_LOGIN_SQL, MAIL, own, PLACEHOLDER_PIN_HASH)
+
+    assert await _logins(pool) == before
 
 
 # --- the team sees who has been in --------------------------------------------------------

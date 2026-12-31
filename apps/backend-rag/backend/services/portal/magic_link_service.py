@@ -36,7 +36,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.services.portal.portal_profile_service import (
     PLACEHOLDER_PIN_HASH,
-    PortalProfileService,
+    upsert_portal_profile,
 )
 
 logger = get_logger(__name__)
@@ -74,11 +74,12 @@ _ELIGIBLE_LOGIN_SQL = """
 """
 
 #: An invited client no login answers for: there is no login row, or it carries an earlier
-#: address of the same client. `$1` is the address on the client record. A switched-off
-#: login is left alone, and an address that another login or a second client holds names
-#: nobody.
+#: address of the same client. `$1` is the address on the client record, which the lock
+#: holds still until the login is written. A switched-off login is left alone, and an
+#: address that another login holds names nobody. No two live clients share an address
+#: (unique index on the client record).
 _INVITED_WITHOUT_LOGIN_SQL = """
-    SELECT MIN(c.id) AS client_id, MIN(c.full_name) AS full_name, MIN(t.id) AS login_id
+    SELECT c.id AS client_id, c.full_name, t.id AS login_id
     FROM clients c
     LEFT JOIN team_members t ON t.linked_client_id = c.id
     WHERE LOWER(TRIM(c.email)) = $1
@@ -86,7 +87,17 @@ _INVITED_WITHOUT_LOGIN_SQL = """
       AND EXISTS (SELECT 1 FROM client_invitations i WHERE i.client_id = c.id)
       AND NOT EXISTS (SELECT 1 FROM team_members h WHERE LOWER(h.email) = $1)
       AND (t.id IS NULL OR (t.role = 'client' AND t.active AND t.portal_access))
-    HAVING COUNT(*) = 1
+    ORDER BY t.id
+    LIMIT 1
+    FOR UPDATE OF c
+"""
+
+#: Only a login that never held a PIN follows the client record: a registered one keeps
+#: the address its owner signs in with.
+_MOVE_LOGIN_SQL = """
+    UPDATE team_members SET email = $1
+    WHERE id = $2 AND pin_hash = $3
+      AND NOT EXISTS (SELECT 1 FROM team_members h WHERE LOWER(h.email) = $1)
 """
 
 
@@ -239,29 +250,21 @@ class MagicLinkService:
         """Give an invited client without a login the one their address on record needs.
 
         Returns whether the login is worth reading again; it grants nothing, the caller
-        reads it under its usual rule. No connection is held while the profile service
-        takes its own.
+        reads it under its usual rule.
         """
-        async with self.pool.acquire() as conn:
+        async with self.pool.acquire() as conn, conn.transaction():
             invited = await conn.fetchrow(_INVITED_WITHOUT_LOGIN_SQL, normalized)
             if not invited:
                 return False
-            if invited["login_id"] is not None:
-                # Only a login that never held a PIN follows the record: a registered
-                # one keeps the address its owner signs in with.
-                await conn.execute(
-                    "UPDATE team_members SET email = $1 WHERE id = $2 AND pin_hash = $3",
-                    normalized,
-                    invited["login_id"],
-                    PLACEHOLDER_PIN_HASH,
+            if invited["login_id"] is None:
+                await upsert_portal_profile(
+                    conn, invited["client_id"], normalized, invited["full_name"]
                 )
-                return True
-        created = await PortalProfileService(self.pool).ensure_portal_profile(
-            client_id=invited["client_id"],
-            email=normalized,
-            full_name=invited["full_name"],
-        )
-        return created is not None
+            else:
+                await conn.execute(
+                    _MOVE_LOGIN_SQL, normalized, invited["login_id"], PLACEHOLDER_PIN_HASH
+                )
+        return True
 
     async def verify_magic_link(self, raw_token: str) -> dict[str, Any] | None:
         """

@@ -96,6 +96,15 @@ _INVITATION_BY_TOKEN_SQL = (
     """
 )
 
+#: Whether another invitation of the same client was redeemed after this one was minted.
+_SIBLING_REDEEMED_SQL = """
+    SELECT EXISTS (
+        SELECT 1 FROM client_invitations mine
+        JOIN client_invitations other ON other.client_id = mine.client_id
+        WHERE mine.id = $1 AND other.id <> mine.id AND other.used_at >= mine.created_at
+    )
+"""
+
 #: The registration state of both doors, one statement and always one row: the
 #: login already linked to the client (a client-role row first, then the
 #: oldest, then the lowest id) and another login holding the address.
@@ -535,6 +544,10 @@ class InviteService:
                     # The link opens a session, so it may only ever open a client's.
                     if existing_user is not None and existing_user["role"] != "client":
                         raise ValueError(_NOT_REGISTRABLE[1])
+                    # A sibling redeemed while this one waited for the client row skipped
+                    # it below, and without a PIN no active-account guard refuses it.
+                    if await conn.fetchval(_SIBLING_REDEEMED_SQL, invitation["id"]):
+                        raise ValueError("Invitation already used")
                     pin_hash = PLACEHOLDER_PIN_HASH
                 else:
                     pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
