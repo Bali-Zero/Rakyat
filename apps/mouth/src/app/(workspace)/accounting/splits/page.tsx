@@ -6,7 +6,7 @@
  * amount and both names come from the server; none is in this file.
  */
 
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Money } from "@balizero/core";
@@ -123,6 +123,7 @@ function ServiceRow({ row }: { row: SplitService }) {
               ? (before.reseller_partner_share_idr ?? before.partner_share_idr)
               : null
           }
+          none={sold ? "Not in the list" : undefined}
         />
       </td>
       <td className={CELL}>
@@ -200,25 +201,23 @@ function SplitTable({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {bySection(list.rows).map(([section, rows]) => (
-            <Fragment key={section}>
-              <tr>
-                <th
-                  scope="rowgroup"
-                  colSpan={8}
-                  className="px-3 pb-1.5 pt-6 text-left text-base text-[var(--tx-pure)]"
-                  style={SERIF_SECTION}
-                >
-                  {section}
-                </th>
-              </tr>
-              {rows.map((row) => (
-                <ServiceRow key={row.service} row={row} />
-              ))}
-            </Fragment>
-          ))}
-        </tbody>
+        {bySection(list.rows).map(([section, rows]) => (
+          <tbody key={section}>
+            <tr>
+              <th
+                scope="rowgroup"
+                colSpan={8}
+                className="px-3 pb-1.5 pt-6 text-left text-base text-[var(--tx-pure)]"
+                style={SERIF_SECTION}
+              >
+                {section}
+              </th>
+            </tr>
+            {rows.map((row) => (
+              <ServiceRow key={row.service} row={row} />
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );

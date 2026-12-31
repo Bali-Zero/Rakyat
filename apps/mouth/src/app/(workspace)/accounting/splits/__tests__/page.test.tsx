@@ -1,6 +1,6 @@
 /** The confidential price and split list. Names and amounts here are invented. */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SplitsPage from "../page";
 import { SplitsLink } from "../../_components/SplitsLink";
@@ -108,6 +108,21 @@ describe("Prices and splits", () => {
               reseller_partner_share_idr: 30_000,
             }),
           },
+          {
+            ...now,
+            service: "Set apart",
+            reseller_partner_share_idr: 20_000,
+            previous: null,
+          },
+          {
+            ...now,
+            service: "Unwritten",
+            partner_share_idr: null,
+            margin_idr: null,
+            reseller_margin_idr: null,
+            previous: null,
+          },
+          { ...amounts(), service: "Direct only", previous: null },
         ],
       },
     });
@@ -115,6 +130,9 @@ describe("Prices and splits", () => {
     await screen.findByText("Same share");
     expect(cells("Same share")[5]).toBe("Rp 25.000was Rp 50.000");
     expect(cells("Own share")[5]).toBe("Rp 25.000was Rp 30.000");
+    expect(cells("Set apart")[5]).toBe("Rp 20.000");
+    expect(cells("Unwritten")[5]).toBe("Not in the list");
+    expect(cells("Direct only")[5]).toBe("—");
   });
 
   it("says a share is not in the list and never shows it, or its margin, as zero", async () => {
@@ -145,6 +163,25 @@ describe("Prices and splits", () => {
     expect(getSplits).toHaveBeenLastCalledWith("2030-01-01");
     expect(screen.queryByText("Service A")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  });
+
+  it("keeps the list chosen last when the answer for an earlier choice comes late", async () => {
+    let late: (list: SplitListResponse) => void = () => {};
+    getSplits
+      .mockResolvedValueOnce(LISTED)
+      .mockReturnValueOnce(new Promise((resolve) => (late = resolve)))
+      .mockResolvedValueOnce(LISTED);
+    render(<SplitsPage />);
+    await screen.findByText("Service A");
+    const choose = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Valid from"), {
+        target: { value },
+      });
+    choose("2030-01-01");
+    choose("2031-01-01");
+    await screen.findByText("Service A");
+    await act(async () => late({ ...LISTED, list: null }));
+    expect(screen.getByText("Service A")).toBeInTheDocument();
   });
 
   it("tells someone the server refuses that the page is not theirs", async () => {
@@ -180,18 +217,16 @@ describe("the link on Accounting", () => {
     ["subhi@balizero.com", false],
     ["board@example.invalid", false],
   ])("%s: %s", async (email, shown) => {
-    const profile = Promise.resolve({ email } as Awaited<
+    getProfile.mockResolvedValue({ email } as Awaited<
       ReturnType<typeof api.getProfile>
     >);
-    getProfile.mockReturnValue(profile);
     render(<SplitsLink />);
     if (shown)
       expect(
         await screen.findByRole("link", { name: /Prices and splits/ }),
       ).toHaveAttribute("href", "/accounting/splits");
     else {
-      await profile;
-      await Promise.resolve();
+      await act(async () => {});
       expect(screen.queryByRole("link")).not.toBeInTheDocument();
     }
   });
