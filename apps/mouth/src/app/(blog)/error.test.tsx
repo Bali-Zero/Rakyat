@@ -18,7 +18,7 @@ vi.mock("next/link", () => ({
   default: (props: ComponentProps<"a">) => <a data-router="" {...props} />,
 }));
 // A path routePolicy does not list: the page must be styled all the same.
-vi.mock("next/navigation", () => ({ usePathname: () => "/v/some-slug" }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/unmapped-route" }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();

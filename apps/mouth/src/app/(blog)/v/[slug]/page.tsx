@@ -289,7 +289,7 @@ export default async function VideoShortPage({
                     ← Previous Episode (Part {seriesNav.prev.episodeNumber})
                   </Link>
                 ) : (
-                  <span className="opacity-50">Series opener</span>
+                  <span className="opacity-70">Series opener</span>
                 )}
                 {seriesNav.next ? (
                   <Link
@@ -299,7 +299,7 @@ export default async function VideoShortPage({
                     Next Episode (Part {seriesNav.next.episodeNumber}) →
                   </Link>
                 ) : (
-                  <span className="opacity-50">Episode finale</span>
+                  <span className="opacity-70">Episode finale</span>
                 )}
               </div>
               {short.socialLinks.youtube || short.socialLinks.instagram ? (
@@ -338,7 +338,7 @@ export default async function VideoShortPage({
                     href={appendPartnerRef(`/v/${item.slug}`, partnerRef)}
                     className="block rounded-xl border border-current/15 p-3.5 hover:bg-current/[0.04] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
-                    <span className="block text-[11px] font-bold tracking-wider uppercase opacity-65">{item.tag}</span>
+                    <span className="block text-[11px] font-bold tracking-wider uppercase opacity-70">{item.tag}</span>
                     <span className="mt-1 block text-sm font-semibold leading-snug">{item.title}</span>
                   </Link>
                 </li>
