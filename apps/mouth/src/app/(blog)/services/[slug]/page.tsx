@@ -153,12 +153,6 @@ const HEADING_OVERRIDES: Record<string, { h1?: string; includedH2?: string }> =
       h1: "PT PMA & Company Setup in Bali",
       includedH2: "PT PMA Company Setup: What's Included",
     },
-    tax: {
-      h1: "Indonesia Tax Compliance, NPWP & CoreTax Services in Bali",
-    },
-    property: {
-      h1: "Bali Property Due Diligence, Leasehold & HGB Legal Services",
-    },
   };
 
 export default async function ServiceDetailPage({
