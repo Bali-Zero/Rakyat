@@ -30,6 +30,20 @@ v1_router = APIRouter(prefix="/api/v1/debug", tags=["debug"])
 security = HTTPBearer(auto_error=False)
 
 
+def _access_claims(token: str) -> dict[str, Any]:
+    """The claims of a valid access token, validated the way get_current_user does; empty for anything else."""
+    from backend.app.utils.jwt_decode import decode_jwt
+
+    try:
+        payload = decode_jwt(token, settings.jwt_secret_key, algorithms=["HS256"])
+    except Exception:
+        # Not a valid JWT — the caller falls through to its own refusal.
+        logger.debug("debug access: bearer token is not a valid JWT")
+        return {}
+    # Reject non-access tokens (refresh tokens carry type != "access").
+    return payload if payload.get("type") in (None, "access") else {}
+
+
 def verify_debug_access(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     request: Request = None,
@@ -67,26 +81,11 @@ def verify_debug_access(
         # The old code stubbed this out (only re-checked the API key), so a
         # genuine admin's JWT was rejected despite the 401 message promising
         # "API key or JWT token" — the debug/system-pulse tab was unreachable
-        # for the owner. We validate the JWT the same way get_current_user does
-        # and gate on the canonical admin roles (matches the per-endpoint
-        # role check elsewhere in this router: role in {admin, founder}).
-        try:
-            from backend.app.utils.jwt_decode import decode_jwt
-
-            payload = decode_jwt(
-                token,
-                settings.jwt_secret_key,
-                algorithms=["HS256"],
-            )
-            # Reject non-access tokens (refresh tokens carry type != "access").
-            token_type = payload.get("type")
-            if token_type is None or token_type == "access":
-                role = (payload.get("role") or "").lower().strip()
-                if role in ("admin", "founder", "owner", "board", "board member", "ceo"):
-                    return True
-        except Exception:
-            # Not a valid admin JWT — fall through to the 401 below.
-            logger.debug("debug access: bearer token is not a valid admin JWT")
+        # for the owner. We gate on the canonical admin roles (matches the
+        # per-endpoint role check elsewhere in this router: role in {admin, founder}).
+        role = str(_access_claims(token).get("role") or "").lower().strip()
+        if role in ("admin", "founder", "owner", "board", "board member", "ceo"):
+            return True
 
     # Check X-Debug-Key header as fallback
     debug_key = request.headers.get("X-Debug-Key") if request else None
@@ -115,15 +114,8 @@ def verify_raw_data_access(
     if settings.admin_api_key and settings.admin_api_key in (token, debug_key):
         return True
 
-    if token:
-        from backend.app.utils.jwt_decode import decode_jwt
-
-        try:
-            payload = decode_jwt(token, settings.jwt_secret_key, algorithms=["HS256"])
-        except Exception:
-            payload = {}
-        if str(payload.get("email") or "").strip().lower() in OWNER_EMAILS:
-            return True
+    if token and str(_access_claims(token).get("email") or "").strip().lower() in OWNER_EMAILS:
+        return True
 
     raise HTTPException(status_code=403, detail="Owner access required")
 
