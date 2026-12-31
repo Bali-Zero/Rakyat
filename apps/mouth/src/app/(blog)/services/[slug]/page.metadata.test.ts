@@ -59,8 +59,8 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
         creator: "@balizero",
         title: meta.title,
         description: meta.description,
-        images: ["/static/og-image.jpg"],
       });
+      expect(meta.twitter).not.toHaveProperty("images");
     },
   );
 
