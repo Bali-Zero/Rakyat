@@ -47,7 +47,12 @@ describe("Localized PT PMA commercial service pages (/it/services/company & /id/
     expect(html).toContain('scope="row"');
     expect(html).toContain("Adit");
     expect(html).toContain("Dian Purnomo");
-    expect(html).toContain('href="/kbli/foreign-ownership-index"');
+    expect(html).toContain(`href="/${locale}/kbli"`);
+    expect(html).toContain(`href="/${locale}/services/visa"`);
+    expect(html).toContain('href="/business/pt-pma-cost-calculator"');
+    expect(html).toContain('href="/kbli/2020-to-2025"');
+    expect(html).toContain("SK Kementerian Hukum");
+    expect(html).not.toContain("Kemenkumham");
     if (prices.ptPma) expect(html).toContain(prices.ptPma);
 
     const blocks = extractJsonLdBlocks(html);

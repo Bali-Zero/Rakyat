@@ -7,7 +7,7 @@ import { TaxResidencyCalculator } from "./_components/TaxResidencyCalculator";
 export const revalidate = 3600;
 
 const PAGE_URL = "https://balizero.com/taxes/183-day-calculator";
-const PAGE_TITLE = "Indonesia 183-Day Tax Residency Calculator (UU PPh & PER-23/PJ/2025)";
+const PAGE_TITLE = "Indonesia 183-Day Tax Residency Calculator";
 const PAGE_DESCRIPTION =
   "Calculate your rolling 12-month Indonesia stay days against the >183-day SPDN threshold under UU PPh Pasal 2(3)(a), PMK 18/2021, and PER-23/PJ/2025.";
 
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     url: PAGE_URL,
     siteName: "Bali Zero",
     type: "website",
-    images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: "Indonesia 183-Day Tax Residency Calculator — Bali Zero" }],
+    images: [{ url: "/static/og-image.jpg", width: 1200, height: 630, alt: "Indonesia 183-Day Tax Residency Calculator — Bali Zero" }],
   },
   twitter: {
     card: "summary_large_image",

@@ -39,8 +39,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/static/og-image.jpg",
-        width: 1024,
-        height: 1024,
+        width: 1200,
+        height: 630,
         alt: "Cek KBLI 2025 & Indeks Kepemilikan Asing PT PMA — Bali Zero",
       },
     ],
@@ -140,7 +140,7 @@ export default function IndonesianKbliHubPage() {
     { label: "Total Kode KBLI 2025", value: summary.totalCodes.toLocaleString("id-ID") },
     { label: "PMA Terverifikasi", value: summary.pmaVerifiedCount.toLocaleString("id-ID") },
     { label: "Belum Terverifikasi", value: summary.pmaUnverifiedCount.toLocaleString("id-ID") },
-    { label: "Tertutup L4 Bali", value: summary.baliClosedCount.toLocaleString("id-ID") },
+    { label: "Pembatasan Provinsi Bali", value: summary.baliClosedCount.toLocaleString("id-ID") },
   ];
 
   return (
@@ -172,7 +172,7 @@ export default function IndonesianKbliHubPage() {
           <Link href="/kbli" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">
             Navigator KBLI 2025 (EN)
           </Link>
-          <Link href="/services/company" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">
+          <Link href="/id/services/company" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">
             Layanan Pendirian PT PMA &amp; OSS
           </Link>
         </div>

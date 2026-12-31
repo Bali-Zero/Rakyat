@@ -74,7 +74,7 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     stepsHeading: "Procedura di Costituzione in 5 Fasi",
     steps: [
       { title: "1. Verifica KBLI 2025 e zonizzazione Bali", detail: "Controlliamo ogni codice KBLI 2025 (BPS 7/2025) su 3 livelli: quota estera nazionale (Perpres 10/2021 jo. 49/2021), lista delle 18 attività bloccate in OSS a Bali e conformità urbanistica (KKPR / Pink-Yellow vs Green Zone)." },
-      { title: "2. Riserva nome, Atto Notarile e SK AHU", detail: "Il notaio registrato redige l'Akta Pendirian e ottiene il decreto di approvazione del Ministero della Giustizia (SK Kemenkumham / AHU)." },
+      { title: "2. Riserva nome, Atto Notarile e SK AHU", detail: "Il notaio registrato redige l'Akta Pendirian e ottiene il decreto di approvazione del Ministero della Giustizia (SK Kementerian Hukum / AHU)." },
       { title: "3. NPWP aziendale e attivazione CoreTax", detail: "Registriamo il codice fiscale societario e il PIC del direttore nel portale DJP CoreTax per fatturazione e adempimenti fiscali." },
       { title: "4. Licenze OSS RBA (NIB e permessi PP 28/2025)", detail: "Emettiamo il NIB a 13 cifre su oss.go.id e gestiamo Sertifikat Standar, KKPR o licenze settoriali secondo il livello di rischio." },
       { title: "5. Conto bancario, permessi operativi e LKPM", detail: "Supporto per apertura conto aziendale, permessi operativi (SLHS, PBG/SLF), registrazione BPJS datore di lavoro e report trimestrali LKPM." },
@@ -104,9 +104,11 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     ],
     guidesHeading: "Guide Approfondite e Strumenti KBLI",
     guides: [
-      { href: "/kbli/foreign-ownership-index", label: "Indice Proprietà Estera KBLI 2025 (1.559 codici + regole Bali)" },
+      { href: "/it/kbli", label: "Indice KBLI 2025 in Italiano (1.559 codici + regole Bali)" },
+      { href: "/business/pt-pma-cost-calculator", label: "Calcolatore Costi e Capitale PT PMA (Perka BKPM 7/2026)" },
+      { href: "/kbli/2020-to-2025", label: "Tabella Conversione KBLI 2020 → KBLI 2025 (BPS 7/2025)" },
       { href: "/it/business/setting-up-a-pt-pma-in-indonesia-what-foreign-investors-must-know", label: "Guida Completa PT PMA in Indonesia per Investitori Stranieri" },
-      { href: "/services/visa", label: "Servizio Visa & Investor KITAS E28A" },
+      { href: "/it/services/visa", label: "Servizio Visa & Investor KITAS E28A" },
       { href: "/services/tax", label: "Desk Fiscale, NPWP, CoreTax e LKPM" },
     ],
   },
@@ -119,7 +121,7 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     eyebrow: "Bali Zero · Jasa Pendirian Perusahaan PT PMA",
     h1: "Jasa Pendirian PT PMA & Perizinan Usaha di Bali",
     directAnswer:
-      "Pendirian PT PMA (Perseroan Terbatas Penanaman Modal Asing) di Bali memerlukan minimal dua pemegang saham, direktur dan komisaris, kode KBLI 2025 yang terverifikasi terhadap pembatasan nasional dan provinsi Bali, akta notaris, SK Kemenkumham (AHU), NPWP badan di CoreTax, serta perizinan berbasis risiko OSS RBA (NIB dan Sertifikat Standar/Izin sesuai PP 28/2025).",
+      "Pendirian PT PMA (Perseroan Terbatas Penanaman Modal Asing) di Bali memerlukan minimal dua pemegang saham, direktur dan komisaris, kode KBLI 2025 yang terverifikasi terhadap pembatasan nasional dan provinsi Bali, akta notaris, SK Kementerian Hukum (AHU), NPWP badan di CoreTax, serta perizinan berbasis risiko OSS RBA (NIB dan Sertifikat Standar/Izin sesuai PP 28/2025).",
     homeLabel: "Beranda Indonesia",
     homeHref: "/id",
     crumbLabel: "Jasa Pendirian PT PMA",
@@ -163,9 +165,11 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     ],
     guidesHeading: "Panduan & Perangkat KBLI 2025",
     guides: [
-      { href: "/kbli/foreign-ownership-index", label: "Indeks Kepemilikan Asing KBLI 2025 (1.559 Kode + Aturan Bali)" },
+      { href: "/id/kbli", label: "Cek KBLI 2025 & Indeks Kepemilikan Asing (1.559 Kode + Aturan Bali)" },
+      { href: "/business/pt-pma-cost-calculator", label: "Kalkulator Biaya Pendirian & Modal Disetor PT PMA (BKPM 7/2026)" },
+      { href: "/kbli/2020-to-2025", label: "Tabel Konversi KBLI 2020 ke KBLI 2025 (BPS 7/2025)" },
       { href: "/id/business/setting-up-a-pt-pma-in-indonesia-what-foreign-investors-must-know", label: "Panduan Lengkap Pendirian PT PMA untuk Investor Asing" },
-      { href: "/services/visa", label: "Layanan Visa & KITAS Investor E28A" },
+      { href: "/id/services/visa", label: "Layanan Visa & KITAS Investor E28A" },
       { href: "/services/tax", label: "Layanan Pajak, NPWP, CoreTax & LKPM" },
     ],
   },
@@ -180,7 +184,7 @@ export function buildLocalizedCompanyMetadata(locale: CompanyServiceLocale): Met
     alternates: { canonical: url, languages: { ...COMPANY_SERVICE_ALTERNATES } },
     openGraph: {
       type: "website", siteName: "Bali Zero", locale: c.ogLocale, title: c.metaTitle, description: c.metaDescription, url,
-      images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: c.metaTitle }],
+      images: [{ url: "/static/og-image.jpg", width: 1200, height: 630, alt: c.metaTitle }],
     },
     twitter: { card: "summary_large_image", site: "@balizero", creator: "@balizero", title: c.metaTitle, description: c.metaDescription },
   };
@@ -213,7 +217,7 @@ export function LocalizedCompanyServicePage({ locale }: { locale: CompanyService
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">{c.h1}</h1>
         <p className="text-base sm:text-lg leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{c.directAnswer}</p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          <a href={waHref} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[#1a1a1a] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90">{c.ctaLabel}</a>
+          <a href={waHref} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[var(--text-primary,#1a1a1a)] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90">{c.ctaLabel}</a>
           <Link href="/services/company" className="text-sm font-medium underline underline-offset-4">{c.englishLinkLabel}</Link>
         </div>
       </header>
