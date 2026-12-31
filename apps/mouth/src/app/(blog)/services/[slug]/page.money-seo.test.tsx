@@ -1,0 +1,139 @@
+import { renderToString } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
+import { SERVICES_DATA } from "@/data/services_data";
+import { getArticleBySlug } from "@/lib/blog/articles";
+import {
+  assertInitialSsrHtml,
+  extractJsonLdBlocks,
+} from "@/lib/seo/ssr-html-contract";
+import ServicesPage, { metadata as servicesIndexMeta } from "../page";
+import ServiceDetailPage, { generateStaticParams } from "./page";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/services/visa",
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+vi.mock("@/components/video/ServiceVideoBriefings", () => ({
+  ServiceVideoBriefings: () => null,
+}));
+vi.mock("../../_components/GoogleReviewsBlock", () => ({
+  GoogleReviewsBlock: () => null,
+}));
+
+describe("U2: Money pages (/services + /services/[slug]) SEO/GEO & BZ-012 contract", () => {
+  it("/services index has commercial title and links directly to all four /services/[slug] money pages", () => {
+    expect(String(servicesIndexMeta.title)).toMatch(
+      /Visa|PT PMA|Tax|Property/i,
+    );
+    expect(servicesIndexMeta.alternates?.canonical).toBe(
+      "https://balizero.com/services",
+    );
+
+    const html = renderToString(<ServicesPage />);
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const hrefs = Array.from(doc.querySelectorAll("a"), (a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toContain("/services/visa");
+    expect(hrefs).toContain("/services/company");
+    expect(hrefs).toContain("/services/tax");
+    expect(hrefs).toContain("/services/property");
+
+    const blocks = extractJsonLdBlocks(html);
+    expect(JSON.stringify(blocks)).toContain('"@type":"ItemList"');
+  });
+
+  it("pre-generates all 4 service slugs statically via generateStaticParams", () => {
+    const params = generateStaticParams();
+    expect(params.map((p) => p.slug).sort()).toEqual([
+      "company",
+      "property",
+      "tax",
+      "visa",
+    ]);
+  });
+
+  it.each(["visa", "company", "tax", "property"] as const)(
+    "/services/%s emits SSR ProfessionalService JSON-LD (never GovernmentService), dossier sections, sources, and responsible lead",
+    async (slug) => {
+      const element = await ServiceDetailPage({
+        params: Promise.resolve({ slug }),
+      });
+      const html = renderToString(element);
+      const doc = new DOMParser().parseFromString(html, "text/html");
+
+      // BZ-012: private Bali Zero service must NEVER be labeled GovernmentService
+      expect(html).not.toContain("GovernmentService");
+      expect(html).toContain("https://schema.org/ProfessionalService");
+
+      // SSR JSON-LD includes BreadcrumbList, FAQPage, and ProfessionalService
+      const blocks = extractJsonLdBlocks(html);
+      const serialized = JSON.stringify(blocks);
+      expect(serialized).toContain('"@type":"ProfessionalService"');
+      expect(serialized).toContain('"@type":"BreadcrumbList"');
+      expect(serialized).toContain('"@type":"FAQPage"');
+
+      // Direct answer, steps, comparison table, common mistakes, official sources, responsible lead
+      expect(doc.querySelector("[data-direct-answer]")).not.toBeNull();
+      expect(doc.querySelector("table")).not.toBeNull();
+      expect(doc.querySelector("[data-official-sources]")).not.toBeNull();
+      expect(doc.querySelector("[data-service-lead]")).not.toBeNull();
+
+      // Wrap in full HTML shell and verify BZ-025 initial SSR contract
+      const fullDoc = `<!DOCTYPE html><html><head><link rel="canonical" href="https://balizero.com/services/${slug}" /><meta property="og:url" content="https://balizero.com/services/${slug}" /></head><body>${html}</body></html>`;
+      expect(() =>
+        assertInitialSsrHtml(fullDoc, slug, { requireExactOgUrl: true }),
+      ).not.toThrow();
+
+      // Tax Offer pricing parity (never plain price for Monthly Tax Report)
+      if (slug === "tax") {
+        const serviceBlock = blocks.find(
+          (b) =>
+            typeof b === "object" &&
+            b !== null &&
+            (b as Record<string, unknown>)["@type"] === "ProfessionalService",
+        ) as { offers?: Record<string, unknown>[] } | undefined;
+        expect(serviceBlock?.offers).toBeDefined();
+        const monthly = serviceBlock!.offers!.find(
+          (o) => o.name === "Monthly Tax Report",
+        );
+        expect(monthly).toBeDefined();
+        expect(monthly).not.toHaveProperty("price");
+        expect(monthly?.priceSpecification).toEqual({
+          "@type": "UnitPriceSpecification",
+          minPrice: 1_800_000,
+          priceCurrency: "IDR",
+          unitText: "MONTH",
+        });
+      }
+
+      // Ensure service exists in SERVICES_DATA
+      expect(SERVICES_DATA[slug]).toBeDefined();
+
+      // Verify every pillar guide link in SERVICE_DOSSIERS resolves to an indexable article or app route
+      const dossier = SERVICE_DOSSIERS[slug];
+      for (const guide of dossier.pillarGuides) {
+        const parts = guide.href.split("/").filter(Boolean);
+        if (
+          parts.length === 2 &&
+          ["visas", "business", "taxes", "property"].includes(parts[0]) &&
+          parts[1] !== "eligibility"
+        ) {
+          const article = await getArticleBySlug(parts[0], parts[1]);
+          expect(
+            article,
+            `missing pillar article for ${guide.href}`,
+          ).not.toBeNull();
+          expect(
+            article?.noIndex,
+            `pillar article ${guide.href} is noIndex`,
+          ).not.toBe(true);
+          expect(article?.category).toBe(parts[0]);
+        }
+      }
+    },
+  );
+});

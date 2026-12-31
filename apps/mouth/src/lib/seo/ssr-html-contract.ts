@@ -84,16 +84,21 @@ export function assertInitialSsrHtml(
     }
   }
 
+  if (/\bGovernmentService\b/i.test(visibleMarkup)) {
+    throw new Error(
+      `Private Bali Zero service /services/${serviceSlug} must not emit GovernmentService microdata (BZ-012)`,
+    );
+  }
   if (
     !/<dl\b/i.test(visibleMarkup) ||
     !/\bitemscope\b/i.test(visibleMarkup) ||
     !/\bitemprop=/i.test(visibleMarkup) ||
-    !/\bitemtype=["']https:\/\/schema\.org\/(GovernmentService|ProfessionalService)["']/i.test(
+    !/\bitemtype=["']https:\/\/schema\.org\/ProfessionalService["']/i.test(
       visibleMarkup,
     )
   ) {
     throw new Error(
-      `Missing semantic <dl> microdata attributes in initial HTML for /services/${serviceSlug}`,
+      `Missing semantic <dl> ProfessionalService microdata attributes in initial HTML for /services/${serviceSlug}`,
     );
   }
   for (const prop of ["serviceType", "hoursAvailable", "areaServed"]) {
@@ -149,12 +154,14 @@ export function assertInitialSsrHtml(
       `Missing https://schema.org @context in JSON-LD for /services/${serviceSlug}`,
     );
   }
-  if (
-    !serializedJsonLd.includes('"GovernmentService"') &&
-    !serializedJsonLd.includes('"ProfessionalService"')
-  ) {
+  if (serializedJsonLd.includes('"GovernmentService"')) {
     throw new Error(
-      `Missing GovernmentService or ProfessionalService JSON-LD schema in initial HTML for /services/${serviceSlug}`,
+      `Private Bali Zero service /services/${serviceSlug} must not emit GovernmentService JSON-LD (BZ-012)`,
+    );
+  }
+  if (!serializedJsonLd.includes('"ProfessionalService"')) {
+    throw new Error(
+      `Missing ProfessionalService JSON-LD schema in initial HTML for /services/${serviceSlug}`,
     );
   }
   if (
