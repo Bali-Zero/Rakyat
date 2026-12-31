@@ -54,15 +54,42 @@ const BALI_ZERO_ORG = {
   sameAs: [...SSOT_SAME_AS],
 };
 
-// WebSite schema for sitelinks search
-const WEBSITE_SCHEMA = {
-  "@type": "WebSite",
-  "@id": `${baseUrl}/#website`,
-  url: baseUrl,
-  name: "Bali Zero",
-  publisher: { "@id": `${baseUrl}/#organization` },
-  inLanguage: "en-US",
-};
+function buildWebsiteSchema(inLanguage: string) {
+  return {
+    "@type": "WebSite",
+    "@id": `${baseUrl}/#website`,
+    url: baseUrl,
+    name: "Bali Zero",
+    publisher: { "@id": `${baseUrl}/#organization` },
+    inLanguage,
+  };
+}
+
+const NON_PERSON_AUTHOR_RE =
+  /zantara|bali\s*zero|\b(?:team|tim|redazione|redaksi|editorial|desk|advisory|research|intelligence|agency|ministry|government|secretariat|news|post|times|magazine|journal|observer|klinik|law\s+(?:firm|office)|consultancy|report(?:ing)?|strategy|regulations?|analysis|survey|update|release|website|visa|immigration|expat|indonesia|bali|aktual|merdeka|kompas|detik(?:com)?|okezone|suara|bisnis|koranjuri|balebengong|taxindo|hukumonline|smartraveller|watershore|kemnaker|warta)\b|\.[a-z]{2,}\b|[:,/\d]|^[A-Z]{2,6}$/i;
+
+const AI_ROLE_RE = /(?:^|[^\p{L}\p{N}_])(?:ai|ia|ии)(?:$|[^\p{L}\p{N}_])/iu;
+
+export function resolveArticleAuthor(author?: {
+  name: string;
+  role?: string;
+  isAI?: boolean;
+}) {
+  const name = author?.name?.trim();
+  if (
+    !name ||
+    author?.isAI ||
+    NON_PERSON_AUTHOR_RE.test(name) ||
+    (author?.role && AI_ROLE_RE.test(author.role))
+  ) {
+    return { "@id": `${baseUrl}/#organization` };
+  }
+  return {
+    "@type": "Person",
+    name,
+    ...(author?.role ? { jobTitle: author.role } : {}),
+  };
+}
 
 /**
  * Map entity mentions to JSON-LD with sameAs linking
@@ -87,7 +114,7 @@ interface EnhancedArticleJsonLdProps {
   category: string;
   publishedAt: string;
   updatedAt?: string;
-  author?: { name: string; role?: string };
+  author?: { name: string; role?: string; isAI?: boolean };
   image?: string;
   tags?: string[];
   readingTime?: number;
@@ -133,6 +160,7 @@ function renderArticleJsonLd(
     category,
     publishedAt,
     updatedAt,
+    author,
     image,
     tags,
     readingTime,
@@ -155,7 +183,7 @@ function renderArticleJsonLd(
     "@context": "https://schema.org",
     "@graph": [
       BALI_ZERO_ORG,
-      WEBSITE_SCHEMA,
+      buildWebsiteSchema(locale),
       {
         "@type": "WebPage",
         "@id": articleUrl,
@@ -164,8 +192,6 @@ function renderArticleJsonLd(
         isPartOf: { "@id": `${baseUrl}/#website` },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        lastReviewed: updatedAt || publishedAt,
-        reviewedBy: { "@id": `${baseUrl}/#organization` },
         inLanguage: locale,
         breadcrumb: faq ? { "@id": `${baseUrl}/#breadcrumb` } : undefined,
       },
@@ -184,7 +210,7 @@ function renderArticleJsonLd(
         },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        author: { "@id": `${baseUrl}/#organization` },
+        author: resolveArticleAuthor(author),
         publisher: { "@id": `${baseUrl}/#organization` },
         mainEntityOfPage: { "@id": articleUrl },
         keywords: tags?.join(", "),

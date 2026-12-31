@@ -7,7 +7,12 @@ import {
   LocalBusinessJsonLd,
   OrganizationJsonLd,
 } from "./JsonLd";
-import { ArticleWithFAQJsonLd, EnhancedArticleJsonLd } from "./EnhancedJsonLd";
+import {
+  ArticleWithFAQJsonLd,
+  EnhancedArticleJsonLd,
+  resolveArticleAuthor,
+} from "./EnhancedJsonLd";
+import { sanitizeArticleAuthor } from "@/lib/blog/sanitize-article";
 import {
   SSOT_ADDRESS,
   SSOT_FOUNDING_DATE,
@@ -233,7 +238,114 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
     expect(localSchema.hasMap).toBe(SSOT_HAS_MAP);
 
     for (const schema of [orgSchema, localSchema]) {
-      expect(schema.sameAs).not.toContain("https://www.linkedin.com/company/balizero");
+      expect(schema.sameAs).not.toContain(
+        "https://www.linkedin.com/company/balizero",
+      );
     }
+  });
+
+  it("LocalBusinessJsonLd carries unified aggregateRating so root layout emits one ProfessionalService", () => {
+    const localSchema = parseJsonLd(<LocalBusinessJsonLd />);
+    const rating = localSchema.aggregateRating as
+      Record<string, unknown> | undefined;
+    expect(rating).toBeDefined();
+    expect(rating?.ratingValue).toBe(GOOGLE_RATING);
+    expect(rating?.ratingCount).toBe(String(GOOGLE_REVIEW_COUNT));
+  });
+
+  it("BZ-004: EnhancedArticleJsonLd omits fabricated lastReviewed/reviewedBy, drops dangling #breadcrumb, sets locale inLanguage, and honors human authors", () => {
+    const schema = parseJsonLd(
+      <EnhancedArticleJsonLd
+        title="Guida E33G"
+        description="Guida completa"
+        slug="e33g-remote-worker-visa-guide"
+        canonicalUrl="https://balizero.com/it/visas/e33g-remote-worker-visa-guide"
+        locale="it"
+        category="visas"
+        publishedAt="2026-12-14"
+        updatedAt="2026-12-20"
+        author={{ name: "Dian Purnomo", role: "Corporate Manager" }}
+      />,
+    );
+    const graph = schema["@graph"] as Record<string, unknown>[];
+    const webPage = graph.find((node) => node["@type"] === "WebPage");
+    const webSite = graph.find((node) => node["@type"] === "WebSite");
+    const article = graph.find(
+      (node) =>
+        Array.isArray(node["@type"]) && node["@type"].includes("Article"),
+    );
+
+    expect(webPage).not.toHaveProperty("lastReviewed");
+    expect(webPage).not.toHaveProperty("reviewedBy");
+    expect(webPage).not.toHaveProperty("breadcrumb");
+    expect(webSite?.inLanguage).toBe("it");
+    expect(article?.author).toEqual({
+      "@type": "Person",
+      name: "Dian Purnomo",
+      jobTitle: "Corporate Manager",
+    });
+  });
+
+  it("BZ-004: EnhancedArticleJsonLd falls back to #organization for AI, organizational, and wire-source bylines", () => {
+    const nonPersonInputs: unknown[] = [
+      { name: "Zantara AI", role: "AI Immigration Advisor", isAI: true },
+      "Bali Zero Research Team",
+      {
+        name: "Bali Zero Advisory Team",
+        role: "Indonesian Legal, Tax & Licensing Advisory",
+        isAI: false,
+      },
+      { name: "Redazione Bali Zero", role: "Team Editoriale", isAI: false },
+      { name: "Tim Redaksi Bali Zero", role: "Tim Redaksi", isAI: false },
+      { name: "Indonesia Expat", isAI: false },
+      { name: "ANTARA", isAI: false },
+      { name: "Kemnaker RI", isAI: false },
+      { name: "detikcom", isAI: false },
+      { name: "Warta Ekonomi", isAI: false },
+      { name: "Source report, 2026-11-30", isAI: false },
+      { name: "Exa: news.ddtc.co.id", isAI: false },
+      { name: "AKSET Law KBLI 2025", isAI: false },
+      { name: "Помощник", role: "ИИ-редактор", isAI: false },
+    ];
+
+    for (const raw of nonPersonInputs) {
+      const sanitized = sanitizeArticleAuthor(raw);
+      expect(
+        resolveArticleAuthor(sanitized),
+        `expected #organization for ${JSON.stringify(raw)}`,
+      ).toEqual({ "@id": "https://balizero.com/#organization" });
+    }
+
+    // Genuine human surnames like "John Law" must not be misclassified as orgs
+    expect(
+      resolveArticleAuthor({ name: "John Law", role: "Legal Analyst" }),
+    ).toEqual({
+      "@type": "Person",
+      name: "John Law",
+      jobTitle: "Legal Analyst",
+    });
+
+    const schema = parseJsonLd(
+      <EnhancedArticleJsonLd
+        title="Test"
+        description="Test"
+        slug="test"
+        category="business"
+        publishedAt="2026-12-14"
+        author={sanitizeArticleAuthor({
+          name: "Bali Zero Advisory Team",
+          role: "Indonesian Legal, Tax & Licensing Advisory",
+          isAI: false,
+        })}
+      />,
+    );
+    const graph = schema["@graph"] as Record<string, unknown>[];
+    const article = graph.find(
+      (node) =>
+        Array.isArray(node["@type"]) && node["@type"].includes("Article"),
+    );
+    expect(article?.author).toEqual({
+      "@id": "https://balizero.com/#organization",
+    });
   });
 });
