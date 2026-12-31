@@ -238,9 +238,9 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
       <BreadcrumbJsonLd items={[{ name: c.homeLabel, url: `${ORIGIN}${c.homeHref}` }, { name: c.crumbLabel, url: pageUrl }]} />
 
       <header className="space-y-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--foreground-muted,var(--text-secondary))]">{c.eyebrow}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-secondary)]">{c.eyebrow}</p>
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">{c.h1}</h1>
-        <p className="text-base sm:text-lg leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{c.directAnswer}</p>
+        <p className="text-base sm:text-lg leading-relaxed text-[var(--text-secondary)]">{c.directAnswer}</p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <a href={waHref} target="_blank" rel="noopener noreferrer" className="rounded-xl bg-[#1a1a1a] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90">{c.ctaLabel}</a>
           <Link href="/services/visa" className="text-sm font-medium underline underline-offset-4">{c.englishLinkLabel}</Link>
@@ -252,14 +252,14 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
           <h2 id="visa-prices-heading" className="text-xl font-bold">{c.pricesHeading}</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             {livePrices.map((item) => (
-              <div key={item.id} className="rounded-xl border border-[var(--border)] p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--foreground-muted,var(--text-secondary))]">{item.label}</p>
+              <div key={item.id} className="rounded-xl border border-[var(--border-default)] p-5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{item.label}</p>
                 <p className="mt-1 text-2xl font-extrabold">{item.price}</p>
-                <p className="mt-1.5 text-xs text-[var(--foreground-secondary,var(--text-secondary))]">{item.sub}</p>
+                <p className="mt-1.5 text-xs text-[var(--text-secondary)]">{item.sub}</p>
               </div>
             ))}
           </div>
-          <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{c.pricesNote}</p>
+          <p className="text-xs text-[var(--text-secondary)]">{c.pricesNote}</p>
         </section>
       )}
 
@@ -267,9 +267,9 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
         <h2 id="steps-heading" className="text-xl font-bold">{c.stepsHeading}</h2>
         <ol className="space-y-2.5">
           {c.steps.map((s) => (
-            <li key={s.title} className="rounded-xl border border-[var(--border)] p-4">
+            <li key={s.title} className="rounded-xl border border-[var(--border-default)] p-4">
               <h3 className="text-base font-semibold">{s.title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{s.detail}</p>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">{s.detail}</p>
             </li>
           ))}
         </ol>
@@ -277,14 +277,14 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
 
       <section aria-labelledby="table-heading" className="space-y-3">
         <h2 id="table-heading" className="text-xl font-bold">{c.tableHeading}</h2>
-        <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
+        <div className="overflow-x-auto rounded-xl border border-[var(--border-default)]">
           <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="border-b border-[var(--border)]">
+              <tr className="border-b border-[var(--border-default)]">
                 {c.tableCols.map((col) => (<th key={col} scope="col" className="px-4 py-3 font-semibold">{col}</th>))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border)]">
+            <tbody className="divide-y divide-[var(--border-default)]">
               {c.tableRows.map((r) => (
                 <tr key={r[0]}><th scope="row" className="px-4 py-3 font-semibold">{r[0]}</th><td className="px-4 py-3">{r[1]}</td><td className="px-4 py-3">{r[2]}</td><td className="px-4 py-3">{r[3]}</td></tr>
               ))}
@@ -300,20 +300,20 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
         </ul>
       </section>
 
-      <section aria-labelledby="leads-heading" className="rounded-xl border border-[var(--border)] p-5 space-y-2 text-sm">
+      <section aria-labelledby="leads-heading" className="rounded-xl border border-[var(--border-default)] p-5 space-y-2 text-sm">
         <h2 id="leads-heading" className="text-base font-bold">{c.leadsHeading}</h2>
         <p><Link href="/team" className="font-semibold underline underline-offset-4">Zainal Abidin</Link> (CEO &amp; Founder) · <Link href="/team" className="font-semibold underline underline-offset-4">Dian Purnomo</Link> (Corporate Manager)</p>
-        <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{c.leadsNote}</p>
+        <p className="text-xs text-[var(--text-secondary)]">{c.leadsNote}</p>
       </section>
 
       <section aria-labelledby="faq-heading" className="space-y-4">
         <h2 id="faq-heading" className="text-xl font-bold">{c.faqHeading}</h2>
         <div className="space-y-3">
-          {c.faqs.map((item) => (<div key={item.q} className="rounded-xl border border-[var(--border)] p-4"><h3 className="text-base font-semibold">{item.q}</h3><p className="mt-1.5 text-sm leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{item.a}</p></div>))}
+          {c.faqs.map((item) => (<div key={item.q} className="rounded-xl border border-[var(--border-default)] p-4"><h3 className="text-base font-semibold">{item.q}</h3><p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{item.a}</p></div>))}
         </div>
       </section>
 
-      <nav aria-label={c.guidesHeading} className="rounded-xl border border-[var(--border)] p-5 space-y-2 text-sm">
+      <nav aria-label={c.guidesHeading} className="rounded-xl border border-[var(--border-default)] p-5 space-y-2 text-sm">
         <p className="font-semibold">{c.guidesHeading}</p>
         <ul className="list-disc pl-5 space-y-1">
           {c.guides.map((g) => (<li key={g.href}><Link href={g.href} className="underline underline-offset-4">{g.label}</Link></li>))}
