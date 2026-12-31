@@ -144,6 +144,14 @@ const HUBS: Record<HubLocale, HubContent> = {
           "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali.",
         cta: "Buka Navigator KBLI",
       },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Indeks Kepemilikan Asing KBLI 2025",
+        summary:
+          "Cari seluruh 1.559 kode KBLI 2025 dan padanan BPS KBLI 2020 (mis. 55193 → 55203), batas PMA, risiko PP 28/2025, dan status Bali.",
+        cta: "Buka Indeks PMA KBLI",
+      },
     ],
     guidesHeading: "Panduan Pilihan Bahasa Indonesia",
     guidesSub:
@@ -289,6 +297,14 @@ const HUBS: Record<HubLocale, HubContent> = {
         summary:
           "Verifica i codici attività KBLI 2025, i limiti di proprietà straniera e le restrizioni provinciali di Bali prima di firmare un affitto.",
         cta: "Apri Navigatore KBLI",
+      },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Indice Proprietà Straniera KBLI 2025",
+        summary:
+          "Cerca tutti i 1.559 codici KBLI 2025 e la tabella BPS KBLI 2020 (es. 55193 → 55203), i limiti PMA, i livelli di rischio PP 28/2025 e lo stato a Bali.",
+        cta: "Apri Indice PMA KBLI",
       },
     ],
     guidesHeading: "Guide Essenziali in Italiano",
@@ -437,6 +453,14 @@ const HUBS: Record<HubLocale, HubContent> = {
           "Проверка кодов деятельности KBLI 2025, лимитов иностранного владения и региональных ограничений Бали.",
         cta: "Открыть навигатор KBLI",
       },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Индекс иностранного владения KBLI 2025",
+        summary:
+          "Поиск по всем 1 559 кодам KBLI 2025 и соответствиям BPS KBLI 2020 (например, 55193 → 55203), квотам PMA, рискам PP 28/2025 и статусу Бали.",
+        cta: "Открыть индекс PMA KBLI",
+      },
     ],
     guidesHeading: "Подробные руководства на русском языке",
     guidesSub:
@@ -584,6 +608,14 @@ const HUBS: Record<HubLocale, HubContent> = {
         summary:
           "Consultez les codes d'activité KBLI 2025, les plafonds de détention étrangère et les restrictions provinciales à Bali.",
         cta: "Ouvrir le navigateur KBLI",
+      },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Index Propriété Étrangère KBLI 2025",
+        summary:
+          "Recherchez parmi les 1 559 codes KBLI 2025 et la correspondance BPS KBLI 2020 (ex. 55193 → 55203), les plafonds PMA, le risque PP 28/2025 et le statut à Bali.",
+        cta: "Ouvrir l'index PMA KBLI",
       },
     ],
     guidesHeading: "Guides de référence en français",
