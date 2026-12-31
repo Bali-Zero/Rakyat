@@ -3538,11 +3538,50 @@ describe("OracleShell persistent consultant contact", () => {
     },
   );
 
+  it.each(["en", "id"] as const)(
+    "offers the first question and recovery before scripts load in %s",
+    (language) => {
+      const box = document.createElement("div");
+      box.innerHTML = renderToString(
+        <OracleShell initialLanguage={language} />,
+      );
+      const opening = box.querySelector(".oracle-loading")!;
+      const other = language === "en" ? "id" : "en";
+      expect(opening.querySelector("h2")?.textContent).toBe(
+        translate(language, "q.in_indonesia"),
+      );
+      expect(opening.textContent).toContain(
+        translate(language, "why.in_indonesia"),
+      );
+      expect(opening.querySelector("[role=status]")?.textContent).toContain(
+        language === "en" ? "saved session" : "sesi tersimpan",
+      );
+      const links = Array.from(opening.querySelectorAll("a"));
+      expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+        [
+          [
+            language === "en" ? "Reload interview" : "Muat ulang wawancara",
+            language === "en" ? "/visa-oracle" : "/visa-oracle?lang=id",
+          ],
+          [
+            other === "id" ? "Bahasa Indonesia" : "English",
+            other === "id" ? "/visa-oracle?lang=id" : "/visa-oracle",
+          ],
+        ],
+      );
+      expect(links[1].lang).toBe(other);
+      expect(
+        box.querySelector("form, input, button, select, textarea"),
+      ).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("withholds consultant consent until browser session hydration completes", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToString(<OracleShell />);
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Restoring your private browser session",
+      "Loading the interview. We’ll check for a saved session in this tab.",
     );
     expect(container.querySelector("#oracle-consultant-toggle")).toBeNull();
     expect(container.querySelector("#oracle-consultant-panel")).toBeNull();
