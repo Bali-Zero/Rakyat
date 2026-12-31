@@ -1,51 +1,76 @@
 "use client";
 
-import { useMemo } from "react";
 import Link from "next/link";
-import { findClusterBySlug, type ArticleRef } from "@/data/clusters";
+import {
+  findClusterBySlug,
+  getCluster,
+  type ArticleRef,
+} from "@/data/clusters";
+import { normalizeCategory } from "@/lib/blog/categories";
 
 interface ArticleClusterCTAProps {
   /** Slug of the currently rendered article (pillar or spoke). */
-  slug: string;
+  slug?: string;
+  /** Optional explicit cluster ID (e.g. "c6-vat-ppn") used by MDX callers without slug. */
+  cluster?: string;
+}
+
+/** Deterministic FNV-1a 32-bit hash for hydration-safe spoke selection. */
+function hashString(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
 }
 
 /**
- * Picks up to `count` random items from `arr`.
- * Uses a seeded-enough shuffle to avoid hydration mismatches when wrapped
- * in useMemo (the result stabilises after the first render on the client).
+ * Picks up to `count` deterministic sibling spokes for `currentSlug`,
+ * excluding `currentSlug` itself so SSR and client hydration always match.
  */
-function sampleSpokes(arr: ArticleRef[], count: number): ArticleRef[] {
-  if (arr.length <= count) return arr;
-  // Fisher-Yates partial shuffle — stop after `count` picks
-  const copy = [...arr];
-  for (let i = 0; i < count; i++) {
-    const j = i + Math.floor(Math.random() * (copy.length - i));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy.slice(0, count);
+function selectDeterministicSpokes(
+  spokes: readonly ArticleRef[],
+  currentSlug: string,
+  count: number,
+): ArticleRef[] {
+  const candidates = spokes.filter((s) => s.slug !== currentSlug);
+  if (candidates.length <= count) return candidates;
+  return [...candidates]
+    .sort((a, b) => {
+      const ha = hashString(`${currentSlug}:${a.slug}`);
+      const hb = hashString(`${currentSlug}:${b.slug}`);
+      return ha !== hb ? ha - hb : a.slug.localeCompare(b.slug);
+    })
+    .slice(0, count);
+}
+
+function canonicalArticleHref(ref: ArticleRef): string {
+  return `/${normalizeCategory(ref.category)}/${ref.slug}`;
 }
 
 /** Maximum number of spoke links shown below the pillar. */
 const MAX_SPOKES = 3;
 
-export function ArticleClusterCTA({ slug }: ArticleClusterCTAProps) {
-  const cluster = findClusterBySlug(slug);
+export function ArticleClusterCTA({
+  slug,
+  cluster: clusterId,
+}: ArticleClusterCTAProps) {
+  const cluster =
+    (slug ? findClusterBySlug(slug) : undefined) ??
+    (clusterId ? getCluster(clusterId) : undefined);
 
-  // Return nothing when the current article does not belong to any cluster
+  // Return nothing when neither slug nor cluster resolves to a known cluster
   if (!cluster) return null;
 
-  // Randomise spokes once per mount — useMemo prevents re-shuffle on re-render
-  // and avoids hydration mismatches (server renders nothing, client picks).
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const displayedSpokes = useMemo(
-    () => sampleSpokes(cluster.spokes, MAX_SPOKES),
-    // Depend on cluster.id so a different cluster resamples correctly
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cluster.id],
+  const displayedSpokes = selectDeterministicSpokes(
+    cluster.spokes,
+    slug ?? cluster.id,
+    MAX_SPOKES,
   );
 
   const pillar = cluster.pillar;
-  const pillarHref = `/${pillar.category}/${pillar.slug}`;
+  const pillarHref = canonicalArticleHref(pillar);
 
   return (
     <div className="my-8 rounded-xl border border-white/10 bg-white/5 p-6">
@@ -73,7 +98,7 @@ export function ArticleClusterCTA({ slug }: ArticleClusterCTAProps) {
       {/* Spoke article links */}
       <ul>
         {displayedSpokes.map((spoke) => {
-          const spokeHref = `/${spoke.category}/${spoke.slug}`;
+          const spokeHref = canonicalArticleHref(spoke);
           return (
             <li
               key={spoke.slug}
