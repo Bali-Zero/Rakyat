@@ -25,6 +25,7 @@ export const metadata: Metadata = {
     title: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
     url: PAGE_URL,
+    siteName: "Bali Zero",
     type: "website",
     images: [
       {
@@ -41,7 +42,6 @@ export const metadata: Metadata = {
     creator: "@balizero",
     title: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
-    images: [OG_IMAGE_URL],
   },
 };
 

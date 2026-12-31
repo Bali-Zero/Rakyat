@@ -20,6 +20,24 @@ export const metadata: Metadata = {
     description:
       "The definitive guide to Indonesia's KBLI 2025 business classification. 1,559 codes, PMA rules, and AI-powered analysis.",
     type: "website",
+    url: "https://balizero.com/kbli",
+    siteName: "Bali Zero",
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1024,
+        height: 1024,
+        alt: "KBLI 2025 Navigator — Indonesia Business Classification Guide | Bali Zero",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "KBLI 2025 Navigator — Zantara by Bali Zero",
+    description:
+      "Navigate Indonesia's 1,559 KBLI 2025 business codes. PMA investment rules, licensing requirements, and 2020→2025 transition mapping.",
   },
   alternates: {
     canonical: "https://balizero.com/kbli",
@@ -279,28 +297,53 @@ export default async function KBLIHomePage({
           />
         </section>
 
-        {/* ── DECODER & BUILDER LINKS ── */}
-        <p className="text-xs mt-4" style={{ color: "var(--text-secondary)" }}>
-          Not sure which code fits your business?{" "}
-          <Link
-            href="/kbli/decoder"
-            className="underline underline-offset-2"
-            style={{ color: "var(--text-primary)" }}
-          >
-            Try KBLI Decoder →
-          </Link>
-        </p>
+        {/* ── DECODER, FOREIGN OWNERSHIP INDEX & BUILDER LINKS ── */}
+        <nav
+          aria-label="KBLI tools and company setup"
+          className="space-y-2 mt-4"
+        >
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            Comparing PT PMA foreign ownership caps and Bali zoning posture across
+            all {codeCount} codes?{" "}
+            <Link
+              href="/kbli/foreign-ownership-index"
+              className="underline underline-offset-2"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Open KBLI 2025 Foreign Ownership Index →
+            </Link>
+          </p>
 
-        <p className="text-xs mt-2" style={{ color: "var(--text-secondary)" }}>
-          Setting up a PT PMA?{" "}
-          <Link
-            href="/kbli/builder"
-            className="underline underline-offset-2"
-            style={{ color: "var(--text-primary)" }}
-          >
-            Try KBLI Builder →
-          </Link>
-        </p>
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            Not sure which code fits your business?{" "}
+            <Link
+              href="/kbli/decoder"
+              className="underline underline-offset-2"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Try KBLI Decoder →
+            </Link>
+          </p>
+
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            Setting up a PT PMA?{" "}
+            <Link
+              href="/kbli/builder"
+              className="underline underline-offset-2"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Try KBLI Builder →
+            </Link>{" "}
+            or review our{" "}
+            <Link
+              href="/services/company"
+              className="underline underline-offset-2"
+              style={{ color: "var(--text-primary)" }}
+            >
+              PT PMA Company Setup Service →
+            </Link>
+          </p>
+        </nav>
       </div>
     </FunnelFrame>
   );
