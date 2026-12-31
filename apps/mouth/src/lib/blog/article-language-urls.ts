@@ -71,19 +71,43 @@ export function articleBodyHref(
   const parts = /^([^?#]+)(\?[^#]*)?(#.*)?$/.exec(href);
   if (!parts) return href;
   const [, path, query = "", hash = ""] = parts;
-  if (
-    !Object.prototype.hasOwnProperty.call(links.targets, path) ||
-    new URLSearchParams(query).has("lang")
-  ) {
+  if (!Object.prototype.hasOwnProperty.call(links.targets, path)) {
     return href;
   }
+  let nextQuery = query;
+  if (query) {
+    const params = new URLSearchParams(query);
+    if (params.has("lang")) {
+      const langValues = params.getAll("lang");
+      if (
+        links.locale === "en" ||
+        langValues.length === 0 ||
+        !langValues.every((value) => value === links.locale)
+      ) {
+        return href;
+      }
+      const kept = query
+        .slice(1)
+        .split("&")
+        .filter((segment) => {
+          if (!segment) return false;
+          const rawKey = segment.split("=", 1)[0];
+          try {
+            return decodeURIComponent(rawKey.replace(/\+/g, " ")) !== "lang";
+          } catch {
+            return true;
+          }
+        });
+      nextQuery = kept.length ? `?${kept.join("&")}` : "";
+    }
+  }
   const target = links.targets[path];
-  if (links.locale === "en") return `${target}${query}${hash}`;
+  if (links.locale === "en") return `${target}${nextQuery}${hash}`;
   const prefix = `/${links.locale}`;
   const localized = target.startsWith("https://balizero.com/")
     ? `https://balizero.com${prefix}${target.slice("https://balizero.com".length)}`
     : `${prefix}${target}`;
-  return `${localized}${query}${hash}`;
+  return `${localized}${nextQuery}${hash}`;
 }
 
 export const articleOgLocales: Record<Locale, string> = {

@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from backend.services.rag.autonomous_executor import (
-    STARTABLE_STATUSES,
     TASK_PRIORITY,
     TASK_TEMPLATES,
     AutonomousExecutor,
@@ -26,6 +25,10 @@ from backend.services.rag.autonomous_executor import (
     _backoff_delay,
     _make_step,
 )
+
+# Written out, not read from the executor: a state added there by mistake must
+# fail these tests, not move with them.
+NEVER_STARTED = {ExecutionStatus.PENDING, ExecutionStatus.QUEUED}
 
 # ============================================================================
 # Fixtures
@@ -457,11 +460,13 @@ class TestExecutePlan:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "status", [s for s in ExecutionStatus if s not in STARTABLE_STATUSES], ids=str
+        "status", [s for s in ExecutionStatus if s not in NEVER_STARTED], ids=str
     )
     async def test_a_started_plan_is_never_run_again(self, executor, status):
         """Whatever a plan came to, its stored approvals must not serve another run."""
         plan = await executor.create_plan("NPWP registration", "person@example.com")
+        for step in plan["steps"]:  # no approval to wait for: a wrong start fails at once
+            step["safety_level"] = StepSafety.SAFE
         plan["overall_status"] = status
         executor._execute_step = AsyncMock()
 
@@ -470,6 +475,17 @@ class TestExecutePlan:
 
         executor._execute_step.assert_not_awaited()
         assert plan["overall_status"] == status
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("status", sorted(NEVER_STARTED), ids=str)
+    async def test_a_plan_that_never_started_runs(self, executor, status):
+        plan = await executor.create_plan("NPWP registration", "person@example.com")
+        for step in plan["steps"]:
+            step["safety_level"] = StepSafety.SAFE
+        plan["overall_status"] = status
+
+        result = await executor.execute_plan(plan["plan_id"])
+        assert result["overall_status"] == ExecutionStatus.COMPLETED
 
     @pytest.mark.asyncio
     async def test_two_calls_at_once_run_the_plan_once(self, executor):
@@ -495,7 +511,7 @@ class TestExecutePlan:
         pool = _SqlPlanPool(stored)
         executor = _executor_that_read_pending(pool)
 
-        if stored in STARTABLE_STATUSES:
+        if stored in NEVER_STARTED:
             result = await executor.execute_plan("plan_1")
             assert result["overall_status"] == ExecutionStatus.COMPLETED
             executor._execute_step.assert_awaited()

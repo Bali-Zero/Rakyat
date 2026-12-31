@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import {
   getCategoryPage,
   INDEXED_CATEGORIES,
   isIndexedCategory,
 } from "@/lib/blog/category-page";
+import { CATEGORY_PILLARS } from "@/lib/blog/category-pillars";
 import { CATEGORY_SEO } from "@/lib/blog/category-seo";
 import { generateCategoryMetadata } from "@/lib/blog/metadata";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import CategoryIndex from "./CategoryIndex";
+
+export const revalidate = 3600;
 
 interface PageProps {
   params: Promise<{ category: string }>;
@@ -64,5 +69,37 @@ export default async function CategoryPage({
   const index = await getCategoryPage(category, 1);
   if (!index) notFound();
 
-  return <CategoryIndex {...index} />;
+  const seo = CATEGORY_SEO[category];
+  const pillar = CATEGORY_PILLARS[category];
+  const pageUrl = `https://balizero.com/${category}`;
+  const collectionJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    "@id": `${pageUrl}#collection`,
+    name: seo.title,
+    description: seo.description,
+    url: pageUrl,
+    isPartOf: { "@id": "https://balizero.com/#website" },
+    publisher: { "@id": "https://balizero.com/#organization" },
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: index.total,
+    },
+  };
+
+  return (
+    <>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: pillar.label, url: pageUrl },
+        ]}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(collectionJsonLd) }}
+      />
+      <CategoryIndex {...index} />
+    </>
+  );
 }

@@ -16,8 +16,17 @@ import ServicePricing from "@/components/services/ServicePricing";
 import { logger } from "@/lib/logger";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
+import { ServiceJsonLd } from "@/components/seo/service-schema";
+import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
+
+export const revalidate = 3600;
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return Object.keys(SERVICES_DATA).map((slug) => ({ slug }));
+}
 
 export async function generateMetadata({
   params,
@@ -130,7 +139,6 @@ export async function generateMetadata({
       creator: "@balizero",
       title: resolvedTitle,
       description: resolvedDescription,
-      images: ["/static/og-image.jpg"],
     },
   };
 }
@@ -187,9 +195,12 @@ export default async function ServiceDetailPage({
   const IconComponent = service.icon;
   const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
-  // Determine service type for semantic HTML microdata
-  const serviceType =
-    slug === "visa" ? "GovernmentService" : "ProfessionalService";
+  // Bali Zero is a licensed private consultancy, never a government body (BZ-012).
+  // Offering uses Schema.org Service; provider uses ProfessionalService.
+  const serviceType = "Service";
+  const dossier = Object.prototype.hasOwnProperty.call(SERVICE_DOSSIERS, slug)
+    ? SERVICE_DOSSIERS[slug]
+    : undefined;
 
   const breadcrumbItems = [
     { name: "Home", url: "https://balizero.com" },
@@ -201,6 +212,7 @@ export default async function ServiceDetailPage({
     <>
       {/* Server-side JSON-LD — included in static HTML for Googlebot */}
       <BreadcrumbJsonLd items={breadcrumbItems} />
+      <ServiceJsonLd service={service} baseUrl={baseUrl} />
       {service.faqs?.length > 0 && <FAQJsonLd items={service.faqs} />}
       {/* R19 skin, scoped per-page via RUMAH_VARS/RUMAH_CLASS (semantic
           re-map layer, shared infra — see rumahVars.ts). NavShell + Footer
@@ -294,18 +306,16 @@ export default async function ServiceDetailPage({
                       <dt>Service Type</dt>
                       <dd itemProp="serviceType">{service.name}</dd>
                       <dt>Processing Time</dt>
-                      <dd itemProp="hoursAvailable">{service.timeline}</dd>
+                      <dd>{service.timeline}</dd>
                       <dt>Documents Required</dt>
-                      <dd itemProp="documentation">
-                        {service.documentsRequired}
-                      </dd>
+                      <dd>{service.documentsRequired}</dd>
                       <dt>Validity Period</dt>
-                      <dd itemProp="validity">{service.validity}</dd>
+                      <dd>{service.validity}</dd>
                       <dt>Service Provider</dt>
                       <dd
                         itemProp="provider"
                         itemScope
-                        itemType="https://schema.org/Organization"
+                        itemType="https://schema.org/ProfessionalService"
                       >
                         <span itemProp="name">Bali Zero</span>
                       </dd>
@@ -315,12 +325,26 @@ export default async function ServiceDetailPage({
                   </div>
                 </div>
 
-                <p
-                  className="text-lg leading-relaxed mb-8"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {service.description}
-                </p>
+                {dossier ? (
+                  <p
+                    data-direct-answer="true"
+                    className="text-base md:text-lg leading-relaxed mb-8 rounded-xl p-5"
+                    style={{
+                      background: "var(--r19-surface)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    {dossier.directAnswer}
+                  </p>
+                ) : (
+                  <p
+                    className="text-lg leading-relaxed mb-8"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {service.description}
+                  </p>
+                )}
 
                 {/* Key Info */}
                 <div className="grid grid-cols-3 gap-4 mb-8">
@@ -541,6 +565,315 @@ export default async function ServiceDetailPage({
             </div>
           </div>
         </section>
+
+        {/* Structured Reference Dossier: Who it's for, Process, Comparison, Mistakes, Official Sources & Responsible Leads */}
+        {dossier && (
+          <>
+            <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <div className="max-w-[1400px] mx-auto px-6 lg:px-8 py-14 grid grid-cols-1 lg:grid-cols-2 gap-10">
+                <div>
+                  <h2
+                    className="tracking-tight mb-5"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(22px, 2.2vw, 28px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    Who This Service Is For
+                  </h2>
+                  <ul className="space-y-3">
+                    {dossier.whoItIsFor.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-2.5 text-sm leading-relaxed"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <Check
+                          className="w-4 h-4 mt-0.5 shrink-0"
+                          style={{ color: "var(--r19-copper)" }}
+                        />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <h2
+                    className="tracking-tight mb-5"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(22px, 2.2vw, 28px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    How the Process Works
+                  </h2>
+                  <ol className="space-y-4">
+                    {dossier.steps.map((step, idx) => (
+                      <li key={step.title} className="flex items-start gap-3">
+                        <span
+                          className="inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-semibold shrink-0 mt-0.5"
+                          style={{
+                            background: "var(--r19-surface)",
+                            border: "1px solid var(--border-subtle)",
+                            color: "var(--r19-copper)",
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <h3
+                            className="text-sm font-semibold mb-1"
+                            style={{ color: "var(--text-primary)" }}
+                          >
+                            {step.title}
+                          </h3>
+                          <p
+                            className="text-sm leading-relaxed"
+                            style={{ color: "var(--text-secondary)" }}
+                          >
+                            {step.detail}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+            </section>
+
+            <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <div className="max-w-[1400px] mx-auto px-6 lg:px-8 py-14">
+                <h2
+                  className="tracking-tight mb-2"
+                  style={{
+                    fontFamily: "var(--font-serif)",
+                    fontWeight: 500,
+                    fontSize: "clamp(22px, 2.2vw, 28px)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {dossier.comparison.heading}
+                </h2>
+                <p
+                  className="text-sm mb-6"
+                  style={{ color: "var(--text-tertiary)" }}
+                >
+                  {dossier.comparison.caption}
+                </p>
+                <div
+                  className="overflow-x-auto rounded-xl"
+                  style={{
+                    background: "var(--r19-surface)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <table className="w-full text-left border-collapse text-sm">
+                    <thead>
+                      <tr
+                        style={{
+                          borderBottom: "1px solid var(--border-subtle)",
+                        }}
+                      >
+                        {dossier.comparison.columns.map((col) => (
+                          <th
+                            key={col}
+                            scope="col"
+                            className="px-4 py-3 text-xs font-semibold uppercase tracking-wider"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {dossier.comparison.rows.map((row, rowIdx) => (
+                        <tr
+                          key={row[0]}
+                          style={{
+                            borderBottom:
+                              rowIdx < dossier.comparison.rows.length - 1
+                                ? "1px solid var(--border-subtle)"
+                                : undefined,
+                          }}
+                        >
+                          {row.map((cell, cellIdx) =>
+                            cellIdx === 0 ? (
+                              <th
+                                key={`${row[0]}-${cellIdx}`}
+                                scope="row"
+                                className="px-4 py-3 align-top font-medium text-left"
+                                style={{ color: "var(--text-primary)" }}
+                              >
+                                {cell}
+                              </th>
+                            ) : (
+                              <td
+                                key={`${row[0]}-${cellIdx}`}
+                                className="px-4 py-3 align-top"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                {cell}
+                              </td>
+                            ),
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <div className="max-w-[1400px] mx-auto px-6 lg:px-8 py-14 grid grid-cols-1 lg:grid-cols-2 gap-10">
+                <div>
+                  <h2
+                    className="tracking-tight mb-5"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(22px, 2.2vw, 28px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    Common Mistakes to Avoid
+                  </h2>
+                  <ul className="space-y-3">
+                    {dossier.commonMistakes.map((mistake) => (
+                      <li
+                        key={mistake}
+                        className="flex items-start gap-2.5 text-sm leading-relaxed"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <AlertCircle
+                          className="w-4 h-4 mt-0.5 shrink-0"
+                          style={{ color: "var(--r19-copper)" }}
+                        />
+                        <span>{mistake}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div>
+                  <h2
+                    className="tracking-tight mb-5"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(22px, 2.2vw, 28px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    In-Depth Guides
+                  </h2>
+                  <ul className="space-y-3">
+                    {dossier.pillarGuides.map((guide) => (
+                      <li key={guide.href}>
+                        <Link
+                          href={guide.href}
+                          className="inline-flex items-start gap-2 text-sm hover:text-[var(--r19-copper)] transition-colors"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          <ChevronRight
+                            className="w-4 h-4 mt-0.5 shrink-0"
+                            style={{ color: "var(--r19-copper)" }}
+                          />
+                          <span className="underline underline-offset-4">
+                            {guide.title}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </section>
+
+            <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <div className="max-w-[1400px] mx-auto px-6 lg:px-8 py-14 grid grid-cols-1 lg:grid-cols-2 gap-10">
+                <div data-official-sources="true">
+                  <h2
+                    className="tracking-tight mb-4"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(20px, 2vw, 24px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    Official Indonesian Legal Sources
+                  </h2>
+                  <ul className="space-y-3 text-sm">
+                    {dossier.officialSources.map((source) => (
+                      <li
+                        key={source.regulation}
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium underline underline-offset-4 hover:text-[var(--r19-copper)]"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {source.label}
+                        </a>{" "}
+                        — {source.regulation}{" "}
+                        <span style={{ color: "var(--text-tertiary)" }}>
+                          (cited {source.verifiedDate})
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div data-service-lead="true">
+                  <h2
+                    className="tracking-tight mb-4"
+                    style={{
+                      fontFamily: "var(--font-serif)",
+                      fontWeight: 500,
+                      fontSize: "clamp(20px, 2vw, 24px)",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    Responsible Practice Leads
+                  </h2>
+                  <p
+                    className="text-sm mb-4"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Every filing is reviewed and signed by our licensed team at
+                    PT Bayu Bali Nol (Bali Zero) in Kerobokan, Bali:
+                  </p>
+                  <ul className="space-y-2 text-sm">
+                    {dossier.responsibleLeads.map((lead) => (
+                      <li key={lead.name}>
+                        <Link
+                          href={lead.href}
+                          className="font-medium underline underline-offset-4 hover:text-[var(--r19-copper)]"
+                          style={{ color: "var(--text-primary)" }}
+                        >
+                          {lead.name}
+                        </Link>{" "}
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          — {lead.role}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
 
         {/* 20-Second Desk Video Briefings */}
         <ServiceVideoBriefings serviceSlug={slug} />

@@ -23,6 +23,7 @@ from backend.app.core.config import settings
 from backend.app.routers import autonomous_execution, lam_memory, sheets
 from backend.app.routers.auth import create_access_token
 from backend.app.services.api_key_auth import APIKeyAuth
+from backend.app.utils.cookie_auth import CSRF_COOKIE_NAME, JWT_COOKIE_NAME
 from backend.services.rag.autonomous_executor import AutonomousExecutor
 
 # Random per run: no credential is written in this file.
@@ -114,10 +115,20 @@ def client(monkeypatch, effects) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-def _bearer(role: str, **claims) -> dict[str, str]:
+def _token(role: str, **claims) -> str:
     data = {"sub": "person-1", "email": "person@example.com", "role": role, **claims}
-    token = create_access_token(data, expires_delta=timedelta(hours=1))
-    return {"Authorization": f"Bearer {token}"}
+    return create_access_token(data, expires_delta=timedelta(hours=1))
+
+
+def _bearer(role: str, **claims) -> dict[str, str]:
+    return {"Authorization": f"Bearer {_token(role, **claims)}"}
+
+
+def _cookie(role: str, **claims) -> dict[str, str]:
+    """A browser session: the token and the CSRF pair, with no Authorization header."""
+    csrf = uuid.uuid4().hex
+    cookies = f"{JWT_COOKIE_NAME}={_token(role, **claims)}; {CSRF_COOKIE_NAME}={csrf}"
+    return {"Cookie": cookies, "X-CSRF-Token": csrf}
 
 
 @pytest.mark.parametrize(("method", "path", "body", "effect"), WRITES, ids=WRITE_IDS)
@@ -136,6 +147,20 @@ def test_staff_without_admin_authority_is_refused(
 @pytest.mark.parametrize("role", ["admin", "Founder", "CEO", "Board Member"])
 def test_admin_roles_pass(client, effects, method, path, body, effect, role) -> None:
     r = client.request(method, path, json=body, headers=_bearer(role))
+    assert r.status_code == 200, r.text[:200]
+    effects[effect].assert_awaited_once()
+
+
+@pytest.mark.parametrize(("method", "path", "body", "effect"), WRITES, ids=WRITE_IDS)
+def test_a_browser_session_follows_the_same_rule(
+    client, effects, method, path, body, effect
+) -> None:
+    for claims in ({}, {"auth_method": "api_key"}):
+        r = client.request(method, path, json=body, headers=_cookie("Consultant", **claims))
+        assert (r.status_code, r.json()) == (403, REFUSED)
+    effects[effect].assert_not_awaited()
+
+    r = client.request(method, path, json=body, headers=_cookie("admin"))
     assert r.status_code == 200, r.text[:200]
     effects[effect].assert_awaited_once()
 

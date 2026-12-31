@@ -60,6 +60,7 @@ import {
   useLoadMoreFocus,
 } from "./_components/pagedList";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
+import { SplitsLink } from "./_components/SplitsLink";
 import {
   type PeriodChoice,
   periodChoiceFor,
@@ -447,18 +448,21 @@ function AccountingWorkspace({
 
   return (
     <div className={view === "centre" ? "px-4 pb-2 pt-1.5" : "p-6"}>
-      <label className="my-2 flex items-center gap-2 text-sm text-[var(--bz-text-2)]">
-        Period
-        <select
-          className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1 max-sm:min-h-11 max-sm:text-base"
-          value={choice}
-          onChange={(event) => onChoice(event.target.value as PeriodChoice)}
-        >
-          <option value="since-november">From November 2026</option>
-          <option value="october">October 2026</option>
-          <option value="archive">All dates (history)</option>
-        </select>
-      </label>
+      <div className="my-2 flex flex-wrap items-center justify-between gap-x-4">
+        <label className="flex items-center gap-2 text-sm text-[var(--bz-text-2)]">
+          Period
+          <select
+            className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1 max-sm:min-h-11 max-sm:text-base"
+            value={choice}
+            onChange={(event) => onChoice(event.target.value as PeriodChoice)}
+          >
+            <option value="since-november">From November 2026</option>
+            <option value="october">October 2026</option>
+            <option value="archive">All dates (history)</option>
+          </select>
+        </label>
+        <SplitsLink />
+      </div>
       {view === "centre" ? (
         <>
         <PaidInvoiceReview key={doneVersion} />
