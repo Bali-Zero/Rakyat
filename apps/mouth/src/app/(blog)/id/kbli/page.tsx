@@ -39,8 +39,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/static/og-image.jpg",
-        width: 1024,
-        height: 1024,
+        width: 1200,
+        height: 630,
         alt: "Cek KBLI 2025 & Indeks Kepemilikan Asing PT PMA — Bali Zero",
       },
     ],
