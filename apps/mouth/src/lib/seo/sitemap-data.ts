@@ -71,6 +71,7 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/team",
     "/contact",
     "/property/eligibility",
+    "/taxes/183-day-calculator",
     "/taxes/gap",
     "/v",
   ];
