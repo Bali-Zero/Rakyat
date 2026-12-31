@@ -37,44 +37,66 @@ const SAMPLE_ARTICLE = {
   content: "Sample body",
 } as unknown as Article;
 
-describe("Sitewide Twitter @balizero attribution & /team BreadcrumbList", () => {
-  it("emits twitter.site=@balizero on articles, category hubs, and insights metadata", () => {
+function flattenJsonLdNodes(blocks: unknown[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const b of blocks) {
+    if (!b || typeof b !== "object") continue;
+    const rec = b as Record<string, unknown>;
+    if (Array.isArray(rec["@graph"])) {
+      for (const node of rec["@graph"]) {
+        if (node && typeof node === "object") {
+          out.push(node as Record<string, unknown>);
+        }
+      }
+    } else {
+      out.push(rec);
+    }
+  }
+  return out;
+}
+
+describe("Twitter @balizero attribution on articles, category hubs & /team", () => {
+  it("emits twitter.site=@balizero while preserving Open Graph image inheritance on category hubs and insights", () => {
     const art = generateArticleMetadata(SAMPLE_ARTICLE, "en", ["en"]);
     expect((art.twitter as { site?: string } | undefined)?.site).toBe("@balizero");
 
     for (const cat of ["visas", "business", "taxes", "property", "living", "trends"]) {
       const catMeta = generateCategoryMetadata(cat);
       const tw = catMeta.twitter as
-        | { site?: string; creator?: string; images?: string[] }
+        | { site?: string; creator?: string; images?: unknown }
         | undefined;
       expect(tw?.site).toBe("@balizero");
       expect(tw?.creator).toBe("@balizero");
-      expect(tw?.images?.[0]).toContain("/static/og-image.jpg");
+      // Omitting twitter.images allows Next.js to inherit full openGraph.images (incl. alt/width/height)
+      expect(tw?.images).toBeUndefined();
+      expect(catMeta.openGraph?.images).toBeDefined();
     }
 
     const ins = generateInsightsMetadata();
     const insTw = ins.twitter as
-      | { site?: string; images?: string[] }
+      | { site?: string; images?: unknown }
       | undefined;
     expect(insTw?.site).toBe("@balizero");
-    expect(insTw?.images?.[0]).toContain("/static/og-image.jpg");
+    expect(insTw?.images).toBeUndefined();
   });
 
-  it("/team exports twitter.site=@balizero, twitter.images, and BreadcrumbList JSON-LD", () => {
+  it("/team exports twitter.site=@balizero, preserves OG image inheritance, and emits exactly one BreadcrumbList across @graph", () => {
     const tw = teamMeta.twitter as
-      | { site?: string; creator?: string; images?: string[] }
+      | { site?: string; creator?: string; images?: unknown }
       | undefined;
     expect(tw?.site).toBe("@balizero");
     expect(tw?.creator).toBe("@balizero");
-    expect(tw?.images?.[0]).toContain("/static/og-image.jpg");
+    expect(tw?.images).toBeUndefined();
+    expect(teamMeta.openGraph?.images).toBeDefined();
 
     const html = renderToStaticMarkup(<TeamPage />);
-    const blocks = extractJsonLdBlocks(html);
-    const bc = blocks.find(
-      (b) => (b as Record<string, unknown>)["@type"] === "BreadcrumbList",
-    ) as { itemListElement?: Array<{ item?: string }> } | undefined;
-    expect(bc).toBeDefined();
-    expect(bc?.itemListElement?.map((i) => i.item)).toEqual([
+    const nodes = flattenJsonLdNodes(extractJsonLdBlocks(html));
+    const breadcrumbs = nodes.filter((n) => n["@type"] === "BreadcrumbList");
+    expect(breadcrumbs).toHaveLength(1);
+    const items = breadcrumbs[0]?.itemListElement as
+      | Array<{ item?: string }>
+      | undefined;
+    expect(items?.map((i) => i.item)).toEqual([
       "https://balizero.com",
       "https://balizero.com/team",
     ]);

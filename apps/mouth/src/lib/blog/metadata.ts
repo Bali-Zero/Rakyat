@@ -251,7 +251,6 @@ export function generateCategoryMetadata(category: string): Metadata {
       site: "@balizero",
       title: meta.title,
       description: meta.description,
-      images: [`${baseUrl}/static/og-image.jpg`],
       creator: "@balizero",
     },
     alternates: {
@@ -301,7 +300,6 @@ export function generateInsightsMetadata(): Metadata {
       title: "Bali Zero | Visa & Business Experts in Bali",
       description:
         "Expert guides on Indonesia visas, business, tax, and life in Bali.",
-      images: [`${baseUrl}/static/og-image.jpg`],
       creator: "@balizero",
     },
     alternates: {

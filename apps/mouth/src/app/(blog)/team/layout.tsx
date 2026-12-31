@@ -29,7 +29,6 @@ export const metadata: Metadata = {
     title: "Our Expert Team | Bali Zero",
     description:
       "Meet the Bali Zero team: visa consultants, tax experts, and company setup specialists in Bali.",
-    images: [`${baseUrl}/static/og-image.jpg`],
     creator: "@balizero",
   },
   alternates: {
