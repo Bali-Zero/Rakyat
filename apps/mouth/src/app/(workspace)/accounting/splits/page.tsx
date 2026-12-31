@@ -153,6 +153,9 @@ function SplitTable({
       className={`overflow-x-auto ${FOCUS}`}
     >
       <table className="w-full min-w-[60rem] border-collapse text-[13px]">
+        <colgroup />
+        <colgroup span={4} />
+        <colgroup span={3} />
         <thead>
           <tr>
             <td />
