@@ -22,6 +22,7 @@ import {
   COMPANY_SERVICE_ALTERNATES,
   VISA_SERVICE_ALTERNATES,
   PROPERTY_SERVICE_ALTERNATES,
+  TAX_SERVICE_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
@@ -128,6 +129,8 @@ export async function generateMetadata({
           ? { languages: { ...VISA_SERVICE_ALTERNATES } }
           : slug === "property"
             ? { languages: { ...PROPERTY_SERVICE_ALTERNATES } }
+            : slug === "tax"
+              ? { languages: { ...TAX_SERVICE_ALTERNATES } }
             : {}),
     },
     openGraph: {
