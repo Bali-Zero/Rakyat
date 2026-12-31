@@ -32,7 +32,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   "open-data": ["kbli-2025.csv", "kbli-2025.json", "pricing.json"],
   property: ["eligibility"],
   services: "*",
-  taxes: ["gap"],
+  taxes: ["183-day-calculator", "gap"],
   v: "*",
   visa: ["clock", "match", "privacy", "second-home", "terms", "voa"],
   "visa-oracle": ["privacy", "unlock"],
