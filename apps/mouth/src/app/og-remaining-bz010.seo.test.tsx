@@ -119,11 +119,16 @@ describe("BZ-010 remaining Open Graph, Twitter Card, and BreadcrumbList metadata
       expect(tw?.site).toBe("@balizero");
       expect(String(tw?.title ?? "")).toContain(expectedTitlePart);
       expect(String(tw?.description ?? "").length).toBeGreaterThan(20);
-      expect(
-        extractImageUrls(tw?.images).some((u) =>
-          u.endsWith("/static/og-image.jpg"),
-        ),
-      ).toBe(true);
+      if (_path === "/") {
+        // Homepage omits bare twitter.images so Next.js inherits full openGraph.images (incl. twitter:image:alt/width/height).
+        expect(tw?.images).toBeUndefined();
+      } else {
+        expect(
+          extractImageUrls(tw?.images).some((u) =>
+            u.endsWith("/static/og-image.jpg"),
+          ),
+        ).toBe(true);
+      }
     },
   );
 

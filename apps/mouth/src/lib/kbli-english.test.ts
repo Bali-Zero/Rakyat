@@ -89,7 +89,7 @@ describe("KBLI Web EN view purity guards", () => {
   ];
 
   const EN_FUNNEL_FILES = [
-    "src/app/kbli/page.tsx",
+    "src/app/kbli/(index)/page.tsx",
     "src/app/kbli/decoder/page.tsx",
     "src/app/kbli/decoder/_components/KBLIDecoderCTA.tsx",
     "src/app/kbli/builder/page.tsx",
@@ -110,7 +110,7 @@ describe("KBLI Web EN view purity guards", () => {
   });
 
   it("presents English CTAs on /kbli matching /kbli/decoder and /kbli/builder", () => {
-    const landing = readMouthFile("src/app/kbli/page.tsx");
+    const landing = readMouthFile("src/app/kbli/(index)/page.tsx");
     expect(landing).toContain("Not sure which code fits your business?");
     expect(landing).toContain("Try KBLI Decoder →");
     expect(landing).toContain("Setting up a PT PMA?");

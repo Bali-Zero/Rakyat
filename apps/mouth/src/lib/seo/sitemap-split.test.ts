@@ -72,23 +72,23 @@ import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
 import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
 import {
   GET as getSitemapArticlesEn,
-  revalidate as sitemapArticlesEnRevalidate,
+  dynamic as sitemapArticlesEnDynamic,
 } from "@/app/sitemap-articles-en.xml/route";
 import {
   GET as getSitemapArticlesId,
-  revalidate as sitemapArticlesIdRevalidate,
+  dynamic as sitemapArticlesIdDynamic,
 } from "@/app/sitemap-articles-id.xml/route";
 import {
   GET as getSitemapArticlesIt,
-  revalidate as sitemapArticlesItRevalidate,
+  dynamic as sitemapArticlesItDynamic,
 } from "@/app/sitemap-articles-it.xml/route";
 import {
   GET as getSitemapArticlesRu,
-  revalidate as sitemapArticlesRuRevalidate,
+  dynamic as sitemapArticlesRuDynamic,
 } from "@/app/sitemap-articles-ru.xml/route";
 import {
   GET as getSitemapArticlesFr,
-  revalidate as sitemapArticlesFrRevalidate,
+  dynamic as sitemapArticlesFrDynamic,
 } from "@/app/sitemap-articles-fr.xml/route";
 import {
   buildAllSitemapEntries,
@@ -98,7 +98,6 @@ import {
   buildKbliSitemapEntries,
   renderSitemapIndexXml,
   renderUrlsetXml,
-  resetBuildPhaseSitemapCacheForTests,
   SITEMAP_BASE_URL,
   SITEMAP_INDEX_PATHS,
 } from "./sitemap-data";
@@ -255,69 +254,51 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     );
   });
 
-  it("memoizes article sitemap buckets across build-phase static generation calls without caching runtime requests or errors", async () => {
-    const getAllMock = vi.mocked(getAllArticles);
+  it("runs getNoIndexSlugs and getIndexableArticleLocaleInventory sequentially to bound peak MDX-scan memory", async () => {
     const noIndexMock = vi.mocked(getNoIndexSlugs);
     const invMock = vi.mocked(getIndexableArticleLocaleInventory);
 
-    resetBuildPhaseSitemapCacheForTests();
-    vi.stubEnv("NEXT_PHASE", "phase-production-build");
-    try {
-      getAllMock.mockClear();
-      noIndexMock.mockClear();
-      invMock.mockClear();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const origNoIndex = noIndexMock.getMockImplementation();
+    const origInv = invMock.getMockImplementation();
 
-      const [en, id, itEntries, ru, fr, all] = await Promise.all([
-        buildArticleSitemapEntriesForLocale("en"),
-        buildArticleSitemapEntriesForLocale("id"),
-        buildArticleSitemapEntriesForLocale("it"),
-        buildArticleSitemapEntriesForLocale("ru"),
-        buildArticleSitemapEntriesForLocale("fr"),
-        buildAllSitemapEntries(),
+    noIndexMock.mockImplementationOnce(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight -= 1;
+      return new Set(["hidden-draft-guide"]);
+    });
+    invMock.mockImplementationOnce(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight -= 1;
+      return new Map([
+        ["visas/e33g-remote-worker-visa-guide", ["en", "id", "it", "ru", "fr"]],
       ]);
+    });
 
-      expect(en).toHaveLength(1);
-      expect(id).toHaveLength(1);
-      expect(itEntries).toHaveLength(1);
-      expect(ru).toHaveLength(1);
-      expect(fr).toHaveLength(1);
-      expect(all.length).toBeGreaterThan(5);
-      // All 6 build-phase sitemap builds share ONE corpus scan per worker
-      expect(getAllMock).toHaveBeenCalledTimes(1);
-      expect(noIndexMock).toHaveBeenCalledTimes(1);
-      expect(invMock).toHaveBeenCalledTimes(1);
-
-      // Mutating a returned array does not corrupt the cached bucket
-      en.pop();
-      expect(await buildArticleSitemapEntriesForLocale("en")).toHaveLength(1);
-
-      // Transient build-phase failure is NOT cached
-      resetBuildPhaseSitemapCacheForTests();
-      getAllMock.mockClear();
-      getAllMock.mockRejectedValueOnce(new Error("transient read failure"));
-      const failed = await buildArticleSitemapEntriesForLocale("en");
-      expect(failed).toEqual([]);
-      const recovered = await buildArticleSitemapEntriesForLocale("en");
-      expect(recovered).toHaveLength(1);
-      expect(getAllMock).toHaveBeenCalledTimes(2);
+    try {
+      const buckets = await buildArticleSitemapEntriesByLocale();
+      expect(buckets.en).toHaveLength(1);
+      expect(maxInFlight).toBe(1);
     } finally {
-      vi.unstubAllEnvs();
-      resetBuildPhaseSitemapCacheForTests();
+      if (origNoIndex) noIndexMock.mockImplementation(origNoIndex);
+      if (origInv) invMock.mockImplementation(origInv);
     }
-
-    // Outside build phase (runtime ISR), calls do NOT reuse build cache
-    getAllMock.mockClear();
-    await buildArticleSitemapEntriesForLocale("en");
-    await buildArticleSitemapEntriesForLocale("id");
-    expect(getAllMock).toHaveBeenCalledTimes(2);
   });
 
-  it("pins explicit ISR revalidate on /sitemap.xml and all 5 locale article sitemaps so build-phase memoization cannot freeze them", () => {
+  it("keeps /sitemap.xml on ISR (revalidate=60) while serving the 5 locale article sitemaps force-dynamic with CDN s-maxage=3600 to prevent build-worker OOM stampedes", async () => {
     expect(sitemapRevalidate).toBe(60);
-    expect(sitemapArticlesEnRevalidate).toBe(3600);
-    expect(sitemapArticlesIdRevalidate).toBe(3600);
-    expect(sitemapArticlesItRevalidate).toBe(3600);
-    expect(sitemapArticlesRuRevalidate).toBe(3600);
-    expect(sitemapArticlesFrRevalidate).toBe(3600);
+    expect(sitemapArticlesEnDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesIdDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesItDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesRuDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesFrDynamic).toBe("force-dynamic");
+
+    const res = await getSitemapArticlesEn();
+    expect(res.headers.get("cache-control")).toContain("s-maxage=3600");
   });
 });

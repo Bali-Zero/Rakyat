@@ -194,29 +194,7 @@ type ArticleSitemapBuckets = Record<
   MetadataRoute.Sitemap
 >;
 
-let buildPhaseArticleBucketsPromise: Promise<ArticleSitemapBuckets> | null =
-  null;
-
-export function resetBuildPhaseSitemapCacheForTests(): void {
-  buildPhaseArticleBucketsPromise = null;
-}
-
-function cloneArticleBuckets(
-  buckets: ArticleSitemapBuckets,
-): ArticleSitemapBuckets {
-  return {
-    en: [...buckets.en],
-    id: [...buckets.id],
-    it: [...buckets.it],
-    ru: [...buckets.ru],
-    fr: [...buckets.fr],
-  };
-}
-
-async function computeArticleSitemapEntriesByLocale(): Promise<{
-  buckets: ArticleSitemapBuckets;
-  ok: boolean;
-}> {
+async function computeArticleSitemapEntriesByLocale(): Promise<ArticleSitemapBuckets> {
   const buckets: ArticleSitemapBuckets = {
     en: [],
     id: [],
@@ -226,12 +204,11 @@ async function computeArticleSitemapEntriesByLocale(): Promise<{
   };
 
   try {
-    // Wait for backend listing before starting synchronous MDX scans.
+    // Run corpus scans sequentially so peak V8 heap never holds two full-corpus
+    // MDX scans (5,300+ files each) in memory simultaneously.
     const { articles } = await getAllArticles({ limit: 10000 });
-    const [noIndexSlugs, localeInventory] = await Promise.all([
-      getNoIndexSlugs(),
-      getIndexableArticleLocaleInventory(),
-    ]);
+    const noIndexSlugs = await getNoIndexSlugs();
+    const localeInventory = await getIndexableArticleLocaleInventory();
 
     for (const article of articles) {
       if (article.slug.includes("?")) continue;
@@ -264,40 +241,19 @@ async function computeArticleSitemapEntriesByLocale(): Promise<{
         }
       }
     }
-    return { buckets, ok: true };
+    return buckets;
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load articles",
       {},
       error instanceof Error ? error : new Error(String(error)),
     );
-    return { buckets, ok: false };
+    return buckets;
   }
 }
 
 export async function buildArticleSitemapEntriesByLocale(): Promise<ArticleSitemapBuckets> {
-  // During `next build`, six statically prerendered sitemap routes
-  // (/sitemap.xml and /sitemap-articles-{en,id,it,ru,fr}.xml) request the same
-  // immutable corpus snapshot. Memoizing within the build worker prevents
-  // redundant full-corpus MDX scans and peak RSS spikes, while runtime ISR
-  // requests always recompute normally.
-  if (process.env.NEXT_PHASE === "phase-production-build") {
-    if (!buildPhaseArticleBucketsPromise) {
-      const pending = computeArticleSitemapEntriesByLocale().then(
-        ({ buckets, ok }) => {
-          if (!ok && buildPhaseArticleBucketsPromise === pending) {
-            buildPhaseArticleBucketsPromise = null;
-          }
-          return buckets;
-        },
-      );
-      buildPhaseArticleBucketsPromise = pending;
-    }
-    return cloneArticleBuckets(await buildPhaseArticleBucketsPromise);
-  }
-
-  const { buckets } = await computeArticleSitemapEntriesByLocale();
-  return buckets;
+  return computeArticleSitemapEntriesByLocale();
 }
 
 export async function buildArticleSitemapEntriesForLocale(

@@ -7,12 +7,10 @@ import { CATEGORY_SEO } from "./category-seo";
  * The status gate for two-segment public URLs.
  *
  * `(blog)/[category]/[slug]` catches every two-segment path no real route
- * owns, and `app/loading.tsx` wraps that page in a Suspense boundary, so the
+ * owns, and its `loading.tsx` wraps that page in a Suspense boundary, so the
  * response head (HTTP 200) goes out before the page can call `notFound()`.
- * Measured on a production build: removing the root `loading.tsx` is the only
- * change inside the route tree that yields a 404, and it would strip the
- * boundary from every route, the workspace included. The status has to be
- * decided before rendering instead, and that is `proxy.ts`'s job.
+ * The article keeps that skeleton because it halves the wait after a click, so
+ * the status has to be decided before rendering, and that is `proxy.ts`'s job.
  */
 
 /**
