@@ -208,14 +208,15 @@ export function PortalFormSkeleton() {
 /**
  * The bare spinner of a dynamic route that has no page-shaped skeleton. No
  * visible text: it is streamed into the server HTML, and crawlers read
- * "Loading..." as page copy.
+ * "Loading..." as page copy. It sits inside the route's own layout, so it
+ * takes that layout's surface and leaves room for its header.
  */
 export function RouteSpinner() {
   return (
     <div
       role="status"
       aria-label="Loading"
-      className="flex h-screen w-full items-center justify-center bg-[var(--background)]"
+      className="flex min-h-[60vh] w-full items-center justify-center"
     >
       <Loader2
         aria-hidden="true"

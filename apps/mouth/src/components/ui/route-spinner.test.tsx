@@ -19,14 +19,10 @@ describe("RouteSpinner", () => {
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
   });
 
-  it("should have correct structure", () => {
+  it("sits in the route's layout: no screen height, no surface of its own", () => {
     const { container } = render(<Loading />);
-    expect(container.firstChild as HTMLElement).toHaveClass(
-      "flex",
-      "h-screen",
-      "w-full",
-      "items-center",
-      "justify-center",
+    expect((container.firstChild as HTMLElement).className).not.toMatch(
+      /h-screen|bg-/,
     );
   });
 });

@@ -22,10 +22,7 @@ import Profile from "./(workspace)/settings/profile/loading";
 import Agents from "./agents/loading";
 import Chat from "./chat/loading";
 import Explorer from "./kbli-explorer/loading";
-import Code from "./kbli/[code]/loading";
-import KBLI from "./kbli/loading";
-import Sector from "./kbli/sectors/[id]/loading";
-import Sectors from "./kbli/sectors/loading";
+import KBLI from "./kbli/(index)/loading";
 import Portal from "./portal/(authenticated)/loading";
 import Messages from "./portal/(authenticated)/messages/loading";
 import Login from "./portal/login-upgraded/loading";
@@ -33,15 +30,11 @@ import Register from "./portal/register/loading";
 
 it.each([
   ["cards", 14, [News, Chapter, KBLI, Portal]],
-  [
-    "filtered rows",
-    28,
-    [Cell, Activity, NewsRoom, Oracle, Agents, Sectors, Explorer],
-  ],
+  ["filtered rows", 28, [Cell, Activity, NewsRoom, Oracle, Agents, Explorer]],
   ["settings", 17, [System, Appearance, Integrations, Profile]],
   ["analytics", 15, [ClientAnalytics, IntelAnalytics]],
   ["form", 13, [NewClient, Composer, SubmitReport, NewProcess]],
-  ["detail grid", 15, [Report, Process, Code, Sector]],
+  ["detail grid", 15, [Report, Process]],
   ["chat", 10, [Chat, Messages]],
   ["portal form", 6, [Login, Register]],
 ] as const)(

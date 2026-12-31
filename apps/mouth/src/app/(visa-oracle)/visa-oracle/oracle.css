@@ -3439,14 +3439,14 @@ html[data-oracle-theme-bootstrap="dark"]
   }
 }
 
-/* A streamed page can arrive in a hidden sibling of the root loader.
+/* A streamed page can arrive in a hidden block behind its loader.
    Only a browser without scripting parses the marker as an element. */
 @layer base {
   body > div[hidden]:has(.oracle-guide > noscript > p) {
     display: block !important;
   }
 }
-body:has(.oracle-guide > noscript > p) > [role="status"][aria-label="Loading"],
+body:has(.oracle-guide > noscript > p) [role="status"][aria-label="Loading"],
 body:has(.oracle-guide > noscript > p) .oracle-loading {
   display: none;
 }
