@@ -86,6 +86,14 @@ export function LocalBusinessJsonLd() {
       "@type": "Place",
       name: "Bali, Indonesia",
     },
+    aggregateRating: {
+      "@type": "AggregateRating",
+      ratingValue: GOOGLE_RATING,
+      bestRating: "5",
+      worstRating: "1",
+      ratingCount: String(GOOGLE_REVIEW_COUNT),
+      reviewCount: String(GOOGLE_REVIEW_COUNT),
+    },
   };
 
   return (
@@ -144,6 +152,7 @@ export function BreadcrumbJsonLd({ items }: Readonly<BreadcrumbJsonLdProps>) {
   const schema = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
+    "@id": `${baseUrl}/#breadcrumb`,
     itemListElement: items.map((item, index) => ({
       "@type": "ListItem",
       position: index + 1,
