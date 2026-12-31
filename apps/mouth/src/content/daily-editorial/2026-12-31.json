@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-31",
+  "slug": "2026-12-31-new-year-new-compliance-clock",
+  "eyebrow": "Bali Zero Daily Editorial",
+  "title": "The Year Closes Tonight. Bali's Compliance Clock Does Not.",
+  "deck": "A tax top-up deadline, a draft height rule and a farmland count all say the same thing: check the ground rules before you commit in 2027.",
+  "mood": "structural",
+  "mood_label": "Structural Shift",
+  "mood_note": "Old assumptions expire as tax, height and land rules move",
+  "byline": "Bali Zero Editorial Desk",
+  "reading_time_min": 3,
+  "paragraphs": [
+    "For most of Bali, December 31 is a party. For large multinational groups with operations in Indonesia, it is a tax deadline. Indonesia has formally implemented the OECD's Global Anti-Base Erosion rules, better known as the Global Minimum Tax, through Minister of Finance Regulation 136/2024. The tax holiday offered in special economic zones survives, but big multinationals must top up by today. That is a subtle change with a blunt message. An incentive can stay on the books while its value to a particular investor shrinks. The useful question is no longer whether a holiday exists, but what remains of it once the group's wider tax position is counted.",
+    "Most foreign-owned companies in Bali are not the target of a rule aimed at big multinationals, and nobody running a small company should lose sleep over it tonight. The habit it demands is still worth borrowing. Use the first quiet days of January to list what your company has been promised, what it has actually been granted, and which obligations come attached. Then put dates beside each one and a name beside each date. Confirm those dates with your adviser rather than relying on last year's calendar. A closed office is a good time to plan, and a poor time to assume that something is being processed.",
+    "The same caution applies to property. Bali's provincial government has begun drafting a Governor Regulation on controlling the use of space that would, for the first time, create a legal pathway for taller buildings. The draft contemplates a 45-meter exception covering the Kura-Kura special economic zone and two other key zones. The operative word is draft. It is not a permit, and it is not an island-wide invitation to build upward. Anyone being sold land on the strength of future height should ask which zone the plot sits in, and what the seller can show today that does not depend on a regulation still being written.",
+    "Set that draft beside another number. Between 2015 and 2025, Bali lost 15,590 hectares of agricultural land to conversion, an average of roughly 1,500 hectares a year. The governor is due to act in 2027. Read together, the two stories suggest an island considering more height in a few defined places while facing pressure to protect what is left elsewhere. That is our reading, not a published policy. But it makes location the first test of a deal rather than a detail for the closing stage. Business licensing runs through the national Online Single Submission system, and spatial zoning can end a project before it starts.",
+    "Old paperwork deserves the same scrutiny. At Denpasar District Court, South Korean national Kim Jung Sun has taken legal action to cancel a ruling dated November 23, 2015, in a dispute over control of a Wyndham hotel. The outcome is for the court, and the filing proves nothing by itself. It does show that a question of control can return more than a decade later. So here is a resolution worth keeping: before signing anything in 2027, check the zone, check the history of control, and check whether the benefit you are paying for exists now or only in a draft. The fireworks will be over by morning. The file will still be open."
+  ],
+  "takeaways": [
+    {
+      "label": "Tax holiday, recalculated",
+      "detail": "The SEZ tax holiday survives under Regulation 136/2024, but big multinationals must top up by December 31."
+    },
+    {
+      "label": "Height is draft",
+      "detail": "The 45-meter exception for Kura-Kura SEZ and two key zones is still being drafted, so do not price it in as an existing right."
+    },
+    {
+      "label": "Zone comes first",
+      "detail": "Check spatial zoning before negotiating, because the wrong location can kill a deal before licensing begins."
+    }
+  ],
+  "sources": [
+    {
+      "title": "Indonesia's GMT Is Live: SEZ Tax Holiday Survives, But Big MNEs Must Top Up by Dec 31",
+      "category": "taxes",
+      "slug": "indonesias-gmt-is-live-sez-tax-holiday-survives-but-big-mnes-must-top-up-by-dec-31",
+      "url": "/taxes/indonesias-gmt-is-live-sez-tax-holiday-survives-but-big-mnes-must-top-up-by-dec-31"
+    },
+    {
+      "title": "Bali Drafts 45-Meter Height Exception for Kura-Kura SEZ and Two Key Zones",
+      "category": "property",
+      "slug": "bali-drafts-45-meter-height-exception-for-kura-kura-sez-and-two-key-zones",
+      "url": "/property/bali-drafts-45-meter-height-exception-for-kura-kura-sez-and-two-key-zones"
+    },
+    {
+      "title": "Bali Loses 15,590 Ha of Farmland in a Decade — Governor Acts in 2027",
+      "category": "business",
+      "slug": "bali-loses-15590-ha-of-farmland-in-a-decade-governor-acts-in-2027",
+      "url": "/business/bali-loses-15590-ha-of-farmland-in-a-decade-governor-acts-in-2027"
+    },
+    {
+      "title": "Location First: Why Bali's Spatial Zoning Can Kill a Deal Before It Starts",
+      "category": "property",
+      "slug": "location-first-why-balis-spatial-zoning-can-kill-a-deal-before-it-starts",
+      "url": "/property/location-first-why-balis-spatial-zoning-can-kill-a-deal-before-it-starts"
+    },
+    {
+      "title": "South Korean Investor Challenges 2015 Bali Court Ruling Over Wyndham Hotel Control",
+      "category": "business",
+      "slug": "south-korean-investor-challenges-2015-bali-court-ruling-over-wyndham-hotel-control",
+      "url": "/business/south-korean-investor-challenges-2015-bali-court-ruling-over-wyndham-hotel-control"
+    }
+  ],
+  "cover": {
+    "src": "/static/editorial/2026-12-31.jpg",
+    "alt": "Boundary post with a small dark green bow in a wet Bali rice terrace facing a raw concrete building frame",
+    "caption": "Where the rice ends and the concrete begins, Bali's rules on land and height matter most.",
+    "credit": "Bali Zero Visual Desk · Codex Imagegen"
+  },
+  "generated_by": {
+    "curator": "Grokbot (hermes:growth)",
+    "writer": "claude-opus-5-6",
+    "judge": "deterministic:validate_editorial_payload"
+  }
+}
