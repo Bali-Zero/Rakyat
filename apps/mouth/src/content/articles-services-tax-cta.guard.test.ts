@@ -57,7 +57,7 @@ const ARTICLES: [file: string, topic: string][] = [
   ["tax/pph-25-monthly-installments-guide.mdx", "Article 31E"],
   ["tax/pph-26-foreign-withholding-tax.mdx", "e-Bupot"],
   ["tax/pph-29-annual-settlement-guide.mdx", "restitusi"],
-  ["tax/double-taxation-treaties.mdx", "DGT-1"],
+  ["tax/double-taxation-treaties.mdx", "Form DGT"],
   ["tax/coretax-npwp16-vs-npwp15-foreigners.mdx", "NIK"],
   // Five deduction, reporting, audit, withholding and allowance guides (10 Dec
   // 2026). Their topic word is one the card itself does not contain. No twin
