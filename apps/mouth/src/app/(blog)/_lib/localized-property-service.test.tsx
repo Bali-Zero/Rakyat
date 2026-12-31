@@ -50,9 +50,14 @@ describe("localized Property Due Diligence money pages (/it/services/property & 
 
     expect(html).toContain(`lang="${locale}"`);
     expect(html).toContain('href="/team"');
+    expect(html).toContain('href="/property/due-diligence-checklist"');
+    expect(html).toContain("UU 5/1960");
     expect(html).toContain("PP 18/2021");
-    expect(html).toContain("Perda");
+    expect(html).toContain("37(2)");
+    expect(html).toContain("52(3)");
+    expect(html).toContain("Perda Bali 4/2026");
     expect(html).not.toContain("GovernmentService");
+    expect(html).not.toContain("droit des investissements indonésien");
     expect(pmaPrice).toBeTruthy();
     expect(html).toContain(pmaPrice!);
     expect(slsPrice).toBeTruthy();
