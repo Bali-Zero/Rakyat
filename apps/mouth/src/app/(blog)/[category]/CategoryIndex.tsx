@@ -2,12 +2,14 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import ArticleIndex from "@/components/blog/ArticleIndex";
 import styles from "@/components/blog/ArticleIndex.module.css";
+import { CATEGORY_PILLARS } from "@/lib/blog/category-pillars";
 import {
   categoryPageHref,
   type CategoryPage,
   type IndexedCategory,
 } from "@/lib/blog/category-page";
 import CategoryHeading from "./CategoryHeading";
+import bridgeStyles from "./CategoryPillarBridge.module.css";
 
 /** The one page on this site that answers the category's question directly. */
 const ANSWERS: Record<IndexedCategory, { href: string; label: string }> = {
@@ -26,6 +28,7 @@ export default function CategoryIndex({
   totalPages,
 }: CategoryPage): React.JSX.Element {
   const answer = ANSWERS[category];
+  const pillar = CATEGORY_PILLARS[category];
 
   return (
     <ArticleIndex
@@ -42,6 +45,36 @@ export default function CategoryIndex({
         {answer.label}
         <ArrowRight size={16} aria-hidden="true" />
       </Link>
+      {page === 1 && pillar && (
+        <div
+          className={bridgeStyles.bridge}
+          data-category-pillars={category}
+        >
+          <div className={bridgeStyles.deskRow}>
+            <span className={bridgeStyles.eyebrow}>
+              Start here · Essential {pillar.label} Guides
+            </span>
+            <Link href={pillar.serviceDesk.href} className={bridgeStyles.deskLink}>
+              {pillar.serviceDesk.label}
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+          <nav
+            aria-label={`Essential ${pillar.label} guides`}
+            className={bridgeStyles.guides}
+          >
+            {pillar.essentialGuides.map((guide) => (
+              <Link
+                key={guide.href}
+                href={guide.href}
+                className={bridgeStyles.guideLink}
+              >
+                {guide.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      )}
     </ArticleIndex>
   );
 }
