@@ -52,7 +52,7 @@ describe("articles do not quote the cancellation bundle or the standalone MERP",
     const raw = JSON.parse(fs.readFileSync(CATALOGUE_PATH, "utf8"));
     const proc = raw.services.other_process;
     const digits = (s: string) => Number(s.replace(/[^0-9]/g, ""));
-    expect(digits(proc["EPO (Exit Permit Only)"].price)).toBe(700000);
+    expect(digits(proc["EPO (Exit Permit Only)"].price)).toBe(800000);
     expect(digits(proc["ERP (Exit Re-entry Permit)"].price)).toBe(800000);
   });
 

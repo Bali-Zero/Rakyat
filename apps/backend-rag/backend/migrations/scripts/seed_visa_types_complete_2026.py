@@ -1740,7 +1740,7 @@ VISA_TYPES = [
         "name": "EPO (Exit Permit Only)",
         "category": "KITAS/Limited Stay",
         "duration": "See details",
-        "cost_visa": "IDR 700.000",
+        "cost_visa": "IDR 800.000",
         "requirements": [],
         "description": "Official title: EPO (Exit Permit Only)",
         "metadata": {
