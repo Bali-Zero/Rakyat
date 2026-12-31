@@ -189,10 +189,35 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
   return routes;
 }
 
-export async function buildArticleSitemapEntriesByLocale(): Promise<
-  Record<ArticleSitemapLocale, MetadataRoute.Sitemap>
-> {
-  const buckets: Record<ArticleSitemapLocale, MetadataRoute.Sitemap> = {
+type ArticleSitemapBuckets = Record<
+  ArticleSitemapLocale,
+  MetadataRoute.Sitemap
+>;
+
+let buildPhaseArticleBucketsPromise: Promise<ArticleSitemapBuckets> | null =
+  null;
+
+export function resetBuildPhaseSitemapCacheForTests(): void {
+  buildPhaseArticleBucketsPromise = null;
+}
+
+function cloneArticleBuckets(
+  buckets: ArticleSitemapBuckets,
+): ArticleSitemapBuckets {
+  return {
+    en: [...buckets.en],
+    id: [...buckets.id],
+    it: [...buckets.it],
+    ru: [...buckets.ru],
+    fr: [...buckets.fr],
+  };
+}
+
+async function computeArticleSitemapEntriesByLocale(): Promise<{
+  buckets: ArticleSitemapBuckets;
+  ok: boolean;
+}> {
+  const buckets: ArticleSitemapBuckets = {
     en: [],
     id: [],
     it: [],
@@ -239,14 +264,39 @@ export async function buildArticleSitemapEntriesByLocale(): Promise<
         }
       }
     }
+    return { buckets, ok: true };
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load articles",
       {},
       error instanceof Error ? error : new Error(String(error)),
     );
+    return { buckets, ok: false };
+  }
+}
+
+export async function buildArticleSitemapEntriesByLocale(): Promise<ArticleSitemapBuckets> {
+  // During `next build`, six statically prerendered sitemap routes
+  // (/sitemap.xml and /sitemap-articles-{en,id,it,ru,fr}.xml) request the same
+  // immutable corpus snapshot. Memoizing within the build worker prevents
+  // redundant full-corpus MDX scans and peak RSS spikes, while runtime ISR
+  // requests always recompute normally.
+  if (process.env.NEXT_PHASE === "phase-production-build") {
+    if (!buildPhaseArticleBucketsPromise) {
+      const pending = computeArticleSitemapEntriesByLocale().then(
+        ({ buckets, ok }) => {
+          if (!ok && buildPhaseArticleBucketsPromise === pending) {
+            buildPhaseArticleBucketsPromise = null;
+          }
+          return buckets;
+        },
+      );
+      buildPhaseArticleBucketsPromise = pending;
+    }
+    return cloneArticleBuckets(await buildPhaseArticleBucketsPromise);
   }
 
+  const { buckets } = await computeArticleSitemapEntriesByLocale();
   return buckets;
 }
 

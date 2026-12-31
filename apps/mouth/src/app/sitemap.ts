@@ -1,6 +1,11 @@
 import type { MetadataRoute } from "next";
 import { buildAllSitemapEntries } from "@/lib/seo/sitemap-data";
 
+// Explicit ISR cadence so build-phase corpus memoization in `sitemap-data.ts`
+// never lets `/sitemap.xml` fall back to `revalidate: false` when another
+// sitemap route in the same build worker invokes `listAllArticles` first.
+export const revalidate = 60;
+
 /**
  * Dynamic Sitemap Generator
  *

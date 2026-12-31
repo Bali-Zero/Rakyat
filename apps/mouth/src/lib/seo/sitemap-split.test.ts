@@ -61,22 +61,44 @@ vi.mock("@/lib/blog/articles", () => ({
   ),
 }));
 
-import sitemap from "@/app/sitemap";
+import {
+  getAllArticles,
+  getIndexableArticleLocaleInventory,
+  getNoIndexSlugs,
+} from "@/lib/blog/articles";
+import sitemap, { revalidate as sitemapRevalidate } from "@/app/sitemap";
 import { GET as getSitemapIndex } from "@/app/sitemap-index.xml/route";
 import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
 import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
-import { GET as getSitemapArticlesEn } from "@/app/sitemap-articles-en.xml/route";
-import { GET as getSitemapArticlesId } from "@/app/sitemap-articles-id.xml/route";
-import { GET as getSitemapArticlesIt } from "@/app/sitemap-articles-it.xml/route";
-import { GET as getSitemapArticlesRu } from "@/app/sitemap-articles-ru.xml/route";
-import { GET as getSitemapArticlesFr } from "@/app/sitemap-articles-fr.xml/route";
+import {
+  GET as getSitemapArticlesEn,
+  revalidate as sitemapArticlesEnRevalidate,
+} from "@/app/sitemap-articles-en.xml/route";
+import {
+  GET as getSitemapArticlesId,
+  revalidate as sitemapArticlesIdRevalidate,
+} from "@/app/sitemap-articles-id.xml/route";
+import {
+  GET as getSitemapArticlesIt,
+  revalidate as sitemapArticlesItRevalidate,
+} from "@/app/sitemap-articles-it.xml/route";
+import {
+  GET as getSitemapArticlesRu,
+  revalidate as sitemapArticlesRuRevalidate,
+} from "@/app/sitemap-articles-ru.xml/route";
+import {
+  GET as getSitemapArticlesFr,
+  revalidate as sitemapArticlesFrRevalidate,
+} from "@/app/sitemap-articles-fr.xml/route";
 import {
   buildAllSitemapEntries,
   buildArticleSitemapEntriesByLocale,
+  buildArticleSitemapEntriesForLocale,
   buildCoreSitemapEntries,
   buildKbliSitemapEntries,
   renderSitemapIndexXml,
   renderUrlsetXml,
+  resetBuildPhaseSitemapCacheForTests,
   SITEMAP_BASE_URL,
   SITEMAP_INDEX_PATHS,
 } from "./sitemap-data";
@@ -231,5 +253,71 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     expect(indexXml).toContain(
       "<loc>https://balizero.com/sitemap-core.xml</loc>",
     );
+  });
+
+  it("memoizes article sitemap buckets across build-phase static generation calls without caching runtime requests or errors", async () => {
+    const getAllMock = vi.mocked(getAllArticles);
+    const noIndexMock = vi.mocked(getNoIndexSlugs);
+    const invMock = vi.mocked(getIndexableArticleLocaleInventory);
+
+    resetBuildPhaseSitemapCacheForTests();
+    vi.stubEnv("NEXT_PHASE", "phase-production-build");
+    try {
+      getAllMock.mockClear();
+      noIndexMock.mockClear();
+      invMock.mockClear();
+
+      const [en, id, itEntries, ru, fr, all] = await Promise.all([
+        buildArticleSitemapEntriesForLocale("en"),
+        buildArticleSitemapEntriesForLocale("id"),
+        buildArticleSitemapEntriesForLocale("it"),
+        buildArticleSitemapEntriesForLocale("ru"),
+        buildArticleSitemapEntriesForLocale("fr"),
+        buildAllSitemapEntries(),
+      ]);
+
+      expect(en).toHaveLength(1);
+      expect(id).toHaveLength(1);
+      expect(itEntries).toHaveLength(1);
+      expect(ru).toHaveLength(1);
+      expect(fr).toHaveLength(1);
+      expect(all.length).toBeGreaterThan(5);
+      // All 6 build-phase sitemap builds share ONE corpus scan per worker
+      expect(getAllMock).toHaveBeenCalledTimes(1);
+      expect(noIndexMock).toHaveBeenCalledTimes(1);
+      expect(invMock).toHaveBeenCalledTimes(1);
+
+      // Mutating a returned array does not corrupt the cached bucket
+      en.pop();
+      expect(await buildArticleSitemapEntriesForLocale("en")).toHaveLength(1);
+
+      // Transient build-phase failure is NOT cached
+      resetBuildPhaseSitemapCacheForTests();
+      getAllMock.mockClear();
+      getAllMock.mockRejectedValueOnce(new Error("transient read failure"));
+      const failed = await buildArticleSitemapEntriesForLocale("en");
+      expect(failed).toEqual([]);
+      const recovered = await buildArticleSitemapEntriesForLocale("en");
+      expect(recovered).toHaveLength(1);
+      expect(getAllMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllEnvs();
+      resetBuildPhaseSitemapCacheForTests();
+    }
+
+    // Outside build phase (runtime ISR), calls do NOT reuse build cache
+    getAllMock.mockClear();
+    await buildArticleSitemapEntriesForLocale("en");
+    await buildArticleSitemapEntriesForLocale("id");
+    expect(getAllMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("pins explicit ISR revalidate on /sitemap.xml and all 5 locale article sitemaps so build-phase memoization cannot freeze them", () => {
+    expect(sitemapRevalidate).toBe(60);
+    expect(sitemapArticlesEnRevalidate).toBe(3600);
+    expect(sitemapArticlesIdRevalidate).toBe(3600);
+    expect(sitemapArticlesItRevalidate).toBe(3600);
+    expect(sitemapArticlesRuRevalidate).toBe(3600);
+    expect(sitemapArticlesFrRevalidate).toBe(3600);
   });
 });
