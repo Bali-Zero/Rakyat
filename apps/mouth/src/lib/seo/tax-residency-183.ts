@@ -19,8 +19,9 @@ export interface ResidencyCalculation {
   triggeredByPresence: boolean;
   daysRemainingBeforeTrigger: number;
   domicileReviewRecommended: boolean;
-  status: "spdn-presence" | "spdn-domicile-review" | "spln-below-threshold";
+  status: "spdn-presence" | "spdn-domicile-review" | "spln-below-threshold" | "invalid-input";
   validPeriodCount: number;
+  invalidPeriodCount: number;
 }
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -56,17 +57,29 @@ export function calculateIndonesiaTaxResidency(
 ): ResidencyCalculation {
   const daySet = new Set<number>();
   let validPeriodCount = 0;
+  let invalidPeriodCount = 0;
+  let longStayPeak: { days: number; start: number; end: number; spanDays: number } | null = null;
   for (const period of periods) {
     const startMs = parseIsoUtc(period.start);
     const endMs = parseIsoUtc(period.end);
-    if (startMs === null || endMs === null || endMs < startMs || (endMs - startMs) / MS_PER_DAY > 3660) continue;
+    if (startMs === null || endMs === null || endMs < startMs) {
+      invalidPeriodCount += 1;
+      continue;
+    }
     validPeriodCount += 1;
+    const spanDays = Math.floor((endMs - startMs) / MS_PER_DAY) + 1;
+    if (spanDays > 3660) {
+      const winEnd = rolling12MonthWindowEnd(startMs);
+      const winDays = Math.floor((winEnd - startMs) / MS_PER_DAY) + 1;
+      if (!longStayPeak || winDays > longStayPeak.days) longStayPeak = { days: winDays, start: startMs, end: winEnd, spanDays };
+      continue;
+    }
     for (let ms = startMs; ms <= endMs; ms += MS_PER_DAY) daySet.add(ms);
   }
   const sortedDays = Array.from(daySet).sort((a, b) => a - b);
-  let peakDays = 0;
-  let peakStart: number | null = null;
-  let peakEnd: number | null = null;
+  let peakDays = longStayPeak?.days ?? 0;
+  let peakStart: number | null = longStayPeak?.start ?? null;
+  let peakEnd: number | null = longStayPeak?.end ?? null;
   let right = 0;
   for (let left = 0; left < sortedDays.length; left += 1) {
     const winStart = sortedDays[left];
@@ -79,23 +92,27 @@ export function calculateIndonesiaTaxResidency(
       peakEnd = winEnd;
     }
   }
-  const triggeredByPresence = peakDays > INDONESIA_PRESENCE_THRESHOLD_DAYS;
+  const hasInputError = invalidPeriodCount > 0 || validPeriodCount === 0;
+  const triggeredByPresence = !hasInputError && peakDays > INDONESIA_PRESENCE_THRESHOLD_DAYS;
   const domicileReviewRecommended =
     signals.holdsKitasOrKitap || signals.hasPermanentHomeOrLongLease || signals.hasIndonesiaWorkOrFamilyTies;
-  const status: ResidencyCalculation["status"] = triggeredByPresence
-    ? "spdn-presence"
-    : domicileReviewRecommended
-      ? "spdn-domicile-review"
-      : "spln-below-threshold";
+  const status: ResidencyCalculation["status"] = hasInputError
+    ? "invalid-input"
+    : triggeredByPresence
+      ? "spdn-presence"
+      : domicileReviewRecommended
+        ? "spdn-domicile-review"
+        : "spln-below-threshold";
   return {
-    totalUniqueDays: sortedDays.length,
-    peakRolling12MonthDays: peakDays,
-    peakWindowStart: peakStart !== null ? new Date(peakStart).toISOString().slice(0, 10) : null,
-    peakWindowEnd: peakEnd !== null ? new Date(peakEnd).toISOString().slice(0, 10) : null,
+    totalUniqueDays: longStayPeak ? Math.max(sortedDays.length, longStayPeak.spanDays) : sortedDays.length,
+    peakRolling12MonthDays: hasInputError ? 0 : peakDays,
+    peakWindowStart: !hasInputError && peakStart !== null ? new Date(peakStart).toISOString().slice(0, 10) : null,
+    peakWindowEnd: !hasInputError && peakEnd !== null ? new Date(peakEnd).toISOString().slice(0, 10) : null,
     triggeredByPresence,
-    daysRemainingBeforeTrigger: Math.max(0, INDONESIA_PRESENCE_THRESHOLD_DAYS - peakDays),
+    daysRemainingBeforeTrigger: hasInputError ? INDONESIA_PRESENCE_THRESHOLD_DAYS : Math.max(0, INDONESIA_PRESENCE_THRESHOLD_DAYS - peakDays),
     domicileReviewRecommended,
     status,
     validPeriodCount,
+    invalidPeriodCount,
   };
 }

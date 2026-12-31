@@ -37,18 +37,24 @@ export function TaxResidencyCalculator() {
   const toggleSignal = (key: keyof DomicileSignals) => setSignals((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const badgeText =
-    result.status === "spdn-presence"
-      ? "SPDN Triggered (>183 Days in Rolling 12 Months)"
-      : result.status === "spdn-domicile-review"
-        ? "Below 184 Days — Domicile / Intention Review Required"
-        : "Below 183-Day Physical Presence Threshold";
+    result.status === "invalid-input"
+      ? "Check Stay Dates — Complete Every Arrival & Departure (Departure ≥ Arrival)"
+      : result.status === "spdn-presence"
+        ? "SPDN Triggered (>183 Days in Rolling 12 Months)"
+        : result.status === "spdn-domicile-review"
+          ? "≤183 Days — Domicile / Intention Review Required"
+          : result.peakRolling12MonthDays === INDONESIA_PRESENCE_THRESHOLD_DAYS
+            ? "At 183-Day Physical Presence Limit (Day 184 Triggers SPDN)"
+            : "Below 183-Day Physical Presence Threshold";
 
   const badgeTone =
-    result.status === "spdn-presence"
-      ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
-      : result.status === "spdn-domicile-review"
-        ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-        : "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300";
+    result.status === "invalid-input"
+      ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+      : result.status === "spdn-presence"
+        ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+        : result.status === "spdn-domicile-review"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+          : "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300";
 
   return (
     <section aria-label="Indonesia 183-Day Tax Residency Calculator" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated,var(--background))] p-5 sm:p-7 space-y-6">
@@ -91,21 +97,21 @@ export function TaxResidencyCalculator() {
         ))}
       </fieldset>
 
-      <div className="rounded-xl border border-[var(--border)] p-4 sm:p-5 space-y-4">
+      <div role="status" aria-live="polite" className="rounded-xl border border-[var(--border)] p-4 sm:p-5 space-y-4">
         <div className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${badgeTone}`}>{badgeText}</div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div>
             <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Peak Rolling 12-Month Days</div>
-            <div className="text-2xl font-extrabold">{result.peakRolling12MonthDays}</div>
+            <div className="text-2xl font-extrabold">{result.status === "invalid-input" ? "—" : result.peakRolling12MonthDays}</div>
           </div>
           <div>
             <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Days Left Before Day 184</div>
-            <div className="text-2xl font-extrabold">{result.daysRemainingBeforeTrigger}</div>
+            <div className="text-2xl font-extrabold">{result.status === "invalid-input" ? "—" : result.daysRemainingBeforeTrigger}</div>
           </div>
           <div className="col-span-2 sm:col-span-1">
             <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Peak 12-Month Window</div>
             <div className="text-sm font-semibold mt-1">
-              {result.peakWindowStart && result.peakWindowEnd ? `${result.peakWindowStart} → ${result.peakWindowEnd}` : "Enter valid dates"}
+              {result.peakWindowStart && result.peakWindowEnd ? `${result.peakWindowStart} → ${result.peakWindowEnd}` : "Fix or complete dates above"}
             </div>
           </div>
         </div>
@@ -114,7 +120,7 @@ export function TaxResidencyCalculator() {
           <strong>{INDONESIA_PRESENCE_THRESHOLD_DAYS} days</strong> (Day 184+) in any rolling 12-month period, or earlier if domicile/intention criteria apply. Informational only — confirm treaty tie-breakers (P3B / DGT) and CoreTax filings with a licensed consultant.
         </p>
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          <WhatsAppLeadButton source="tax_183_calculator" whatsappContext={[{ label: "Tool", value: "183-Day Tax Residency Calculator" }, { label: "Peak Rolling Days", value: String(result.peakRolling12MonthDays) }, { label: "Status", value: result.status }]} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white bg-[#1a1a1a] hover:opacity-90">
+          <WhatsAppLeadButton source="cta_handoff" whatsappContext={[{ label: "Tool", value: "183-Day Tax Residency Calculator" }, { label: "Peak Rolling Days", value: result.status === "invalid-input" ? "pending" : String(result.peakRolling12MonthDays) }, { label: "Status", value: result.status }]} className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white bg-[#1a1a1a] hover:opacity-90">
             Review Status with Bali Zero Tax Desk →
           </WhatsAppLeadButton>
           <Link href="/services/tax" className="text-sm font-medium underline underline-offset-4">Explore Tax &amp; CoreTax Services</Link>

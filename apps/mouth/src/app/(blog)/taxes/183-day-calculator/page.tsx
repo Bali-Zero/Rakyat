@@ -77,17 +77,9 @@ export default function TaxResidency183Page() {
     <article className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(webAppJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }} />
-      <BreadcrumbJsonLd
-        items={[
-          { name: "Home", url: "https://balizero.com" },
-          { name: "Taxes", url: "https://balizero.com/taxes" },
-          { name: "183-Day Tax Residency Calculator", url: PAGE_URL },
-        ]}
-      />
+      <BreadcrumbJsonLd items={[{ name: "Home", url: "https://balizero.com" }, { name: "Taxes", url: "https://balizero.com/taxes" }, { name: "183-Day Tax Residency Calculator", url: PAGE_URL }]} />
       <header className="space-y-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--foreground-muted,var(--text-secondary))]">
-          Indonesia Tax Desk · UU PPh Pasal 2(3)(a) &amp; PER-23/PJ/2025
-        </p>
+        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--foreground-muted,var(--text-secondary))]">Indonesia Tax Desk · UU PPh Pasal 2(3)(a) &amp; PER-23/PJ/2025</p>
         <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">Indonesia 183-Day Tax Residency Calculator</h1>
         <p className="text-base sm:text-lg leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">
           Under Indonesia&apos;s Income Tax Law (UU PPh Pasal 2 ayat 3 huruf a, amended by UU 7/2021 and UU 6/2023) and PER-23/PJ/2025, an individual becomes a domestic tax resident (SPDN) by staying <strong>more than 183 days</strong> (Day 184+) in any <strong>rolling 12-month period</strong>, or earlier by residing or intending to reside in Indonesia.
@@ -99,41 +91,27 @@ export default function TaxResidency183Page() {
         <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
           <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="border-b border-[var(--border)]">
-                <th scope="col" className="px-4 py-3 font-semibold">Tax Status</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Trigger</th>
-                <th scope="col" className="px-4 py-3 font-semibold">Scope &amp; Filing</th>
-              </tr>
+              <tr className="border-b border-[var(--border)]"><th scope="col" className="px-4 py-3 font-semibold">Tax Status</th><th scope="col" className="px-4 py-3 font-semibold">Trigger</th><th scope="col" className="px-4 py-3 font-semibold">Scope &amp; Filing</th></tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              <tr>
-                <th scope="row" className="px-4 py-3 font-semibold">SPDN (Domestic Resident)</th>
-                <td className="px-4 py-3">&gt;183 days in any rolling 12 months, or domicile/intention in Indonesia</td>
-                <td className="px-4 py-3">Worldwide income (subject to P3B treaties); NPWP &amp; annual CoreTax SPT</td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-4 py-3 font-semibold">SPLN (Non-Resident)</th>
-                <td className="px-4 py-3">&le;183 days in any 12 months and no domicile/intention in Indonesia</td>
-                <td className="px-4 py-3">Indonesian-source income only (typically PPh 26 withholding or treaty rate)</td>
-              </tr>
-              <tr>
-                <th scope="row" className="px-4 py-3 font-semibold">Qualified Expat (PMK 18/2021)</th>
-                <td className="px-4 py-3">SPDN with listed specific skills + approved DJP application</td>
-                <td className="px-4 py-3">Indonesian-source income only for the first 4 tax years as SPDN</td>
-              </tr>
+              <tr><th scope="row" className="px-4 py-3 font-semibold">SPDN (Domestic Resident)</th><td className="px-4 py-3">&gt;183 days in any rolling 12 months, or domicile/intention in Indonesia</td><td className="px-4 py-3">Worldwide income (subject to P3B treaties); NPWP &amp; annual CoreTax SPT</td></tr>
+              <tr><th scope="row" className="px-4 py-3 font-semibold">SPLN (Non-Resident)</th><td className="px-4 py-3">&le;183 days in any 12 months and no domicile/intention in Indonesia</td><td className="px-4 py-3">Indonesian-source income only (typically PPh 26 withholding or treaty rate)</td></tr>
+              <tr><th scope="row" className="px-4 py-3 font-semibold">Qualified Expat (PMK 18/2021)</th><td className="px-4 py-3">SPDN with listed specific skills + approved DJP application</td><td className="px-4 py-3">Indonesian-source income only for the first 4 tax years as SPDN</td></tr>
             </tbody>
           </table>
         </div>
       </section>
+      <section aria-labelledby="sources-leads-heading" className="rounded-xl border border-[var(--border)] p-5 space-y-2 text-sm">
+        <h2 id="sources-leads-heading" className="text-base font-bold">Responsible Tax Desk &amp; Official Sources</h2>
+        <p><Link href="/team" className="font-semibold underline underline-offset-4">Ari</Link> (Tax Responsible) · <Link href="/team" className="font-semibold underline underline-offset-4">Zainal Abidin</Link> (CEO &amp; Founder)</p>
+        <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">
+          Verified December 2026 · <a href="https://www.pajak.go.id/" target="_blank" rel="noopener noreferrer" className="underline">DJP CoreTax (pajak.go.id)</a> (PER-23/PJ/2025) · <a href="https://peraturan.go.id/" target="_blank" rel="noopener noreferrer" className="underline">peraturan.go.id</a> (UU PPh Pasal 2(3)(a), PMK 18/2021).
+        </p>
+      </section>
       <section aria-labelledby="faq-heading" className="space-y-4">
         <h2 id="faq-heading" className="text-xl font-bold">Frequently Asked Questions</h2>
         <div className="space-y-3">
-          {FAQS.map((item) => (
-            <div key={item.q} className="rounded-xl border border-[var(--border)] p-4">
-              <h3 className="text-base font-semibold">{item.q}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{item.a}</p>
-            </div>
-          ))}
+          {FAQS.map((item) => (<div key={item.q} className="rounded-xl border border-[var(--border)] p-4"><h3 className="text-base font-semibold">{item.q}</h3><p className="mt-1.5 text-sm leading-relaxed text-[var(--foreground-secondary,var(--text-secondary))]">{item.a}</p></div>))}
         </div>
       </section>
       <nav aria-label="Related Indonesia Tax Guides" className="rounded-xl border border-[var(--border)] p-5 space-y-2 text-sm">

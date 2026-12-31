@@ -5,8 +5,8 @@ import { calculateIndonesiaTaxResidency } from "@/lib/seo/tax-residency-183";
 import { extractJsonLdBlocks } from "@/lib/seo/ssr-html-contract";
 
 vi.mock("@/components/lead/WhatsAppLeadButton", () => ({
-  WhatsAppLeadButton: ({ children }: { children: React.ReactNode }) => (
-    <a href="https://wa.me/628213454721">{children}</a>
+  WhatsAppLeadButton: ({ source, children }: { source: string; children: React.ReactNode }) => (
+    <a data-lead-source={source} href="https://wa.me/628213454721">{children}</a>
   ),
 }));
 
@@ -60,7 +60,7 @@ describe("calculateIndonesiaTaxResidency (UU PPh Pasal 2(3)(a) / PER-23/PJ/2025)
     expect(res.status).toBe("spdn-domicile-review");
   });
 
-  it("ignores invalid or reversed date ranges safely", () => {
+  it("flags invalid or reversed date ranges as invalid-input instead of a false below-threshold green status", () => {
     const res = calculateIndonesiaTaxResidency(
       [
         { id: "bad1", start: "2026-05-10", end: "2026-05-01" },
@@ -69,8 +69,21 @@ describe("calculateIndonesiaTaxResidency (UU PPh Pasal 2(3)(a) / PER-23/PJ/2025)
       NO_DOMICILE,
     );
     expect(res.validPeriodCount).toBe(0);
-    expect(res.peakRolling12MonthDays).toBe(0);
-    expect(res.daysRemainingBeforeTrigger).toBe(183);
+    expect(res.invalidPeriodCount).toBe(2);
+    expect(res.status).toBe("invalid-input");
+    expect(res.triggeredByPresence).toBe(false);
+  });
+
+  it("handles multi-year continuous stays (>3,660 days) as SPDN triggered without dropping them", () => {
+    const res = calculateIndonesiaTaxResidency(
+      [{ id: "long", start: "2014-01-01", end: "2026-12-31" }],
+      NO_DOMICILE,
+    );
+    expect(res.validPeriodCount).toBe(1);
+    expect(res.invalidPeriodCount).toBe(0);
+    expect(res.peakRolling12MonthDays).toBeGreaterThanOrEqual(365);
+    expect(res.triggeredByPresence).toBe(true);
+    expect(res.status).toBe("spdn-presence");
   });
 });
 
@@ -119,9 +132,17 @@ describe("/taxes/183-day-calculator SEO, JSON-LD, and routing contract", () => {
         }
       | undefined;
     expect(faq?.mainEntity?.length).toBeGreaterThanOrEqual(4);
+    expect(html).toContain('data-lead-source="cta_handoff"');
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Ari");
+    expect(html).toContain("Zainal Abidin");
+    expect(html).toContain("https://www.pajak.go.id/");
+    const visibleHtml = html
+      .replace(/<script\b[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g, "")
+      .replace(/&#x27;/g, "'");
     for (const q of faq?.mainEntity ?? []) {
-      expect(html).toContain(q.name ?? "");
-      expect(html).toContain(q.acceptedAnswer?.text ?? "");
+      expect(visibleHtml).toContain(q.name ?? "");
+      expect(visibleHtml).toContain(q.acceptedAnswer?.text ?? "");
     }
   });
 });
