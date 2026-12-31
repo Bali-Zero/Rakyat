@@ -153,10 +153,16 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         lastModified: kbliLastModified,
       })),
     );
-    routes.push({
-      url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      lastModified: kbliLastModified,
-    });
+    routes.push(
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        lastModified: kbliLastModified,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/2020-to-2025`,
+        lastModified: kbliLastModified,
+      },
+    );
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",
