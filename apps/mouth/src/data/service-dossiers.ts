@@ -79,16 +79,23 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       ],
       rows: [
         [
-          "C1 / C2 Visit Visa",
-          "Tourists & business visitors (no local work)",
-          "Yes (agent or host)",
+          "C1 Tourism Visit Visa",
+          "Tourists & social visitors (no local work)",
+          "Generally no local sponsor required (except stateless, non-national travel docs, or specified nationalities; optional agency filing)",
+          "No",
+          "60 days (extendable up to 180 days)",
+        ],
+        [
+          "C2 Business Visit Visa",
+          "Business meetings, conferences & site visits (no local employment)",
+          "Yes (Indonesian company or institution guarantor)",
           "No",
           "60 days (extendable up to 180 days)",
         ],
         [
           "D1 / D2 Multiple Entry",
-          "Frequent visitors & business travelers",
-          "Yes (agent or host)",
+          "Frequent tourists (D1) & business travelers (D2)",
+          "Generally no local sponsor required for standard nationalities (D2 requires Indonesian business invitation; subject to nationality rules; optional agency filing)",
           "No",
           "1, 2, or 5 years (60 days/stay)",
         ],

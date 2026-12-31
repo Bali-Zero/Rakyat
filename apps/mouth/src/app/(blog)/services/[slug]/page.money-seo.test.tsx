@@ -123,6 +123,17 @@ describe("U2: Money pages (/services + /services/[slug]) SEO/GEO & BZ-012 contra
       // Ensure service exists in SERVICES_DATA
       expect(SERVICES_DATA[slug]).toBeDefined();
 
+      // Visa comparison dossier must not claim unconditional local sponsor requirements for C1, D1/D2, or E33G
+      if (slug === "visa") {
+        const rows = SERVICE_DOSSIERS.visa.comparison.rows;
+        const c1Row = rows.find((r) => r[0].startsWith("C1 "));
+        const dRow = rows.find((r) => r[0].startsWith("D1 / D2"));
+        const e33gRow = rows.find((r) => r[0].startsWith("E33G "));
+        expect(c1Row?.[2]).toMatch(/no local sponsor/i);
+        expect(dRow?.[2]).toMatch(/no local sponsor/i);
+        expect(e33gRow?.[2]).toMatch(/no local sponsor/i);
+      }
+
       // Verify every pillar guide link in SERVICE_DOSSIERS resolves to an indexable article or app route
       const dossier = SERVICE_DOSSIERS[slug];
       for (const guide of dossier.pillarGuides) {
