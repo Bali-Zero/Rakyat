@@ -101,8 +101,9 @@ describe("the two writers of <html lang>", () => {
     );
   });
 
-  it("releases ownership on unmount, so ordinary pages go back to the provider", () => {
+  it("releases ownership and restores <html lang> on unmount, so ordinary pages go back to the provider", () => {
     const { unmount } = render(<ContentLangSync locale="fr" />);
+    expect(document.documentElement.lang).toBe("fr");
     expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBe(
       LANG_OWNER_CONTENT,
     );
@@ -110,6 +111,48 @@ describe("the two writers of <html lang>", () => {
     act(() => unmount());
 
     expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBeNull();
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("restores provider locale when leaving a localized page inside a persistent I18nProvider", () => {
+    const { rerender } = render(
+      <I18nProvider>
+        <ContentLangSync locale="it" />
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe("it");
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBe(
+      LANG_OWNER_CONTENT,
+    );
+
+    // Client-side navigation to an English page (e.g. /services) under the same layout
+    rerender(
+      <I18nProvider>
+        <div>English services</div>
+      </I18nProvider>,
+    );
+
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBeNull();
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("restores a saved provider UI locale when leaving a different content locale", () => {
+    localStorage.setItem("blog-language", "id");
+    const { rerender } = render(
+      <I18nProvider>
+        <ContentLangSync locale="it" />
+      </I18nProvider>,
+    );
+    expect(document.documentElement.lang).toBe("it");
+
+    rerender(
+      <I18nProvider>
+        <div>Provider-owned page</div>
+      </I18nProvider>,
+    );
+
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBeNull();
+    expect(document.documentElement.lang).toBe("id");
   });
 
   it("follows a client-side navigation to an article in another language", () => {
@@ -119,5 +162,24 @@ describe("the two writers of <html lang>", () => {
     rerender(<ContentLangSync locale="id" />);
 
     expect(document.documentElement.lang).toBe("id");
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBe(
+      LANG_OWNER_CONTENT,
+    );
+  });
+
+  it("does not clobber a newly mounted localized route when the previous instance unmounts", () => {
+    const first = render(<ContentLangSync locale="it" />);
+    const second = render(<ContentLangSync locale="id" />);
+
+    act(() => first.unmount());
+
+    expect(document.documentElement.lang).toBe("id");
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBe(
+      LANG_OWNER_CONTENT,
+    );
+
+    act(() => second.unmount());
+    expect(document.documentElement.lang).toBe("en");
+    expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBeNull();
   });
 });
