@@ -129,6 +129,94 @@ for (const start of ["en", "id"] as const) {
   );
 }
 
+test.describe("@offline Visa Oracle opening", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test.beforeEach(async ({ page, baseURL }) => {
+    const local = new URL(baseURL!);
+    expect(["127.0.0.1", "localhost", "[::1]"]).toContain(local.hostname);
+    await page.routeWebSocket("**/*", (socket) => socket.close());
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (
+        url.origin !== local.origin ||
+        request.method() !== "GET" ||
+        url.pathname.startsWith("/api/")
+      ) {
+        return route.abort();
+      }
+      return route.fallback();
+    });
+  });
+
+  test("recovery links work when browser scripts fail to load", async ({
+    page,
+  }) => {
+    let offline = true;
+    let missed = 0;
+    await page.route("**/*", (route) => {
+      if (offline && route.request().resourceType() === "script") {
+        missed++;
+        return route.abort("failed");
+      }
+      return route.fallback();
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto("/visa-oracle?other=ignored");
+    expect(missed).toBeGreaterThan(0);
+    const opening = page.locator(".oracle-loading");
+    await expect(opening.getByRole("heading")).toHaveText(
+      translate("en", "q.in_indonesia"),
+    );
+    await expect(
+      opening.getByRole("link", { name: "Reload interview" }),
+    ).toHaveAttribute("href", "/visa-oracle");
+    await opening.getByRole("link", { name: "Bahasa Indonesia" }).click();
+    await expect(page).toHaveURL(/\/visa-oracle\?lang=id$/);
+    await expect(opening.getByRole("heading")).toHaveText(
+      translate("id", "q.in_indonesia"),
+    );
+    await expect(
+      opening.getByRole("link", { name: "English" }),
+    ).toHaveAttribute("href", "/visa-oracle");
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    offline = false;
+    await opening.getByRole("link", { name: "Muat ulang wawancara" }).click();
+    await expect(
+      page.getByRole("group", { name: translate("id", "q.in_indonesia") }),
+    ).toBeVisible();
+    await expect(opening).toHaveCount(0);
+  });
+
+  test("Tab continues at the interview if a recovery link disappears on load", async ({
+    page,
+  }) => {
+    let resume!: () => void;
+    const paused = new Promise<void>((done) => {
+      resume = done;
+    });
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() === "script") await paused;
+      await route.fallback();
+    });
+    try {
+      await page.goto("/visa-oracle", { waitUntil: "commit" });
+      const retry = page.getByRole("link", { name: "Reload interview" });
+      await retry.focus();
+      await expect(retry).toBeFocused();
+    } finally {
+      resume();
+    }
+    await expect(page.getByRole("main")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("radio").first()).toBeFocused();
+  });
+});
+
 test.describe("server guide without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   for (const lang of ["en", "id"] as const) {
