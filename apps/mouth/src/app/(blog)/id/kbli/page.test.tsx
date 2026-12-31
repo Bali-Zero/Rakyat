@@ -49,7 +49,9 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
     expect(html).toContain('href="/kbli/55203"');
     expect(html).toContain('href="/kbli/56101"');
     expect(html).toContain('href="/kbli/foreign-ownership-index"');
-    expect(html).toContain('href="/services/company"');
+    expect(html).toContain('href="/id/services/company"');
+    expect(html).not.toContain("Tertutup L4 Bali");
+    expect(html).toContain("Pembatasan Provinsi Bali");
     expect(html).toContain('href="/kbli/sectors/I"');
     expect(html).toContain(`Jelajahi ${activeSectionCount} Sektor Ekonomi KBLI 2025`);
     expect(html).not.toContain("Tertutup / 0% PMA di Bali");

@@ -106,7 +106,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarif resmi transparan, daftar dokumen jelas, dan pendampingan langsung oleh konsultan kami di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/id/services/visa",
         icon: "visa",
         title: "Visa & KITAS Indonesia",
         summary:
@@ -114,7 +114,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail & Tarif Visa",
       },
       {
-        href: "/services/company",
+        href: "/id/services/company",
         icon: "company",
         title: "Pendirian PT PMA & Perizinan",
         summary:
@@ -260,7 +260,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Listino pubblico trasparente, verifica normativa prima di firmare contratti e supporto diretto dal nostro ufficio di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/it/services/visa",
         icon: "visa",
         title: "Visti & KITAS Indonesia",
         summary:
@@ -268,7 +268,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Visti & Listino Ufficiale",
       },
       {
-        href: "/services/company",
+        href: "/it/services/company",
         icon: "company",
         title: "Aprire una Società PT PMA",
         summary:
@@ -292,7 +292,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit Immobiliare",
       },
       {
-        href: "/kbli",
+        href: "/it/kbli",
         icon: "kbli",
         title: "Navigatore KBLI 2025 (1.559 Codici)",
         summary:
