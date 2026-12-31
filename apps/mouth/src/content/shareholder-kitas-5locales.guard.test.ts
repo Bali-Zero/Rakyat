@@ -76,6 +76,12 @@ describe("Unit 81: shareholder-kitas-requirements 5-locale canonicals, verbatim 
       // Zero legacy /insights/ hyperlinks in body (preserve TS component import)
       expect(content).not.toMatch(/\]\(\/insights\//);
 
+      // F61 statutory guard (Imigrasi E28A): never claim director/commissioner needs RPTKA regardless of shareholding
+      expect(raw).not.toMatch(
+        /regardless of shareholding amount|terlepas dari jumlah kepemilikan saham|indipendentemente dall'importo della partecipazione azionaria|quel que soit le montant des actions|независимо от размера доли/i,
+      );
+      expect(content).not.toMatch(/RPTKA:\s*"(?:Required|Requis|Требуется)",\s*\n\s*"DKP-TKA":\s*"(?:Required|Requis|Требуется)",\s*\n\s*(?:Activities|Activités):\s*"(?:Full business operations|Opérations commerciales complètes|Полная операционная деятельность)"/);
+
       // Direct localized related links + live money hubs & PT PMA cost calculator
       expect(content).toContain(`](${visaHub})`);
       expect(content).toContain(`](${companyHub})`);
