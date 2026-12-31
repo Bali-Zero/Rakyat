@@ -73,5 +73,9 @@ describe("Unit 74: localized ID/FR pos 4-8 CTR meta and canonical hygiene", () =
     }
     expect(content).not.toContain('title="Setting up your PT PMA?"');
     expect(content).toContain("(/id/services/company)");
+    // UU 40/2007 Pasal 68(1)(e): mandatory audit threshold is Rp 50 billion for BOTH assets and/or turnover, never Rp 100 billion.
+    expect(raw).not.toMatch(/100\s*(?:miliar|billion)/i);
+    expect(data.seoDescription).toContain("IDR 50 miliar");
+    expect(data.seoDescription).toContain("UU 40/2007 Pasal 68");
   });
 });
