@@ -81,9 +81,22 @@ export function backendCategoriesFor(publicCategory: string): string[] {
   return raw.length > 0 ? raw : [publicCategory];
 }
 
-/** Translation file suffixes. Public article variants use the lang query. */
+/** Translation file suffixes. Public article variants live under `/{locale}/...`. */
 export const LOCALE_SUFFIXES = Object.freeze(["id", "it", "fr", "ru"] as const);
+export type ArticleFileLocale = "en" | (typeof LOCALE_SUFFIXES)[number];
 const LOCALE_SET = new Set<string>(LOCALE_SUFFIXES);
+
+/**
+ * The locale encoded by an article filename's known suffix, defaulting to `"en"`.
+ * Unknown two-letter suffixes (e.g. `.de.mdx`) are not stripped and return `"en"`.
+ */
+export function fileLocale(fileName: string): ArticleFileLocale {
+  const base = fileName.replace(/\.mdx$/, "");
+  const match = base.match(/^.+\.([a-z]{2})$/);
+  return match && LOCALE_SET.has(match[1])
+    ? (match[1] as ArticleFileLocale)
+    : "en";
+}
 
 /**
  * The one public slug for an article file, whatever language it is written in.
@@ -101,11 +114,29 @@ export function publicSlug(fileName: string): string {
   return match && LOCALE_SET.has(match[2]) ? match[1] : base;
 }
 
-/** The public URL of an article, from its content folder and file name. */
+/** The canonical English public URL of an article, from its content folder and file name. */
 export function articleUrl(
   folderCategory: string,
   fileName: string,
   baseUrl = "https://balizero.com",
 ): string {
   return `${baseUrl}/${normalizeCategory(folderCategory)}/${publicSlug(fileName)}`;
+}
+
+/**
+ * The canonical public URL of a specific article file, preserving locale subfolder
+ * routing (`/{locale}/{category}/{slug}`) for translated `.id`/`.it`/`.fr`/`.ru.mdx`
+ * variants and root `/{category}/{slug}` for English base `.mdx` files.
+ */
+export function localizedArticleUrl(
+  folderCategory: string,
+  fileName: string,
+  baseUrl = "https://balizero.com",
+): string {
+  const locale = fileLocale(fileName);
+  const category = normalizeCategory(folderCategory);
+  const slug = publicSlug(fileName);
+  return locale === "en"
+    ? `${baseUrl}/${category}/${slug}`
+    : `${baseUrl}/${locale}/${category}/${slug}`;
 }

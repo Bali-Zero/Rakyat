@@ -5,7 +5,6 @@ import {
   OrganizationJsonLd,
   LocalBusinessJsonLd,
   WebsiteJsonLd,
-  AggregateRatingJsonLd,
   DynamicJsonLd,
 } from "@/components/seo";
 import { RouteChangeTracker } from "@/components/analytics/RouteChangeTracker";
@@ -143,11 +142,6 @@ export const metadata: Metadata = {
   },
   alternates: {
     canonical: appUrl,
-    languages: {
-      "en-US": appUrl,
-      "id-ID": appUrl,
-      "x-default": appUrl,
-    },
     types: {
       "application/rss+xml": "/feed",
     },
@@ -267,12 +261,10 @@ export default function RootLayout({
           aria-label="AI Plugin"
         />
 
-        {/* Global JSON-LD for SEO */}
+        {/* Global JSON-LD for SEO (LocalBusinessJsonLd includes aggregateRating) */}
         <OrganizationJsonLd />
         <LocalBusinessJsonLd />
         <WebsiteJsonLd />
-        {/* Google Reviews AggregateRating - always included, visible on homepage */}
-        <AggregateRatingJsonLd />
 
         {/* Page-specific JSON-LD schemas - Client-side rendered for ISR compatibility */}
         <DynamicJsonLd />
