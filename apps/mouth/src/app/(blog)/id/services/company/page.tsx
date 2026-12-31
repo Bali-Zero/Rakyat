@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import {
-  buildCompanyServiceMetadata,
+  buildLocalizedCompanyMetadata,
   COMPANY_SERVICE_ALTERNATES,
   LocalizedCompanyServicePage,
 } from "../../../_lib/localized-company-service";
 
 export const revalidate = 3600;
-const baseMeta = buildCompanyServiceMetadata("id");
+const baseMeta = buildLocalizedCompanyMetadata("id");
 export const metadata: Metadata = {
   ...baseMeta,
   alternates: {

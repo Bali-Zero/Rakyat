@@ -179,21 +179,10 @@ export function buildLocalizedCompanyMetadata(locale: CompanyServiceLocale): Met
     description: c.metaDescription,
     alternates: { canonical: url, languages: { ...COMPANY_SERVICE_ALTERNATES } },
     openGraph: {
-      type: "website",
-      siteName: "Bali Zero",
-      locale: c.ogLocale,
-      title: c.metaTitle,
-      description: c.metaDescription,
-      url,
+      type: "website", siteName: "Bali Zero", locale: c.ogLocale, title: c.metaTitle, description: c.metaDescription, url,
       images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: c.metaTitle }],
     },
-    twitter: {
-      card: "summary_large_image",
-      site: "@balizero",
-      creator: "@balizero",
-      title: c.metaTitle,
-      description: c.metaDescription,
-    },
+    twitter: { card: "summary_large_image", site: "@balizero", creator: "@balizero", title: c.metaTitle, description: c.metaDescription },
   };
 }
 
@@ -201,26 +190,14 @@ export function LocalizedCompanyServicePage({ locale }: { locale: CompanyService
   const c = COPY[locale];
   const pageUrl = COMPANY_SERVICE_ALTERNATES[locale];
   const prices = getKbliCtaPrices();
-  const waHref = buildWhatsAppLink(
-    "kbli",
-    locale === "it"
-      ? "Ciao Bali Zero! Vorrei una consulenza per aprire una PT PMA a Bali."
-      : "Halo Bali Zero! Saya ingin konsultasi pendirian PT PMA di Bali.",
-  );
-
+  const waHref = buildWhatsAppLink("kbli", locale === "it" ? "Ciao Bali Zero! Vorrei una consulenza per aprire una PT PMA a Bali." : "Halo Bali Zero! Saya ingin konsultasi pendirian PT PMA di Bali.");
   const serviceJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Service",
-    name: c.h1,
-    description: c.metaDescription,
-    url: pageUrl,
-    inLanguage: locale,
+    "@context": "https://schema.org", "@type": "Service", name: c.h1, description: c.metaDescription, url: pageUrl, inLanguage: locale,
     areaServed: [{ "@type": "AdministrativeArea", name: "Bali" }, { "@type": "Country", name: "Indonesia" }],
     provider: { "@type": "Organization", name: "PT BAYU BALI NOL (trading as Bali Zero)", url: ORIGIN },
   };
   const faqJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
+    "@context": "https://schema.org", "@type": "FAQPage",
     mainEntity: c.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
   };
 
