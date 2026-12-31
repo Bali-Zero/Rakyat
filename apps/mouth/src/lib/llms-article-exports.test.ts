@@ -50,8 +50,11 @@ it.each([["0"], ["1"]])(
         // "Older" because an assertion below forbids it in the ID export.
         ["older-5.id.mdx", "Lama 5 ID", "2026-09-05", ""],
         ["older-1.id.mdx", "Lama 1 ID", "2026-09-01", ""],
-        // The newest EN-side file is a translation: freshness must skip it.
+        // Non-English translations must never pollute the English llms-full.txt export
+        // or the llms.txt freshness block.
         ["current.fr.mdx", "Current FR", "2026-09-07", ""],
+        ["current.it.mdx", "Current IT", "2026-09-07", ""],
+        ["current.ru.mdx", "Current RU", "2026-09-07", ""],
         ["older-5.mdx", "Older 5", "2026-09-05", ""],
         ["older-4.mdx", "Older 4", "2026-09-04", ""],
         ["older-3.mdx", "Older 3", "2026-09-03", ""],
@@ -99,14 +102,16 @@ it.each([["0"], ["1"]])(
       const en = readFileSync(join(output, "llms-full.txt"), "utf8");
       const id = readFileSync(join(output, "llms-id.txt"), "utf8");
       expect(en).toContain("TITLE: Current EN");
-      expect(en).toContain("TITLE: Current FR");
+      expect(en).not.toContain("TITLE: Current FR");
+      expect(en).not.toContain("TITLE: Current IT");
+      expect(en).not.toContain("TITLE: Current RU");
       expect(en).not.toContain("TITLE: Current ID");
       expect(en).toContain("CONTENT:\nBody for Current EN");
       expect(id).toMatch(
-        /TITLE: Current ID\nCATEGORY: .*\nURL: https:\/\/balizero\.com\/visas\/current\n/,
+        /TITLE: Current ID\nCATEGORY: .*\nURL: https:\/\/balizero\.com\/id\/visas\/current\n/,
       );
       expect(id).toContain("KONTEN:\nBody for Current ID");
-      expect(id).not.toMatch(/Current EN|Current FR|Older \d/);
+      expect(id).not.toMatch(/Current EN|Current FR|Current IT|Current RU|Older \d/);
       // The ID export is sorted by the same comparator as the EN one, and nothing proved it
       // until now: date DESC, so current (09-06) then Lama 5 (09-05) then Lama 1 (09-01),
       // which is NOT the order readdirSync hands them over.
@@ -540,6 +545,56 @@ it("the freshness block honors updatedAt when an older published article is upda
     const en = readFileSync(join(output, "llms-full.txt"), "utf8");
     expect(en).toContain("TITLE: Updated Pillar");
     expect(en).toContain("PUBLISHED: 2026-03-14");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("deduplicates cross-folder URL collisions in llms-full.txt and hides translations of noIndex bases", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "llms-dedupe-noindex-"));
+  try {
+    const output = join(cwd, "public");
+    mkdirSync(output, { recursive: true });
+    mkdirSync(join(cwd, "data"), { recursive: true });
+    const taxDir = join(cwd, "src/content/articles/tax");
+    const taxLegalDir = join(cwd, "src/content/articles/tax-legal");
+    mkdirSync(taxDir, { recursive: true });
+    mkdirSync(taxLegalDir, { recursive: true });
+
+    writeFileSync(
+      join(taxDir, "dup-guide.mdx"),
+      "---\ntitle: Older Tax Dup\npublishedAt: '2026-05-01'\n---\nOld body\n",
+    );
+    writeFileSync(
+      join(taxLegalDir, "dup-guide.mdx"),
+      "---\ntitle: Newer Tax Legal Dup\npublishedAt: '2026-10-01'\n---\nNew body\n",
+    );
+    writeFileSync(
+      join(taxDir, "hidden-base.mdx"),
+      "---\ntitle: Hidden Base\npublishedAt: '2026-10-02'\nnoIndex: true\n---\nHidden EN\n",
+    );
+    writeFileSync(
+      join(taxDir, "hidden-base.id.mdx"),
+      "---\ntitle: Hidden Translation ID\npublishedAt: '2026-10-02'\n---\nHidden ID\n",
+    );
+    writeFileSync(join(output, "llms.txt"), "# Directory\n");
+
+    execFileSync(
+      process.execPath,
+      [require.resolve("tsx/cli"), join(app, "scripts/generate-llms-full.ts")],
+      {
+        cwd,
+        env: { ...process.env, LLMS_GENERATE_ARTICLES_ONLY: "1" },
+        stdio: "pipe",
+      },
+    );
+
+    const en = readFileSync(join(output, "llms-full.txt"), "utf8");
+    const id = readFileSync(join(output, "llms-id.txt"), "utf8");
+    expect(en.match(/^URL: https:\/\/balizero\.com\/taxes\/dup-guide$/gm)).toHaveLength(1);
+    expect(en).toContain("TITLE: Newer Tax Legal Dup");
+    expect(en).not.toContain("TITLE: Older Tax Dup");
+    expect(id).not.toContain("Hidden Translation ID");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

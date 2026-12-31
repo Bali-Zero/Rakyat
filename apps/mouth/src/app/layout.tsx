@@ -143,11 +143,6 @@ export const metadata: Metadata = {
   },
   alternates: {
     canonical: appUrl,
-    languages: {
-      "en-US": appUrl,
-      "id-ID": appUrl,
-      "x-default": appUrl,
-    },
     types: {
       "application/rss+xml": "/feed",
     },
