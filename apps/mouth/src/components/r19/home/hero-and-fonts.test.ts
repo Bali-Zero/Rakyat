@@ -17,6 +17,13 @@ const AVIF_BUDGET_KB: Record<string, number> = {
   "/assets/r19/hero-sunset-future.avif": 170,
 };
 
+const WEBP_BUDGET_KB: Record<string, number> = {
+  "/assets/r19/hero-sunset-future-640w.webp": 45,
+  "/assets/r19/hero-sunset-future-828w.webp": 70,
+  "/assets/r19/hero-sunset-future-1280w.webp": 140,
+  "/assets/r19/hero-sunset-future.webp": 260,
+};
+
 describe("hero image (LCP) ships responsive AVIF and WebP candidates", () => {
   const picture = ENTRY.match(/<picture>[\s\S]*?<\/picture>/s);
   const avifSource = picture?.[0].match(
@@ -47,17 +54,23 @@ describe("hero image (LCP) ships responsive AVIF and WebP candidates", () => {
     }
   });
 
-  it("keeps a WebP <img> fallback whose every candidate exists on disk", () => {
+  it("keeps a WebP <img> fallback whose every candidate exists on disk within budget", () => {
     expect(hero).not.toBeNull();
     const srcSet = hero![0].match(/srcSet="([^"]+)"/);
     expect(srcSet).not.toBeNull();
     const candidates = srcSet![1].split(",").map((c) => c.trim().split(/\s+/));
     expect(candidates.length).toBeGreaterThanOrEqual(4);
     for (const [assetPath, descriptor] of candidates) {
-      expect(existsSync(join(MOUTH, "public", assetPath)), assetPath).toBe(
-        true,
-      );
+      const fullPath = join(MOUTH, "public", assetPath);
+      expect(existsSync(fullPath), assetPath).toBe(true);
       expect(descriptor).toMatch(/^\d+w$/);
+      const maxKb = WEBP_BUDGET_KB[assetPath];
+      expect(maxKb, `budget declared for ${assetPath}`).toBeDefined();
+      const sizeKb = statSync(fullPath).size / 1024;
+      expect(
+        sizeKb,
+        `${assetPath} (${sizeKb.toFixed(1)}KB) exceeds ${maxKb}KB budget`,
+      ).toBeLessThanOrEqual(maxKb);
     }
   });
 
