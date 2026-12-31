@@ -278,4 +278,46 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       );
     },
   );
+
+  it.each(LOCALE_HUBS)(
+    "/%s renders accessible primary-source regulatory comparison table with official .go.id links",
+    (locale) => {
+      const mod = HUB_MODULES[locale];
+      const html = renderToString(mod.default());
+      const doc = new DOMParser().parseFromString(html, "text/html");
+
+      const matrix = doc.querySelector('[data-locale-hub-matrix="true"]');
+      expect(matrix).not.toBeNull();
+      const headers = matrix?.querySelectorAll('thead th[scope="col"]') ?? [];
+      expect(headers.length).toBe(4);
+      const rows = matrix?.querySelectorAll("tbody tr") ?? [];
+      expect(rows.length).toBe(4);
+      const rowHeaders = matrix?.querySelectorAll('tbody th[scope="row"]') ?? [];
+      expect(rowHeaders.length).toBe(4);
+
+      const matrixText = matrix?.textContent ?? "";
+      expect(matrixText).toContain("55203");
+      expect(matrixText).toContain("PMK 112/2025");
+      expect(matrixText).toContain("UU HPP 7/2021");
+      expect(matrixText).toContain("Form DGT");
+      expect(matrixText).toContain("SKD SPDN");
+      expect(matrixText).toContain("183");
+      expect(matrixText).not.toContain("IRES");
+
+      const extHrefs = Array.from(matrix?.querySelectorAll("a[href]") ?? [], (a) =>
+        a.getAttribute("href"),
+      );
+      expect(extHrefs).toContain("https://evisa.imigrasi.go.id/");
+      expect(extHrefs).toContain("https://oss.go.id/");
+      expect(extHrefs).toContain("https://www.pajak.go.id/");
+      expect(extHrefs).toContain("https://peraturan.go.id/");
+      expect(extHrefs).toContain("/property/eligibility");
+      if (locale === "it") {
+        const titleObj = mod.metadata?.title as { absolute?: string } | string | undefined;
+        const titleText = typeof titleObj === "string" ? titleObj : titleObj?.absolute ?? "";
+        expect(titleText).toContain("Consulente Visti");
+        expect(titleText.length).toBeLessThanOrEqual(65);
+      }
+    },
+  );
 });
