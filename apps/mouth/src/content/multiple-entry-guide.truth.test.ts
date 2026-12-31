@@ -77,11 +77,11 @@ const eightHundred =
 const erp =
   "(?:single ERP|ERP singolo|ERP tunggal|ERP unique|ERP по отдельности|ERP)";
 // The EPO costs 800,000 too since 2027-01-01. So ERP counts as a word of its own
-// (never the end of MERP), and a figure in another table cell counts only when
-// the row is the ERP's.
+// (never the end of MERP), and a figure in a later table cell counts only after
+// a cell that is the ERP's label, not one that explains it ("ERP: granted...").
 const obsoleteErpPrice = new RegExp(
-  `\\b${erp}[^\\n|]{0,120}${eightHundred}|${eightHundred}[^\\n|]{0,120}\\b${erp}|^\\|[^\\n|]*\\b${erp}\\b[^\\n|]*\\|[^\\n]*${eightHundred}`,
-  "imu",
+  `\\b${erp}[^\\n|]{0,120}${eightHundred}|${eightHundred}[^\\n|]{0,120}\\b${erp}|\\|[^\\n|:;]*\\b${erp}\\b[^\\n|:;]*\\|[^\\n]*${eightHundred}`,
+  "iu",
 );
 const merpOnRequest =
   /\bMERP\b[^\n]{0,160}(?:on request|quote|su richiesta|sesuai permintaan|sur demande|по запросу)|(?:on request|quote|su richiesta|sesuai permintaan|sur demande|по запросу)[^\n]{0,160}\bMERP\b/iu;
@@ -336,6 +336,7 @@ describe("multiple-entry guide follows the 2026 price list", () => {
     for (const guilty of [
       "| ERP | Immigration office | IDR 800,000 |",
       "| **ERP (single)** | - | IDR 800K |",
+      "| Service | Single ERP | IDR 800,000 |",
       "Fees: IDR 800,000 for EPO and IDR 800,000 for ERP",
     ])
       expect(hasObsoletePricingModel(row(guilty))).toBe(true);
