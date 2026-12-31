@@ -216,9 +216,9 @@ export function BookPage({ initialChapter, teamMembers }: BookPageProps) {
               />
             </div>
           </div>
-          <p className="font-[family-name:var(--font-montserrat)] text-accent-warm tracking-[0.3em] text-xs uppercase mb-4">
+          <h1 className="font-[family-name:var(--font-montserrat)] text-accent-warm tracking-[0.3em] text-xs uppercase mb-4">
             {t.coverTagline}
-          </p>
+          </h1>
           <p className="font-[family-name:var(--font-montserrat)] text-white/55 text-lg max-w-sm">
             {t.coverSubtitle}
           </p>
