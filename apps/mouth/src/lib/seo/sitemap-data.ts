@@ -11,6 +11,7 @@ import {
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
 import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
+import { VISA_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-visa-service";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
@@ -76,14 +77,16 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services)
-  const servicePaths = [
-    "/services/visa",
-    "/services/company",
-    "/services/tax",
-    "/services/property",
-  ];
-  routes.push(...servicePaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
+  // 3. Service money pages (4 main services + localized Visa/KITAS hubs)
+  const visaAlternates = { languages: { ...VISA_SERVICE_ALTERNATES } };
+  routes.push(
+    { url: `${SITEMAP_BASE_URL}/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/company` },
+    { url: `${SITEMAP_BASE_URL}/services/tax` },
+    { url: `${SITEMAP_BASE_URL}/services/property` },
+  );
 
   // 4. Category hubs (match actual routes: /{category})
   const categories = [
