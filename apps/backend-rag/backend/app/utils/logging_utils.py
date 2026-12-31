@@ -315,21 +315,20 @@ def log_function_call(logger: logging.Logger) -> Callable[[T], T]:
     """
 
     def decorator(func: T) -> T:
-        @wraps(func)
-        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+        @contextmanager
+        def log_call(args_count: int) -> Generator[None, None, None]:
             start_time = time.perf_counter()
             func_name = func.__name__
-            logger.debug("Calling %s", func_name, extra={"context": {"args_count": len(args)}})
+            logger.debug("Calling %s", func_name, extra={"context": {"args_count": args_count}})
 
             try:
-                result = await func(*args, **kwargs)
+                yield
                 duration_ms = (time.perf_counter() - start_time) * 1000
                 logger.debug(
                     "%s completed",
                     func_name,
                     extra={"duration_ms": duration_ms, "context": {"success": True}},
                 )
-                return result
             except Exception as e:
                 duration_ms = (time.perf_counter() - start_time) * 1000
                 logger.error(
@@ -342,34 +341,16 @@ def log_function_call(logger: logging.Logger) -> Callable[[T], T]:
                     },
                 )
                 raise
+
+        @wraps(func)
+        async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+            with log_call(len(args)):
+                return await func(*args, **kwargs)
 
         @wraps(func)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
-            start_time = time.perf_counter()
-            func_name = func.__name__
-            logger.debug("Calling %s", func_name, extra={"context": {"args_count": len(args)}})
-
-            try:
-                result = func(*args, **kwargs)
-                duration_ms = (time.perf_counter() - start_time) * 1000
-                logger.debug(
-                    "%s completed",
-                    func_name,
-                    extra={"duration_ms": duration_ms, "context": {"success": True}},
-                )
-                return result
-            except Exception as e:
-                duration_ms = (time.perf_counter() - start_time) * 1000
-                logger.error(
-                    "%s failed",
-                    func_name,
-                    exc_info=True,
-                    extra={
-                        "duration_ms": duration_ms,
-                        "context": {"error": str(e), "error_type": type(e).__name__},
-                    },
-                )
-                raise
+            with log_call(len(args)):
+                return func(*args, **kwargs)
 
         import asyncio
 

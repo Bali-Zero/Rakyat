@@ -16,10 +16,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from backend.app.deps.admin import require_admin_or_service_key
 from backend.app.deps.auth import reject_portal_roles
 from backend.core.cache import invalidate_cache
 from backend.services.rag.autonomous_executor import (
     AutonomousExecutor,
+    PlanAlreadyStartedError,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,8 +120,8 @@ async def execute_plan(plan_id: str) -> PlanStatusResponse:
     """
     Execute a plan step-by-step.
 
-    Safe steps execute automatically. Critical steps pause and
-    send a Telegram notification requesting human approval.
+    Safe steps execute automatically. Critical steps wait for an admin's
+    approval. A plan runs once: a second call is a 409.
     """
     executor = get_executor()
 
@@ -127,6 +129,11 @@ async def execute_plan(plan_id: str) -> PlanStatusResponse:
         plan = await executor.execute_plan(plan_id)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Plan {plan_id} not found")
+    except PlanAlreadyStartedError as e:
+        raise HTTPException(
+            status_code=409,
+            detail="This plan has already been started. Create a new plan to run it again.",
+        ) from e
 
     await invalidate_cache("zantara:autonomous_execution:*")
     return PlanStatusResponse(plan=plan)
@@ -153,7 +160,10 @@ async def list_plans(user_email: str | None = None) -> PlanListResponse:
     return PlanListResponse(plans=plans, total=len(plans))
 
 
-@router.post("/plans/{plan_id}/steps/{step_id}/approve")
+@router.post(
+    "/plans/{plan_id}/steps/{step_id}/approve",
+    dependencies=[Depends(require_admin_or_service_key)],
+)
 async def approve_step(
     plan_id: str,
     step_id: str,
@@ -162,7 +172,8 @@ async def approve_step(
     """
     Approve or reject a critical step.
 
-    Called from Telegram webhook callback or admin dashboard.
+    Admins and service keys only: a critical step waits for someone with the
+    authority to decide it, not for any signed-in colleague.
     """
     executor = get_executor()
     plan = await executor.get_plan_status(plan_id)

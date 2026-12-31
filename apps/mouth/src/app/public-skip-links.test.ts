@@ -26,11 +26,11 @@ describe("public skip links", () => {
 });
 
 describe("light surfaces set color-scheme on the root", () => {
-  it("globals.css lifts color-scheme: light to html for the R19 home and articles", () => {
+  it("globals.css lifts color-scheme: light to html for R19 pages and articles", () => {
     const css = read("app/globals.css");
     const dark = css.indexOf("html {\n  color-scheme: dark;");
     const light = css.search(
-      /html:has\(\[data-r19-home\], \.rumah-putih\)\s*\{\s*color-scheme:\s*light;/,
+      /html:has\(\[data-presentation="r19"\], \.rumah-putih\)\s*\{\s*color-scheme:\s*light;/,
     );
     expect(dark).toBeGreaterThan(-1);
     expect(light).toBeGreaterThan(dark);

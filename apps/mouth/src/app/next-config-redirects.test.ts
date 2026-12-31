@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { INDEXED_CATEGORIES } from "@/lib/blog/category-page";
 import nextConfig from "../../next.config";
 
 type Redirect = {
@@ -13,7 +14,7 @@ type Redirect = {
 // search results, emails) from becoming a 404 when a page is renamed or
 // removed. This file puts the table itself under test: its size, its shape,
 // and the absence of a source that two entries claim.
-const EXPECTED_ENTRY_COUNT = 132;
+const EXPECTED_ENTRY_COUNT = 133;
 
 // Two-hop paths that already exist in the table. They are not loops (each ends
 // on a real page after two permanent redirects) and are recorded here so a NEW
@@ -53,6 +54,15 @@ function entryFor(redirects: Redirect[], path: string): Redirect | undefined {
 describe("next.config.ts redirects table", () => {
   it("has the expected number of entries", async () => {
     expect((await table()).length).toBe(EXPECTED_ENTRY_COUNT);
+  });
+
+  it("sends page 1 of each category index to the category itself", async () => {
+    const entry = (await table()).find((r) => r.source.endsWith("/page/1"));
+    expect(entry).toEqual({
+      source: `/:category(${INDEXED_CATEGORIES.join("|")})/page/1`,
+      destination: "/:category",
+      permanent: true,
+    });
   });
 
   it("is well formed: rooted paths, permanent, not redirecting to itself", async () => {
@@ -176,7 +186,10 @@ describe("2026-12 AI Search retired slug redirects", () => {
   it("emits explicit HTTP 301 statusCode to canonical destinations", async () => {
     const redirects = await table();
     for (const [source, destination] of [
-      ["/business/kbli-2025-migration-guide", "/business/kbli-2025-oss-licence-update"],
+      [
+        "/business/kbli-2025-migration-guide",
+        "/business/kbli-2025-oss-licence-update",
+      ],
       [
         "/immigration/indonesian-visa-types-2025",
         "/visas/indonesia-visa-requirements-2026-complete-guide-for-foreigners",

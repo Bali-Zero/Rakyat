@@ -43,7 +43,15 @@ export function isR19Route(pathname: string): boolean {
     return true;
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "services" && parts.length === 2) return true;
+  if (parts[0] === "v" && parts.length === 2) return true;
+  if (
+    parts.length === 3 &&
+    ["id", "fr", "it", "ru"].includes(parts[0]) &&
+    editorialCategories.has(parts[1])
+  )
+    return true;
   if (!editorialCategories.has(parts[0])) return false;
   if (["/taxes/gap"].includes(path)) return false;
-  return parts.length === 1 || parts.length === 2;
+  // /<category>, /<category>/<slug> and the later pages /<category>/page/<n>
+  return parts.length <= 2 || (parts.length === 3 && parts[1] === "page");
 }

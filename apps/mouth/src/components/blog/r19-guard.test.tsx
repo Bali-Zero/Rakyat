@@ -1,16 +1,13 @@
 /**
- * R19 group-B / surface-2 guard (CLAUDE.md Builder Contract, R19 restyle,
- * 2026-09-28): renders CategoryNav, ArticleGrid/ArticleCard and
- * CategoryContent's own hero + sidebar markup, then fails if any element's
+ * R19 group-B / surface-2 guard (R19 restyle, 2026-09-28): renders every
+ * ArticleCard variant and the category index, then fails if any element's
  * className carries a pre-R19 literal-color / gradient / hardcoded-dark
- * utility. It must be RED against origin/main's versions of these 4 files
- * and GREEN after the restyle (see the lane report for the red tail).
+ * utility.
  *
- * NewsletterSidebar (`components/blog/NewsletterForm.tsx`) is a DIFFERENT
- * lane's file, deliberately left pre-R19 (purple/fuchsia) — it is stubbed
- * out here so it can't fail a guard it was never meant to satisfy.
+ * NewsletterSidebar (`components/blog/NewsletterForm.tsx`) has its own guard
+ * file and is stubbed out here.
  */
-import { render, screen, within } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/i18n", () => ({
@@ -23,10 +20,8 @@ vi.mock("@/components/blog/NewsletterForm", async () => {
   return { ...actual, NewsletterSidebar: () => null };
 });
 
-import { CategoryNav } from "./CategoryNav";
-import { ArticleGrid } from "./ArticleGrid";
-import { R19HomeProvider } from "@/components/r19/R19Presentation";
-import CategoryContent from "@/app/(blog)/[category]/CategoryContent";
+import { ArticleCard } from "./ArticleCard";
+import CategoryIndex from "@/app/(blog)/[category]/CategoryIndex";
 import type { ArticleCategory, ArticleListItem } from "@/lib/blog/types";
 
 const FORBIDDEN = [
@@ -78,58 +73,32 @@ function article(
 }
 
 describe("R19 group-B surface-2 guard: no pre-R19 classes", () => {
-  it("CategoryNav (R19 route context)", () => {
-    const { container } = render(
-      <R19HomeProvider>
-        <CategoryNav activeCategory="visas" />
-      </R19HomeProvider>,
-    );
-    expect(forbiddenHitsIn(container)).toEqual([]);
-  });
+  it.each(["default", "featured", "compact", "horizontal"] as const)(
+    "ArticleCard %s (featured, trending, ai-generated)",
+    (variant) => {
+      const { container } = render(
+        <>
+          {[1, 2, 3].map((n) => (
+            <ArticleCard key={n} article={article(n)} variant={variant} />
+          ))}
+        </>,
+      );
+      expect(container.querySelectorAll("article")).toHaveLength(3);
+      expect(forbiddenHitsIn(container)).toEqual([]);
+    },
+  );
 
-  it("ArticleGrid + ArticleCard (featured, trending, ai-generated)", () => {
+  it("CategoryIndex", () => {
     const { container } = render(
-      <ArticleGrid
+      <CategoryIndex
+        category="visas"
         articles={[article(1), article(2), article(3), article(4)]}
-        variant="grid"
-        columns={2}
-        showFeatured
+        page={1}
+        totalPages={3}
+        total={60}
       />,
     );
+    expect(container.querySelectorAll("li")).toHaveLength(3);
     expect(forbiddenHitsIn(container)).toEqual([]);
-  });
-
-  it("CategoryContent hero + popular sidebar (NewsletterSidebar stubbed, not this lane's file)", () => {
-    const { container } = render(
-      <R19HomeProvider>
-        <CategoryContent
-          articles={[article(1), article(2), article(3), article(4)]}
-          category="visas"
-        />
-      </R19HomeProvider>,
-    );
-    // eyebrow renders (distinct from CategoryNav's "Visas" pill label)
-    expect(
-      screen.getByText("Visas", { selector: "div.uppercase" }),
-    ).toBeInTheDocument();
-    expect(forbiddenHitsIn(container)).toEqual([]);
-  });
-
-  it("popular sidebar keeps the canonical /<category>/<slug> links (behavior unchanged)", () => {
-    render(
-      <R19HomeProvider>
-        <CategoryContent
-          articles={[article(1), article(2), article(3), article(4)]}
-          category="visas"
-        />
-      </R19HomeProvider>,
-    );
-    const popular = screen
-      .getByText(/^Popular in /)
-      .closest("div") as HTMLElement;
-    const hrefs = within(popular)
-      .getAllByRole("link")
-      .map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/visas/slug-1", "/visas/slug-2", "/visas/slug-3"]);
   });
 });

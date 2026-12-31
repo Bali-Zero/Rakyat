@@ -5,24 +5,6 @@
  * (R19-KITA-20260914/fusion/concept.md §2 "02 Dashboard", render
  * fusion/02-dashboard.html).
  *
- * These are WRAPPERS, not a second visual system. Every value they use is
- * imported from `@/components/workspace/r19` (SERIF, SERIF_SECTION, TABULAR,
- * EYEBROW, StatePill) — nothing here copies a class string out of that module,
- * which is the rule that keeps a restyle a restyle.
- *
- * They exist because the shared module's v1 API cannot yet express three
- * shapes the fusion puts on this page:
- *
- *   1. a 44px KPI numeral whose value is a STRING ("Rp 1.2M", "—", "✓"), where
- *      `Numeral` v1 takes `n: number` and renders `pad2(n)` at 16px;
- *   2. a section head with a rendered ordinal in a fixed left margin;
- *   3. the 4px copper rule down the left edge of the owned queue.
- *
- * The K1 primitives window has announced `Numeral size="kpi|count|ordinal"`,
- * `NumberedList owned/ordinalTone`, `OrdinalMargin` and `LedgerSection` for
- * v2. When those land these wrappers become one-line adapters over them; the
- * page above does not change shape either way.
- *
  * COLOUR LAW (fusion §3, and the module README's four laws):
  *   copper  = the signed-in viewer is the NEXT ACTOR, derived from the viewer
  *             and the record together — never from a raw status, never from a
@@ -35,12 +17,7 @@
 import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import {
-  EYEBROW,
-  SERIF,
-  SERIF_SECTION,
-  TABULAR,
-} from "@/components/workspace/r19";
+import { SERIF, SERIF_SECTION, TABULAR } from "@/components/workspace/r19";
 
 /** The tones a rendered ordinal may take. `you` is ownership, nothing else. */
 export type OrdinalTone = "wait" | "you" | "done";
@@ -285,91 +262,5 @@ export function DeskLink({
       {children}
       <span aria-hidden="true">→</span>
     </Link>
-  );
-}
-
-/** The tones a KPI numeral may take. `you` is ownership; `warn` is urgency. */
-export type KpiTone = "ink" | "you" | "warn" | "done";
-
-const KPI_TONE: Record<KpiTone, string> = {
-  ink: "text-[var(--tx-pure)]",
-  you: "text-[var(--bz-copper-text)]",
-  warn: "text-[var(--state-warning)]",
-  done: "text-[var(--state-success)]",
-};
-
-/**
- * The 44px Plex numeral — the viewport peak on this page, and the reason
- * the dashboard keeps 44px where the client list drops to 22px (fusion
- * DISPOSITION F4: one peak per viewport).
- */
-export function Kpi({
-  label,
-  value,
-  sub,
-  tone = "ink",
-  href,
-}: {
-  label: string;
-  value: React.ReactNode;
-  sub?: React.ReactNode;
-  tone?: KpiTone;
-  href?: string;
-}) {
-  const body = (
-    <>
-      <span className={EYEBROW}>{label}</span>
-      <span
-        className={cn(
-          "my-1.5 block text-[38px] leading-none tracking-[-0.03em] md:text-[44px]",
-          KPI_TONE[tone],
-        )}
-        style={{ ...SERIF, ...TABULAR }}
-      >
-        {value}
-      </span>
-      {sub ? (
-        <span className="block text-[10px] text-[var(--tx-secondary)]">
-          {sub}
-        </span>
-      ) : null}
-    </>
-  );
-  // Cell separators, matching the fusion's `.metric` rules: a right hairline
-  // except on the last cell of each ROW, which is cell 2 on a phone and cell 4
-  // on a desk — measured in the dev-server render, where a plain
-  // `:not(:last-child)` left a rule hanging on the 390px right edge.
-  const box =
-    "min-h-[88px] min-w-0 border-[var(--bz-border)] px-4 py-3 md:min-h-24 " +
-    "[&:nth-child(odd)]:border-r [&:nth-child(-n+2)]:border-b " +
-    "md:[&:nth-child(-n+2)]:border-b-0 md:[&:not(:nth-child(4))]:border-r";
-  if (href) {
-    return (
-      <Link
-        href={href}
-        className={cn(box, "block hover:bg-[var(--bz-card-hover)]")}
-      >
-        {body}
-      </Link>
-    );
-  }
-  return <div className={box}>{body}</div>;
-}
-
-/** The KPI band: a hairline strip of Kpi cells, 2 up on a phone, 4 on a desk. */
-export function KpiBand({
-  children,
-  label,
-}: {
-  children: React.ReactNode;
-  label: string;
-}) {
-  return (
-    <section
-      aria-label={label}
-      className="grid grid-cols-2 border-y border-[var(--bz-border)] md:grid-cols-4"
-    >
-      {children}
-    </section>
   );
 }

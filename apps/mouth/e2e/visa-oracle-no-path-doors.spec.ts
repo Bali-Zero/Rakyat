@@ -1,3 +1,4 @@
+import { startPublicVisaScenario as startVisaScenario } from "./visa-oracle-scenario";
 /**
  * A dead end, walked in a real browser, names the door that is open.
  *
@@ -31,7 +32,7 @@ import {
   translate,
   type I18nKey,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/i18n";
-import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
+import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
 
 const TEST_SOURCE_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -184,6 +185,7 @@ test.describe("Visa Oracle — a dead end names the door that is open", () => {
       page,
     }) => {
       test.slow();
+      await startVisaScenario(page);
       await page.route("**/api/visa-oracle/evaluate**", (route) =>
         fulfillJson(route, decisionFor(walk.label)),
       );

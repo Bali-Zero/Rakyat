@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  type SyntheticEvent,
   useMemo,
   useRef,
   useState,
@@ -41,6 +42,8 @@ import {
   browserEvaluationIdentityStorage,
   clearEvaluationIdentities,
   createMemoryEvaluationIdentityStorage,
+  draftIdentityStorage,
+  shortenSavedIdentities,
   type EvaluationIdentityStorage,
 } from "../_lib/evaluation-identity-store";
 import { EvaluationRunCache } from "../_lib/evaluation-run-cache";
@@ -94,7 +97,17 @@ import { AtlasEntry } from "./AtlasEntry";
 import { planDays, type PlanHint } from "../_lib/plan-hint";
 import { QuestionScreen } from "./QuestionScreen";
 import { ConfirmationCard } from "./ConfirmationCard";
-import { isCurrentAssessment } from "../_lib/evaluation-expiry";
+import {
+  beginAttempt,
+  markAttempt,
+  receiveAttempt,
+  bindDisplay,
+  displayTime,
+  differentPacks,
+  liveOrigin,
+  type RuleOrigin,
+  useDisplayExpiry,
+} from "../_lib/public-display";
 import { verifiedVisit, singleVisit } from "../_lib/visit-diff";
 import { VisitMap } from "./VisitMap";
 import visitStyles from "./VisitMap.module.css";
@@ -129,6 +142,7 @@ const SESSION_COPY = {
     resume:
       "Optional: save the full interview, including sensitive immigration, nationality and family answers, in this browser session for up to 2 hours. It expires while this tab stays open and can be cleared at any time.",
     resumeOptIn: "Save my interview on this device for 2 hours",
+    until: "Saved until",
     clear: "Clear saved interview",
     retry: "Retry verified evaluation",
   },
@@ -139,6 +153,7 @@ const SESSION_COPY = {
     resume:
       "Opsional: simpan wawancara lengkap, termasuk jawaban sensitif tentang imigrasi, kewarganegaraan, dan keluarga, dalam sesi browser ini hingga 2 jam. Data kedaluwarsa saat tab ini tetap terbuka dan dapat dihapus kapan saja.",
     resumeOptIn: "Simpan wawancara saya di perangkat ini selama 2 jam",
+    until: "Tersimpan hingga",
     clear: "Hapus wawancara tersimpan",
     retry: "Coba lagi evaluasi terverifikasi",
   },
@@ -436,34 +451,6 @@ function telemetryForFallback(
   }
 }
 
-function observeExpiry(outcome: OutcomeViewModel | null, expire: () => void) {
-  if (
-    !outcome ||
-    outcome.state !== "SUPPORTED_CANDIDATES" ||
-    outcome.provenance !== "ENGINE"
-  )
-    return;
-  const deadline = outcome.assessment.displayUntilMs ?? 0;
-  let timer: number;
-  function recheck() {
-    window.clearTimeout(timer);
-    if (!outcome) return;
-    const now = Date.now();
-    if (!isCurrentAssessment(outcome, now)) expire();
-    else timer = window.setTimeout(recheck, Math.max(1, deadline - now));
-  }
-  recheck();
-  document.addEventListener("visibilitychange", recheck);
-  window.addEventListener("pageshow", recheck);
-  window.addEventListener("focus", recheck);
-  return () => {
-    window.clearTimeout(timer);
-    document.removeEventListener("visibilitychange", recheck);
-    window.removeEventListener("pageshow", recheck);
-    window.removeEventListener("focus", recheck);
-  };
-}
-
 function OracleShellRuntime({
   initialSnapshot,
   restoreToday,
@@ -473,10 +460,16 @@ function OracleShellRuntime({
 }: OracleShellRuntimeProps) {
   const [plan, setPlan] = useState<PlanHint>({});
   const [theme, setTheme] = useState<OracleTheme>("light");
+  const [accepted, setAccepted] = useState<ReturnType<
+    typeof markAttempt
+  > | null>(null);
   const [retriedAt, setRetriedAt] = useState<Date | null>(null);
   const [outcome, setOutcome] = useState<OutcomeViewModel | null>(null);
+  const [origin, setOrigin] = useState<RuleOrigin | null>(null);
   const [visitNow, setVisitNow] = useState(0);
-  const [notice, setNotice] = useState<"expired" | "undo" | null>(null);
+  const [notice, setNotice] = useState<"expired" | "unknown" | "undo" | null>(
+    null,
+  );
   // One revision in memory. It deliberately never enters resume or telemetry.
   const [trial, setTrial] = useState<{
     original: FlowState;
@@ -485,17 +478,21 @@ function OracleShellRuntime({
   } | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [hasLocalResume, setHasLocalResume] = useState(
-    initialSnapshot !== null,
+  const [resumeUntil, setResumeUntil] = useState(initialResumeExpiresAtIso);
+  const deadlineRef = useRef(
+    initialResumeExpiresAtIso === null
+      ? null
+      : Date.parse(initialResumeExpiresAtIso),
   );
   const [resumeEnabled, setResumeEnabled] = useState(initialSnapshot !== null);
   const resumeEnabledRef = useRef(initialSnapshot !== null);
-  const skipInitialResumeWriteRef = useRef(initialSnapshot !== null);
   const cancelResumeCleanupRef = useRef<(() => void) | null>(null);
   const activeControllerRef = useRef<AbortController | null>(null);
   const activeReleaseRef = useRef<(() => void) | null>(null);
   const evaluationGenerationRef = useRef(0);
-  const evaluationCacheRef = useRef(new EvaluationRunCache<OutcomeViewModel>());
+  const evaluationCacheRef = useRef(
+    new EvaluationRunCache<OutcomeViewModel | null | undefined>(),
+  );
   const lastEvaluationKeyRef = useRef<string | null>(null);
   const outcomeKeys = useRef(new WeakMap<OutcomeViewModel, string>());
   const referralRef = useRef<{
@@ -538,6 +535,7 @@ function OracleShellRuntime({
   const routeDialogRef = useRef<AtlasRouteHandle>(null);
   const resumeDescriptionId = useId();
   const resumeCheckboxId = useId();
+  const interviewRef = useRef<HTMLElement>(null);
 
   const clearAllEvaluationIdentities = useCallback(() => {
     clearEvaluationIdentities(memoryIdentityStorage);
@@ -549,54 +547,78 @@ function OracleShellRuntime({
     clearAllEvaluationIdentities();
     resumeEnabledRef.current = false;
     setResumeEnabled(false);
-    setHasLocalResume(false);
+    deadlineRef.current = null;
+    setResumeUntil(null);
   }, [clearAllEvaluationIdentities]);
 
   const scheduleResumeCleanup = useCallback(
     (expiresAtIso: string) => {
       cancelResumeCleanupRef.current?.();
-      cancelResumeCleanupRef.current = scheduleInterviewResumeCleanup(
-        expiresAtIso,
-        { onExpired: expireResumePersistence },
-      );
+      const cancel = scheduleInterviewResumeCleanup(expiresAtIso, {
+        onExpired: expireResumePersistence,
+      });
+      // Expiry can run synchronously on an invalid read or at the boundary.
+      // Expiry resets both the original deadline and the opt-in.
+      if (resumeEnabledRef.current) {
+        cancelResumeCleanupRef.current = cancel;
+        shortenSavedIdentities(Date.parse(expiresAtIso));
+      } else cancel();
     },
     [expireResumePersistence],
   );
 
   const disableResumePersistence = useCallback(() => {
     cancelResumeCleanupRef.current?.();
-    cancelResumeCleanupRef.current = null;
     clearInterviewResume();
-    clearAllEvaluationIdentities();
-    resumeEnabledRef.current = false;
-    setResumeEnabled(false);
-    setHasLocalResume(false);
-  }, [clearAllEvaluationIdentities]);
+    expireResumePersistence();
+  }, [expireResumePersistence]);
 
-  const saveSnapshot = useCallback(
-    (snapshot: InterviewSnapshot) => {
-      if (skipInitialResumeWriteRef.current) {
-        skipInitialResumeWriteRef.current = false;
-        return;
+  // Timers can be late in a background tab. Once a draft exists, check its
+  // stored deadline before updating it or using its request identifiers.
+  // Never extend a shorter lifetime, including one observed before a retry.
+  const canPersistResume = useCallback(() => {
+    if (!resumeEnabledRef.current) return false;
+    if (deadlineRef.current === null) return true; // First opt-in.
+    const now = new Date();
+    const saved = loadInterviewResumeWithExpiry(
+      (value) => validateStoredSnapshot(value, now),
+      { now },
+    );
+    if (saved !== null) {
+      const end = Date.parse(saved.expiresAtIso);
+      if (end < deadlineRef.current) {
+        deadlineRef.current = end;
+        setResumeUntil(saved.expiresAtIso);
+        scheduleResumeCleanup(saved.expiresAtIso);
       }
-      if (!resumeEnabledRef.current) return;
-      const savedAt = new Date();
-      if (!saveInterviewResume(snapshot, { now: savedAt })) {
-        disableResumePersistence();
-        return;
-      }
-      setHasLocalResume(true);
-      scheduleResumeCleanup(
-        new Date(savedAt.getTime() + VISA_ORACLE_RESUME_TTL_MS).toISOString(),
-      );
-    },
-    [disableResumePersistence, scheduleResumeCleanup],
-  );
+      if (
+        resumeEnabledRef.current &&
+        end > now.getTime() &&
+        deadlineRef.current > now.getTime()
+      )
+        return true;
+    }
+    disableResumePersistence();
+    return false;
+  }, [disableResumePersistence, scheduleResumeCleanup]);
+
+  useEffect(() => {
+    const recheck = () => {
+      if (deadlineRef.current !== null) canPersistResume();
+    };
+    window.addEventListener("focus", recheck);
+    window.addEventListener("pageshow", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      window.removeEventListener("pageshow", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [canPersistResume]);
 
   const flow = useOracleFlow({
     initialLanguage,
     initialSnapshot: initialSnapshot ?? undefined,
-    onSnapshot: saveSnapshot,
     restoreToday,
   });
   const {
@@ -617,7 +639,37 @@ function OracleShellRuntime({
     reviewAnswers,
     restart,
     setLanguage,
+    getSnapshot,
   } = flow;
+
+  // Hydration isn't a save. Even when React repeats effects, only a new
+  // interview state may write. The first save fixes the deadline for all
+  // subsequent answers, confirmations and automatic returns to review.
+  const previousSnapshot = useRef(getSnapshot);
+  useEffect(() => {
+    if (previousSnapshot.current === getSnapshot) return;
+    previousSnapshot.current = getSnapshot;
+    if (!canPersistResume()) return;
+    const snapshot = getSnapshot();
+    const now = new Date();
+    const end =
+      deadlineRef.current ??
+      Date.parse(snapshot.updatedAtIso) + VISA_ORACLE_RESUME_TTL_MS;
+    if (!saveInterviewResume(snapshot, { now, ttlMs: end - now.getTime() })) {
+      disableResumePersistence();
+      return;
+    }
+    const iso = new Date(end).toISOString();
+    deadlineRef.current = end;
+    setResumeUntil(iso);
+    scheduleResumeCleanup(iso);
+  }, [
+    getSnapshot,
+    canPersistResume,
+    disableResumePersistence,
+    scheduleResumeCleanup,
+  ]);
+
   const language = state.language;
   const frozenToday = useMemo(
     () =>
@@ -691,6 +743,7 @@ function OracleShellRuntime({
     setEvaluating(false);
     setOutcome(null);
     setRetriedAt(null);
+    setAccepted(null);
   }, [cancelEvaluation, clearAllEvaluationIdentities]);
 
   const hint =
@@ -707,6 +760,7 @@ function OracleShellRuntime({
 
   const clearSavedInterview = useCallback(() => {
     disableResumePersistence();
+    interviewRef.current?.focus({ preventScroll: true });
   }, [disableResumePersistence]);
 
   const handleResumeOptIn = useCallback(
@@ -737,12 +791,14 @@ function OracleShellRuntime({
   const handleEdit = useCallback(
     (questionId: string) => {
       const now = Date.now();
+      setOrigin(
+        questionId === "stay_days" && checkStay ? liveOrigin(outcome) : null,
+      );
       setTrial(
         questionId === "stay_days" &&
           hasVisitStay &&
           outcome &&
-          (checkStay ||
-            (verifiedVisit(outcome) && isCurrentAssessment(outcome, now)))
+          (checkStay || (verifiedVisit(outcome) && displayTime(outcome) > 0))
           ? {
               original: state,
               capturedAt: now,
@@ -773,6 +829,7 @@ function OracleShellRuntime({
   const handleAskFollowUp = useCallback(
     (questionId: string) => {
       leaveOutcome();
+      setOrigin(null);
       setTrial(null);
       askFollowUp(questionId);
     },
@@ -783,6 +840,7 @@ function OracleShellRuntime({
     (category: string) => {
       leaveOutcome();
       setNotice(null);
+      setOrigin(null);
       setTrial(null);
       selectCategory(category);
     },
@@ -791,30 +849,67 @@ function OracleShellRuntime({
 
   const handleReviewAnswers = useCallback(() => {
     leaveOutcome();
+    setOrigin(null);
     setTrial(null);
     reviewAnswers();
   }, [leaveOutcome, reviewAnswers]);
 
-  const expireVisit = useCallback(() => {
-    setNotice("expired");
-    handleReviewAnswers();
-  }, [handleReviewAnswers]);
-
-  useEffect(
-    () =>
-      trial ? observeExpiry(trial.outcome, () => setTrial(null)) : undefined,
-    [trial],
+  const withholdResult = useCallback(
+    (reason: "expired" | "unknown") => {
+      setNotice(reason);
+      setOrigin(null);
+      leaveOutcome();
+      setTrial((prior) => prior && { ...prior, outcome: null });
+      reviewAnswers();
+    },
+    [leaveOutcome, reviewAnswers],
+  );
+  const expireVisit = useCallback(
+    () => withholdResult("expired"),
+    [withholdResult],
   );
 
-  useEffect(
-    () => (internalMode ? undefined : observeExpiry(outcome, expireVisit)),
-    [outcome, expireVisit, internalMode],
+  // An old comparison can expire before the latest result. Undo restores
+  // answers for review, never the old decision.
+  const forgetComparison = useCallback(() => {
+    setTrial((prior) => prior && { ...prior, outcome: null });
+    setOrigin(null);
+  }, []);
+  const earlier = trial?.outcome ?? origin;
+  useDisplayExpiry(earlier, forgetComparison);
+  const pending =
+    !internalMode &&
+    mode === "ENGINE" &&
+    current.kind === "verdict" &&
+    !outcome;
+  useDisplayExpiry(
+    internalMode ? null : pending ? accepted : outcome,
+    expireVisit,
+    pending,
   );
+
+  const beforeUse = (event: SyntheticEvent) => {
+    if (!outcome || internalMode) return;
+    if (
+      event.type === "click" &&
+      event.target instanceof Element &&
+      event.target.closest("[data-review-undo]")
+    )
+      return;
+    if (!displayTime(outcome)) flushSync(expireVisit);
+    else if (earlier && !displayTime(earlier)) {
+      flushSync(forgetComparison);
+      if (!["copy", "dragstart", "contextmenu"].includes(event.type)) return;
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const handleRestart = useCallback(() => {
     setNotice(null);
     leaveOutcome();
     disableResumePersistence();
+    setOrigin(null);
     setTrial(null);
     evaluationCacheRef.current.clear();
     referralRef.current = null;
@@ -824,7 +919,13 @@ function OracleShellRuntime({
   }, [disableResumePersistence, leaveOutcome, restart]);
 
   useEffect(() => {
-    if (current.kind !== "verdict" || evaluating || !outcome) return;
+    if (
+      current.kind !== "verdict" ||
+      evaluating ||
+      !outcome ||
+      (!internalMode && !displayTime(outcome))
+    )
+      return;
     const outcomeKey = outcomeKeys.current.get(outcome);
     if (!outcomeKey) return;
 
@@ -860,7 +961,14 @@ function OracleShellRuntime({
         outcomeKey,
       });
     }
-  }, [current.kind, evaluating, outcome, state.attempt, state.facts]);
+  }, [
+    current.kind,
+    evaluating,
+    internalMode,
+    outcome,
+    state.attempt,
+    state.facts,
+  ]);
 
   useEffect(() => {
     const referral = referralRef.current;
@@ -893,12 +1001,15 @@ function OracleShellRuntime({
   const revealVerdict = useCallback(() => {
     setNotice(null);
     const generation = ++evaluationGenerationRef.current;
+    const at = new Date();
+    const clock = markAttempt(at);
     const confirm = () => {
       // Editing or backing out while a view transition waits invalidates
       // the click. Only this callback may enter the evaluation screen.
       if (generation !== evaluationGenerationRef.current) return;
       setOutcome(null);
-      advance(new Date());
+      setAccepted((first) => first ?? clock);
+      advance(at);
     };
     const startViewTransition = (
       document as Document & {
@@ -921,7 +1032,10 @@ function OracleShellRuntime({
   }, [advance, motion]);
 
   useEffect(() => {
-    if (current.kind !== "verdict" || frozenToday === null) return;
+    if (current.kind !== "verdict" || frozenToday === null) {
+      if (accepted) setAccepted(null);
+      return;
+    }
 
     const generation = evaluationGenerationRef.current + 1;
     evaluationGenerationRef.current = generation;
@@ -951,14 +1065,22 @@ function OracleShellRuntime({
     let releaseLease: (() => void) | null = null;
     const run = async () => {
       try {
-        const browserIdentityStorage = resumeEnabledRef.current
+        const session = resumeEnabledRef.current
           ? browserEvaluationIdentityStorage()
           : null;
+        const browserIdentityStorage = session
+          ? draftIdentityStorage(session, () => deadlineRef.current)
+          : null;
+        const canUseStorage = () =>
+          !controller.signal.aborted &&
+          generation === evaluationGenerationRef.current &&
+          (!browserIdentityStorage || canPersistResume());
         const options = {
           facts: state.facts,
           attempt: state.attempt,
           now: frozenToday,
           storage: browserIdentityStorage ?? memoryIdentityStorage,
+          canUseStorage,
         };
         let prepared = await prepareEvaluationRequest(options);
         if (controller.signal.aborted) return;
@@ -971,7 +1093,7 @@ function OracleShellRuntime({
             frozenToday,
           );
         if (!currentDay()) {
-          clearEvaluationIdentities(options.storage);
+          if (canUseStorage()) clearEvaluationIdentities(options.storage);
           prepared = await prepareEvaluationRequest(options);
           if (controller.signal.aborted) return;
           if (!currentDay()) {
@@ -1001,12 +1123,26 @@ function OracleShellRuntime({
             // from "an evaluation was submitted and flagged for human
             // review, but we couldn't render every detail safely".
             let response: VisaOracleEvaluateResponse | undefined;
+            const start = beginAttempt(
+              prepared.identity.createdAtIso,
+              accepted,
+            );
+            const guarded = !internalMode && mode === "ENGINE";
+            const expired = () => guarded && !accepted?.left(start.sent);
             try {
               response = await evaluateVisaOracle({
+                fetchImpl: guarded
+                  ? async (url, init) => {
+                      if (expired()) throw new VisaOracleClientError("ABORTED");
+                      return fetch(url, init);
+                    }
+                  : undefined,
                 request: prepared.request,
                 idempotencyKey: prepared.identity.idempotencyKey,
                 signal: requestSignal,
               });
+              if (expired()) return null;
+              const receipt = receiveAttempt(start);
               // Internal (PIN-unlocked) tester: show the REAL engine decision
               // even while the backend answers SHADOW/`mode:"CURATED"`, which
               // already carries the full decision. Checked BEFORE the
@@ -1062,7 +1198,7 @@ function OracleShellRuntime({
                 telemetryForFallback(update, telemetryCorrelationHash);
                 return update;
               }
-              const engineOutcome = buildEngineOutcome(response, {
+              const selected = buildEngineOutcome(response, {
                 assumptions,
                 facts: state.facts,
                 interviewBranchesRemaining,
@@ -1070,6 +1206,9 @@ function OracleShellRuntime({
                   node.kind === "question" ? [node.questionId] : [],
                 ),
               });
+              const engineOutcome = bindDisplay(response, selected, receipt);
+              if (!engineOutcome || !displayTime(engineOutcome))
+                return engineOutcome;
               emitVisaOracleTelemetry({
                 event: "visa_oracle_v2_engine_result",
                 state: engineOutcome.state,
@@ -1081,6 +1220,7 @@ function OracleShellRuntime({
               );
               return engineOutcome;
             } catch (error) {
+              if (expired()) return null;
               if (
                 requestSignal.aborted ||
                 (error instanceof VisaOracleClientError &&
@@ -1121,8 +1261,16 @@ function OracleShellRuntime({
         ) {
           return;
         }
+        if (nextOutcome === null) {
+          expireVisit();
+          return;
+        }
+        if (!nextOutcome) {
+          withholdResult("unknown");
+          return;
+        }
         const received = Date.now();
-        if (!internalMode && !isCurrentAssessment(nextOutcome, received)) {
+        if (!internalMode && !displayTime(nextOutcome)) {
           expireVisit();
           return;
         }
@@ -1156,14 +1304,17 @@ function OracleShellRuntime({
     };
   }, [
     assumptions,
+    canPersistResume,
     current.kind,
     expireVisit,
+    withholdResult,
     frozenToday,
     internalMode,
     interviewBranchesRemaining,
     mode,
     memoryIdentityStorage,
     retryNonce,
+    accepted,
     state.attempt,
     state.facts,
     state.history,
@@ -1198,6 +1349,7 @@ function OracleShellRuntime({
     clearAllEvaluationIdentities();
     setOutcome(null);
     setRetriedAt(now);
+    setAccepted(markAttempt(now));
     setRetryNonce((value) => value + 1);
   }, [clearAllEvaluationIdentities, frozenToday, handleReviewAnswers]);
 
@@ -1326,21 +1478,39 @@ function OracleShellRuntime({
               />
             </div>
           )}
-          {hasLocalResume && (
-            <button
-              type="button"
-              className="oracle-question__back oracle-clear-save"
-              onClick={clearSavedInterview}
-            >
-              {sessionCopy.clear}
-            </button>
+          {resumeUntil && (
+            <div className="oracle-saved-interview">
+              <time dateTime={resumeUntil}>
+                {sessionCopy.until}{" "}
+                {new Date(resumeUntil).toTimeString().slice(0, 8)}
+              </time>
+              <button
+                type="button"
+                className="oracle-question__back oracle-clear-save"
+                onClick={clearSavedInterview}
+              >
+                {sessionCopy.clear}
+              </button>
+            </div>
           )}
         </header>
 
-        <main className="oracle-main oracle-atlas-main">
+        <main
+          ref={interviewRef}
+          tabIndex={-1}
+          className="oracle-main oracle-atlas-main"
+        >
           <OracleScenery scene={scene} motion={motion} language={language} />
 
-          <div className="oracle-main__content">
+          <div
+            className="oracle-main__content"
+            onClickCapture={beforeUse}
+            onAuxClickCapture={beforeUse}
+            onSubmitCapture={beforeUse}
+            onContextMenuCapture={beforeUse}
+            onCopyCapture={beforeUse}
+            onDragStartCapture={beforeUse}
+          >
             {notice === "undo" && (
               <p role="status">
                 {language === "en"
@@ -1359,6 +1529,7 @@ function OracleShellRuntime({
                 )}
                 <button
                   type="button"
+                  data-review-undo=""
                   onClick={() => {
                     if (!undoRevision(trial.original, trial.capturedAt)) {
                       // Preserve the current answers. A verdict must return
@@ -1367,8 +1538,17 @@ function OracleShellRuntime({
                       handleReviewAnswers();
                       return;
                     }
+                    // A completed check supersedes the earlier one. While
+                    // waiting or on failure, keep only the last live stamp.
+                    const last =
+                      outcome && outcome.state !== "TEMPORARILY_UNAVAILABLE"
+                        ? liveOrigin(outcome)
+                        : trial.outcome
+                          ? liveOrigin(trial.outcome)
+                          : origin;
                     setNotice(null);
                     leaveOutcome();
+                    setOrigin(last);
                     setTrial(null);
                   }}
                 >
@@ -1471,6 +1651,7 @@ function OracleShellRuntime({
                 }
                 onSkip={() => skip(current.questionId)}
                 onBack={() => {
+                  setOrigin(null);
                   setTrial(null);
                   back();
                 }}
@@ -1507,6 +1688,13 @@ function OracleShellRuntime({
                   <AtlasGlyph category={state.facts.category ?? "other"} />
                   <span />
                 </div>
+                {notice === "unknown" && (
+                  <p role="status">
+                    {language === "en"
+                      ? "We can’t verify how long this result is valid. Review your answers before checking again."
+                      : "Masa berlaku hasil ini belum dapat dipastikan. Periksa jawaban Anda sebelum memeriksa kembali."}
+                  </p>
+                )}
                 {notice === "expired" && (
                   <p role="status">
                     {language === "en"
@@ -1521,6 +1709,7 @@ function OracleShellRuntime({
                   interviewBranchesRemaining={interviewBranchesRemaining}
                   onBack={() => {
                     setNotice(null);
+                    setOrigin(null);
                     setTrial(null);
                     back();
                   }}
@@ -1583,6 +1772,7 @@ function OracleShellRuntime({
                         language={language}
                         now={visitNow}
                         edit={handleEdit}
+                        packChanged={differentPacks(earlier, outcome)}
                         previous={
                           trial?.outcome
                             ? {

@@ -2345,5 +2345,139 @@
       "Principal stays. File your late return and pay the principal by December thirty-first. Then apply. After that it drops to fifty, then twenty-five percent.",
       "Fine. I’ll fix the board, and the return."
     ]
+  },
+  {
+    "code": "TBF-EP01-P1",
+    "slug": "the-bali-firm-ep01-part1-zero-sales",
+    "deskRef": "tax-desk-04",
+    "tag": "THE BALI FIRM · EP 01 PART 1 OF 3",
+    "title": "The Bali Firm Ep. 01 Pt. 1: Zero Sales Tax Fine",
+    "headline": "Zero sales. Zero invoices. Still got a tax fine.",
+    "description": "Empty PT PMA in Bali with zero sales still owes monthly Coretax nil returns. Late filing triggers UU KUP Pasal 7 fines even at zero revenue.",
+    "actionCue": "File monthly SPT Masa Nihil returns on Coretax even with zero revenue, and review STP penalty relief eligibility before the deadline.",
+    "funnel": "tax",
+    "serviceHref": "/services/tax",
+    "serviceLabel": "Review PT PMA & Coretax Services",
+    "secondaryHref": "/taxes/gap",
+    "secondaryLabel": "Check Your Tax Gap",
+    "whatsappGreeting": "Hi, I watched The Bali Firm Ep. 01 Part 1 (Zero Sales) and want to check my PT PMA Coretax monthly filing status.",
+    "series": "the-bali-firm",
+    "seriesTitle": "The Bali Firm — Episode 01: The Ghost Company",
+    "episodeNumber": 1,
+    "episodeTotal": 3,
+    "featuredOnService": false,
+    "citations": [
+      "UU KUP Pasal 7 (SPT Masa Nihil late-filing fines)",
+      "UU KUP Pasal 36(1)(a) · Coretax AS.26-03",
+      "PMK 71/2026 · KEP-239/PJ/2026 (nil-return fine, no principal: 90% waived if 10% paid by 31 Dec 2026, or 75% if 25% paid by 30 Jun 2027; 100/50/25% apply only where tax principal is due; apply by 1 Oct 2028)"
+    ],
+    "durationSec": 45,
+    "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part1/THE_BALI_FIRM_EP01_P1_ZERO_SALES_9x16_1080p.mp4",
+    "posterPath": "https://media.balizero.com/series/the-bali-firm/ep01-part1/covers/cover_9x16.jpg",
+    "captionsPath": "https://media.balizero.com/series/the-bali-firm/ep01-part1/subtitles/THE_BALI_FIRM_EP01_P1_ZERO_SALES.en.vtt",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/oO6pG63g0AM",
+    "socialLinks": {
+      "youtube": "https://www.youtube.com/watch?v=oO6pG63g0AM",
+      "instagram": "https://www.instagram.com/reel/Dhh3MBAhKqa/"
+    },
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "uploadDate": "2026-12-29T18:28:00+08:00",
+    "transcript": [
+      "That empty PT client just got a tax fine. Wait zero sales so far?",
+      "Even empty companies still file every month here. Bring him in now. Let's fix it in time.",
+      "Wait, I haven't made a single dollar yet. Zero sales! How can I owe tax fines?",
+      "Relax, even quiet companies still file monthly here. Good news, the penalty waiver is still open until midnight.",
+      "Wait, hold on. You said zero sales? Money came in last month."
+    ]
+  },
+  {
+    "code": "TBF-EP01-P2",
+    "slug": "the-bali-firm-ep01-part2-who-sent-the-money",
+    "deskRef": "tax-desk-05",
+    "tag": "THE BALI FIRM · EP 01 PART 2 OF 3",
+    "title": "The Bali Firm Ep. 01 Pt. 2: Shareholder Wire",
+    "headline": "Wired your own savings? Auditors may tax it as revenue.",
+    "description": "Wired your own funds into a Bali PT PMA without a loan agreement? Under UU PPh Pasal 4(1) and PP 94/2010 it risks being taxed as revenue.",
+    "actionCue": "Document every shareholder cash injection with a written loan agreement and matching SWIFT trail before monthly filing.",
+    "funnel": "tax",
+    "serviceHref": "/services/tax",
+    "serviceLabel": "Review PT PMA & Coretax Services",
+    "secondaryHref": "/taxes/gap",
+    "secondaryLabel": "Check Your Tax Gap",
+    "whatsappGreeting": "Hi, I watched The Bali Firm Ep. 01 Part 2 (Who Sent the Money?) and need to document a shareholder loan transfer cleanly.",
+    "series": "the-bali-firm",
+    "seriesTitle": "The Bali Firm — Episode 01: The Ghost Company",
+    "episodeNumber": 2,
+    "episodeTotal": 3,
+    "featuredOnService": false,
+    "citations": [
+      "UU PPh Pasal 4(1) (undocumented inflow risk)",
+      "PP No. 94/2010 Pasal 12 (4 cumulative interest-free shareholder loan conditions)"
+    ],
+    "durationSec": 42,
+    "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/THE_BALI_FIRM_EP01_P2_WHO_SENT_THE_MONEY_9x16_1080p.mp4",
+    "posterPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/covers/cover_9x16.jpg",
+    "captionsPath": "https://media.balizero.com/series/the-bali-firm/ep01-part2/subtitles/THE_BALI_FIRM_EP01_P2_WHO_SENT_THE_MONEY.en.vtt",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/VLb-VUMgL1c",
+    "socialLinks": {
+      "youtube": "https://www.youtube.com/watch?v=VLb-VUMgL1c",
+      "instagram": "https://www.instagram.com/reel/DhjvpxiMIKL/"
+    },
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "uploadDate": "2026-12-30T12:00:00+08:00",
+    "transcript": [
+      "That wasn't a sale! That's my own money I wired it from Europe for the office deposit.",
+      "To you, it's your own savings. To the tax office, an undocumented transfer looks like revenue.",
+      "Without a loan agreement, it counts as taxable revenue. Can we still fix it before midnight?",
+      "Wait my own transfer counts as business income? Can we still sort it out before tonight?",
+      "We can file it as a shareholder loan tonight. One catch... whose name is on that wire?"
+    ]
+  },
+  {
+    "code": "TBF-EP01-P3",
+    "slug": "the-bali-firm-ep01-part3-the-checkmate",
+    "deskRef": "tax-desk-06",
+    "tag": "THE BALI FIRM · EP 01 PART 3 FINALE",
+    "title": "The Bali Firm Ep. 01 Pt. 3: Third-Party Wire",
+    "headline": "Third-party foreign wire? Watch the 20% PPh 26 trap.",
+    "description": "A third-party foreign wire with no contract breaks interest-free shareholder loan relief and can trigger 20% PPh 26 withholding tax.",
+    "actionCue": "Verify the true sender on every cross-border wire, execute written loan documentation, and check treaty/Form DGT withholding rules.",
+    "funnel": "tax",
+    "serviceHref": "/services/tax",
+    "serviceLabel": "Review PT PMA & Coretax Services",
+    "secondaryHref": "/taxes/gap",
+    "secondaryLabel": "Check Your Tax Gap",
+    "whatsappGreeting": "Hi, I watched The Bali Firm Ep. 01 Part 3 (The Checkmate) and want help structuring cross-border PT PMA funding safely.",
+    "series": "the-bali-firm",
+    "seriesTitle": "The Bali Firm — Episode 01: The Ghost Company",
+    "episodeNumber": 3,
+    "episodeTotal": 3,
+    "featuredOnService": false,
+    "citations": [
+      "PP No. 94/2010 Pasal 12 (third-party wire exclusion)",
+      "UU PPh Pasal 26 (20% cross-border withholding tax)",
+      "PMK 169/PMK.010/2015 (4:1 debt-to-equity ratio)"
+    ],
+    "durationSec": 41,
+    "videoPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/THE_BALI_FIRM_EP01_P3_THE_CHECKMATE_9x16_1080p.mp4",
+    "posterPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/covers/cover_9x16.jpg",
+    "captionsPath": "https://media.balizero.com/series/the-bali-firm/ep01-part3/subtitles/THE_BALI_FIRM_EP01_P3_THE_CHECKMATE.en.vtt",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/SlYRVf-MTWg",
+    "socialLinks": {
+      "youtube": "https://www.youtube.com/watch?v=SlYRVf-MTWg",
+      "instagram": "https://www.instagram.com/reel/DhkVcIYux9g/"
+    },
+    "aspectRatio": "9:16",
+    "inLanguage": "en",
+    "uploadDate": "2026-12-30T17:30:00+08:00",
+    "transcript": [
+      "My partner's company wired it from abroad. I hadn't opened my personal account yet.",
+      "A third-party wire with zero contract triggers withholding tax. That's why the system flagged you.",
+      "The loan draft and explanation letter are ready. Submit the correction before midnight.",
+      "You just saved my company on day one. I thought zero sales meant zero paperwork.",
+      "In Indonesia, clean paperwork keeps your business safe. Let's get you compliant."
+    ]
   }
 ]

@@ -17,6 +17,7 @@ def app() -> FastAPI:
     application.include_router(system_observability_module.router)
     application.dependency_overrides[system_observability_module.get_admin_user] = lambda: {
         "id": "1",
+        "email": "zero@balizero.com",
         "role": "admin",
     }
     return application

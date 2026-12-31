@@ -396,6 +396,42 @@ def test_listed_developer_cannot_run_sql_over_http(app_client, secret, with_deve
     assert response.status_code == 401, response.text
 
 
+def _query(client, headers: dict[str, str]):
+    from unittest.mock import AsyncMock, patch
+
+    with patch("backend.app.utils.postgres_debugger.PostgreSQLDebugger") as debugger:
+        run = debugger.return_value.execute_query = AsyncMock(return_value={"rows": []})
+        response = client.post(
+            "/api/debug/postgres/query", headers=headers, json={"query": "SELECT 1", "limit": 5}
+        )
+    return response.status_code, run.await_count
+
+
+@pytest.mark.parametrize("role", ["admin", "Founder", "owner", "board", "Board Member", "CEO"])
+def test_a_free_query_is_for_the_owner_not_for_every_admin(
+    app_client, secret, monkeypatch, role
+) -> None:
+    """A free query reads every table: the admin roles keep the debug pages and lose this one."""
+    monkeypatch.setattr(_settings(), "admin_api_key", "super-secret-admin-key", raising=False)
+
+    def bearer(**claims):
+        return {"Authorization": f"Bearer {_make_jwt(secret, role=role, **claims)}"}
+
+    for email in ("boss@balizero.com", "zero@balizero.com.evil.test", "", None):
+        assert _query(app_client, bearer(email=email)) == (403, 0)
+    assert _query(app_client, bearer()) == (403, 0)
+    assert _query(app_client, bearer(email="zero@balizero.com", token_type="refresh")) == (401, 0)
+    assert _query(app_client, bearer(email="Zero@balizero.com")) == (200, 1)
+
+
+def test_the_admin_key_still_runs_a_free_query(app_client, secret, monkeypatch) -> None:
+    key = "super-secret-admin-key"
+    monkeypatch.setattr(_settings(), "admin_api_key", key, raising=False)
+    assert _query(app_client, {"Authorization": f"Bearer {key}"}) == (200, 1)
+    assert _query(app_client, {"X-Debug-Key": key}) == (200, 1)
+    assert _query(app_client, {"X-Debug-Key": "wrong"}) == (401, 0)
+
+
 def test_production_without_admin_api_key_refuses_even_a_listed_developer(
     secret, with_developer, monkeypatch
 ) -> None:

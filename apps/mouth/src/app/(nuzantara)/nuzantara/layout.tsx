@@ -33,7 +33,15 @@ export default function NuzantaraLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div lang="id" className="min-h-screen flex flex-col">
+    <div
+      lang="id"
+      className="min-h-screen flex flex-col"
+      style={{
+        background: "var(--surface-base)",
+        color: "var(--text-primary)",
+        colorScheme: "light",
+      }}
+    >
       {children}
     </div>
   );

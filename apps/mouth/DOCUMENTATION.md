@@ -203,11 +203,8 @@ apps/mouth/
 │   │   ├── blog/                     # Blog components
 │   │   │   ├── interactive/          # Interactive MDX components
 │   │   │   ├── ArticleCard.tsx
-│   │   │   ├── ArticleGrid.tsx
-│   │   │   ├── CategoryNav.tsx
 │   │   │   ├── MDXContent.tsx
 │   │   │   ├── NewsletterForm.tsx
-│   │   │   ├── SearchBar.tsx
 │   │   │   └── TableOfContents.tsx
 │   │   ├── chat/                     # Chat UI
 │   │   │   ├── ChatHeader.tsx
@@ -487,10 +484,7 @@ App
 │       │       └── ...
 │       └── BlogLayout
 │           └── InsightsPage
-│               ├── SearchBar
-│               ├── CategoryNav
-│               ├── ArticleGrid
-│               │   └── ArticleCard[]
+│               ├── ArticleCard[]
 │               └── NewsletterForm
 ```
 
@@ -509,10 +503,7 @@ App
 | Componente        | File                       | Props                   | Descrizione       |
 | ----------------- | -------------------------- | ----------------------- | ----------------- |
 | `ArticleCard`     | `blog/ArticleCard.tsx`     | article, index, variant | Card articolo     |
-| `ArticleGrid`     | `blog/ArticleGrid.tsx`     | articles, variant       | Griglia articoli  |
-| `CategoryNav`     | `blog/CategoryNav.tsx`     | current, onChange       | Filtri categoria  |
 | `MDXContent`      | `blog/MDXContent.tsx`      | source                  | Renderer MDX      |
-| `SearchBar`       | `blog/SearchBar.tsx`       | onSearch, placeholder   | Ricerca articoli  |
 | `TableOfContents` | `blog/TableOfContents.tsx` | content                 | TOC auto-generato |
 | `NewsletterForm`  | `blog/NewsletterForm.tsx`  | defaultCategories       | Form iscrizione   |
 

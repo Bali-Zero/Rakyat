@@ -1,5 +1,7 @@
 """Tests for backend.services.knowledge_graph.advanced_quality"""
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from backend.services.knowledge_graph.advanced_quality import (
@@ -8,6 +10,7 @@ from backend.services.knowledge_graph.advanced_quality import (
     detect_hierarchical_relationships,
     extract_cross_references,
     infer_domain_relationships,
+    insert_relationships,
     normalize_entity_name,
 )
 
@@ -350,8 +353,6 @@ class TestEnhanceKgQuality:
 
     @pytest.mark.asyncio
     async def test_dry_run(self, monkeypatch):
-        from unittest.mock import AsyncMock
-
         from backend.services.knowledge_graph.advanced_quality import enhance_kg_quality
 
         monkeypatch.setenv("DATABASE_URL", "postgres://fake:5432/test")
@@ -369,3 +370,32 @@ class TestEnhanceKgQuality:
         stats = await enhance_kg_quality("test", dry_run=True)
         assert isinstance(stats, EnhancementStats)
         assert stats.entities_normalized == 0
+
+
+@pytest.mark.asyncio
+async def test_insert_relationships_stops_unless_a_reporter_handles_errors():
+    edge = {
+        "source_id": "a",
+        "type": "CITES",
+        "target_id": "b",
+        "evidence": "clause",
+        "confidence": 0.9,
+    }
+    edges = [edge, {**edge, "target_id": "c"}]
+    failure = RuntimeError("unavailable")
+    conn = AsyncMock()
+    conn.execute.side_effect = failure
+    with pytest.raises(RuntimeError) as raised:
+        await insert_relationships(conn, edges, "rules")
+    assert raised.value is failure
+    conn.execute.assert_awaited_once()
+
+    warnings = []
+    conn.execute.reset_mock()
+    conn.execute.side_effect = [failure, "INSERT 0 0"]
+    await insert_relationships(conn, edges, "rules", on_error=warnings.append)
+    assert warnings == ["Failed to insert relation a_CITES_b: unavailable"]
+    assert conn.execute.await_count == 2
+    sql, *params = conn.execute.await_args.args
+    assert "ON CONFLICT DO NOTHING" in sql
+    assert params == ["a_CITES_c", "a", "c", "CITES", '{"evidence": "clause"}', 0.9, "rules"]
