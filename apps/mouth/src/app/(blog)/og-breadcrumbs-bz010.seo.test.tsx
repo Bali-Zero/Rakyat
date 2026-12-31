@@ -57,6 +57,26 @@ describe("BZ-010 page-specific Open Graph, BreadcrumbList, and CollectionPage sc
     const imgs = meta.openGraph?.images;
     const list = Array.isArray(imgs) ? imgs : imgs ? [imgs] : [];
     expect(list.length).toBeGreaterThanOrEqual(1);
+    const urls = list.map((img) =>
+      typeof img === "string" ? img : img instanceof URL ? img.toString() : img.url.toString(),
+    );
+    expect(urls.some((u) => u.endsWith("/static/og-image.jpg"))).toBe(true);
+  });
+
+  it.each([
+    ["/about", aboutMeta, "About Bali Zero"],
+    ["/property", propertyMeta, "Property"],
+    ["/book", bookMeta, "The story | Bali Zero"],
+    ["/taxes/gap", taxGapMeta, "Tax Gap Analysis"],
+  ])("%s exports page-specific summary_large_image twitter card", (_path, meta, expectedTitlePart) => {
+    const tw = meta.twitter as
+      | { card?: string; title?: string; description?: string; images?: unknown }
+      | undefined;
+    expect(tw).toBeDefined();
+    expect(tw?.card).toBe("summary_large_image");
+    expect(String(tw?.title ?? "")).toContain(expectedTitlePart);
+    expect(String(tw?.title ?? "")).not.toBe("Bali Zero | Visa & Business Experts in Bali");
+    expect(String(tw?.description ?? "").length).toBeGreaterThan(20);
   });
 
   it.each([

@@ -6,7 +6,7 @@ import { rosterBySlug } from "@/data/team-roster";
 import { publicEntries } from "@/lib/team-public-listing";
 
 const ABOUT_DESCRIPTION =
-  "Started in Kerobokan, Bali in 2006 (CV Bayu Santero) and operating as Bali Zero since 2020. Licensed Indonesian specialists in visas, PT PMA, tax, and property.";
+  "Founded in Kerobokan, Bali in 2006 (CV Bayu Santero) and operating as Bali Zero since 2020. Licensed specialists in visas, PT PMA, tax, and property.";
 
 export const metadata: Metadata = {
   alternates: {
