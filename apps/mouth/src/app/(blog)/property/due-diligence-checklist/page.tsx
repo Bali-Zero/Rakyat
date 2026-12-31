@@ -80,7 +80,7 @@ export default function PropertyDueDiligenceChecklistPage() {
           <li><a href="https://oss.go.id/" target="_blank" rel="noopener noreferrer" className="underline">OSS RBA Portal (oss.go.id) — KKPR Spatial Conformity &amp; KBLI 2025 Licensing</a></li>
         </ul>
         <p className="text-xs text-[#57534e]">
-          Responsible desk: <Link href="/team" className="underline">Adit (Director)</Link> and <Link href="/team" className="underline">Dian Purnomo (Corporate Manager)</Link>. Bali Zero is an independent legal &amp; compliance advisory, not a real-estate brokerage. Checked December 2026.
+          Responsible desk: <Link href="/team" className="underline">Bali Zero Corporate &amp; Property Compliance Desk</Link> (Kerobokan, Bali). Bali Zero is an independent legal &amp; compliance advisory, not a real-estate brokerage. Checked December 2026.
         </p>
         <div className="flex flex-wrap gap-3 pt-1 text-xs">
           <Link href="/services/property" className="underline font-medium">Independent Property Due-Diligence Service</Link>
