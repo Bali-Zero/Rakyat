@@ -250,16 +250,16 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const html = renderToString(mod.default());
       const doc = new DOMParser().parseFromString(html, "text/html");
 
-      const dts = Array.from(
-        doc.querySelectorAll('[data-locale-hub-faq="true"] dt'),
+      const questions = Array.from(
+        doc.querySelectorAll('[data-locale-hub-faq="true"] [data-faq-question="true"]'),
         (el) => el.textContent?.trim() ?? "",
       );
-      const dds = Array.from(
-        doc.querySelectorAll('[data-locale-hub-faq="true"] dd'),
+      const answers = Array.from(
+        doc.querySelectorAll('[data-locale-hub-faq="true"] [data-faq-answer="true"]'),
         (el) => el.textContent?.trim() ?? "",
       );
-      expect(dts).toHaveLength(4);
-      expect(dds).toHaveLength(4);
+      expect(questions).toHaveLength(4);
+      expect(answers).toHaveLength(4);
 
       const scripts = Array.from(
         doc.querySelectorAll('script[type="application/ld+json"]'),
@@ -271,8 +271,8 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
 
       faqSchemas[0].mainEntity.forEach(
         (q: { name: string; acceptedAnswer: { text: string } }, i: number) => {
-          expect(q.name).toBe(dts[i]);
-          expect(q.acceptedAnswer.text).toBe(dds[i]);
+          expect(q.name).toBe(questions[i]);
+          expect(q.acceptedAnswer.text).toBe(answers[i]);
         },
       );
     },

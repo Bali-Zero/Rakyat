@@ -31,7 +31,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Apa syarat utama mendirikan PT PMA dan memilih kode KBLI 2025 di Indonesia?",
         answer:
-          "Berdasarkan UU 40/2007, PT PMA memerlukan minimal dua pemegang saham, satu Direktur, dan satu Komisaris. Sesuai Perka BKPM 7/2026 Pasal 26 dan Pasal 27, nilai rencana investasi di atas Rp 10 miliar per kode KBLI 5 digit per lokasi proyek (di luar tanah dan bangunan, dengan pengecualian sektoral pada Pasal 26 ayat 3 seperti properti, akomodasi, pertanian, dan akuakultur) dengan modal ditempatkan dan disetor minimal Rp 2,5 miliar. Perizinan berbasis risiko diproses melalui OSS RBA (PP 28/2025) menggunakan kode KBLI 2025, termasuk peralihan kode vila 55193 ke 55203 dan pemeriksaan zonasi RDTR Bali.",
+          "Berdasarkan UU 40/2007, PT PMA memerlukan minimal dua pemegang saham, satu Direktur, dan satu Komisaris. Sesuai Perka BKPM 7/2026 Pasal 26 ayat (5) dan ayat (11), nilai rencana investasi di atas Rp 10 miliar per kode KBLI 5 digit per lokasi proyek (di luar tanah dan bangunan, kecuali sektor tertentu pada Pasal 26 ayat 5 seperti properti, akomodasi, pertanian, dan akuakultur) dengan modal ditempatkan dan disetor minimal Rp 2,5 miliar. Perizinan berbasis risiko diproses melalui OSS RBA (PP 28/2025) dengan kode KBLI 2025 yang terbuka bagi PMA — perhatikan bahwa kode vila 55203 (eks 55193) dicadangkan untuk Koperasi/UMKM sehingga tidak tersedia bagi PT PMA — disertai pemeriksaan zonasi RDTR Bali.",
         ctaHref: "/kbli/foreign-ownership-index",
         ctaLabel: "Cek indeks kepemilikan asing KBLI 2025",
       },
@@ -70,7 +70,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Quali sono i requisiti legali per aprire una società PT PMA a Bali nel 2026?",
         answer:
-          "Ai sensi della Legge societaria 40/2007, una PT PMA richiede almeno due soci, un Direttore e un Commissario. Secondo Perka BKPM 7/2026 art. 26 e 27, il piano di investimento deve superare 10 miliardi di IDR per codice KBLI a 5 cifre e per sede (esclusi terreno ed edifici, salvo le eccezioni dell'art. 26(3) per immobiliare, ricettività, agricoltura e acquacoltura) con capitale sottoscritto e versato minimo di 2,5 miliardi di IDR. Le licenze basate sul rischio si ottengono su OSS RBA (PP 28/2025) con i codici KBLI 2025, incluso il passaggio ville 55193 → 55203 e la verifica urbanistica RDTR di Bali.",
+          "Ai sensi della Legge societaria 40/2007, una PT PMA richiede almeno due soci, un Direttore e un Commissario. Secondo Perka BKPM 7/2026 art. 26(5) e art. 26(11), il piano di investimento deve superare 10 miliardi di IDR per codice KBLI a 5 cifre e per sede (esclusi terreno ed edifici, salvo le eccezioni dell'art. 26(5) per immobiliare, ricettività, agricoltura e acquacoltura) con capitale sottoscritto e versato minimo di 2,5 miliardi di IDR. Le licenze basate sul rischio si ottengono su OSS RBA (PP 28/2025) con i codici KBLI 2025 aperti al capitale estero — il codice ville 55203 (ex 55193) è riservato a Koperasi/UMKM e non è utilizzabile da una PT PMA — insieme alla verifica urbanistica RDTR di Bali.",
         ctaHref: "/services/company",
         ctaLabel: "Scopri la costituzione PT PMA",
       },
@@ -109,7 +109,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Какие требования действуют для открытия компании PT PMA и выбора кода KBLI 2025 на Бали?",
         answer:
-          "По Закону о компаниях 40/2007 для PT PMA требуются минимум два акционера, один директор и один комиссар. Согласно ст. 26 и 27 Perka BKPM 7/2026, инвестиционный план превышает 10 млрд IDR на каждый 5-значный код KBLI и локацию (без учёта земли и зданий, кроме отраслевых исключений ст. 26(3) — недвижимость, размещение, сельское хозяйство и аквакультура), а минимальный оплаченный капитал составляет 2,5 млрд IDR. Лицензирование через OSS RBA (PP 28/2025) ведётся по классификатору KBLI 2025, включая переход вилл 55193 → 55203 и проверку зонирования RDTR на Бали.",
+          "По Закону о компаниях 40/2007 для PT PMA требуются минимум два акционера, один директор и один комиссар. Согласно ст. 26(5) и ст. 26(11) Perka BKPM 7/2026, инвестиционный план превышает 10 млрд IDR на каждый 5-значный код KBLI и локацию (без учёта земли и зданий, кроме отраслевых исключений ст. 26(5) — недвижимость, размещение, сельское хозяйство и аквакультура), а минимальный оплаченный капитал составляет 2,5 млрд IDR. Лицензирование через OSS RBA (PP 28/2025) ведётся по кодам KBLI 2025, открытым для иностранного капитала (код вилл 55203, ранее 55193, зарезервирован за Koperasi/UMKM и недоступен для PT PMA), с проверкой зонирования RDTR на Бали.",
         ctaHref: "/kbli/foreign-ownership-index",
         ctaLabel: "Проверить коды KBLI 2025 для PT PMA",
       },
@@ -148,7 +148,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Quelles sont les conditions légales pour créer une société PT PMA à Bali en 2026 ?",
         answer:
-          "En vertu de la Loi 40/2007, une PT PMA exige au moins deux actionnaires, un Directeur et un Commissaire. Selon les articles 26 et 27 du Perka BKPM 7/2026, le plan d'investissement dépasse 10 milliards IDR par code KBLI à 5 chiffres et par site (hors terrain et bâti, sous réserve des exceptions de l'art. 26(3) pour l'immobilier, l'hébergement, l'agriculture et l'aquaculture) avec un capital libéré minimal de 2,5 milliards IDR. Les licences fondées sur le risque sont délivrées sur OSS RBA (PP 28/2025) selon KBLI 2025, y compris la transition villas 55193 → 55203 et le contrôle de zonage RDTR à Bali.",
+          "En vertu de la Loi 40/2007, une PT PMA exige au moins deux actionnaires, un Directeur et un Commissaire. Selon les articles 26(5) et 26(11) du Perka BKPM 7/2026, le plan d'investissement dépasse 10 milliards IDR par code KBLI à 5 chiffres et par site (hors terrain et bâti, sous réserve des exceptions de l'art. 26(5) pour l'immobilier, l'hébergement, l'agriculture et l'aquaculture) avec un capital libéré minimal de 2,5 milliards IDR. Les licences fondées sur le risque sont délivrées sur OSS RBA (PP 28/2025) pour les codes KBLI 2025 ouverts au capital étranger — le code villas 55203 (ex-55193) étant réservé aux Koperasi/UMKM et fermé aux PT PMA — avec contrôle de zonage RDTR à Bali.",
         ctaHref: "/services/company",
         ctaLabel: "Découvrir la création de PT PMA",
       },
@@ -164,7 +164,7 @@ export const LOCALE_HUB_FAQS: Record<HubLocale, HubFaqSection> = {
         question:
           "Comment un étranger peut-il louer ou acquérir une villa à Bali en toute légalité ?",
         answer:
-          "La Loi agraire fondamentale (UUPA n° 5/1960) réserve la pleine propriété (Hak Milik) aux citoyens indonésiens ; les montages par prête-nom (nominee) sont nuls de plein droit. Les cadres légaux accessibles aux étrangers sont le Hak Sewa (bail emphytéotique / leasehold), le Hak Pakai résidentiel jusqu'à 80 ans au total sous PP 18/2021, ou le Hak Guna Bangunan (HGB) détenu par une PT PMA. Avant tout paiement, faites réaliser une due diligence indépendante du titre BPN, du zonage RDTR et des permis PBG/SLF.",
+          "La Loi agraire fondamentale (UUPA n° 5/1960) réserve la pleine propriété (Hak Milik) aux citoyens indonésiens ; les montages par prête-nom (nominee) sont nuls de plein droit. Les cadres légaux accessibles aux étrangers sont le Hak Sewa (bail de longue durée / leasehold), le Hak Pakai résidentiel jusqu'à 80 ans au total sous PP 18/2021, ou le Hak Guna Bangunan (HGB) détenu par une PT PMA. Avant tout paiement, faites réaliser une due diligence indépendante du titre BPN, du zonage RDTR et des permis PBG/SLF.",
         ctaHref: "/services/property",
         ctaLabel: "Voir la due diligence immobilière",
       },

@@ -985,12 +985,12 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
             >
               {faqSection.subheading}
             </p>
-            <dl
+            <div
               className="grid grid-cols-1 md:grid-cols-2 gap-6"
               data-locale-hub-faq="true"
             >
               {faqSection.items.map((item) => (
-                <div
+                <article
                   key={item.question}
                   className="rounded-xl p-6 flex flex-col justify-between gap-4"
                   style={{
@@ -999,18 +999,20 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
                   }}
                 >
                   <div>
-                    <dt
+                    <h3
+                      data-faq-question="true"
                       className="text-base font-medium leading-snug mb-3"
                       style={{ color: "var(--text-primary)" }}
                     >
                       {item.question}
-                    </dt>
-                    <dd
+                    </h3>
+                    <p
+                      data-faq-answer="true"
                       className="text-sm leading-relaxed"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {item.answer}
-                    </dd>
+                    </p>
                   </div>
                   <Link
                     href={item.ctaHref}
@@ -1020,9 +1022,9 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
                     {item.ctaLabel}
                     <ArrowRight className="w-4 h-4" />
                   </Link>
-                </div>
+                </article>
               ))}
-            </dl>
+            </div>
           </div>
         </section>
 
