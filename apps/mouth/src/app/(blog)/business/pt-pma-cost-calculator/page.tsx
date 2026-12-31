@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { PtPmaCostCalculator } from "./_components/PtPmaCostCalculator";
 import {
   formatIdr, getLivePtPmaFeeCatalog,
@@ -58,7 +59,7 @@ export default function PtPmaCostCalculatorPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:py-14 space-y-10">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }} />
       <header className="space-y-4">
         <nav aria-label="Breadcrumb" className="text-xs text-[#57534e] flex gap-2">
           <Link href="/" className="hover:underline">Home</Link><span>/</span>
