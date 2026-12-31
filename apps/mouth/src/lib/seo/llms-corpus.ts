@@ -259,7 +259,7 @@ export function buildTopicDirectory(
   const topicLines = LLMS_TOPICS.map((topic) => {
     const items = enArticles.filter((a) => a.category === topic);
     const updated = latestIsoDate(items);
-    return `- [${topic}](${baseUrl}/llms/${topic}.txt) — ${items.length} published English guides (latest update: ${updated})`;
+    return `- [${topic}](${baseUrl}/llms-${topic}.txt) — ${items.length} published English guides (latest update: ${updated})`;
   });
 
   return [
@@ -298,4 +298,28 @@ export function buildTopicCorpus(
       contentLabel: "CONTENT",
     },
   );
+}
+
+const LLMS_FEED_HEADERS = {
+  "Content-Type": "text/plain; charset=utf-8",
+  "Cache-Control":
+    "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400",
+};
+
+export function createLlmsTopicResponse(
+  target: "index" | LlmsTopic,
+  articlesDir: string = resolveArticlesDir(),
+): Response {
+  const { enArticles, skippedFrontmatterFiles } =
+    collectLlmsArticles(articlesDir);
+  if (skippedFrontmatterFiles.length > 0) {
+    throw new Error(
+      `Refusing to serve AI topic feed with ${skippedFrontmatterFiles.length} malformed MDX frontmatter file(s): ${skippedFrontmatterFiles.join(", ")}`,
+    );
+  }
+  const body =
+    target === "index"
+      ? buildTopicDirectory(enArticles)
+      : buildTopicCorpus(enArticles, target);
+  return new Response(body, { status: 200, headers: LLMS_FEED_HEADERS });
 }
