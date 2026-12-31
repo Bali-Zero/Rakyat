@@ -50,7 +50,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
       {
         topic: "Pendirian PT PMA & KBLI 2025",
         keyRule:
-          "Modal ditempatkan/disetor min. IDR 2,5 miliar per PT PMA (Pasal 26 ayat 11), terpisah dari rencana investasi >IDR 10 miliar di luar tanah & bangunan per KBLI 5 digit per lokasi (Pasal 26 ayat 2, pengecualian ayat 5, serta aturan KBLI 2 digit untuk F&B Pasal 26 ayat 3 huruf b). Kode vila 55203 (eks 55193) dicadangkan untuk Koperasi/UMKM (tertutup bagi PT PMA); restoran 56101 terbuka 100% PMA.",
+          "Modal ditempatkan/disetor min. IDR 2,5 miliar per PT PMA (Pasal 26 ayat 11), terpisah dari rencana investasi >IDR 10 miliar di luar tanah & bangunan per KBLI 5 digit per lokasi (Pasal 26 ayat 2, pengecualian ayat 5, serta aturan KBLI 2 digit per kabupaten/kota untuk F&B Pasal 26 ayat 3 huruf b & ayat 4). Kode vila 55203 (eks 55193) dicadangkan untuk Koperasi/UMKM (tertutup bagi PT PMA); restoran 56101 terbuka 100% PMA.",
         primaryLaw: "BPS 7/2025 · Perpres 10/2021 jo. 49/2021 · PP 28/2025 · Perka BKPM 7/2026",
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
@@ -101,7 +101,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
       {
         topic: "Società PT PMA & KBLI 2025",
         keyRule:
-          "Capitale versato minimo IDR 2,5 mld per società (Art. 26(11)), distinto dal piano di investimento >IDR 10 mld esclusi terreno ed edifici per codice KBLI a 5 cifre e sede (Art. 26(2), eccezioni Art. 26(5) e regola a 2 cifre per ristorazione/F&B Art. 26(3)(b)). Attività villa 55203 (ex 55193) riservata a Koperasi/UMKM (chiusa a PT PMA); ristoranti 56101 aperti al 100% PMA.",
+          "Capitale versato minimo IDR 2,5 mld per società (Art. 26(11)), distinto dal piano di investimento >IDR 10 mld esclusi terreno ed edifici per codice KBLI a 5 cifre e sede (Art. 26(2), eccezioni Art. 26(5) e regola a 2 cifre per kabupaten/kota nella ristorazione/F&B Art. 26(3)(b) e 26(4)). Attività villa 55203 (ex 55193) riservata a Koperasi/UMKM (chiusa a PT PMA); ristoranti 56101 aperti al 100% PMA.",
         primaryLaw: "BPS 7/2025 · Perpres 10/2021 jo. 49/2021 · PP 28/2025 · Perka BKPM 7/2026",
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
@@ -152,7 +152,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
       {
         topic: "Регистрация PT PMA и KBLI 2025",
         keyRule:
-          "Оплаченный капитал от IDR 2,5 млрд на компанию (ст. 26(11)), отдельно от инвестплана >IDR 10 млрд без учёта земли и зданий на каждый 5-значный код KBLI и локацию (ст. 26(2), исключения ст. 26(5) и правило 2-значного кода для общепита ст. 26(3)(b)). Код вилл 55203 (ранее 55193) зарезервирован за Koperasi/UMKM (закрыт для PT PMA); рестораны 56101 открыты до 100% PMA.",
+          "Оплаченный капитал от IDR 2,5 млрд на компанию (ст. 26(11)), отдельно от инвестплана >IDR 10 млрд без учёта земли и зданий на каждый 5-значный код KBLI и локацию (ст. 26(2), исключения ст. 26(5) и правило 2-значного кода по kabupaten/kota для общепита ст. 26(3)(b) и 26(4)). Код вилл 55203 (ранее 55193) зарезервирован за Koperasi/UMKM (закрыт для PT PMA); рестораны 56101 открыты до 100% PMA.",
         primaryLaw: "BPS 7/2025 · Perpres 10/2021 jo. 49/2021 · PP 28/2025 · Perka BKPM 7/2026",
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
@@ -203,7 +203,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
       {
         topic: "Création de PT PMA & KBLI 2025",
         keyRule:
-          "Capital libéré minimum de 2,5 mds IDR par société (Art. 26(11)), distinct du plan d'investissement >10 mds IDR hors terrain et bâti par code KBLI à 5 chiffres et site (Art. 26(2), exceptions Art. 26(5) et règle à 2 chiffres pour la restauration Art. 26(3)(b)). L'activité villa 55203 (ex-55193) est réservée aux Koperasi/UMKM (fermée aux PT PMA) ; la restauration 56101 est ouverte à 100 % PMA.",
+          "Capital libéré minimum de 2,5 mds IDR par société (Art. 26(11)), distinct du plan d'investissement >10 mds IDR hors terrain et bâti par code KBLI à 5 chiffres et site (Art. 26(2), exceptions Art. 26(5) et règle à 2 chiffres par kabupaten/kota pour la restauration Art. 26(3)(b) et 26(4)). L'activité villa 55203 (ex-55193) est réservée aux Koperasi/UMKM (fermée aux PT PMA) ; la restauration 56101 est ouverte à 100 % PMA.",
         primaryLaw: "BPS 7/2025 · Perpres 10/2021 jo. 49/2021 · PP 28/2025 · Perka BKPM 7/2026",
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
