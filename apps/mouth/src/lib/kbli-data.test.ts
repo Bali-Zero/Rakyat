@@ -11,7 +11,16 @@ import {
   getSections,
 } from "./kbli-data";
 import { hasPublishablePmaCap } from "./kbli-pma-disclosure";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const rawData = JSON.parse(
+  readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../../data/KBLI_2025_FINAL_CLEAN.json"),
+    "utf8",
+  ),
+);
 
 describe("kbli-data", () => {
   it("maps only the three canonical PMA tokens and fails closed otherwise", () => {

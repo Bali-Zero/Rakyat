@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
 import { getPerpresLocator, perpresCitation } from "./kbli-perpres-locator";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
+const rawData = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), "data/KBLI_2025_FINAL_CLEAN.json"), "utf8"),
+);
 
 const ARTIFACT = path.join(process.cwd(), "data", "perpres-locators.json");
 
