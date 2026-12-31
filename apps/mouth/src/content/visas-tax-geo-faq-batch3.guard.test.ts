@@ -1,9 +1,33 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { renderMDXBody } from "@/components/blog/MDXContentRSC";
 
 const ARTICLES_DIR = path.join(process.cwd(), "src/content/articles");
+const bodyOf = (raw: string) =>
+  raw.replace(/^---\s*\n([\s\S]*?)\n---\s*\n/, "");
+
+function stripImports(content: string): string {
+  return content
+    .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, "")
+    .replace(/^import\s*{[\s\S]*?}\s*from\s+['"][^'"]+['"];?\s*$/gm, "")
+    .trim();
+}
+
+function htmlToText(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 const FAQ_PARITY_FILES: Array<{
   relPath: string;
@@ -55,8 +79,8 @@ const FAQ_PARITY_FILES: Array<{
 
 describe("Unit 19 visa & corporate-tax pillars preserve BZ-013 visible FAQ parity, canonical links, and /services/visa links", () => {
   it.each(FAQ_PARITY_FILES)(
-    "$relPath renders every frontmatter FAQ verbatim and has zero /insights/ or /tax/ redirect links",
-    ({ relPath, heading, requiredLinks }) => {
+    "$relPath renders every frontmatter FAQ verbatim in rendered MDX HTML and has zero /insights/ or /tax/ redirect links",
+    async ({ relPath, heading, requiredLinks }) => {
       const raw = fs.readFileSync(path.join(ARTICLES_DIR, relPath), "utf8");
       const { data, content } = matter(raw);
       const faqs = (data.faq ?? []) as Array<{
@@ -65,15 +89,31 @@ describe("Unit 19 visa & corporate-tax pillars preserve BZ-013 visible FAQ parit
       }>;
       expect(faqs.length).toBeGreaterThanOrEqual(3);
       expect(content).toContain(heading);
+
+      const element = await renderMDXBody(stripImports(content));
+      const renderedText = htmlToText(renderToStaticMarkup(element));
+
       for (const item of faqs) {
         expect(content).toContain(`### ${item.question}`);
-        expect(content).toContain(item.answer);
+        expect(renderedText).toContain(item.question);
+        expect(renderedText).toContain(item.answer);
       }
       for (const link of requiredLinks) {
         expect(content).toContain(link);
       }
       expect(content).not.toContain("](/insights/");
       expect(content).not.toContain("](/tax/");
+
+      if (relPath.endsWith(".id.mdx") || relPath.endsWith(".it.mdx")) {
+        const enRaw = fs.readFileSync(
+          path.join(ARTICLES_DIR, relPath.replace(/\.(id|it)\.mdx$/, ".mdx")),
+          "utf8",
+        );
+        const expectedSha = createHash("sha256")
+          .update(bodyOf(enRaw), "utf8")
+          .digest("hex");
+        expect(data.source_sha256).toBe(expectedSha);
+      }
     },
   );
 
