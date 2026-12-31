@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
 
 const ARTICLES_DIR = path.join(process.cwd(), "src/content/articles");
+const bodyOf = (raw: string) =>
+  raw.replace(/^---\s*\n([\s\S]*?)\n---\s*\n/, "");
 
 const CASES = [
   {
@@ -64,6 +67,14 @@ describe("Unit 23 ID/IT DTA (PMK 112/2025) & Land Certificates visible FAQ parit
       }
       expect(content).not.toContain("](/tax/");
       expect(content).not.toContain("](/insights/");
+
+      // Verify canonical source_sha256 matches the current EN body (same bodyOf as translate-articles.py & b1-guides.truth.test.ts)
+      const enPath = relPath.replace(/\.(id|it)\.mdx$/, ".mdx");
+      const enRaw = fs.readFileSync(path.join(ARTICLES_DIR, enPath), "utf8");
+      const expectedSha = createHash("sha256")
+        .update(bodyOf(enRaw), "utf8")
+        .digest("hex");
+      expect(data.source_sha256).toBe(expectedSha);
     },
   );
 
