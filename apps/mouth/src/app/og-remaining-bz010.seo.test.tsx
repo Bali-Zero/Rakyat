@@ -58,6 +58,7 @@ import PropertyEligLayout, {
   metadata as propertyEligMeta,
 } from "./property/eligibility/layout";
 import ContactPage from "./(blog)/contact/page";
+import { metadata as contactMeta } from "./(blog)/contact/layout";
 import NewsRoute, { generateMetadata as generateNewsMeta } from "./(blog)/news/page";
 
 function extractImageUrls(images: unknown): string[] {
@@ -85,6 +86,12 @@ describe("BZ-010 remaining Open Graph, Twitter Card, and BreadcrumbList metadata
       propertyEligMeta,
       "https://balizero.com/property/eligibility",
       "Property Eligibility Check",
+    ],
+    [
+      "/contact",
+      contactMeta,
+      "https://balizero.com/contact",
+      "Contact Bali Zero",
     ],
   ])(
     "%s exports page-specific og:url, og:image, and summary_large_image twitter card",

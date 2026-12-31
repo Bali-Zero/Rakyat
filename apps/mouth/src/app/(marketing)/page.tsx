@@ -25,13 +25,12 @@ import "@/components/r19/home/home.css";
 // page (web audit panel, 2026-11-01).
 export const revalidate = 60;
 
-const HOME_TITLE = "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia";
 const HOME_OG_DESCRIPTION =
   "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Serving clients since 2020.";
 
 export const metadata: Metadata = {
   title: {
-    absolute: HOME_TITLE,
+    absolute: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
   },
   description:
     "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA setup, tax compliance. 24/7 AI assistant. Serving clients since 2020.",
@@ -49,7 +48,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "Bali Zero",
-    title: HOME_TITLE,
+    title: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
     description: HOME_OG_DESCRIPTION,
     url: "https://balizero.com",
     images: [
@@ -65,7 +64,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     site: "@balizero",
     creator: "@balizero",
-    title: HOME_TITLE,
+    title: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
     description: HOME_OG_DESCRIPTION,
     images: ["/static/og-image.jpg"],
   },
