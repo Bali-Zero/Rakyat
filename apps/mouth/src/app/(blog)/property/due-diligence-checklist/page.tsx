@@ -4,7 +4,7 @@ import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { PropertyDueDiligenceTool } from "./_components/PropertyDueDiligenceTool";
 
 const PAGE_URL = "https://balizero.com/property/due-diligence-checklist";
-const META_TITLE = "Bali Property Due Diligence Checklist 2026 | Bali Zero";
+const META_TITLE = "Bali Property Due-Diligence Checklist | Bali Zero";
 const META_DESCRIPTION =
   "Run an independent 12-point Bali property & leasehold legal audit: BPN title, RDTR/LP2B zoning, PBG/SLF permits, road access, and PPAT clauses.";
 
@@ -27,9 +27,9 @@ export const metadata: Metadata = {
 
 const FAQS = [
   { question: "What must be checked before paying a booking deposit on a Bali villa or lease?", answer: "Never transfer a non-refundable deposit before verifying the original BPN land certificate (SHM, SHGB, or SHP), encumbrance clearance, official RDTR/LP2B zoning under Perda Bali 4/2026, notarized road access, and building permits (PBG and SLF under PP 16/2021)." },
-  { question: "Are Indonesian nominee agreements legal for foreigners buying Hak Milik land?", answer: "No. Nominee structures attempting to hold freehold (Hak Milik) land for foreign nationals violate Agrarian Law UU 5/1960 Art. 26(2) and Investment Law UU 25/2007 Art. 33 and are legally void. Foreign buyers must use notarized Hak Sewa (leasehold), residential Hak Pakai, or HGB through a PT PMA." },
+  { question: "Are Indonesian nominee agreements legal for foreigners buying Hak Milik land?", answer: "No. Nominee structures attempting to hold freehold (Hak Milik) land for foreign nationals are prohibited and void by law under Agrarian Law UU 5/1960 Arts. 21(1) & 26(2) (the land falls to the State) and Perda Bali 4/2026; Investment Law UU 25/2007 Art. 33 separately prohibits and voids nominee agreements over PT company shares. Foreign buyers must use notarized Hak Sewa (leasehold), residential Hak Pakai, or HGB through a PT PMA." },
   { question: "What is the difference between IMB, PBG, and SLF in Bali?", answer: "Under Government Regulation PP 16/2021, the legacy IMB building permit was replaced by PBG (Persetujuan Bangunan Gedung) for construction approval and SLF (Sertifikat Laik Fungsi) for building occupancy fitness, both processed via the SIMBG government portal alongside KKPR zoning compliance." },
-  { question: "Can a foreign-owned PT PMA hold land titles in Bali?", answer: "Yes. Under PP 18/2021 Art. 37, a PT PMA can hold Hak Guna Bangunan (HGB / Right to Build) for up to 80 years total (30 years initial, 20 years extension, 30 years renewal), provided its KBLI 2025 codes and spatial zoning match the intended commercial activity." },
+  { question: "Can a foreign-owned PT PMA hold land titles in Bali?", answer: "Yes. Under PP 18/2021 Art. 37, a PT PMA can hold Hak Guna Bangunan (HGB / Right to Build) for up to 80 years total on State or HPL land (30 years initial, 20 years extension, 30 years renewal, each stage subject to approval; on Hak Milik land, Art. 37(2) caps HGB at 30 years renewable by a new deed), provided its KBLI 2025 codes and spatial zoning match the intended commercial activity." },
 ] as const;
 
 export default function PropertyDueDiligenceChecklistPage() {
@@ -75,12 +75,14 @@ export default function PropertyDueDiligenceChecklistPage() {
       <section className="rounded-xl border border-[#e5e2dc] bg-[#faf8f4] p-5 space-y-3 text-sm">
         <h2 className="font-semibold text-[#1a1a1a]">Official Sources &amp; Responsible Desk</h2>
         <ul className="list-disc pl-5 space-y-1 text-[#44403c]">
-          <li><a href="https://peraturan.go.id/" target="_blank" rel="noopener noreferrer" className="underline">Peraturan.go.id — UU 5/1960 (UUPA), UU 25/2007 Art. 33, PP 18/2021 Art. 37</a></li>
+          <li><a href="https://peraturan.go.id/" target="_blank" rel="noopener noreferrer" className="underline">Peraturan.go.id — UU 5/1960 (UUPA Arts. 21(1) &amp; 26(2)), PP 18/2021 Art. 37 (HGB), UU 25/2007 Art. 33 (PT Shares)</a></li>
+          <li><a href="https://jdih.baliprov.go.id/dokumen-hukum/b0de5129-0933-454f-91b7-8de70934b5d7" target="_blank" rel="noopener noreferrer" className="underline">JDIH Bali Province — Perda Bali 4/2026 (Protected Farmland / LP2B &amp; Nominee Land Prohibition)</a></li>
+          <li><a href="https://tarubali.baliprov.go.id/sistem-informasi-lahan-pertanian-pangan-berkelanjutan-lp2b-provinsi-bali/" target="_blank" rel="noopener noreferrer" className="underline">Tarubali — Bali Province LP2B Protected Farmland Registry</a></li>
           <li><a href="https://simbg.pu.go.id/" target="_blank" rel="noopener noreferrer" className="underline">SIMBG Ministry of Public Works (simbg.pu.go.id) — PP 16/2021 PBG &amp; SLF</a></li>
           <li><a href="https://oss.go.id/" target="_blank" rel="noopener noreferrer" className="underline">OSS RBA Portal (oss.go.id) — KKPR Spatial Conformity &amp; KBLI 2025 Licensing</a></li>
         </ul>
         <p className="text-xs text-[#57534e]">
-          Responsible desk: <Link href="/team" className="underline">Bali Zero Corporate &amp; Property Compliance Desk</Link> (Kerobokan, Bali). Bali Zero is an independent legal &amp; compliance advisory, not a real-estate brokerage. Checked December 2026.
+          Responsible desk: <Link href="/team" className="underline">Bali Zero Corporate &amp; Property Compliance Desk</Link> (Kerobokan, Bali). Bali Zero is an independent property due-diligence &amp; corporate advisory — not a law firm and not a real-estate brokerage; formal deeds are executed before an independent Indonesian PPAT/notary. Checked December 2026.
         </p>
         <div className="flex flex-wrap gap-3 pt-1 text-xs">
           <Link href="/services/property" className="underline font-medium">Independent Property Due-Diligence Service</Link>

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import {
   evaluatePropertyDueDiligence,
+  resetZoneDependentChecks,
   type PropertyDealStructure,
   type PropertyZoneType,
 } from "@/lib/property/due-diligence-audit";
@@ -43,14 +44,21 @@ export function PropertyDueDiligenceTool() {
           <span className="font-medium text-[#1a1a1a]">Proposed Ownership / Acquisition Structure</span>
           <select value={structure} onChange={(e) => setStructure(e.target.value as PropertyDealStructure)} className={FIELD_CLS}>
             <option value="leasehold">Hak Sewa (Notarized Leasehold)</option>
-            <option value="pt_pma_hgb">HGB Title via PT PMA (up to 80 years)</option>
+            <option value="pt_pma_hgb">HGB Title via PT PMA (up to 80 years on State/HPL land)</option>
             <option value="hak_pakai">Hak Pakai (Residential Right to Use)</option>
             <option value="nominee">Indonesian Nominee on Hak Milik</option>
           </select>
         </label>
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">Bali Spatial Zoning Status (RTRW / RDTR)</span>
-          <select value={zone} onChange={(e) => setZone(e.target.value as PropertyZoneType)} className={FIELD_CLS}>
+          <select
+            value={zone}
+            onChange={(e) => {
+              setZone(e.target.value as PropertyZoneType);
+              setCheckedIds((prev) => resetZoneDependentChecks(prev));
+            }}
+            className={FIELD_CLS}
+          >
             <option value="unverified">Not Yet Officially Verified</option>
             <option value="pink_tourism">Pink Zone (Tourism / Commercial)</option>
             <option value="yellow_residential">Yellow Zone (Residential)</option>
@@ -73,7 +81,7 @@ export function PropertyDueDiligenceTool() {
           <p className="text-xs">Official RDTR/LP2B zoning has not been confirmed yet — never pay a non-refundable booking deposit before zoning clearance.</p>
         )}
         {result.dealBreakers.length === 0 && result.unresolvedCritical.length > 0 && (
-          <p className="text-xs">{result.unresolvedCritical.length} critical title, permit, or road-access check(s) still unverified.</p>
+          <p className="text-xs">{result.unresolvedCritical.length} critical title, zoning/LP2B, permit, or road-access check(s) still unverified.</p>
         )}
       </div>
 
@@ -97,7 +105,7 @@ export function PropertyDueDiligenceTool() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-[#e5e2dc]">
-        <p className="text-xs text-[#57534e]">Bali Zero acts strictly as an independent legal auditor — never as the seller&apos;s broker.</p>
+        <p className="text-xs text-[#57534e]">Bali Zero acts strictly as an independent due-diligence &amp; corporate advisory (not a law firm and never the seller&apos;s broker); formal deeds are executed before an independent Indonesian PPAT/notary.</p>
         <WhatsAppLeadButton
           source="cta_handoff"
           whatsappContext={[

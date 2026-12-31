@@ -1,9 +1,13 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { buildCoreSitemapEntries } from "@/lib/seo/sitemap-data";
 import PropertyDueDiligenceChecklistPage, { metadata } from "./page";
+import { PropertyDueDiligenceTool } from "./_components/PropertyDueDiligenceTool";
+
+afterEach(cleanup);
 
 vi.mock("@/components/lead/WhatsAppLeadButton", () => ({
   WhatsAppLeadButton: ({ source, children }: { source: string; children: React.ReactNode }) => (
@@ -27,6 +31,10 @@ describe("/property/due-diligence-checklist SSR & SEO contract", () => {
     expect(html).toContain('data-lead-source="cta_handoff"');
     expect(html).toContain("Responsible desk:");
     expect(html).toContain("Perda Bali 4/2026");
+    expect(html).toContain("on State or HPL land");
+    expect(html).toContain("Art. 37(2)");
+    expect(html).toContain("not a law firm");
+    expect(html).toContain("jdih.baliprov.go.id");
     const match = html.match(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/);
     expect(match).toBeTruthy();
     const graph = JSON.parse(match![1])["@graph"] as Array<Record<string, unknown>>;
@@ -39,6 +47,20 @@ describe("/property/due-diligence-checklist SSR & SEO contract", () => {
       expect(visible).toContain(item.name);
       expect(visible).toContain(item.acceptedAnswer.text);
     }
+  });
+
+  it("clears zoning_kkpr confirmation and revokes READY_FOR_PPAT when switching spatial zoning", () => {
+    const { getByLabelText, getAllByRole, getByRole } = render(<PropertyDueDiligenceTool />);
+    const zoningSelect = getByLabelText(/Bali Spatial Zoning Status/i) as HTMLSelectElement;
+    fireEvent.change(zoningSelect, { target: { value: "pink_tourism" } });
+    for (const cb of getAllByRole("checkbox")) {
+      fireEvent.click(cb);
+    }
+    expect(getByRole("status").textContent).toContain("Pre-Screening Complete");
+
+    fireEvent.change(zoningSelect, { target: { value: "yellow_residential" } });
+    expect(getByRole("status").textContent).toContain("Unverified Items Remain");
+    expect(getByRole("status").textContent).toContain("zoning/LP2B");
   });
 
   it("is registered in sitemap-core and R19 routePolicy", () => {
