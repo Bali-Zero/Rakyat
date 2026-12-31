@@ -1,11 +1,19 @@
 import type { Metadata } from "next";
 import {
-  buildLocalizedCompanyMetadata,
+  buildCompanyServiceMetadata,
+  COMPANY_SERVICE_ALTERNATES,
   LocalizedCompanyServicePage,
-} from "@/app/(blog)/_lib/localized-company-service";
+} from "../../../_lib/localized-company-service";
 
 export const revalidate = 3600;
-export const metadata: Metadata = buildLocalizedCompanyMetadata("it");
+const baseMeta = buildCompanyServiceMetadata("it");
+export const metadata: Metadata = {
+  ...baseMeta,
+  alternates: {
+    canonical: "https://balizero.com/it/services/company",
+    languages: { ...COMPANY_SERVICE_ALTERNATES },
+  },
+};
 
 export default function ItalianCompanyServicePage() {
   return <LocalizedCompanyServicePage locale="it" />;
