@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import {
   localized,
@@ -17,6 +17,7 @@ import { translate, type I18nKey } from "../_lib/i18n";
 import { D12VisitOption } from "./D12VisitOption";
 
 export interface ConfirmationCardProps {
+  preserveFocusOn?: RefObject<HTMLElement | null>;
   language: Language;
   facts: OracleFacts;
   assumptions: readonly InterviewAssumption[];
@@ -125,6 +126,7 @@ export function assumptionDisplay(
  * Kills the Typeform "I can't see what I said" trap.
  */
 export function ConfirmationCard({
+  preserveFocusOn,
   language,
   facts,
   assumptions,
@@ -140,8 +142,10 @@ export function ConfirmationCard({
   // screen left it.
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    // A result can expire automatically while the reader is in the guide.
+    if (preserveFocusOn?.current === document.activeElement) return;
     headingRef.current?.focus();
-  }, []);
+  }, [preserveFocusOn]);
 
   // Keep the action distinguishable outside its row without repeating the
   // person's answer. An uncertain answer can have custom explanatory text.

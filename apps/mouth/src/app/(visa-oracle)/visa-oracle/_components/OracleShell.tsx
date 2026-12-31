@@ -237,8 +237,10 @@ function referralReason(
   return "other_no_path";
 }
 
+type OpeningFocus = "interview" | "guide" | null;
+
 interface HydratedShell {
-  focusFromOpening: boolean;
+  focusFromOpening: OpeningFocus;
   snapshot: InterviewSnapshot | null;
   restoredAt: Date;
   resumeExpiresAtIso: string | null;
@@ -280,6 +282,7 @@ export function OracleShell({
   initialLanguage = "en",
 }: OracleShellProps = {}) {
   const opening = useRef<HTMLDivElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
   const [hydrated, setHydrated] = useState<HydratedShell | null>(null);
 
   useEffect(() => {
@@ -288,9 +291,14 @@ export function OracleShell({
       validateStoredSnapshot(value, restoredAt),
     );
     if (restored === null) clearEvaluationIdentities();
+    const active = document.activeElement;
     setHydrated({
       focusFromOpening:
-        opening.current?.contains(document.activeElement) ?? false,
+        active && active === guideLink.current
+          ? "guide"
+          : opening.current?.contains(active)
+            ? "interview"
+            : null,
       snapshot: restored?.snapshot ?? null,
       restoredAt,
       resumeExpiresAtIso: restored?.expiresAtIso ?? null,
@@ -329,7 +337,7 @@ export function OracleShell({
             </a>
           </div>
         </div>
-        <OracleGuide language={initialLanguage} />
+        <OracleGuide language={initialLanguage} taxLinkRef={guideLink} />
       </div>
     );
   }
@@ -347,7 +355,7 @@ export function OracleShell({
 }
 
 interface OracleShellRuntimeProps {
-  focusFromOpening: boolean;
+  focusFromOpening: OpeningFocus;
   initialSnapshot: InterviewSnapshot | null;
   restoreToday: Date;
   initialResumeExpiresAtIso: string | null;
@@ -561,9 +569,12 @@ function OracleShellRuntime({
   const resumeDescriptionId = useId();
   const resumeCheckboxId = useId();
   const interviewRef = useRef<HTMLElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    // Removing a focused recovery link would otherwise restart Tab at the header.
-    if (focusFromOpening && document.activeElement === document.body) {
+    if (
+      focusFromOpening === "interview" &&
+      document.activeElement === document.body
+    ) {
       interviewRef.current?.focus({ preventScroll: true });
     }
   }, [focusFromOpening]);
@@ -730,12 +741,36 @@ function OracleShellRuntime({
   // layout and `window.scrollTo` is pure noise there (invariant §0.3 tests).
   const stepKey =
     current.kind + (current.kind === "question" ? current.questionId : "");
+  const openingGuideStep = useRef(
+    focusFromOpening === "guide" ? stepKey : null,
+  );
+  const automaticReview =
+    current.kind === "confirmation" &&
+    (notice === "expired" || notice === "unknown");
   useEffect(() => {
     setPreviewCategory(null);
     setDebouncedPreviewCategory(null);
+    const guide = guideLink.current;
+    const active = document.activeElement;
+    // Once the user leaves this step, returning to it is ordinary navigation.
+    if (openingGuideStep.current !== stepKey) openingGuideStep.current = null;
+    const fromGuide =
+      openingGuideStep.current === stepKey &&
+      (active === document.body ||
+        active === guide ||
+        (active?.matches('h1[tabindex="-1"]') &&
+          interviewRef.current?.contains(active)));
+    if (guide && (fromGuide || (automaticReview && active === guide))) {
+      // The guide moves with the height of the interview above it.
+      if (active !== guide) guide.focus({ preventScroll: true });
+      guide.scrollIntoView?.({ block: "center", behavior: "instant" });
+      return;
+    }
+    // Some browsers can activate Back without moving focus to the button.
+    if (guide && active === guide)
+      interviewRef.current?.focus({ preventScroll: true });
     document.documentElement.scrollTop = 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepKey]);
+  }, [stepKey, automaticReview]);
 
   // "Your route" only once the interview has something to recap — mirrors
   // AtlasRoute's own ledger membership test (a question actually recorded a
@@ -1734,6 +1769,7 @@ function OracleShellRuntime({
                   </p>
                 )}
                 <ConfirmationCard
+                  preserveFocusOn={automaticReview ? guideLink : undefined}
                   language={language}
                   facts={state.facts}
                   assumptions={assumptions}
@@ -1926,7 +1962,7 @@ function OracleShellRuntime({
           onSelectCategory={handleSelectCategory}
         />
       </div>
-      <OracleGuide language={language} />
+      <OracleGuide language={language} taxLinkRef={guideLink} />
     </div>
   );
 }
