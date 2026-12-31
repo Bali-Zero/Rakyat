@@ -33,7 +33,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   it: ["kbli"],
   kbli: "*",
   "open-data": ["kbli-2025.csv", "kbli-2025.json", "pricing.json"],
-  property: ["eligibility"],
+  property: ["due-diligence-checklist", "eligibility"],
   services: "*",
   taxes: ["183-day-calculator", "gap"],
   v: "*",

@@ -39,6 +39,7 @@ const NO_SKELETON = [
   "(blog)/press",
   "(blog)/privacy",
   "(blog)/property",
+  "(blog)/property/due-diligence-checklist",
   "(blog)/services",
   "(blog)/services/compliance",
   "(blog)/services/[slug]",
