@@ -395,3 +395,26 @@ Content of Pasal 1B"""
         # Check that at least one pasal has letter suffix
         pasal_numbers = [p["number"] for p in result["pasal_list"]]
         assert any("A" in num or "B" in num for num in pasal_numbers)
+
+
+def test_sibling_sections_keep_their_own_text_and_articles_are_independent():
+    text = (
+        "BAB I\nA\nBagian Kesatu\nOne\nParagraf 1\nFirst\nPasal 1A\n(1) Alfa.\n"
+        "Paragraf 2\nSecond\nPasal 2\nBeta.\nBagian Kedua\nTwo\nPasal 3\nGamma.\n"
+        "BAB II\nB\nPasal 4\nDelta."
+    )
+    parsed = LegalStructureParser().parse(text)
+    first, second = parsed["batang_tubuh"]
+    one, two = first["bagian"]
+
+    assert [p["text"] for p in one["paragraf"]] == [
+        "\nPasal 1A\n(1) Alfa.\n",
+        "\nPasal 2\nBeta.\n",
+    ]
+    assert two == {"number": "Kedua", "title": "Two", "text": "\nPasal 3\nGamma.\n", "paragraf": []}
+    assert [p["number"] for p in second["pasal"]] == ["4"]
+    nested = first["pasal"][0]
+    flat = parsed["pasal_list"][0]
+    assert "bab_context" not in nested
+    assert flat == {**nested, "bab_context": "BAB I - A"}
+    assert flat["ayat"] is not nested["ayat"]

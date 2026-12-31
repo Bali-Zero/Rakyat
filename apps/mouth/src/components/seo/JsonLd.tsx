@@ -86,97 +86,19 @@ export function LocalBusinessJsonLd() {
       "@type": "Place",
       name: "Bali, Indonesia",
     },
+    aggregateRating: {
+      "@type": "AggregateRating",
+      ratingValue: GOOGLE_RATING,
+      bestRating: "5",
+      worstRating: "1",
+      ratingCount: String(GOOGLE_REVIEW_COUNT),
+      reviewCount: String(GOOGLE_REVIEW_COUNT),
+    },
   };
 
   return (
     <script
       id="localbusiness-jsonld"
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
-    />
-  );
-}
-
-// Article schema - for blog posts
-interface ArticleJsonLdProps {
-  title: string;
-  description: string;
-  slug: string;
-  category: string;
-  publishedAt: string;
-  updatedAt?: string;
-  author?: {
-    name: string;
-    role?: string;
-  };
-  image?: string;
-  tags?: string[];
-  readingTime?: number;
-}
-
-export function ArticleJsonLd({
-  title,
-  description,
-  slug,
-  category,
-  publishedAt,
-  updatedAt,
-  author,
-  image,
-  tags,
-  readingTime,
-}: Readonly<ArticleJsonLdProps>) {
-  const articleUrl = `${baseUrl}/${category}/${slug}`;
-  const imageUrl = image?.startsWith("http")
-    ? image
-    : `${baseUrl}${image || "/static/og-image.jpg"}`;
-
-  const schema = {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: title,
-    description: description,
-    url: articleUrl,
-    image: {
-      "@type": "ImageObject",
-      url: imageUrl,
-      width: 1200,
-      height: 630,
-    },
-    datePublished: publishedAt,
-    dateModified: updatedAt || publishedAt,
-    author: {
-      "@type":
-        author?.role === "AI Immigration Advisor" ? "Organization" : "Person",
-      name: author?.name || "Bali Zero Editorial",
-      url: baseUrl,
-    },
-    publisher: {
-      "@type": "Organization",
-      name: "Bali Zero",
-      logo: {
-        "@type": "ImageObject",
-        url: `${baseUrl}/static/balizero-logo-clean.png`,
-        width: 200,
-        height: 200,
-      },
-    },
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": articleUrl,
-    },
-    keywords: tags?.join(", "),
-    wordCount: readingTime ? readingTime * 200 : undefined, // Approximate
-    articleSection: category,
-    inLanguage: "en-US",
-    copyrightHolder: { "@type": "Organization", name: "Bali Zero" },
-    copyrightYear: new Date(publishedAt).getFullYear(),
-    license: "https://balizero.com/terms",
-  };
-
-  return (
-    <script
-      id="article-jsonld"
       type="application/ld+json"
       dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
     />
@@ -216,55 +138,6 @@ export function FAQJsonLd({ items }: Readonly<FAQJsonLdProps>) {
   );
 }
 
-// Service schema - for service pages
-interface ServiceJsonLdProps {
-  name: string;
-  description: string;
-  url: string;
-  price?: string;
-  provider?: string;
-}
-
-export function ServiceJsonLd({
-  name,
-  description,
-  url,
-  price,
-  provider = "Bali Zero",
-}: Readonly<ServiceJsonLdProps>) {
-  const schema = {
-    "@context": "https://schema.org",
-    "@type": "Service",
-    name: name,
-    description: description,
-    url: url.startsWith("http") ? url : `${baseUrl}${url}`,
-    provider: {
-      "@type": "Organization",
-      name: provider,
-      url: baseUrl,
-    },
-    areaServed: {
-      "@type": "Country",
-      name: "Indonesia",
-    },
-    offers: price
-      ? {
-          "@type": "Offer",
-          price: price,
-          priceCurrency: "IDR",
-        }
-      : undefined,
-  };
-
-  return (
-    <script
-      id="service-jsonld"
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
-    />
-  );
-}
-
 // Breadcrumb schema - for navigation
 interface BreadcrumbItem {
   name: string;
@@ -279,6 +152,7 @@ export function BreadcrumbJsonLd({ items }: Readonly<BreadcrumbJsonLdProps>) {
   const schema = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
+    "@id": `${baseUrl}/#breadcrumb`,
     itemListElement: items.map((item, index) => ({
       "@type": "ListItem",
       position: index + 1,

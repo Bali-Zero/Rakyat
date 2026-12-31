@@ -31,7 +31,7 @@ const FREQUENCY_OPTIONS: {
 // R19 tokens (from components/r19/presentation.ts): only active on R19 routes
 // (`useR19()`). Elsewhere (e.g. the /property category listing, which
 // `routePolicy.ts::isR19Route` excludes) the pre-R19 violet/fuchsia look is
-// left untouched, exactly like CategoryNav does for its own pill skin.
+// left untouched.
 const r19Panel: React.CSSProperties = {
   background: "var(--r19-surface, var(--r19-wash))",
   borderColor: "var(--r19-line)",

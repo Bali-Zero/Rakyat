@@ -55,7 +55,7 @@ PINS = {
     "tests.yml": {
         "fb45dda1": "top", "298afe95": "backend-static", "b0ee1548": "backend-shard",
         "d9ec553a": "backend-tests", "5f313e71": "frontend-tests", "1f3824b1": "npm-audit",
-        "e71ba536": "packages-core-tests", "a7eebe68": "e2e-tests", "b3220e4c": "visa-oracle-fullstack-smoke",
+        "e71ba536": "packages-core-tests", "a7eebe68": "e2e-tests", "444cd29f": "visa-oracle-fullstack-smoke",
         "185719d3": "repo-scanners", "039dd8d1": "test-summary",
     },
     "verifikator-live.yml": {"6349fbb9": "top"},

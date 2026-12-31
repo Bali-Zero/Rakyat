@@ -9,10 +9,11 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from backend.app.core.config import settings
+from backend.app.deps.admin import require_admin_or_service_key
 from backend.core.cache import invalidate_cache
 from backend.core.qdrant_db import QdrantClient
 
@@ -249,9 +250,12 @@ async def list_recent_episodes(limit: int = 10, agent: str | None = None) -> Lis
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-@router.delete("/episodes/{episode_id}")
+@router.delete(
+    "/episodes/{episode_id}",
+    dependencies=[Depends(require_admin_or_service_key)],
+)
 async def delete_episode(episode_id: str) -> dict[str, str]:
-    """Delete a specific episode by ID."""
+    """Delete a specific episode by ID (admins and service keys only)."""
     try:
         db = await _get_qdrant()
         result = await db.delete([episode_id])

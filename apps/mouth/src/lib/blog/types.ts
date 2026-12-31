@@ -297,23 +297,6 @@ export interface ArticleCardProps {
   className?: string;
 }
 
-export interface ArticleGridProps {
-  articles: ArticleListItem[];
-  variant?: "masonry" | "grid" | "list";
-  columns?: 2 | 3 | 4;
-  showFeatured?: boolean;
-  className?: string;
-}
-
-export interface CategoryNavProps {
-  categories?: ArticleCategory[];
-  activeCategory?: ArticleCategory;
-  onCategoryChange?: (category: ArticleCategory | undefined) => void;
-  showCounts?: boolean;
-  categoryCounts?: Record<ArticleCategory, number>;
-  className?: string;
-}
-
 export interface NewsletterFormProps {
   variant?: "inline" | "modal" | "sidebar";
   defaultCategories?: ArticleCategory[];
