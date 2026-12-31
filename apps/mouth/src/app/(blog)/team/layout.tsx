@@ -25,6 +25,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
+    site: "@balizero",
     title: "Our Expert Team | Bali Zero",
     description:
       "Meet the Bali Zero team: visa consultants, tax experts, and company setup specialists in Bali.",

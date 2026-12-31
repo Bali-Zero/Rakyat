@@ -6,6 +6,7 @@ import { MobileNav } from "@/components/site/MobileNav";
 import { getFunnelNavItems } from "@/components/funnel/funnel-nav";
 import { Footer } from "@/components/site/Footer";
 import { R19Presentation } from "@/components/r19/R19Presentation";
+import { BreadcrumbJsonLd } from "@/components/seo";
 
 // C1 (gate-7596-report.md v2, REWORK-BUILD): the previous description
 // promised legal structure, tax implications and a risk score — none of
@@ -41,6 +42,14 @@ export const metadata: Metadata = {
       },
     ],
   },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Property Eligibility Check — Bali Zoning & Buyer Eligibility",
+    description: DESCRIPTION,
+    images: [`${baseUrl}/static/og-image.jpg`],
+  },
 };
 
 export default function PropertyLayout({
@@ -56,6 +65,16 @@ export default function PropertyLayout({
   // matches BlogNav's own R19 nav styling (app/(blog)/_components/BlogNav.tsx).
   return (
     <R19Presentation>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Property", url: "https://balizero.com/property" },
+          {
+            name: "Property Eligibility Check",
+            url: "https://balizero.com/property/eligibility",
+          },
+        ]}
+      />
       <div className="min-h-screen flex flex-col">
         <NavShell
           variant="paper"
