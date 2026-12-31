@@ -33,6 +33,14 @@ export const metadata: Metadata = {
     "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA setup, tax compliance. 24/7 AI assistant. Serving clients since 2020.",
   alternates: {
     canonical: "https://balizero.com",
+    languages: {
+      en: "https://balizero.com",
+      id: "https://balizero.com/id",
+      it: "https://balizero.com/it",
+      ru: "https://balizero.com/ru",
+      fr: "https://balizero.com/fr",
+      "x-default": "https://balizero.com",
+    },
   },
   openGraph: {
     title: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
