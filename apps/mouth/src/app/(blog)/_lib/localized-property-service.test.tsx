@@ -27,10 +27,11 @@ describe("localized Property Due Diligence money pages (/it/services/property & 
     expect(frMetadata.alternates?.canonical).toBe("https://balizero.com/fr/services/property");
     expect(frMetadata.alternates?.languages).toEqual(expectedLangs);
 
-    for (const meta of [itMetadata, frMetadata]) {
+    for (const meta of [enMeta, itMetadata, frMetadata]) {
       const titleObj = meta.title as { absolute?: string } | undefined;
       expect(typeof titleObj?.absolute).toBe("string");
       expect(titleObj!.absolute!.length).toBeLessThanOrEqual(60);
+      expect(titleObj!.absolute!).not.toContain("2026");
       expect(titleObj!.absolute!.match(/Bali Zero/g)?.length).toBe(1);
       expect(String(meta.description ?? "").length).toBeLessThanOrEqual(155);
     }
@@ -52,12 +53,16 @@ describe("localized Property Due Diligence money pages (/it/services/property & 
     expect(html).toContain('href="/team"');
     expect(html).toContain('href="/property/due-diligence-checklist"');
     expect(html).toContain("UU 5/1960");
+    expect(html).toContain("UU 41/2009");
     expect(html).toContain("PP 18/2021");
     expect(html).toContain("37(2)");
     expect(html).toContain("52(3)");
     expect(html).toContain("Perda Bali 4/2026");
     expect(html).not.toContain("GovernmentService");
     expect(html).not.toContain("droit des investissements indonésien");
+    expect(html).not.toContain("vietato da Perda Bali 4/2026");
+    expect(html).not.toContain("interdit par Perda Bali 4/2026");
+    expect(html).not.toContain("interdit par le Perda Bali 4/2026");
     expect(pmaPrice).toBeTruthy();
     expect(html).toContain(pmaPrice!);
     expect(slsPrice).toBeTruthy();
