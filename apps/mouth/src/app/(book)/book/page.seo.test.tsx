@@ -12,11 +12,19 @@ vi.mock("next/image", () => ({
 }));
 
 describe("BZ-009: /book and /book/[chapter] self-canonicals and semantic H1", () => {
-  it("/book declares its own canonical URL instead of inheriting homepage /", () => {
+  it("/book declares its own canonical URL and preserves openGraph type/siteName", () => {
     const meta = (
-      bookRoot as { metadata?: { alternates?: { canonical?: string } } }
+      bookRoot as {
+        metadata?: {
+          alternates?: { canonical?: string };
+          openGraph?: { url?: string; type?: string; siteName?: string };
+        };
+      }
     ).metadata;
     expect(meta?.alternates?.canonical).toBe("https://balizero.com/book");
+    expect(meta?.openGraph?.url).toBe("https://balizero.com/book");
+    expect(meta?.openGraph?.type).toBe("website");
+    expect(meta?.openGraph?.siteName).toBe("Bali Zero");
   });
 
   it("/book/[chapter] declares a chapter-specific self-canonical and og:url", async () => {

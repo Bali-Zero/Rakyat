@@ -66,9 +66,9 @@ function buildWebsiteSchema(inLanguage: string) {
 }
 
 const NON_PERSON_AUTHOR_RE =
-  /zantara|bali\s*zero|\b(?:team|tim|redazione|redaksi|editorial|desk|advisory|research|intelligence|agency|ministry|government|secretariat|news|post|times|magazine|journal|observer|klinik|law|consultancy|report(?:ing)?|strategy|regulations?|analysis|survey|update|release|website|visa|immigration|expat|indonesia|bali|aktual|merdeka|kompas|detik(?:com)?|okezone|suara|bisnis|koranjuri|balebengong|taxindo|hukumonline|smartraveller|watershore|kemnaker|warta)\b|\.[a-z]{2,}\b|[:,/\d]|^[A-Z]{2,6}$/i;
+  /zantara|bali\s*zero|\b(?:team|tim|redazione|redaksi|editorial|desk|advisory|research|intelligence|agency|ministry|government|secretariat|news|post|times|magazine|journal|observer|klinik|law\s+(?:firm|office)|consultancy|report(?:ing)?|strategy|regulations?|analysis|survey|update|release|website|visa|immigration|expat|indonesia|bali|aktual|merdeka|kompas|detik(?:com)?|okezone|suara|bisnis|koranjuri|balebengong|taxindo|hukumonline|smartraveller|watershore|kemnaker|warta)\b|\.[a-z]{2,}\b|[:,/\d]|^[A-Z]{2,6}$/i;
 
-const AI_ROLE_RE = /\b(?:ai|ia|ии)\b/i;
+const AI_ROLE_RE = /(?:^|[^\p{L}\p{N}_])(?:ai|ia|ии)(?:$|[^\p{L}\p{N}_])/iu;
 
 export function resolveArticleAuthor(author?: {
   name: string;

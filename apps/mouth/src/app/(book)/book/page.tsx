@@ -7,6 +7,8 @@ export const metadata: Metadata = {
     canonical: "https://balizero.com/book",
   },
   openGraph: {
+    type: "website",
+    siteName: "Bali Zero",
     url: "https://balizero.com/book",
   },
 };

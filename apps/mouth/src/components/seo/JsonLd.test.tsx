@@ -304,6 +304,8 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
       { name: "Warta Ekonomi", isAI: false },
       { name: "Source report, 2026-11-30", isAI: false },
       { name: "Exa: news.ddtc.co.id", isAI: false },
+      { name: "AKSET Law KBLI 2025", isAI: false },
+      { name: "Помощник", role: "ИИ-редактор", isAI: false },
     ];
 
     for (const raw of nonPersonInputs) {
@@ -313,6 +315,15 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
         `expected #organization for ${JSON.stringify(raw)}`,
       ).toEqual({ "@id": "https://balizero.com/#organization" });
     }
+
+    // Genuine human surnames like "John Law" must not be misclassified as orgs
+    expect(
+      resolveArticleAuthor({ name: "John Law", role: "Legal Analyst" }),
+    ).toEqual({
+      "@type": "Person",
+      name: "John Law",
+      jobTitle: "Legal Analyst",
+    });
 
     const schema = parseJsonLd(
       <EnhancedArticleJsonLd
