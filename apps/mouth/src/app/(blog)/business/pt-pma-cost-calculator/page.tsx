@@ -13,7 +13,9 @@ const META_DESCRIPTION = "Estimate PT PMA setup fees, Investor KITAS, annual com
 export const metadata: Metadata = {
   title: { absolute: META_TITLE },
   description: META_DESCRIPTION,
-  alternates: { canonical: PAGE_URL },
+  alternates: {
+    canonical: "https://balizero.com/business/pt-pma-cost-calculator",
+  },
   openGraph: {
     title: META_TITLE, description: META_DESCRIPTION, url: PAGE_URL, siteName: "Bali Zero", type: "website",
     images: [{ url: "https://balizero.com/static/og-image.jpg", width: 1200, height: 630, alt: META_TITLE }],
