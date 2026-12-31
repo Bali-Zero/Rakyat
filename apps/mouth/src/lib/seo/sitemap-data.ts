@@ -161,6 +161,7 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       languages: {
         en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
         id: `${SITEMAP_BASE_URL}/id/kbli`,
+        it: `${SITEMAP_BASE_URL}/it/kbli`,
         "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
       },
     };
@@ -172,6 +173,11 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       },
       {
         url: `${SITEMAP_BASE_URL}/id/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/it/kbli`,
         lastModified: kbliLastModified,
         alternates: kbliForeignAlternates,
       },

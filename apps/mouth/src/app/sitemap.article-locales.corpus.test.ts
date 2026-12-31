@@ -83,11 +83,13 @@ function expectedMagazineUrls() {
   const kbliForeignLanguages: Record<string, string> = {
     en: `${BASE_URL}/kbli/foreign-ownership-index`,
     id: `${BASE_URL}/id/kbli`,
+    it: `${BASE_URL}/it/kbli`,
     "x-default": `${BASE_URL}/kbli/foreign-ownership-index`,
   };
   for (const url of [
     `${BASE_URL}/kbli/foreign-ownership-index`,
     `${BASE_URL}/id/kbli`,
+    `${BASE_URL}/it/kbli`,
   ]) {
     expected.set(url, kbliForeignLanguages);
   }
