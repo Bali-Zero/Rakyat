@@ -138,12 +138,12 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Due Diligence",
       },
       {
-        href: "/kbli",
+        href: "/id/kbli",
         icon: "kbli",
-        title: "Navigator KBLI 2025 (1.559 Kode)",
+        title: "Cek KBLI 2025 & PMA (1.559 Kode)",
         summary:
-          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali.",
-        cta: "Buka Navigator KBLI",
+          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali dalam Bahasa Indonesia.",
+        cta: "Cek KBLI 2025",
       },
       {
         href: "/kbli/foreign-ownership-index",

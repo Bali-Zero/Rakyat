@@ -25,6 +25,7 @@ const NO_SKELETON = [
   "(blog)/fr",
   "(blog)/fr/[category]/[slug]",
   "(blog)/id",
+  "(blog)/id/kbli",
   "(blog)/id/services/company",
   "(blog)/id/[category]/[slug]",
   "(blog)/it",

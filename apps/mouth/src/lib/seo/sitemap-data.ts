@@ -156,10 +156,23 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         lastModified: kbliLastModified,
       })),
     );
+    const kbliForeignAlternates = {
+      languages: {
+        en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        id: `${SITEMAP_BASE_URL}/id/kbli`,
+        "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+      },
+    };
     routes.push(
       {
         url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
         lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/id/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
       },
       {
         url: `${SITEMAP_BASE_URL}/kbli/2020-to-2025`,
