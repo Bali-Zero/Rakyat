@@ -198,6 +198,7 @@ describe("Prices and splits", () => {
       { service: "EPO (Exit Permit Only)", practice_codes: ["other_epo"] },
       { service: "Dependent/Spouse 1 year", practice_codes: [] },
       { service: "TSP (Termination Stay Permit)", practice_codes: [] },
+      { service: "Child 1 year (Deposit)", practice_codes: [] },
     ];
     const open = async () => {
       getSplits.mockResolvedValue({
@@ -223,12 +224,14 @@ describe("Prices and splits", () => {
       );
 
     it.each([
-      ["", [0, 1, 2, 3, 4, 5]],
-      ["   ", [0, 1, 2, 3, 4, 5]],
+      ["", [0, 1, 2, 3, 4, 5, 6]],
+      ["   ", [0, 1, 2, 3, 4, 5, 6]],
       ["epo", [3]],
       ["tsp", [5]],
       ["dependentspouse", [4]],
-      ["c-1", [0]],
+      ["c-1", [0, 6]],
+      ["investor 2years", [1, 2]],
+      ["permits epo", [3]],
       ["C1tourism", [0]],
       ["2 YEARS investor", [1, 2]],
       ["investor extend", [1]],
@@ -244,9 +247,13 @@ describe("Prices and splits", () => {
       await open();
       type("yacht");
       expect(screen.getByRole("status")).toHaveTextContent("“yacht”");
+      type("investor");
+      expect(screen.getByRole("status")).toHaveTextContent("2 of 7 services");
+      type("yacht");
       expect(screen.queryByRole("table")).not.toBeInTheDocument();
       type("");
       expect(shown()).toHaveLength(NAMES.length);
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
     });
 
     it("keeps what was typed when another date is opened", async () => {
@@ -263,6 +270,14 @@ describe("Prices and splits", () => {
   it("names the list the struck-through amounts come from, only when there is one", async () => {
     getSplits.mockResolvedValueOnce(LISTED);
     const first = render(<SplitsPage />);
+    await screen.findByText("Service A");
+    expect(
+      [...document.querySelectorAll("s")].map((s) =>
+        s.textContent?.replace(/\u00a0/g, " "),
+      ),
+    ).toEqual(["Rp 50.000", "Rp 10.000"]);
+    // jsdom has no layout: without it the hidden "was" widens the page on a phone.
+    expect(screen.getByRole("region")).toHaveClass("relative");
     expect(
       await screen.findByText(/Struck through.*1 January 2030/),
     ).toBeInTheDocument();

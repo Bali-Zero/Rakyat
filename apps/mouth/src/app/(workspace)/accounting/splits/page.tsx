@@ -43,21 +43,20 @@ function bySection(rows: SplitService[]): [string, SplitService[]][] {
 }
 
 /**
- * The services that answer what was typed: every word starts one of theirs, in any order; capitals never matter. The
- * codes carry words the names lack ("extend"). Only when no service answers that way are spaces and punctuation
- * dropped ("c1tourism"): tried first, that finds "tsp" inside "Dependent/Spouse".
+ * The services that answer what was typed: every part starts at a word of theirs, in any order. Capitals never matter,
+ * and the spaces after that word do not either ("c-1", "2years"). Never from the middle of a word: that finds "tsp"
+ * inside "Dependent/Spouse". The codes carry words the names lack ("extend").
  */
 function find(rows: SplitService[], typed: string): SplitService[] {
-  const asked = normalise(typed);
-  const byWord = rows.filter((row) => {
-    const text = normalise(
+  const parts = normalise(typed).split(" ");
+  return rows.filter((row) => {
+    const words = normalise(
       [row.service, row.section, ...row.practice_codes].join(" "),
-    );
-    return asked.split(" ").every((word) => ` ${text}`.includes(` ${word}`));
+    ).split(" ");
+    const tails = words.map((_, at) => words.slice(at).join(""));
+    const has = (part: string) => tails.some((tail) => tail.startsWith(part));
+    return parts.every(has) || has(parts.join(""));
   });
-  if (byWord.length > 0) return byWord;
-  const joined = (text: string) => normalise(text).replaceAll(" ", "");
-  return rows.filter((row) => joined(row.service).includes(joined(typed)));
 }
 
 const CELL = "px-3 py-2.5 text-right align-top tabular-nums";
@@ -170,12 +169,13 @@ function SplitTable({
   rows: SplitService[];
 }) {
   return (
-    // Focusable: on a phone the table scrolls sideways, and a keyboard must reach it.
+    // Focusable: on a phone the table scrolls sideways, and a keyboard must reach it. `relative` keeps the hidden "was"
+    // of a far column inside the box: outside it, that word made the whole page wider than the screen.
     <div
       role="region"
       aria-label="Prices and splits"
       tabIndex={0}
-      className={`overflow-x-auto ${FOCUS}`}
+      className={`relative overflow-x-auto ${FOCUS}`}
     >
       <table className="w-full min-w-[60rem] border-collapse text-[13px]">
         {/* A width of its own: the column stays in place on a phone, and a long note would cover the amounts. */}
@@ -361,13 +361,17 @@ export default function SplitsPage() {
               </p>
             )}
           </div>
-          {found.length > 0 ? (
-            <SplitTable list={list} rows={found} />
-          ) : (
-            <p role="status" className="text-sm text-[var(--tx-secondary)]">
-              No service here answers “{typed.trim()}”.
-            </p>
-          )}
+          {/* Always here, so a screen reader hears it change. */}
+          <p
+            role="status"
+            className="break-words text-sm text-[var(--tx-secondary)]"
+          >
+            {typed.trim() &&
+              (found.length > 0
+                ? `${found.length} of ${list.rows.length} services`
+                : `No service here answers “${typed.trim()}”.`)}
+          </p>
+          {found.length > 0 && <SplitTable list={list} rows={found} />}
         </>
       )}
     </div>
