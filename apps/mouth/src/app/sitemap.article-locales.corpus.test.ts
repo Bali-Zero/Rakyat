@@ -37,6 +37,23 @@ function eligibleFile(file: string, locale: string): boolean {
 function expectedMagazineUrls() {
   const expected = new Map<string, Record<string, string>>();
   const articlePaths = new Set<string>();
+  const homeLanguages: Record<string, string> = {
+    en: BASE_URL,
+    id: `${BASE_URL}/id`,
+    it: `${BASE_URL}/it`,
+    ru: `${BASE_URL}/ru`,
+    fr: `${BASE_URL}/fr`,
+    "x-default": BASE_URL,
+  };
+  for (const url of [
+    BASE_URL,
+    `${BASE_URL}/id`,
+    `${BASE_URL}/it`,
+    `${BASE_URL}/ru`,
+    `${BASE_URL}/fr`,
+  ]) {
+    expected.set(url, homeLanguages);
+  }
   for (const folder of fs.readdirSync(ARTICLES, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
     const dir = path.join(ARTICLES, folder.name);
@@ -55,7 +72,8 @@ function expectedMagazineUrls() {
           names.has(filename) &&
           eligibleFile(path.join(dir, filename), locale)
         ) {
-          languages[locale] = `${BASE_URL}/${locale}/${normalizeCategory(folder.name)}/${slug}`;
+          languages[locale] =
+            `${BASE_URL}/${locale}/${normalizeCategory(folder.name)}/${slug}`;
         }
       }
       const alternates =
@@ -107,5 +125,7 @@ it("serializes exactly the indexable article URLs and their reciprocal alternate
   expect(errors).toEqual([]);
   expect([...expected.keys()].filter((url) => !seen.has(url))).toEqual([]);
   expect([...expected.keys()].some((url) => url.includes("/it/"))).toBe(true);
-  expect([...expected.keys()].some((url) => url.includes("?lang="))).toBe(false);
+  expect([...expected.keys()].some((url) => url.includes("?lang="))).toBe(
+    false,
+  );
 }, 120_000);

@@ -56,6 +56,12 @@ export function Footer() {
         <div className={styles.base}>
           <span>{"© 2026 Bali Zero"}</span>
           <div>
+            <a href="/id" hrefLang="id" lang="id">
+              {"Bahasa Indonesia"}
+            </a>
+            <a href="/it" hrefLang="it" lang="it">
+              {"Italiano"}
+            </a>
             <a href="/privacy">{"Privacy"}</a>
             <a href="/terms">{"Terms"}</a>
             <a href="/cookies">{"Cookies"}</a>

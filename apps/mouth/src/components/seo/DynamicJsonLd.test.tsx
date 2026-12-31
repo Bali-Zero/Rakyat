@@ -1,37 +1,24 @@
-import { render, waitFor } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { SERVICES_DATA } from "@/data/services_data";
+import { DynamicJsonLd } from "./DynamicJsonLd";
+import { ServiceJsonLd, buildServiceSchema } from "./service-schema";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/services/tax" }));
 
-import { DynamicJsonLd } from "./DynamicJsonLd";
-
 /**
- * The /services/tax page's ProfessionalService Offer list. A mutant that
- * reverts the tier-floor branch to a plain `price` (instead of
- * priceSpecification.minPrice) must fail HERE — services_data.tax-pricing
- * .test.ts never renders this component, so it can't see the mutant
- * (2026-09-29, #7600 gate F2c).
+ * ServiceJsonLd Offer contract (formerly DynamicJsonLd, moved to SSR for
+ * crawler visibility and BZ-012/BZ-013 deduplication).
  */
-function serviceOffers(): Record<string, unknown>[] {
-  const script = document.getElementById("json-ld-professionalservice-0");
-  expect(script, "ProfessionalService JSON-LD script not found").not.toBeNull();
-  const schema = JSON.parse(script!.textContent ?? "{}") as {
-    offers?: Record<string, unknown>[];
-  };
+function serviceOffers(slug: string): Record<string, unknown>[] {
+  const schema = buildServiceSchema(SERVICES_DATA[slug]);
   expect(schema.offers).toBeDefined();
-  return schema.offers as Record<string, unknown>[];
+  return schema.offers as unknown as Record<string, unknown>[];
 }
 
-describe("DynamicJsonLd on /services/tax", () => {
-  it('Monthly Tax Report is a priceSpecification.minPrice Offer, never a plain "price"', async () => {
-    render(<DynamicJsonLd />);
-    await waitFor(() =>
-      expect(
-        document.getElementById("json-ld-professionalservice-0"),
-      ).not.toBeNull(),
-    );
-
-    const monthly = serviceOffers().find(
+describe("SSR ServiceJsonLd & DynamicJsonLd deduplication", () => {
+  it('Monthly Tax Report is a priceSpecification.minPrice Offer, never a plain "price"', () => {
+    const monthly = serviceOffers("tax").find(
       (offer) => offer.name === "Monthly Tax Report",
     );
     expect(monthly).toBeDefined();
@@ -44,15 +31,8 @@ describe("DynamicJsonLd on /services/tax", () => {
     });
   });
 
-  it('an exact-SKU package (NPWP Personal + Coretax) keeps a plain "price", not priceSpecification', async () => {
-    render(<DynamicJsonLd />);
-    await waitFor(() =>
-      expect(
-        document.getElementById("json-ld-professionalservice-0"),
-      ).not.toBeNull(),
-    );
-
-    const npwp = serviceOffers().find(
+  it('an exact-SKU package (NPWP Personal + Coretax) keeps a plain "price", not priceSpecification', () => {
+    const npwp = serviceOffers("tax").find(
       (offer) => offer.name === "NPWP Personal + Coretax",
     );
     expect(npwp).toBeDefined();
@@ -61,15 +41,28 @@ describe("DynamicJsonLd on /services/tax", () => {
     expect(npwp?.priceCurrency).toBe("IDR");
   });
 
-  it("Contact-only packages (SPT Annual Company (Operational)) emit no Offer at all", async () => {
-    render(<DynamicJsonLd />);
-    await waitFor(() =>
-      expect(
-        document.getElementById("json-ld-professionalservice-0"),
-      ).not.toBeNull(),
-    );
-
-    const names = serviceOffers().map((offer) => offer.name);
+  it("Contact-only packages (SPT Annual Company (Operational)) emit no Offer at all", () => {
+    const names = serviceOffers("tax").map((offer) => offer.name);
     expect(names).not.toContain("SPT Annual Company (Operational)");
+  });
+
+  it("BZ-012: /services/visa renders SSR Service JSON-LD with ProfessionalService provider, never GovernmentService", () => {
+    const { container } = render(
+      <ServiceJsonLd service={SERVICES_DATA.visa} />,
+    );
+    const script = container.querySelector(
+      'script[type="application/ld+json"]',
+    );
+    expect(script).not.toBeNull();
+    const parsed = JSON.parse(script!.textContent ?? "{}");
+    expect(parsed["@type"]).toBe("Service");
+    expect(parsed.provider?.["@type"]).toBe("ProfessionalService");
+    expect(parsed).not.toHaveProperty("hoursAvailable");
+    expect(script!.textContent).not.toContain("GovernmentService");
+  });
+
+  it("BZ-013: DynamicJsonLd does not duplicate Service or FAQPage schemas on /services/tax", () => {
+    const { container } = render(<DynamicJsonLd />);
+    expect(container.querySelectorAll("script").length).toBe(0);
   });
 });

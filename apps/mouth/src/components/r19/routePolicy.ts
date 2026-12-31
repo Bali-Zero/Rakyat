@@ -27,6 +27,10 @@ export function isR19Route(pathname: string): boolean {
   if (
     [
       "/",
+      "/id",
+      "/it",
+      "/ru",
+      "/fr",
       "/news",
       "/team",
       "/v",
