@@ -36,8 +36,8 @@ vi.mock("next/cache", () => ({
 vi.mock("@/lib/logger", () => ({
   logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("@/app/(blog)/NewsPageClient", () => ({
-  default: () => null,
+vi.mock("@/components/blog/NewsletterForm", () => ({
+  NewsletterSidebar: () => null,
 }));
 
 const root = mkdtempSync(join(tmpdir(), "articles-category-alias-"));

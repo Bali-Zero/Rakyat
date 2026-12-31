@@ -9,12 +9,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import backend.app.routers.sheets as sheets_module
+from backend.app.deps.auth import get_current_user
 
 
 @pytest.fixture
 def app() -> FastAPI:
     application = FastAPI()
     application.include_router(sheets_module.router)
+    application.dependency_overrides[get_current_user] = lambda: {
+        "email": "admin@example.com",
+        "role": "admin",
+    }
     return application
 
 

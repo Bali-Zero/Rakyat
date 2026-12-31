@@ -96,19 +96,6 @@ def _drive_move(
     )
 
 
-def _drive_trash(drive, file_id: str) -> dict:
-    return (
-        drive.files()
-        .update(
-            fileId=file_id,
-            body={"trashed": True},
-            fields="id, trashed",
-            supportsAllDrives=True,
-        )
-        .execute()
-    )
-
-
 # Shared soft-delete folder inside BALI ZERO root. Items are moved here
 # instead of being trashed when the SA lacks ownership (cross-domain
 # trash needs OAuth admin consent the SA doesn't have). Zero empties
@@ -258,7 +245,7 @@ def plan_consolidation(
     New name pattern:  `{sat_short}__{relative_path}__{original_filename}`
 
     Subfolders of satellites are NOT moved; they are walked to collect their files,
-    then the now-empty satellite tree is trashed by the caller.
+    then the caller checks each tree for remaining files before moving its root.
     """
     ops: list[MoveOp] = []
 
@@ -402,7 +389,7 @@ async def apply_consolidation_for_client(
         1. Confirm canonical_folder_id exists and has a 99_Misc subfolder.
         2. Enumerate satellites → build flat move plan.
         3. For each move: call Drive files.update (addParents/removeParents).
-        4. After all moves succeed, trash each satellite root folder.
+        4. After a successful pass, move only file-free satellite trees to the holding folder.
         5. Ensure clients.google_drive_folder_id points to canonical.
         6. Record one event per action.
 

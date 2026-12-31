@@ -127,7 +127,10 @@ function QuestionEditor({
   // A submit can run in the same event turn, before React commits the alert.
   const rejectedTransfer = useRef(false);
   type TransferKind = "insertFromPaste" | "insertFromDrop";
-  const pendingReplacement = useRef<{ kind: TransferKind } | null>(null);
+  const pendingReplacement = useRef<{
+    kind: TransferKind;
+    same: boolean;
+  } | null>(null);
   const [codeValue, setCodeValue] = useState("");
   const [countryCodes, setCountryCodes] = useState<readonly string[]>([]);
   const [inputError, setInputError] = useState<I18nKey | null>(null);
@@ -152,6 +155,7 @@ function QuestionEditor({
     // React's before-input polyfill can turn an Enter keypress into "\r".
     // Inspect native edits instead. Some input methods cannot cancel them.
     let rejectNextInput = false;
+    let insertingDrop = false;
     function multiline(edit: InputEvent) {
       return (
         /[\r\n]/.test(edit.data ?? "") ||
@@ -165,16 +169,78 @@ function QuestionEditor({
         edit.inputType === "insertParagraph"
       )
         return;
-      if (!multiline(edit)) return;
+      // A drop can insert at the pointer even over the full selection made
+      // after a refusal. Only intercept a matching, explicit replacement.
+      if (
+        rejectedTransfer.current &&
+        pendingReplacement.current?.kind === "insertFromDrop" &&
+        edit.inputType === "insertFromDrop"
+      ) {
+        const plain = edit.dataTransfer?.getData("text/plain");
+        const digits = edit.data ?? plain;
+        if (
+          edit.cancelable &&
+          !edit.defaultPrevented &&
+          !edit.isComposing &&
+          digits &&
+          /^\d+$/.test(digits) &&
+          (!plain || plain === digits)
+        ) {
+          edit.preventDefault();
+          pendingReplacement.current = null;
+          // Keep this edit in the browser's undo history. setRangeText()
+          // detaches the existing typing history and can re-append the old
+          // digits on Redo. If insertion isn't supported, keep the refusal.
+          const doc = field.ownerDocument;
+          field.select();
+          let applied = false;
+          if (
+            doc.activeElement === field &&
+            field.selectionStart === 0 &&
+            field.selectionEnd === field.value.length
+          ) {
+            insertingDrop = true;
+            try {
+              applied = doc.execCommand("insertText", false, digits);
+            } catch {
+              // Unsupported or nested editing commands must not submit.
+            } finally {
+              insertingDrop = false;
+            }
+          }
+          if (applied && field.value === digits) {
+            // The nested input did not reach React. Use the public setter
+            // even for the same value so Undo to the old digits is an edit.
+            field.value = digits;
+            setNumberValue(digits);
+            rejectedTransfer.current = false;
+            setInputError(null);
+            return;
+          }
+          if (field.value !== numberValue) field.value = numberValue;
+          refuseTransfer();
+          return;
+        }
+      } else if (!multiline(edit)) return;
       if (edit.cancelable) edit.preventDefault();
       else rejectNextInput = true;
       refuseTransfer();
     };
     const completed = (event: Event) => {
+      // Commit only after the synchronous insertion succeeds in full.
+      if (insertingDrop) {
+        event.stopPropagation();
+        return;
+      }
       const edit = event as InputEvent;
       const replacement = pendingReplacement.current;
       pendingReplacement.current = null;
-      if (rejectNextInput || multiline(edit)) {
+      // Without a usable beforeinput, never accept a browser-joined value.
+      const joinedDrop =
+        replacement?.kind === "insertFromDrop" &&
+        field.value !== numberValue &&
+        (edit.inputType !== replacement.kind || field.value !== edit.data);
+      if (rejectNextInput || multiline(edit) || joinedDrop) {
         rejectNextInput = false;
         // The browser may already have joined the lines. Restore the last
         // controlled value before React can commit a change or submit it.
@@ -195,7 +261,7 @@ function QuestionEditor({
       ) {
         const complete =
           edit.data === null
-            ? replacement?.kind === edit.inputType
+            ? replacement?.kind === edit.inputType && replacement.same
             : !!edit.data && edit.data === field.value;
         if (!complete) {
           focusForReplacement();
@@ -214,19 +280,19 @@ function QuestionEditor({
   }, [numberValue, refuseTransfer, focusForReplacement]);
 
   function rejectMultiline(text: string, kind: TransferKind) {
-    // When input.data is null, only corroborate a same-value replacement
-    // with an exact full-field transfer in this task. Never retain its text.
+    // Remember full-field intent before the browser moves the drop caret.
+    // Null input.data still requires the exact same digits. Keep no text.
     const field = numberField.current;
     pendingReplacement.current = null;
     if (
       rejectedTransfer.current &&
       field &&
       /^\d+$/.test(text) &&
-      text === field.value &&
+      (text === field.value || kind === "insertFromDrop") &&
       field.selectionStart === 0 &&
-      field.selectionEnd === text.length
+      field.selectionEnd === field.value.length
     ) {
-      const replacement = { kind };
+      const replacement = { kind, same: text === field.value };
       pendingReplacement.current = replacement;
       window.setTimeout(() => {
         if (pendingReplacement.current === replacement)

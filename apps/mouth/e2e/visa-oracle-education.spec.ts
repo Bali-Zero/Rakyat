@@ -1,4 +1,4 @@
-import { startVisaScenario } from "./visa-oracle-scenario";
+import { startPublicVisaScenario as startVisaScenario } from "./visa-oracle-scenario";
 import { expect, test } from "@playwright/test";
 import {
   createInterviewSnapshot,
@@ -6,7 +6,7 @@ import {
   initialFlowState,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/flow";
 import { translate } from "../src/app/(visa-oracle)/visa-oracle/_lib/i18n";
-import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
+import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
 
 const resumeKey = "visa-oracle:v2:resume:v1";
 
@@ -30,7 +30,10 @@ for (const language of ["en", "id"] as const) {
     };
     let state = flowReducer(initialFlowState(language), { type: "ADVANCE" });
     for (const [questionId, value] of Object.entries(facts)) {
-      expect(state.history.at(-1)).toEqual({ kind: "question", questionId });
+      expect(state.history[state.history.length - 1]).toEqual({
+        kind: "question",
+        questionId,
+      });
       state = flowReducer(state, {
         type: "ANSWER",
         questionId,

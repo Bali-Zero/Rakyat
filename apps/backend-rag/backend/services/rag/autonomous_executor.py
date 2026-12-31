@@ -44,6 +44,14 @@ class ExecutionStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
+#: The only states a plan can be started from.
+STARTABLE_STATUSES = (ExecutionStatus.PENDING, ExecutionStatus.QUEUED)
+
+
+class PlanAlreadyStartedError(RuntimeError):
+    """The plan has already run, or is running."""
+
+
 class StepSafety(str, Enum):
     """Safety classification for execution steps."""
 
@@ -389,7 +397,16 @@ class AutonomousExecutor:
     # ------------------------------------------------------------------
 
     async def execute_plan(self, plan_id: str) -> ExecutionPlan:
-        """Execute a plan step-by-step with retry and approval flow."""
+        """Execute a plan step-by-step with retry and approval flow.
+
+        A plan runs once. An approval is stored per plan and step, so running
+        the same plan again would repeat its critical steps on the old
+        approval; doing the work again takes a new plan and a new approval.
+
+        Raises:
+            KeyError: if the plan does not exist
+            PlanAlreadyStartedError: if the plan has already been started
+        """
         plan = (
             await self.get_plan_status(plan_id)
             if self._persistent
@@ -398,7 +415,8 @@ class AutonomousExecutor:
         if not plan:
             raise KeyError(f"Plan {plan_id} not found")
 
-        await self._update_plan_status(plan, ExecutionStatus.IN_PROGRESS)
+        if not await self._claim_plan(plan):
+            raise PlanAlreadyStartedError(plan_id)
         logger.info("Starting execution of plan %s", plan_id)
 
         for i, step in enumerate(plan["steps"]):
@@ -433,6 +451,24 @@ class AutonomousExecutor:
             await self._persist_plan_completion(plan)
         logger.info("Plan %s completed successfully", plan_id)
         return plan
+
+    async def _claim_plan(self, plan: ExecutionPlan) -> bool:
+        """Move a startable plan to in progress; False if another run took it."""
+        if plan["overall_status"] not in STARTABLE_STATUSES:
+            return False
+        if self._persistent:
+            async with self.db_pool.acquire() as conn:
+                claimed = await conn.fetchrow(
+                    """UPDATE execution_plans
+                       SET overall_status = 'in_progress', updated_at = NOW()
+                       WHERE plan_id = $1 AND overall_status IN ('pending', 'queued')
+                       RETURNING plan_id""",
+                    plan["plan_id"],
+                )
+            if not claimed:
+                return False
+        plan["overall_status"] = ExecutionStatus.IN_PROGRESS
+        return True
 
     async def _execute_step_with_retry(
         self,
