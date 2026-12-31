@@ -16,8 +16,16 @@ import ServicePricing from "@/components/services/ServicePricing";
 import { logger } from "@/lib/logger";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
+import { ServiceJsonLd } from "@/components/seo/service-schema";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
+
+export const revalidate = 3600;
+export const dynamicParams = false;
+
+export function generateStaticParams() {
+  return Object.keys(SERVICES_DATA).map((slug) => ({ slug }));
+}
 
 export async function generateMetadata({
   params,
@@ -187,9 +195,9 @@ export default async function ServiceDetailPage({
   const IconComponent = service.icon;
   const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
-  // Determine service type for semantic HTML microdata
-  const serviceType =
-    slug === "visa" ? "GovernmentService" : "ProfessionalService";
+  // Bali Zero is a licensed private consultancy, never a government body (BZ-012).
+  // Offering uses Schema.org Service; provider uses ProfessionalService.
+  const serviceType = "Service";
 
   const breadcrumbItems = [
     { name: "Home", url: "https://balizero.com" },
@@ -201,6 +209,7 @@ export default async function ServiceDetailPage({
     <>
       {/* Server-side JSON-LD — included in static HTML for Googlebot */}
       <BreadcrumbJsonLd items={breadcrumbItems} />
+      <ServiceJsonLd service={service} baseUrl={baseUrl} />
       {service.faqs?.length > 0 && <FAQJsonLd items={service.faqs} />}
       {/* R19 skin, scoped per-page via RUMAH_VARS/RUMAH_CLASS (semantic
           re-map layer, shared infra — see rumahVars.ts). NavShell + Footer
@@ -294,18 +303,16 @@ export default async function ServiceDetailPage({
                       <dt>Service Type</dt>
                       <dd itemProp="serviceType">{service.name}</dd>
                       <dt>Processing Time</dt>
-                      <dd itemProp="hoursAvailable">{service.timeline}</dd>
+                      <dd>{service.timeline}</dd>
                       <dt>Documents Required</dt>
-                      <dd itemProp="documentation">
-                        {service.documentsRequired}
-                      </dd>
+                      <dd>{service.documentsRequired}</dd>
                       <dt>Validity Period</dt>
-                      <dd itemProp="validity">{service.validity}</dd>
+                      <dd>{service.validity}</dd>
                       <dt>Service Provider</dt>
                       <dd
                         itemProp="provider"
                         itemScope
-                        itemType="https://schema.org/Organization"
+                        itemType="https://schema.org/ProfessionalService"
                       >
                         <span itemProp="name">Bali Zero</span>
                       </dd>
