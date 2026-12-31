@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 // showed no text without script, and notFound() answered 200.
 // Measured 2026-12-30: on a static page the skeleton saved no time at all; on a
 // dynamic one it does, so those keep their own file, next to their page.
+// Not listed: sign-in forms and private areas, which do nothing without script.
 const APP = dirname(__filename);
 const NO_SKELETON = [
   "(marketing)",
@@ -31,6 +32,9 @@ const NO_SKELETON = [
   "(blog)/team",
   "(blog)/terms",
   "(blog)/v",
+  "(book)/book",
+  "(book)/book/[chapter]",
+  "kbli-explorer",
   "kbli/[code]",
   "kbli/builder",
   "kbli/decoder",

@@ -2,7 +2,6 @@ import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import News from "./(blog)/news/loading";
-import Chapter from "./(book)/book/[chapter]/loading";
 import Cell from "./(workspace)/admin/cell/loading";
 import System from "./(workspace)/admin/system/loading";
 import Activity from "./(workspace)/admin/team-activity/loading";
@@ -21,7 +20,6 @@ import Integrations from "./(workspace)/settings/integrations/loading";
 import Profile from "./(workspace)/settings/profile/loading";
 import Agents from "./agents/loading";
 import Chat from "./chat/loading";
-import Explorer from "./kbli-explorer/loading";
 import KBLI from "./kbli/(index)/loading";
 import Portal from "./portal/(authenticated)/loading";
 import Messages from "./portal/(authenticated)/messages/loading";
@@ -29,8 +27,8 @@ import Login from "./portal/login-upgraded/loading";
 import Register from "./portal/register/loading";
 
 it.each([
-  ["cards", 14, [News, Chapter, KBLI, Portal]],
-  ["filtered rows", 28, [Cell, Activity, NewsRoom, Oracle, Agents, Explorer]],
+  ["cards", 14, [News, KBLI, Portal]],
+  ["filtered rows", 28, [Cell, Activity, NewsRoom, Oracle, Agents]],
   ["settings", 17, [System, Appearance, Integrations, Profile]],
   ["analytics", 15, [ClientAnalytics, IntelAnalytics]],
   ["form", 13, [NewClient, Composer, SubmitReport, NewProcess]],
