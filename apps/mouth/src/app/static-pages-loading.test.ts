@@ -43,6 +43,7 @@ const NO_SKELETON = [
   "(book)/book/[chapter]",
   "kbli-explorer",
   "kbli/[code]",
+  "kbli/2020-to-2025",
   "kbli/builder",
   "kbli/decoder",
   "kbli/foreign-ownership-index",
