@@ -31,9 +31,9 @@ vi.mock("@/lib/api/workspace/lkpm.api", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const YEAR = new Date().getFullYear();
 // 21 Mar 2026, noon WITA: personal SPT is in its last 10 days.
 const NOW = new Date(Date.UTC(2026, 2, 21, 4, 0, 0));
+const YEAR = NOW.getUTCFullYear();
 const fmt = (d: string) => d;
 
 const doc = (over: Partial<ClientDocument>): ClientDocument => ({
