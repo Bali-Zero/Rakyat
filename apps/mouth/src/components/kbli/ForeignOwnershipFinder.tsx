@@ -4,9 +4,11 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import type {
   BaliPostureTone,
-  ForeignOwnershipIndexEntry,
+  ForeignOwnershipFinderRow,
   PmaDisplayStatus,
 } from "@/lib/kbli-foreign-index";
+
+type PmaFilterValue = "ALL" | PmaDisplayStatus | "ZERO_CAP";
 
 const PMA_BADGE_STYLE: Record<PmaDisplayStatus, string> = {
   TERBUKA: "border-[var(--kbli-pma-open)] text-[var(--kbli-pma-open)]",
@@ -23,20 +25,21 @@ const BALI_TONE_STYLE: Record<BaliPostureTone, string> = {
   unverified: "text-[var(--kbli-text-muted)]",
 };
 
-const PMA_FILTERS: readonly { value: "ALL" | PmaDisplayStatus; label: string }[] = [
+const PMA_FILTERS: readonly { value: PmaFilterValue; label: string }[] = [
   { value: "ALL", label: "All PMA" },
   { value: "TERBUKA", label: "TERBUKA (Open)" },
   { value: "TERBATAS", label: "TERBATAS (Restricted)" },
-  { value: "TERTUTUP", label: "TERTUTUP (Closed)" },
+  { value: "TERTUTUP", label: "TERTUTUP (National Closed)" },
+  { value: "ZERO_CAP", label: "0% Foreign Cap (All Closed to PMA)" },
   { value: "NOT_VERIFIED", label: "NOT_VERIFIED" },
 ];
 
 const BALI_FILTERS: readonly { value: "ALL" | BaliPostureTone; label: string }[] = [
   { value: "ALL", label: "All Bali Posture" },
-  { value: "closed", label: "Bali Closed" },
-  { value: "caution", label: "Bali Caution / Verify" },
-  { value: "open", label: "Off Closure List" },
-  { value: "unverified", label: "Unverified" },
+  { value: "closed", label: "Closed in Bali / 0% Cap" },
+  { value: "caution", label: "Caution / Verify OSS & Scope" },
+  { value: "open", label: "Open Posture (Verify Zoning)" },
+  { value: "unverified", label: "Unverified (National Gap)" },
 ];
 
 const RISK_FILTERS: readonly { value: string; label: string }[] = [
@@ -50,8 +53,21 @@ const RISK_FILTERS: readonly { value: string; label: string }[] = [
 const PAGE_STEP = 50;
 
 export interface ForeignOwnershipFinderProps {
-  featuredEntries: readonly ForeignOwnershipIndexEntry[];
-  allEntries: readonly ForeignOwnershipIndexEntry[];
+  featuredEntries: readonly ForeignOwnershipFinderRow[];
+  allEntries: readonly ForeignOwnershipFinderRow[];
+}
+
+function formatAncestors(ancestors: readonly string[], rawQuery: string): string {
+  if (ancestors.length === 0) return "—";
+  const needle = rawQuery.trim().toLowerCase();
+  const ordered = needle
+    ? [
+        ...ancestors.filter((c) => c.toLowerCase().includes(needle)),
+        ...ancestors.filter((c) => !c.toLowerCase().includes(needle)),
+      ]
+    : ancestors;
+  const shown = ordered.slice(0, 3).join(", ");
+  return ordered.length > 3 ? `${shown} +${ordered.length - 3}` : shown;
 }
 
 export function ForeignOwnershipFinder({
@@ -59,7 +75,7 @@ export function ForeignOwnershipFinder({
   allEntries,
 }: ForeignOwnershipFinderProps) {
   const [query, setQuery] = useState("");
-  const [pmaFilter, setPmaFilter] = useState<"ALL" | PmaDisplayStatus>("ALL");
+  const [pmaFilter, setPmaFilter] = useState<PmaFilterValue>("ALL");
   const [baliFilter, setBaliFilter] = useState<"ALL" | BaliPostureTone>("ALL");
   const [riskFilter, setRiskFilter] = useState<string>("ALL");
   const [scope, setScope] = useState<"featured" | "all">("featured");
@@ -78,7 +94,12 @@ export function ForeignOwnershipFinder({
     const needle = query.trim().toLowerCase();
 
     return source.filter((entry) => {
-      if (pmaFilter !== "ALL" && entry.pmaDisplayStatus !== pmaFilter) {
+      if (pmaFilter === "ZERO_CAP") {
+        const isZeroCap =
+          entry.pmaDisplayStatus === "TERTUTUP" ||
+          entry.pmaMaxForeignDisplay.startsWith("0%");
+        if (!isZeroCap) return false;
+      } else if (pmaFilter !== "ALL" && entry.pmaDisplayStatus !== pmaFilter) {
         return false;
       }
       if (baliFilter !== "ALL" && entry.baliTone !== baliFilter) {
@@ -138,10 +159,7 @@ export function ForeignOwnershipFinder({
         <div className="flex items-center gap-2 text-xs">
           <button
             type="button"
-            onClick={() => {
-              setScope("featured");
-              setLimit(PAGE_STEP);
-            }}
+            onClick={resetAll}
             aria-pressed={activeScope === "featured"}
             className={`rounded-lg border px-3 py-1.5 font-medium transition-colors ${
               activeScope === "featured"
@@ -203,7 +221,7 @@ export function ForeignOwnershipFinder({
               id="kbli-finder-pma"
               value={pmaFilter}
               onChange={(e) => {
-                setPmaFilter(e.target.value as "ALL" | PmaDisplayStatus);
+                setPmaFilter(e.target.value as PmaFilterValue);
                 setLimit(PAGE_STEP);
               }}
               className="w-full rounded-lg border border-[var(--kbli-border)] bg-[var(--kbli-bg-secondary)] px-3 py-2 text-sm text-[var(--kbli-text-primary)]"
@@ -266,15 +284,26 @@ export function ForeignOwnershipFinder({
             ))}
           </div>
 
-          {hasActiveFilter && (
-            <button
-              type="button"
-              onClick={resetAll}
-              className="text-xs font-medium text-[var(--kbli-accent)] underline underline-offset-2"
+          <div className="flex items-center gap-3">
+            <p
+              aria-live="polite"
+              className="text-xs text-[var(--kbli-text-muted)]"
             >
-              Reset filters
-            </button>
-          )}
+              Showing {visibleRows.length.toLocaleString("en-US")} of{" "}
+              {filtered.length.toLocaleString("en-US")}{" "}
+              {activeScope === "featured" ? "featured" : "matching"} KBLI 2025
+              codes
+            </p>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={resetAll}
+                className="text-xs font-medium text-[var(--kbli-accent)] underline underline-offset-2"
+              >
+                Reset filters
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -332,12 +361,7 @@ export function ForeignOwnershipFinder({
                     </Link>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-[var(--kbli-text-muted)] whitespace-nowrap">
-                    {entry.kbli2020Ancestors.length > 0
-                      ? entry.kbli2020Ancestors.slice(0, 3).join(", ") +
-                        (entry.kbli2020Ancestors.length > 3
-                          ? ` +${entry.kbli2020Ancestors.length - 3}`
-                          : "")
-                      : "—"}
+                    {formatAncestors(entry.kbli2020Ancestors, query)}
                   </td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-[var(--kbli-text-primary)]">
