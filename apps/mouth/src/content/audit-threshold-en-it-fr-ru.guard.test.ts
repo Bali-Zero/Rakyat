@@ -35,6 +35,17 @@ describe("Unit 79: UU 40/2007 Pasal 68(1)(e) IDR 50B audit threshold & localized
       expect(raw).not.toMatch(/100\s*(?:billion|miliardi|milliards|миллиардов|млрд)/i);
       expect(raw).toContain("68(1)(e)");
 
+      // answerSnippet must attribute the full mandatory-audit list to Art. 68(1)
+      // and reserve letter (e) specifically for the IDR 50B threshold (never "planning an IPO")
+      const snippet = String((data.aiOptimization as { answerSnippet?: string } | undefined)?.answerSnippet ?? "");
+      expect(snippet).toContain("68(1)");
+      expect(snippet).not.toContain("68(1)(e)");
+      expect(snippet).toMatch(/(?:letter|lettera|lettre|подпункт)\s+e\b/i);
+      expect(snippet).not.toMatch(/planning an IPO/i);
+      if (file.endsWith(".ru.mdx")) {
+        expect(snippet).toContain("любого из критериев");
+      }
+
       expect(String(data.seoTitle).length).toBeLessThanOrEqual(60);
       expect(String(data.seoDescription).length).toBeLessThanOrEqual(155);
       expect(data.canonicalUrl).toBe(canonicalUrl);
