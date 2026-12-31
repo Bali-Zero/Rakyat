@@ -1,11 +1,19 @@
 import type { Metadata } from "next";
 import {
-  buildLocalizedVisaMetadata,
+  buildVisaServiceMetadata,
+  VISA_SERVICE_ALTERNATES,
   LocalizedVisaServicePage,
-} from "@/app/(blog)/_lib/localized-visa-service";
+} from "../../../_lib/localized-visa-service";
 
 export const revalidate = 3600;
-export const metadata: Metadata = buildLocalizedVisaMetadata("it");
+const baseMeta = buildVisaServiceMetadata("it");
+export const metadata: Metadata = {
+  ...baseMeta,
+  alternates: {
+    canonical: "https://balizero.com/it/services/visa",
+    languages: { ...VISA_SERVICE_ALTERNATES },
+  },
+};
 
 export default function ItalianVisaServicePage() {
   return <LocalizedVisaServicePage locale="it" />;
