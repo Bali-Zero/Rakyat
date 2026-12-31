@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import {
-  buildVisaServiceMetadata,
+  buildLocalizedVisaMetadata,
   VISA_SERVICE_ALTERNATES,
   LocalizedVisaServicePage,
 } from "../../../_lib/localized-visa-service";
 
 export const revalidate = 3600;
-const baseMeta = buildVisaServiceMetadata("it");
+const baseMeta = buildLocalizedVisaMetadata("it");
 export const metadata: Metadata = {
   ...baseMeta,
   alternates: {
