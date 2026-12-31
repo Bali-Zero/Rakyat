@@ -72,6 +72,7 @@ describe("multilingual commercial article frontmatter localization guard", () =>
       expect(title.length).toBeGreaterThan(20);
       expect(title).not.toBe(english?.title?.trim());
       expect(seoTitle).not.toBe(english?.seoTitle?.trim());
+      expect(seoDescription).not.toBe(english?.seoDescription?.trim());
       expect(seoTitle.length).toBeGreaterThanOrEqual(35);
       expect(seoTitle.length).toBeLessThanOrEqual(62);
       expect(seoDescription.length).toBeGreaterThanOrEqual(110);
