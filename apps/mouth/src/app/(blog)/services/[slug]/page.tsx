@@ -18,7 +18,7 @@ import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
 import { ServiceJsonLd } from "@/components/seo/service-schema";
 import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
-import { COMPANY_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-company-service";
+import { COMPANY_SERVICE_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
