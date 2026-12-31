@@ -190,9 +190,8 @@ def test_the_two_prices_of_506_are_the_ones_of_the_price_sheet() -> None:
         == f"'{kitas['E33E Second Home Senior (5 Years)']['price']}'"
     )
     assert rows["E33E"]["set"]["duration"] == "'5 years'"
-    assert rows["E23"]["set"] == {
-        "cost_visa": f"'25.800.000 - {kitas['Working KITAS (Altus/Onshore)']['price']}'"
-    }
+    # The range of the sheet of its day; migration 512 moves it for 2027.
+    assert rows["E23"]["set"] == {"cost_visa": "'25.800.000 - 36.500.000 IDR'"}
 
 
 def test_the_nine_passport_lines_say_six_months_and_promise_an_answer_for_other_documents() -> None:
