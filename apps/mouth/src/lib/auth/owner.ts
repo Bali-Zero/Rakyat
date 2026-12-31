@@ -26,6 +26,19 @@ export function isOwner(email: string | null | undefined): boolean {
 }
 
 /**
+ * Who a margin is shown to: the owner and the accountant, no other admin.
+ * MUST stay in sync with backend `MARGIN_READER_EMAILS` (deps/owner.py).
+ */
+export const MARGIN_READER_EMAILS = new Set([
+  ...OWNER_EMAILS,
+  "asya@balizero.com",
+]);
+
+export function isMarginReader(email: string | null | undefined): boolean {
+  return !!email && MARGIN_READER_EMAILS.has(email.trim().toLowerCase());
+}
+
+/**
  * Global admin allowlist — mirrors backend `admin_emails_set` fallback.
  * Domain-specific admin checks (HR, CRM, ...) should union this with their
  * own extra emails rather than redeclaring the base set.
