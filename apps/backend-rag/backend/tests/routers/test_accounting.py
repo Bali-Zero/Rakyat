@@ -52,6 +52,12 @@ def asya_user() -> dict[str, str]:
 
 
 @pytest.fixture
+def margin_reader() -> dict[str, str]:
+    """The accountant: with the owner, the only one a margin is shown to."""
+    return {"id": "asya", "email": "asya@balizero.com", "role": "user"}
+
+
+@pytest.fixture
 def outsider_user() -> dict[str, str]:
     return {"id": "x", "email": "random@balizero.com", "role": "user"}
 
@@ -86,7 +92,7 @@ class TestRBAC:
 
 
 class TestCashoutEndpoint:
-    def test_cashout_returns_rows(self, mock_db_pool, asya_user) -> None:
+    def test_cashout_returns_rows(self, mock_db_pool, margin_reader) -> None:
         _pool, conn = mock_db_pool
         conn.fetch = AsyncMock(
             return_value=[
@@ -102,7 +108,7 @@ class TestCashoutEndpoint:
                 }
             ]
         )
-        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        client = TestClient(_build_app(mock_db_pool, margin_reader), raise_server_exceptions=False)
         resp = client.get("/api/crm/accounting/cashout?limit=50")
         assert resp.status_code == 200
         data = resp.json()
@@ -785,7 +791,7 @@ class TestImportCashout:
 
 
 class TestSummaryEndpoint:
-    def test_summary_shape(self, mock_db_pool, asya_user) -> None:
+    def test_summary_shape(self, mock_db_pool, margin_reader) -> None:
         _pool, conn = mock_db_pool
         conn.fetchrow = AsyncMock(
             return_value={
@@ -797,7 +803,7 @@ class TestSummaryEndpoint:
             }
         )
         conn.fetch = AsyncMock(return_value=[])
-        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        client = TestClient(_build_app(mock_db_pool, margin_reader), raise_server_exceptions=False)
         resp = client.get("/api/crm/accounting/summary")
         assert resp.status_code == 200
         data = resp.json()
