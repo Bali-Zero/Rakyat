@@ -84,13 +84,13 @@ export function buildServiceSchema(
   const pageUrl = `${baseUrl}/services/${service.slug}`;
   return {
     "@context": "https://schema.org",
-    "@type": "ProfessionalService",
+    "@type": "Service",
     "@id": `${pageUrl}#service`,
     url: pageUrl,
     name: service.name,
     description: service.description,
     provider: {
-      "@type": "Organization",
+      "@type": "ProfessionalService",
       "@id": `${baseUrl}/#organization`,
       name: "Bali Zero",
       legalName: SSOT_LEGAL_NAME,
@@ -106,7 +106,6 @@ export function buildServiceSchema(
     },
     offers: buildServiceOffers(service),
     serviceType: service.name,
-    hoursAvailable: service.timeline,
   };
 }
 

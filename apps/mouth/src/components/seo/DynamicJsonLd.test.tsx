@@ -46,7 +46,7 @@ describe("SSR ServiceJsonLd & DynamicJsonLd deduplication", () => {
     expect(names).not.toContain("SPT Annual Company (Operational)");
   });
 
-  it("BZ-012: /services/visa renders SSR ProfessionalService JSON-LD, never GovernmentService", () => {
+  it("BZ-012: /services/visa renders SSR Service JSON-LD with ProfessionalService provider, never GovernmentService", () => {
     const { container } = render(
       <ServiceJsonLd service={SERVICES_DATA.visa} />,
     );
@@ -55,7 +55,9 @@ describe("SSR ServiceJsonLd & DynamicJsonLd deduplication", () => {
     );
     expect(script).not.toBeNull();
     const parsed = JSON.parse(script!.textContent ?? "{}");
-    expect(parsed["@type"]).toBe("ProfessionalService");
+    expect(parsed["@type"]).toBe("Service");
+    expect(parsed.provider?.["@type"]).toBe("ProfessionalService");
+    expect(parsed).not.toHaveProperty("hoursAvailable");
     expect(script!.textContent).not.toContain("GovernmentService");
   });
 

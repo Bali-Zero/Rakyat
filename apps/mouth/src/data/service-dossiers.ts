@@ -95,7 +95,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         [
           "E33G Remote Worker KITAS",
           "Remote employees of an overseas company (USD 60k+/yr income)",
-          "Yes (agency sponsor)",
+          "No local sponsor required (optional agency filing)",
           "No",
           "1 year (extendable)",
         ],
@@ -136,10 +136,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         verifiedDate: "December 2026",
       },
       {
-        label: "Directorate General of Immigration (imigrasi.go.id)",
-        url: "https://www.imigrasi.go.id/",
+        label: "Ngurah Rai Immigration — E33G Remote Worker Guidance",
+        url: "https://ngurahrai.imigrasi.go.id/edukasi-visa-e33g-rumah-kedua-bagi-pekerja-jarak-jauh/",
         regulation:
-          "Permenkumham 22/2023 as amended by Permenkumham 11/2024 (Stay Permits & KITAP)",
+          "E33G Remote Worker Visa (no local guarantor required) & Permenkumham 22/2023 / 11/2024",
         verifiedDate: "December 2026",
       },
       {
@@ -152,7 +152,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     ],
     responsibleLeads: [
       { name: "Zainal Abidin", role: "CEO & Founder", href: "/team" },
-      { name: "Adit", role: "Director, Setup & Immigration", href: "/team" },
+      { name: "Dian Purnomo", role: "Corporate Manager", href: "/team" },
     ],
     pillarGuides: [
       {
@@ -217,7 +217,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     comparison: {
       heading: "Compare Indonesian Business Entities for Foreign Founders",
       caption:
-        "Capital and ownership rules verified against BKPM Regulation 5/2025 and BPS Regulation 7/2025 (KBLI 2025).",
+        "Capital and ownership rules citing BKPM Regulation 5/2025 as amended by Perka BKPM 7/2026 Art. 26, and BPS Regulation 7/2025 (KBLI 2025).",
       columns: [
         "Structure",
         "Foreign Ownership",
@@ -229,7 +229,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         [
           "PT PMA (Foreign-Owned LLC)",
           "Up to 100% (subject to KBLI 2025 & Bali OSS rules)",
-          "> IDR 10B investment plan per 5-digit KBLI per location (ex-land/building); IDR 2.5B minimum paid-up capital (BKPM Reg 5/2025 Art. 26)",
+          "General rule: > IDR 10B investment plan per 5-digit KBLI per location ex-land/building — with sector-specific aggregation for F&B, wholesale, and construction, and land/building inclusion for specified property & accommodation activities (Perka BKPM 7/2026 Art. 26); IDR 2.5B minimum paid-up capital",
           "Yes — full commercial invoicing in Indonesia",
           "Yes (E28A with qualifying IDR 10B shareholding)",
         ],
@@ -264,10 +264,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         verifiedDate: "December 2026",
       },
       {
-        label: "Ministry of Investment / BKPM (bkpm.go.id)",
-        url: "https://www.bkpm.go.id/",
+        label: "BPK JDIH — Perka BKPM No. 7 Tahun 2026 (PDF)",
+        url: "https://peraturan.bpk.go.id/Download/426840/Perka%20BKPM%20No%207%20Tahun%202026.pdf",
         regulation:
-          "BKPM Regulation 5/2025 Art. 26 (PT PMA Investment & Paid-Up Capital)",
+          "Perka BKPM 7/2026 Art. 26 amending BKPM Reg 5/2025 (PT PMA Investment & Paid-Up Capital Rules and Sector Exceptions)",
         verifiedDate: "December 2026",
       },
       {
@@ -278,7 +278,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       },
     ],
     responsibleLeads: [
-      { name: "Adit", role: "Director, Setup", href: "/team" },
+      { name: "Adit", role: "Director", href: "/team" },
       { name: "Dian Purnomo", role: "Corporate Manager", href: "/team" },
     ],
     pillarGuides: [
@@ -339,7 +339,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     comparison: {
       heading: "Indonesian Tax Obligations: Expat Individual vs PT PMA Company",
       caption:
-        "Summary of statutory obligations verified against DJP CoreTax and PER-23/PJ/2025. Exact rates depend on taxpayer status and current rules.",
+        "Summary of statutory obligations citing DJP CoreTax and PER-23/PJ/2025. Exact rates depend on taxpayer status and current rules.",
       columns: [
         "Taxpayer Profile",
         "Residency / Trigger",
@@ -457,7 +457,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     comparison: {
       heading: "Legal Property Ownership Structures for Foreigners in Bali",
       caption:
-        "Verified against Basic Agrarian Law 5/1960 (UUPA), PP 18/2021, and Investment Law 25/2007.",
+        "Summary citing Basic Agrarian Law 5/1960 (UUPA), PP 18/2021, and Investment Law 25/2007.",
       columns: [
         "Structure",
         "Eligible Holder",

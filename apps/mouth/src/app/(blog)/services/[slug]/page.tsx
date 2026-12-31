@@ -203,7 +203,8 @@ export default async function ServiceDetailPage({
   const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
   // Bali Zero is a licensed private consultancy, never a government body (BZ-012).
-  const serviceType = "ProfessionalService";
+  // Offering uses Schema.org Service; provider uses ProfessionalService.
+  const serviceType = "Service";
   const dossier = Object.prototype.hasOwnProperty.call(SERVICE_DOSSIERS, slug)
     ? SERVICE_DOSSIERS[slug]
     : undefined;
@@ -312,18 +313,16 @@ export default async function ServiceDetailPage({
                       <dt>Service Type</dt>
                       <dd itemProp="serviceType">{service.name}</dd>
                       <dt>Processing Time</dt>
-                      <dd itemProp="hoursAvailable">{service.timeline}</dd>
+                      <dd>{service.timeline}</dd>
                       <dt>Documents Required</dt>
-                      <dd itemProp="documentation">
-                        {service.documentsRequired}
-                      </dd>
+                      <dd>{service.documentsRequired}</dd>
                       <dt>Validity Period</dt>
-                      <dd itemProp="validity">{service.validity}</dd>
+                      <dd>{service.validity}</dd>
                       <dt>Service Provider</dt>
                       <dd
                         itemProp="provider"
                         itemScope
-                        itemType="https://schema.org/Organization"
+                        itemType="https://schema.org/ProfessionalService"
                       >
                         <span itemProp="name">Bali Zero</span>
                       </dd>
@@ -828,7 +827,7 @@ export default async function ServiceDetailPage({
                         </a>{" "}
                         — {source.regulation}{" "}
                         <span style={{ color: "var(--text-tertiary)" }}>
-                          (verified {source.verifiedDate})
+                          (cited {source.verifiedDate})
                         </span>
                       </li>
                     ))}

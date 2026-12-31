@@ -66,13 +66,29 @@ describe("U2: Money pages (/services + /services/[slug]) SEO/GEO & BZ-012 contra
       const doc = new DOMParser().parseFromString(html, "text/html");
 
       // BZ-012: private Bali Zero service must NEVER be labeled GovernmentService
+      // Offering uses Schema.org Service; provider uses ProfessionalService; no hoursAvailable misuse.
       expect(html).not.toContain("GovernmentService");
+      expect(html).toContain("https://schema.org/Service");
       expect(html).toContain("https://schema.org/ProfessionalService");
+      expect(html).not.toContain('itemProp="hoursAvailable"');
+      expect(html).not.toContain('itemprop="hoursAvailable"');
 
-      // SSR JSON-LD includes BreadcrumbList, FAQPage, and ProfessionalService
+      // SSR JSON-LD includes BreadcrumbList, FAQPage, and Service with ProfessionalService provider
       const blocks = extractJsonLdBlocks(html);
       const serialized = JSON.stringify(blocks);
-      expect(serialized).toContain('"@type":"ProfessionalService"');
+      const serviceBlock = blocks.find(
+        (b): b is Record<string, unknown> =>
+          typeof b === "object" &&
+          b !== null &&
+          (b as Record<string, unknown>)["@type"] === "Service",
+      );
+      expect(serviceBlock).toBeDefined();
+      expect(
+        (serviceBlock?.provider as Record<string, unknown> | undefined)?.[
+          "@type"
+        ],
+      ).toBe("ProfessionalService");
+      expect(serviceBlock).not.toHaveProperty("hoursAvailable");
       expect(serialized).toContain('"@type":"BreadcrumbList"');
       expect(serialized).toContain('"@type":"FAQPage"');
 
@@ -90,16 +106,10 @@ describe("U2: Money pages (/services + /services/[slug]) SEO/GEO & BZ-012 contra
 
       // Tax Offer pricing parity (never plain price for Monthly Tax Report)
       if (slug === "tax") {
-        const serviceBlock = blocks.find(
-          (b) =>
-            typeof b === "object" &&
-            b !== null &&
-            (b as Record<string, unknown>)["@type"] === "ProfessionalService",
-        ) as { offers?: Record<string, unknown>[] } | undefined;
-        expect(serviceBlock?.offers).toBeDefined();
-        const monthly = serviceBlock!.offers!.find(
-          (o) => o.name === "Monthly Tax Report",
-        );
+        const offers = serviceBlock?.offers as
+          Record<string, unknown>[] | undefined;
+        expect(offers).toBeDefined();
+        const monthly = offers!.find((o) => o.name === "Monthly Tax Report");
         expect(monthly).toBeDefined();
         expect(monthly).not.toHaveProperty("price");
         expect(monthly?.priceSpecification).toEqual({

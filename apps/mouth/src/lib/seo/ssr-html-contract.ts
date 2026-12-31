@@ -93,15 +93,21 @@ export function assertInitialSsrHtml(
     !/<dl\b/i.test(visibleMarkup) ||
     !/\bitemscope\b/i.test(visibleMarkup) ||
     !/\bitemprop=/i.test(visibleMarkup) ||
+    !/\bitemtype=["']https:\/\/schema\.org\/Service["']/i.test(visibleMarkup) ||
     !/\bitemtype=["']https:\/\/schema\.org\/ProfessionalService["']/i.test(
       visibleMarkup,
     )
   ) {
     throw new Error(
-      `Missing semantic <dl> ProfessionalService microdata attributes in initial HTML for /services/${serviceSlug}`,
+      `Missing semantic <dl> Service + ProfessionalService provider microdata attributes in initial HTML for /services/${serviceSlug}`,
     );
   }
-  for (const prop of ["serviceType", "hoursAvailable", "areaServed"]) {
+  if (/\bitemprop=["']hoursAvailable["']/i.test(visibleMarkup)) {
+    throw new Error(
+      `Service processing duration must not use microdata itemProp="hoursAvailable" on /services/${serviceSlug}`,
+    );
+  }
+  for (const prop of ["serviceType", "provider", "areaServed"]) {
     if (!visibleMarkup.includes(prop)) {
       throw new Error(
         `Missing microdata property "${prop}" in initial HTML for /services/${serviceSlug}`,
@@ -159,9 +165,27 @@ export function assertInitialSsrHtml(
       `Private Bali Zero service /services/${serviceSlug} must not emit GovernmentService JSON-LD (BZ-012)`,
     );
   }
-  if (!serializedJsonLd.includes('"ProfessionalService"')) {
+  const serviceNode = jsonLdBlocks.find(
+    (b): b is Record<string, unknown> =>
+      typeof b === "object" &&
+      b !== null &&
+      (b as Record<string, unknown>)["@type"] === "Service",
+  );
+  if (!serviceNode) {
     throw new Error(
-      `Missing ProfessionalService JSON-LD schema in initial HTML for /services/${serviceSlug}`,
+      `Missing Service JSON-LD schema in initial HTML for /services/${serviceSlug}`,
+    );
+  }
+  const providerNode = serviceNode.provider as
+    Record<string, unknown> | undefined;
+  if (!providerNode || providerNode["@type"] !== "ProfessionalService") {
+    throw new Error(
+      `Service JSON-LD provider must be @type ProfessionalService for /services/${serviceSlug}`,
+    );
+  }
+  if ("hoursAvailable" in serviceNode) {
+    throw new Error(
+      `Service JSON-LD must not misuse hoursAvailable for processing timeline on /services/${serviceSlug}`,
     );
   }
   if (
