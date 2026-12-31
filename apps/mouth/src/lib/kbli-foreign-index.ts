@@ -33,6 +33,28 @@ export interface ForeignOwnershipIndexEntry {
   kbli2020Ancestors: string[];
 }
 
+/** Lean client projection omitting unused section metadata (~81 KB smaller SSR payload). */
+export type ForeignOwnershipFinderRow = Omit<
+  ForeignOwnershipIndexEntry,
+  "section" | "sectionName"
+>;
+
+export function toFinderRow(
+  entry: ForeignOwnershipIndexEntry,
+): ForeignOwnershipFinderRow {
+  return {
+    code: entry.code,
+    titleId: entry.titleId,
+    titleEn: entry.titleEn,
+    pmaDisplayStatus: entry.pmaDisplayStatus,
+    pmaMaxForeignDisplay: entry.pmaMaxForeignDisplay,
+    riskTiers: entry.riskTiers,
+    baliPosture: entry.baliPosture,
+    baliTone: entry.baliTone,
+    kbli2020Ancestors: entry.kbli2020Ancestors,
+  };
+}
+
 export interface ForeignOwnershipSummary {
   totalCodes: number;
   pmaVerifiedCount: number;
