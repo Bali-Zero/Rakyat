@@ -571,18 +571,10 @@ function OracleShellRuntime({
   const interviewRef = useRef<HTMLElement>(null);
   const guideLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
-    const active = document.activeElement;
-    if (focusFromOpening === "guide") {
-      // A resumed screen focuses its heading on mount. Keep a reader who
-      // was already in the guide at the same link, even if it moved down.
-      if (
-        active === document.body ||
-        (active?.matches('h1[tabindex="-1"]') &&
-          interviewRef.current?.contains(active))
-      ) {
-        guideLink.current?.focus();
-      }
-    } else if (focusFromOpening === "interview" && active === document.body) {
+    if (
+      focusFromOpening === "interview" &&
+      document.activeElement === document.body
+    ) {
       interviewRef.current?.focus({ preventScroll: true });
     }
   }, [focusFromOpening]);
@@ -749,15 +741,36 @@ function OracleShellRuntime({
   // layout and `window.scrollTo` is pure noise there (invariant §0.3 tests).
   const stepKey =
     current.kind + (current.kind === "question" ? current.questionId : "");
+  const openingGuideStep = useRef(
+    focusFromOpening === "guide" ? stepKey : null,
+  );
+  const automaticReview =
+    current.kind === "confirmation" &&
+    (notice === "expired" || notice === "unknown");
   useEffect(() => {
     setPreviewCategory(null);
     setDebouncedPreviewCategory(null);
-    // The guide sits below the interview. Do not scroll its focused link
-    // out of view when the first step mounts or a saved result expires.
-    if (document.activeElement !== guideLink.current) {
-      document.documentElement.scrollTop = 0;
+    const guide = guideLink.current;
+    const active = document.activeElement;
+    // Once the user leaves this step, returning to it is ordinary navigation.
+    if (openingGuideStep.current !== stepKey) openingGuideStep.current = null;
+    const fromGuide =
+      openingGuideStep.current === stepKey &&
+      (active === document.body ||
+        active === guide ||
+        (active?.matches('h1[tabindex="-1"]') &&
+          interviewRef.current?.contains(active)));
+    if (guide && (fromGuide || (automaticReview && active === guide))) {
+      // The guide moves with the height of the interview above it.
+      if (active !== guide) guide.focus({ preventScroll: true });
+      guide.scrollIntoView?.({ block: "center", behavior: "instant" });
+      return;
     }
-  }, [stepKey]);
+    // Some browsers can activate Back without moving focus to the button.
+    if (guide && active === guide)
+      interviewRef.current?.focus({ preventScroll: true });
+    document.documentElement.scrollTop = 0;
+  }, [stepKey, automaticReview]);
 
   // "Your route" only once the interview has something to recap — mirrors
   // AtlasRoute's own ledger membership test (a question actually recorded a
@@ -1756,6 +1769,7 @@ function OracleShellRuntime({
                   </p>
                 )}
                 <ConfirmationCard
+                  preserveFocusOn={automaticReview ? guideLink : undefined}
                   language={language}
                   facts={state.facts}
                   assumptions={assumptions}

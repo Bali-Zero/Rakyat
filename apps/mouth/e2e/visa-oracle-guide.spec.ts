@@ -192,7 +192,11 @@ test.describe("@offline Visa Oracle opening", () => {
     await expect(opening).toHaveCount(0);
   });
 
-  async function whileLoading(page: Page, exercise: () => Promise<void>) {
+  async function whileLoading(
+    page: Page,
+    path: string,
+    exercise: () => Promise<void>,
+  ) {
     let resume!: () => void;
     const paused = new Promise<void>((done) => {
       resume = done;
@@ -202,7 +206,7 @@ test.describe("@offline Visa Oracle opening", () => {
       await route.fallback();
     });
     try {
-      await page.goto("/visa-oracle", { waitUntil: "commit" });
+      await page.goto(path, { waitUntil: "commit" });
       await exercise();
     } finally {
       resume();
@@ -212,7 +216,7 @@ test.describe("@offline Visa Oracle opening", () => {
   test("Tab continues at the interview if a recovery link disappears on load", async ({
     page,
   }) => {
-    await whileLoading(page, async () => {
+    await whileLoading(page, "/visa-oracle", async () => {
       const retry = page.getByRole("link", { name: "Reload interview" });
       await retry.focus();
       await expect(retry).toBeFocused();
@@ -222,22 +226,90 @@ test.describe("@offline Visa Oracle opening", () => {
     await expect(page.getByRole("radio").first()).toBeFocused();
   });
 
-  test("the guide referral stays focused and visible when the interview loads", async ({
+  test("returning to the first step reveals it when Back does not take focus", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 800 });
-    const referral = page.locator('.oracle-guide a[href="/services/tax"]');
-    await whileLoading(page, async () => {
-      await page.locator(".oracle-opening-actions a").last().focus();
-      await page.keyboard.press("Tab");
-      await expect(referral).toBeFocused();
-      await expect(referral).toBeInViewport();
-    });
-    await expect(page.locator(".oracle-loading")).toHaveCount(0);
-    await expect(page.getByRole("radio")).toHaveCount(3);
-    await expect(referral).toBeFocused();
-    await expect(referral).toBeInViewport();
+    await page.goto("/visa-oracle");
+    const start = page.getByRole("button", { name: "Start", exact: true });
+    await start.click();
+    const back = page.locator("main button.oracle-question__back").first();
+    await expect(back).toBeVisible();
+    const link = page.locator('.oracle-guide a[href="/services/tax"]');
+    await link.focus();
+    await expect(link).toBeInViewport();
+    await expect(link).toBeFocused();
+    // Model an activation without the pointer moving focus to Back.
+    await back.evaluate((button: HTMLButtonElement) => button.click());
+    await expect(start).toBeInViewport();
+    await expect(page.getByRole("radio").first()).toBeInViewport();
   });
+
+  for (const language of ["en", "id"] as const) {
+    for (const state of ["new", "resumed", "expired"] as const) {
+      test(`the guide referral stays focused and visible when the interview loads (${language}, ${state})`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 320, height: 800 });
+        const path =
+          language === "en" ? "/visa-oracle" : "/visa-oracle?lang=id";
+        const back = page.locator("main button.oracle-question__back").first();
+        if (state !== "new") {
+          await page.goto(path);
+          await page.locator(".oracle-atlas-save input").check();
+          await page
+            .getByRole("button", {
+              name: translate(language, "framing.cta"),
+              exact: true,
+            })
+            .click();
+          await expect(back).toBeVisible();
+          if (state === "expired") {
+            // Age the synthetic saved interview before the next page can read it.
+            await page.addInitScript(() => {
+              const key = "visa-oracle:v2:resume:v1";
+              const saved = JSON.parse(sessionStorage.getItem(key)!);
+              if (!saved) return;
+              saved.savedAtIso = new Date(Date.now() - 7_260_000).toISOString();
+              saved.snapshot.updatedAtIso = saved.savedAtIso;
+              saved.expiresAtIso = new Date(Date.now() - 60_000).toISOString();
+              sessionStorage.setItem(key, JSON.stringify(saved));
+            });
+          }
+        }
+        const referral = page.locator('.oracle-guide a[href="/services/tax"]');
+        await whileLoading(page, path, async () => {
+          if (state !== "new") {
+            expect(
+              await page.evaluate(() => {
+                const raw = sessionStorage.getItem("visa-oracle:v2:resume:v1");
+                return raw
+                  ? Date.parse(JSON.parse(raw).expiresAtIso) <= Date.now()
+                  : null;
+              }),
+            ).toBe(state === "expired");
+          }
+          await page.locator(".oracle-opening-actions a").last().focus();
+          await page.keyboard.press("Tab");
+          await expect(referral).toBeFocused();
+          await expect(referral).toBeInViewport();
+        });
+        await expect(page.locator(".oracle-loading")).toHaveCount(0);
+        if (state === "resumed") await expect(back).toBeVisible();
+        else await expect(page.getByRole("radio")).toHaveCount(3);
+        await expect(referral).toBeFocused();
+        await expect(referral).toBeInViewport({ ratio: 1 });
+        // Leave room for the visible focus outline below the text.
+        await expect
+          .poll(() =>
+            referral.evaluate(
+              (el) => window.innerHeight - el.getBoundingClientRect().bottom,
+            ),
+          )
+          .toBeGreaterThan(4);
+      });
+    }
+  }
 });
 
 test.describe("server guide without JavaScript", () => {
