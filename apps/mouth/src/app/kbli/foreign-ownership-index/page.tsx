@@ -20,6 +20,11 @@ export const metadata: Metadata = {
   description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
+    languages: {
+      en: PAGE_URL,
+      id: "https://balizero.com/id/kbli",
+      "x-default": PAGE_URL,
+    },
   },
   openGraph: {
     title: PAGE_TITLE,

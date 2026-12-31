@@ -61,6 +61,18 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     { url: `${SITEMAP_BASE_URL}/fr`, alternates: homeAlternates },
   );
 
+  const kbliForeignAlternates = {
+    languages: {
+      en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+      id: `${SITEMAP_BASE_URL}/id/kbli`,
+      "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+    },
+  };
+  routes.push({
+    url: `${SITEMAP_BASE_URL}/id/kbli`,
+    alternates: kbliForeignAlternates,
+  });
+
   // 2. Core static & hub HTML pages (llms*.txt excluded — HTML pages only;
   // /tax-calendar excluded because its canonical points to tax.balizero.com)
   const staticPaths = [
@@ -156,6 +168,13 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
     routes.push({
       url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
       lastModified: kbliLastModified,
+      alternates: {
+        languages: {
+          en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+          id: `${SITEMAP_BASE_URL}/id/kbli`,
+          "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        },
+      },
     });
   } catch (error) {
     logger.error(
