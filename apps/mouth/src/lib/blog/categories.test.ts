@@ -5,6 +5,8 @@ import {
   CATEGORY_MAP,
   LOCALE_SUFFIXES,
   articleUrl,
+  fileLocale,
+  localizedArticleUrl,
   normalizeCategory,
   publicSlug,
 } from "./categories";
@@ -131,5 +133,34 @@ describe("articleUrl", () => {
     );
     expect(new Set(urls).size).toBe(1);
     expect(urls[0]).toBe("https://balizero.com/visas/kitas-guide");
+  });
+});
+
+describe("fileLocale and localizedArticleUrl", () => {
+  it("extracts known translation locales and defaults base or unknown suffixes to en", () => {
+    expect(fileLocale("kitas-guide.mdx")).toBe("en");
+    expect(fileLocale("kitas-guide.id.mdx")).toBe("id");
+    expect(fileLocale("kitas-guide.it.mdx")).toBe("it");
+    expect(fileLocale("kitas-guide.fr.mdx")).toBe("fr");
+    expect(fileLocale("kitas-guide.ru.mdx")).toBe("ru");
+    expect(fileLocale("kitas-guide.de.mdx")).toBe("en");
+  });
+
+  it("emits canonical English and locale-prefixed URLs matching subfolder routing", () => {
+    expect(localizedArticleUrl("immigration", "kitas-guide.mdx")).toBe(
+      "https://balizero.com/visas/kitas-guide",
+    );
+    expect(localizedArticleUrl("immigration", "kitas-guide.id.mdx")).toBe(
+      "https://balizero.com/id/visas/kitas-guide",
+    );
+    expect(
+      localizedArticleUrl("tax-legal", "coretax-guide.it.mdx"),
+    ).toBe("https://balizero.com/it/taxes/coretax-guide");
+    expect(
+      localizedArticleUrl("business_regulations", "pt-pma.fr.mdx"),
+    ).toBe("https://balizero.com/fr/business/pt-pma");
+    expect(localizedArticleUrl("property", "hak-pakai.ru.mdx")).toBe(
+      "https://balizero.com/ru/property/hak-pakai",
+    );
   });
 });
