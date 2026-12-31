@@ -9,6 +9,7 @@ import { rosterBySlug } from "@/data/team-roster";
 import { initialsOf } from "@/lib/team-initials";
 import { publicEntries } from "@/lib/team-public-listing";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import {
   buildTeamPageJsonLd,
   getTeamTrailerBySlug,
@@ -354,6 +355,12 @@ export default function TeamPage() {
         dangerouslySetInnerHTML={{
           __html: serializeJsonLd(buildTeamPageJsonLd(allVisibleMembers)),
         }}
+      />
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Team", url: "https://balizero.com/team" },
+        ]}
       />
       <div className={styles.page}>
         {/* Page intro */}
