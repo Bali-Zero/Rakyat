@@ -25,7 +25,10 @@ PRACTICE = {
 
 
 @pytest.fixture
-def db():
+def db(monkeypatch):
+    # The announced bonus depends on today's date: on day 1-5 of a month it reads
+    # created_at, which these one-answer connections do not hold. It has its own tests.
+    monkeypatch.setattr(service, "announced_rate", AsyncMock(return_value=None))
     conn = MagicMock()
     conn.fetchrow = AsyncMock(return_value=dict(PRACTICE))
     conn.fetchval = AsyncMock(return_value=None)
