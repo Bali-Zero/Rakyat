@@ -49,6 +49,7 @@ describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/t
 
     expect(html).toContain(`lang="${locale}"`);
     expect(html).toContain('href="/team"');
+    expect(html).toContain('href="/taxes/183-day-calculator"');
     expect(html).toContain("PER-23/PJ/2025");
     expect(html).toContain("PMK 112/2025");
     expect(html).not.toContain("GovernmentService");
