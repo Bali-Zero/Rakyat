@@ -54,6 +54,19 @@ function expectedMagazineUrls() {
   ]) {
     expected.set(url, homeLanguages);
   }
+  const secondHomeLanguages: Record<string, string> = {
+    en: `${BASE_URL}/visa/second-home`,
+    it: `${BASE_URL}/visa/second-home/it`,
+    id: `${BASE_URL}/visa/second-home/id`,
+    "x-default": `${BASE_URL}/visa/second-home`,
+  };
+  for (const url of [
+    `${BASE_URL}/visa/second-home`,
+    `${BASE_URL}/visa/second-home/it`,
+    `${BASE_URL}/visa/second-home/id`,
+  ]) {
+    expected.set(url, secondHomeLanguages);
+  }
   for (const folder of fs.readdirSync(ARTICLES, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
     const dir = path.join(ARTICLES, folder.name);
