@@ -3604,6 +3604,9 @@ describe("OracleShell persistent consultant contact", () => {
 
   it.each([
     "lost",
+    "top clipped",
+    "no paint",
+    "back",
     "visible",
     "keydown",
     "wheel",
@@ -3646,7 +3649,11 @@ describe("OracleShell persistent consultant contact", () => {
       vi.spyOn(link, "getBoundingClientRect").mockReturnValue(
         new DOMRect(
           10,
-          scenario === "visible" ? 50 : window.innerHeight + 50,
+          scenario === "visible"
+            ? 50
+            : scenario === "top clipped"
+              ? -8
+              : window.innerHeight + 50,
           100,
           24,
         ),
@@ -3663,6 +3670,18 @@ describe("OracleShell persistent consultant contact", () => {
       ) {
         window.dispatchEvent(new Event(scenario));
       }
+      // In an offscreen WebKit view the next paint may be suspended.
+      if (scenario === "no paint") {
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+      }
+      const settle = async () => {
+        await new Promise<void>((done) => window.setTimeout(done, 0));
+        if (scenario !== "no paint") {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => done()),
+          );
+        }
+      };
       window.dispatchEvent(
         new PageTransitionEvent("pageshow", {
           persisted: scenario === "persisted",
@@ -3670,12 +3689,23 @@ describe("OracleShell persistent consultant contact", () => {
       );
       if (scenario === "new intent") window.dispatchEvent(new Event("wheel"));
       if (scenario === "unmount") mounted.unmount();
-      await new Promise<void>((done) => requestAnimationFrame(() => done()));
-      expect(scroll).toHaveBeenCalledTimes(scenario === "lost" ? 1 : 0);
+      if (scenario === "back") {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: translate("en", "back.button"),
+          }),
+        );
+        expect(screen.getAllByRole("radio")).toHaveLength(3);
+        expect(link).not.toHaveFocus();
+      }
+      await settle();
+      expect(scroll).toHaveBeenCalledTimes(
+        ["lost", "top clipped", "no paint"].includes(scenario) ? 1 : 0,
+      );
       expect(focus).not.toHaveBeenCalled();
       scroll.mockClear();
       window.dispatchEvent(new PageTransitionEvent("pageshow"));
-      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      await settle();
       expect(scroll).not.toHaveBeenCalled();
       expect(global.fetch).not.toHaveBeenCalled();
     },
