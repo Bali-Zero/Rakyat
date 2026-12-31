@@ -103,11 +103,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
           ? `/${locale}/services/visa`
           : "/services/visa";
       expect(hrefs).toContain(expectedVisaHref);
-      const expectedCompanyHref =
-        locale === "id" || locale === "it"
-          ? `/${locale}/services/company`
-          : "/services/company";
-      expect(hrefs).toContain(expectedCompanyHref);
+      expect(hrefs).toContain(`/${locale}/services/company`);
       expect(hrefs).toContain(`/${locale}/kbli`);
       const expectedTaxHref =
         locale === "id" || locale === "it"
