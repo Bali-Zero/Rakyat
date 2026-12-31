@@ -65,20 +65,18 @@ export default function KbliCrosswalkPage() {
   const datasetDate = getKbliDatasetLastModified().toISOString().split("T")[0];
   const topSet = new Set<string>(TOP_50_FOREIGN_KBLI_CODES);
 
-  const changedRows: KbliCrosswalkRow[] = allEntries
-    .filter((e) => e.kbli2020Ancestors.some((old) => old !== e.code))
-    .map((e) => ({
-      code2025: e.code,
-      codes2020: e.kbli2020Ancestors,
-      titleEn: e.titleEn,
-      titleId: e.titleId,
-      pmaStatus: `${e.pmaDisplayStatus} (${e.pmaMaxForeignDisplay})`,
-      baliPosture: e.baliPosture,
-    }));
+  const allRows: KbliCrosswalkRow[] = allEntries.map((e) => ({
+    code2025: e.code,
+    codes2020: e.kbli2020Ancestors,
+    isChanged: e.kbli2020Ancestors.some((old) => old !== e.code),
+    titleEn: e.titleEn,
+    titleId: e.titleId,
+    pmaStatus: `${e.pmaDisplayStatus} (${e.pmaMaxForeignDisplay})`,
+    baliPosture: e.baliPosture,
+  }));
 
-  const featuredTop = changedRows.filter((r) => topSet.has(r.code2025));
-  const featuredRest = changedRows.filter((r) => !topSet.has(r.code2025)).slice(0, Math.max(0, 40 - featuredTop.length));
-  const featuredRows = [...featuredTop, ...featuredRest];
+  const changedRows = allRows.filter((r) => r.isChanged);
+  const featuredRows = changedRows.filter((r) => topSet.has(r.code2025));
 
   const jsonLd = [
     {
@@ -133,7 +131,7 @@ export default function KbliCrosswalkPage() {
 
       <section aria-labelledby="crosswalk-table-heading">
         <h2 id="crosswalk-table-heading" className="sr-only">Searchable KBLI 2020 to KBLI 2025 Crosswalk Table</h2>
-        <KbliCrosswalkFinder featuredRows={featuredRows} allRows={changedRows} />
+        <KbliCrosswalkFinder featuredRows={featuredRows} allRows={allRows} changedCount={changedRows.length} />
       </section>
 
       <section aria-labelledby="crosswalk-faq-heading" className="space-y-4">

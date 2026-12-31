@@ -6,87 +6,117 @@ import Link from "next/link";
 export interface KbliCrosswalkRow {
   code2025: string;
   codes2020: string[];
+  isChanged: boolean;
   titleEn: string;
   titleId: string;
   pmaStatus: string;
   baliPosture: string;
 }
 
-const QUICK_FILTERS = [
-  { label: "Top 40 Investor Codes", query: "" },
-  { label: "55193 → 55203 (Villa)", query: "55193" },
-  { label: "70204 → 70202 (Consulting)", query: "70204" },
-  { label: "62019 → 62199 (Software)", query: "62019" },
-  { label: "Hospitality & F&B", query: "55" },
-] as const;
+export type CrosswalkSectorFilter = "all" | "hospitality_fb";
+
+function isHospitalityOrFb(row: KbliCrosswalkRow): boolean {
+  const isDiv55or56 = (code: string) => code.startsWith("55") || code.startsWith("56");
+  return isDiv55or56(row.code2025) || row.codes2020.some(isDiv55or56);
+}
+
+export function filterCrosswalkRows(
+  allRows: KbliCrosswalkRow[],
+  featuredRows: KbliCrosswalkRow[],
+  query: string,
+  sectorFilter: CrosswalkSectorFilter,
+  showAllChanged: boolean,
+): KbliCrosswalkRow[] {
+  const q = query.trim().toLowerCase();
+  if (sectorFilter === "hospitality_fb" && !q) {
+    return allRows.filter((r) => r.isChanged && isHospitalityOrFb(r)).slice(0, 150);
+  }
+  if (!q) {
+    return showAllChanged
+      ? allRows.filter((r) => r.isChanged).slice(0, 200)
+      : featuredRows;
+  }
+  const pool = sectorFilter === "hospitality_fb" ? allRows.filter(isHospitalityOrFb) : allRows;
+  return pool
+    .filter(
+      (r) =>
+        r.code2025.includes(q) ||
+        r.codes2020.some((old) => old.includes(q)) ||
+        r.titleEn.toLowerCase().includes(q) ||
+        r.titleId.toLowerCase().includes(q),
+    )
+    .slice(0, 150);
+}
 
 export function KbliCrosswalkFinder({
   featuredRows,
   allRows,
+  changedCount,
 }: {
   featuredRows: KbliCrosswalkRow[];
   allRows: KbliCrosswalkRow[];
+  changedCount: number;
 }) {
   const [query, setQuery] = useState("");
-  const [showAll, setShowAll] = useState(false);
+  const [sectorFilter, setSectorFilter] = useState<CrosswalkSectorFilter>("all");
+  const [showAllChanged, setShowAllChanged] = useState(false);
 
-  const visibleRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return showAll ? allRows.slice(0, 200) : featuredRows;
-    return allRows
-      .filter(
-        (r) =>
-          r.code2025.includes(q) ||
-          r.codes2020.some((old) => old.includes(q)) ||
-          r.titleEn.toLowerCase().includes(q) ||
-          r.titleId.toLowerCase().includes(q),
-      )
-      .slice(0, 150);
-  }, [query, showAll, featuredRows, allRows]);
+  const visibleRows = useMemo(
+    () => filterCrosswalkRows(allRows, featuredRows, query, sectorFilter, showAllChanged),
+    [allRows, featuredRows, query, sectorFilter, showAllChanged],
+  );
+
+  const quickButtons: Array<{ label: string; onClick: () => void; active: boolean }> = [
+    { label: `Key Investor Codes (${featuredRows.length})`, onClick: () => { setQuery(""); setSectorFilter("all"); setShowAllChanged(false); }, active: !query && sectorFilter === "all" && !showAllChanged },
+    { label: "55193 → 55203 (Villa)", onClick: () => { setQuery("55193"); setSectorFilter("all"); setShowAllChanged(false); }, active: query === "55193" },
+    { label: "70204 → 70202 (Consulting)", onClick: () => { setQuery("70204"); setSectorFilter("all"); setShowAllChanged(false); }, active: query === "70204" },
+    { label: "62019 → 62199 (Software)", onClick: () => { setQuery("62019"); setSectorFilter("all"); setShowAllChanged(false); }, active: query === "62019" },
+    { label: "Hospitality & F&B (Div. 55–56)", onClick: () => { setQuery(""); setSectorFilter("hospitality_fb"); setShowAllChanged(false); }, active: sectorFilter === "hospitality_fb" && !query },
+  ];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <label htmlFor="kbli-crosswalk-search" className="sr-only">
-          Search by KBLI 2020 code, KBLI 2025 code, or business activity
+          Search any KBLI 2020 code, KBLI 2025 code, or business activity
         </label>
         <input
           id="kbli-crosswalk-search"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search old KBLI 2020 (e.g. 55193, 70204, 62019) or activity..."
+          placeholder="Search any KBLI 2020/2025 code (e.g. 55193, 70201, 10216, 56101) or activity..."
           className="w-full rounded-xl border border-[var(--border)] bg-transparent px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--kbli-accent,#d01033)]"
         />
-        {!query && (
+        {!query && sectorFilter === "all" && (
           <button
             type="button"
-            onClick={() => setShowAll((v) => !v)}
+            onClick={() => setShowAllChanged((v) => !v)}
             className="shrink-0 rounded-xl border border-[var(--border)] px-4 py-2.5 text-xs font-semibold hover:bg-white/[0.04]"
           >
-            {showAll ? "Show Top 40" : `Browse More (${allRows.length} changed)`}
+            {showAllChanged ? `Show Key ${featuredRows.length}` : `Browse Changed (${changedCount})`}
           </button>
         )}
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {QUICK_FILTERS.map((f) => (
+        {quickButtons.map((b) => (
           <button
-            key={f.label}
+            key={b.label}
             type="button"
-            onClick={() => {
-              setQuery(f.query);
-              setShowAll(false);
-            }}
-            className="rounded-full border border-[var(--border)] px-3 py-1 text-xs font-medium hover:border-[var(--kbli-accent,#d01033)]"
+            onClick={b.onClick}
+            aria-pressed={b.active}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${b.active ? "border-[var(--kbli-accent,#d01033)] font-semibold" : "border-[var(--border)] hover:border-[var(--kbli-accent,#d01033)]"}`}
           >
-            {f.label}
+            {b.label}
           </button>
         ))}
       </div>
 
       <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">
-        Showing {visibleRows.length} of {allRows.length} KBLI 2025 codes whose BPS 2020 ancestor code differs from the 2025 code.
+        {query.trim()
+          ? `Showing ${visibleRows.length} match${visibleRows.length === 1 ? "" : "es"} across all ${allRows.length.toLocaleString("en-US")} KBLI 2025 codes (changed and unchanged).`
+          : `Showing ${visibleRows.length} of ${changedCount.toLocaleString("en-US")} changed KBLI 2025 codes (${allRows.length.toLocaleString("en-US")} total searchable above).`}
       </p>
 
       <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
@@ -101,26 +131,35 @@ export function KbliCrosswalkFinder({
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]">
-            {visibleRows.map((r) => (
-              <tr key={r.code2025}>
-                <th scope="row" className="px-4 py-3 font-mono text-xs font-semibold whitespace-nowrap">
-                  {r.codes2020.join(", ")}
-                </th>
-                <td className="px-4 py-3 font-mono font-bold whitespace-nowrap">
-                  <Link href={`/kbli/${r.code2025}`} className="underline underline-offset-4">
-                    {r.code2025}
-                  </Link>
+            {visibleRows.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-sm text-[var(--foreground-muted,var(--text-secondary))]">
+                  No KBLI 2020 or KBLI 2025 codes matched &ldquo;{query.trim()}&rdquo;. Try a 5-digit code (e.g. 55193, 56101, 70201) or an English/Indonesian keyword.
                 </td>
-                <td className="px-4 py-3">
-                  <Link href={`/kbli/${r.code2025}`} className="font-semibold hover:underline">
-                    {r.titleEn}
-                  </Link>
-                  <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{r.titleId}</div>
-                </td>
-                <td className="px-4 py-3 text-xs whitespace-nowrap">{r.pmaStatus}</td>
-                <td className="px-4 py-3 text-xs">{r.baliPosture}</td>
               </tr>
-            ))}
+            ) : (
+              visibleRows.map((r) => (
+                <tr key={r.code2025}>
+                  <th scope="row" className="px-4 py-3 font-mono text-xs font-semibold whitespace-nowrap">
+                    {r.codes2020.length > 0 ? r.codes2020.join(", ") : r.code2025}
+                    {!r.isChanged && (
+                      <span className="ml-2 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-normal">
+                        Unchanged
+                      </span>
+                    )}
+                  </th>
+                  <td className="px-4 py-3 font-mono font-bold whitespace-nowrap">
+                    <Link href={`/kbli/${r.code2025}`} className="underline underline-offset-4">{r.code2025}</Link>
+                  </td>
+                  <td className="px-4 py-3">
+                    <Link href={`/kbli/${r.code2025}`} className="font-semibold hover:underline">{r.titleEn}</Link>
+                    <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">{r.titleId}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs whitespace-nowrap">{r.pmaStatus}</td>
+                  <td className="px-4 py-3 text-xs">{r.baliPosture}</td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
