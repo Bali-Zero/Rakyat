@@ -14,23 +14,53 @@ import { generateMetadata } from "./page";
 import { metadata as servicesLayoutMetadata } from "../layout";
 
 function readJpegDimensions(buf: Buffer): { width: number; height: number } {
-  expect(buf[0]).toBe(0xff);
-  expect(buf[1]).toBe(0xd8);
-  expect(buf[2]).toBe(0xff);
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) {
+    throw new Error("Invalid JPEG SOI header");
+  }
   let offset = 2;
-  while (offset + 8 < buf.length) {
+  while (offset < buf.length) {
     if (buf[offset] !== 0xff) {
+      throw new Error(`Expected JPEG marker prefix 0xFF at offset ${offset}`);
+    }
+    while (offset < buf.length && buf[offset] === 0xff) {
       offset += 1;
+    }
+    if (offset >= buf.length) {
+      throw new Error("Truncated JPEG marker");
+    }
+    const marker = buf[offset];
+    offset += 1;
+
+    if (marker === 0x00 || marker === 0xd9 || marker === 0xda) {
+      throw new Error(
+        `Unexpected JPEG marker 0x${marker.toString(16)} before SOF`,
+      );
+    }
+    // Standalone lengthless markers (TEM 0x01, RST0-RST7 0xD0-0xD7, SOI 0xD8)
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
       continue;
     }
-    const marker = buf[offset + 1];
+    if (offset + 2 > buf.length) {
+      throw new Error("Truncated JPEG segment length");
+    }
+    const segLen = buf.readUInt16BE(offset);
+    if (segLen < 2 || offset + segLen > buf.length) {
+      throw new Error(
+        `Malformed JPEG segment length ${segLen} at offset ${offset}`,
+      );
+    }
     if (marker === 0xc0 || marker === 0xc2) {
-      const height = buf.readUInt16BE(offset + 5);
-      const width = buf.readUInt16BE(offset + 7);
+      if (segLen < 8) {
+        throw new Error(`Malformed JPEG SOF segment length ${segLen}`);
+      }
+      const height = buf.readUInt16BE(offset + 3);
+      const width = buf.readUInt16BE(offset + 5);
+      if (width === 0 || height === 0) {
+        throw new Error("Invalid zero JPEG dimensions");
+      }
       return { width, height };
     }
-    const length = buf.readUInt16BE(offset + 2);
-    offset += 2 + length;
+    offset += segLen;
   }
   throw new Error("No JPEG SOF0/SOF2 frame marker found in og-image.jpg");
 }
@@ -41,6 +71,35 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
     const buf = readFileSync(assetPath);
     expect(buf.length).toBeLessThan(150 * 1024);
     expect(readJpegDimensions(buf)).toEqual({ width: 1200, height: 630 });
+  });
+
+  it("readJpegDimensions handles legal 0xFF fill bytes and lengthless markers while rejecting malformed SOF or post-EOI frames", () => {
+    const assetPath = resolve(process.cwd(), "public/static/og-image.jpg");
+    const realBuf = readFileSync(assetPath);
+    // Legal 0xFF fill byte + TEM (0xFF 0x01) inserted immediately after SOI
+    const padded = Buffer.concat([
+      realBuf.subarray(0, 2),
+      Buffer.from([0xff, 0xff, 0x01, 0xff]),
+      realBuf.subarray(2),
+    ]);
+    expect(readJpegDimensions(padded)).toEqual({ width: 1200, height: 630 });
+
+    // Truncated/malformed SOF2 segment declaring length 2
+    const malformedSof = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc2, 0x00, 0x02, 0x08, 0x02, 0x76, 0x04, 0xb0,
+    ]);
+    expect(() => readJpegDimensions(malformedSof)).toThrow(
+      /Malformed JPEG SOF segment length/,
+    );
+
+    // SOF2 appearing after premature EOI (0xFF 0xD9)
+    const afterEoi = Buffer.from([
+      0xff, 0xd8, 0xff, 0xd9, 0xff, 0xc2, 0x00, 0x0b, 0x08, 0x02, 0x76, 0x04,
+      0xb0, 0x01, 0x01, 0x11, 0x00,
+    ]);
+    expect(() => readJpegDimensions(afterEoi)).toThrow(
+      /Unexpected JPEG marker 0xd9 before SOF/,
+    );
   });
 
   it("services layout defines og:image and twitter card alongside canonical", () => {
