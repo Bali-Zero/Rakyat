@@ -61,7 +61,7 @@ export function ArticleRow({
     <li>
       <Link href={href} className={styles.row}>
         <div>
-          <h3>{article.title}</h3>
+          <h3 lang={article.titleLocale}>{article.title}</h3>
           <p className={styles.excerpt}>{article.excerpt}</p>
           <Meta article={article} />
         </div>

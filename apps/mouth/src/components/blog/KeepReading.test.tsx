@@ -27,3 +27,13 @@ it.each([
     expect(link).toHaveTextContent("4 min read");
   },
 );
+
+it("marks a title that was never translated with its own language", () => {
+  render(
+    <KeepReading articles={[{ ...article, titleLocale: "en" }]} locale="fr" />,
+  );
+  expect(screen.getByRole("heading", { level: 3 })).toHaveAttribute(
+    "lang",
+    "en",
+  );
+});

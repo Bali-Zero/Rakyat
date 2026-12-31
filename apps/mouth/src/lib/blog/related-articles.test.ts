@@ -9,7 +9,7 @@ import { rankRelated } from "./related-articles";
 const APP = path.resolve(path.dirname(__filename), "../../..");
 
 function article(key: string, text: string, picks: string[] = []) {
-  return { key, text, picks };
+  return { key, text, picks, locales: ["en"] };
 }
 
 describe("rankRelated", () => {
@@ -26,24 +26,36 @@ describe("rankRelated", () => {
   ];
 
   it("puts the closest articles first, the same category ahead", () => {
-    expect(rankRelated(corpus, 8)["visas/kitas-renewal"]).toEqual([
+    expect(rankRelated(corpus).en["visas/kitas-renewal"]).toEqual([
       "visas/kitas-costs",
       "taxes/kitas-tax",
     ]);
   });
 
   it("puts the editor's picks first, without unknown ones or the article itself", () => {
-    expect(rankRelated(corpus, 8)["business/insurance"]).toEqual([
+    expect(rankRelated(corpus).en["business/insurance"]).toEqual([
       "living/scooters",
     ]);
   });
 
   it("does not relate articles by a word they all share", () => {
-    expect(rankRelated(corpus, 8)["living/scooters"]).toEqual([]);
+    expect(rankRelated(corpus).en["living/scooters"]).toEqual([]);
   });
 
-  it("keeps at most the limit", () => {
-    expect(rankRelated(corpus, 1)["visas/kitas-renewal"]).toHaveLength(1);
+  it("chooses three among the articles of each language, however far they rank", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      ...article(`visas/n${i}`, `KITAS renewal ${"guide ".repeat(12 - i)}`),
+      locales: i === 0 || i > 8 ? ["en", "ru"] : ["en"],
+    }));
+    const other = article("living/scooters", "Scooter rules");
+    const { en, ru } = rankRelated([...many, other]);
+    expect(en["visas/n0"]).toHaveLength(3);
+    expect(ru["visas/n0"].sort()).toEqual([
+      "visas/n10",
+      "visas/n11",
+      "visas/n9",
+    ]);
+    expect(Object.keys(ru)).toHaveLength(4);
   });
 });
 
@@ -94,15 +106,21 @@ describe("the build step and the reader", () => {
     for (const n of ["one", "two", "three", "four", "five"]) {
       write(`immigration/${n}.mdx`, `KITAS renewal ${n}`);
     }
+    write("immigration/one.it.mdx", "Rinnovo KITAS uno");
     write("immigration/five.it.mdx", "Rinnovo KITAS cinque");
     write("immigration/draft.mdx", "KITAS renewal draft", "status: draft\n");
     write("immigration/hidden.mdx", "KITAS renewal hidden", "noIndex: true\n");
-    write("lifestyle/scooters.mdx", "Scooters");
+    // Hand-written frontmatter: a list written as one slug, a number as text.
+    write("lifestyle/scooters.mdx", "Scooters", "relatedArticles: five\n");
+    write("lifestyle/broken.mdx", "KITAS renewal broken", "excerpt: 2026\n");
     generate();
 
     const english = await read("visas", "one", "en");
     expect(english).toHaveLength(3);
-    expect(english.join()).not.toMatch(/draft|hidden|one/);
+    expect(english.join()).not.toMatch(/draft|hidden|broken|one/);
+    expect((await read("living", "scooters", "en"))[0]).toBe(
+      "KITAS renewal five",
+    );
     expect(await read("visas", "one", "it")).toEqual(["Rinnovo KITAS cinque"]);
     expect(await read("visas", "unknown", "en")).toEqual([]);
   }, 30_000);
@@ -112,12 +130,13 @@ describe("the build step and the reader", () => {
   });
 
   it("runs before next build, and its file ships with the server", () => {
-    const { build } = JSON.parse(
-      fs.readFileSync(path.join(APP, "package.json"), "utf8"),
-    ).scripts;
-    expect(build).toMatch(
-      /&& tsx scripts\/generate-related-articles\.ts && .*next build/,
+    const read = (file: string) =>
+      JSON.parse(fs.readFileSync(path.join(APP, file), "utf8"));
+    // npm runs `prebuild` before `build`, which is what Vercel calls.
+    expect(read("package.json").scripts.prebuild).toBe(
+      "tsx scripts/generate-related-articles.ts",
     );
+    expect(read("vercel.json").buildCommand).toBe("npm run build");
     expect(nextConfig.outputFileTracingIncludes?.["/*"]).toContain(
       "./data/related-articles.json",
     );

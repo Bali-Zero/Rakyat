@@ -1,12 +1,14 @@
 import fs from "fs";
 import path from "path";
-import { getArticleByLocale, getIndexableArticleLocales } from "./articles";
+import { getArticleByLocale } from "./articles";
 import type { ArticleListItem } from "./types";
 
+/** language → `category/slug` → the articles to read next, best first. */
+type Related = Record<string, Record<string, string[]>>;
+
 /**
- * `category/slug` → the articles to read next, best first. Written by
- * scripts/generate-related-articles.ts before every `next build`, so a visit
- * costs three file reads and no ranking.
+ * Written by scripts/generate-related-articles.ts before every `next build`,
+ * so a visit reads the three chosen files and ranks nothing.
  */
 export const RELATED_ARTICLES_FILE = path.join(
   process.cwd(),
@@ -20,19 +22,19 @@ export interface RankedArticle {
   text: string;
   /** Slugs its editor chose, best first. They come before any computed one. */
   picks: readonly string[];
+  /** The languages its page exists in. */
+  locales: readonly string[];
 }
 
 const SAME_CATEGORY = 1.3;
 
 /**
- * Editors' picks, then the closest articles by shared rare words (TF-IDF
- * cosine), those of the same category a little ahead. Checked on 2026-12-31
- * against the 903 picks in the corpus: half are among its first eight.
+ * The first three for each language an article exists in: editors' picks, then
+ * the closest articles by shared rare words (TF-IDF cosine), those of the same
+ * category a little ahead. Checked on 2026-12-31 against the 903 picks in the
+ * corpus: half are among its first eight.
  */
-export function rankRelated(
-  articles: readonly RankedArticle[],
-  limit: number,
-): Record<string, string[]> {
+export function rankRelated(articles: readonly RankedArticle[]): Related {
   const keyOfSlug = new Map(articles.map((a) => [a.key.split("/")[1], a.key]));
   const counts = articles.map((a) => {
     const words = new Map<string, number>();
@@ -65,7 +67,8 @@ export function rankRelated(
     return vector;
   });
 
-  const related: Record<string, string[]> = {};
+  const localesOf = new Map(articles.map((a) => [a.key, a.locales]));
+  const related: Related = {};
   articles.forEach((article, self) => {
     const category = article.key.split("/")[0];
     const scores = new Map<number, number>();
@@ -86,25 +89,26 @@ export function rankRelated(
       .sort((a, b) => b[1] - a[1])
       .map(([key]) => key);
     const picks = article.picks.flatMap((slug) => keyOfSlug.get(slug) ?? []);
-    related[article.key] = [...new Set([...picks, ...closest])]
-      .filter((key) => key !== article.key)
-      .slice(0, limit);
+    const ranked = [...new Set([...picks, ...closest])].filter(
+      (key) => key !== article.key,
+    );
+    for (const locale of article.locales) {
+      related[locale] ??= {};
+      related[locale][article.key] = ranked
+        .filter((key) => localesOf.get(key)!.includes(locale))
+        .slice(0, 3);
+    }
   });
   return related;
 }
 
-let related: Record<string, string[]> | undefined;
+let related: Related | undefined;
 
-function readRelated(): Record<string, string[]> {
-  if (!related) {
-    // `next dev` and the tests run without the file: no section, no error.
-    related = fs.existsSync(RELATED_ARTICLES_FILE)
-      ? (JSON.parse(fs.readFileSync(RELATED_ARTICLES_FILE, "utf8")) as Record<
-          string,
-          string[]
-        >)
-      : {};
-  }
+function readRelated(): Related {
+  // `next dev` and the tests run without the file: no section, no error.
+  related ??= fs.existsSync(RELATED_ARTICLES_FILE)
+    ? (JSON.parse(fs.readFileSync(RELATED_ARTICLES_FILE, "utf8")) as Related)
+    : {};
   return related;
 }
 
@@ -114,25 +118,17 @@ export async function getRelatedArticles(
   slug: string,
   locale: string,
 ): Promise<ArticleListItem[]> {
-  const found: ArticleListItem[] = [];
-  for (const key of readRelated()[`${category}/${slug}`] ?? []) {
-    const [otherCategory, otherSlug] = key.split("/");
-    // The file only names articles published in English.
-    if (
-      locale !== "en" &&
-      !getIndexableArticleLocales(otherCategory, otherSlug).includes(locale)
-    ) {
-      continue;
-    }
-    const article = await getArticleByLocale(otherCategory, otherSlug, locale);
-    if (article) {
-      // An undated article shows no date, as in the lists.
-      found.push({
-        ...article,
-        publishedAt: article.publishedAt ?? new Date(NaN),
-      });
-    }
-    if (found.length === 3) break;
-  }
-  return found;
+  const keys = readRelated()[locale]?.[`${category}/${slug}`] ?? [];
+  const articles = await Promise.all(
+    keys.map((key) => {
+      const [otherCategory, otherSlug] = key.split("/");
+      return getArticleByLocale(otherCategory, otherSlug, locale);
+    }),
+  );
+  return articles.flatMap((article) =>
+    // An undated article shows no date, as in the lists.
+    article
+      ? { ...article, publishedAt: article.publishedAt ?? new Date(NaN) }
+      : [],
+  );
 }
