@@ -28,10 +28,11 @@ describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/t
     expect(idMetadata.alternates?.canonical).toBe("https://balizero.com/id/services/tax");
     expect(idMetadata.alternates?.languages).toEqual(expectedLangs);
 
-    for (const meta of [itMetadata, idMetadata]) {
+    for (const meta of [enMeta, itMetadata, idMetadata]) {
       const titleObj = meta.title as { absolute?: string } | undefined;
       expect(typeof titleObj?.absolute).toBe("string");
       expect(titleObj!.absolute!.length).toBeLessThanOrEqual(60);
+      expect(titleObj!.absolute!).not.toContain("2026");
       expect(titleObj!.absolute!.match(/Bali Zero/g)?.length).toBe(1);
       expect(String(meta.description ?? "").length).toBeLessThanOrEqual(155);
     }
