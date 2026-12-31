@@ -25,9 +25,12 @@ export default function VisaLayout({
 
   return (
     <div
-      className={`${montserrat.variable} relative z-1`}
+      className={`${montserrat.variable} relative z-1 min-h-screen`}
       style={{
         fontFamily: "var(--font-montserrat), system-ui, sans-serif",
+        background: "var(--surface-base)",
+        color: "var(--text-primary)",
+        colorScheme: "light",
       }}
     >
       <NavShell
