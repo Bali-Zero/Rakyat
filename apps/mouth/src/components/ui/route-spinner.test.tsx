@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import Loading from "./loading";
+import { RouteSpinner as Loading } from "./route-skeletons";
 
-describe("Loading (root route boundary)", () => {
+describe("RouteSpinner", () => {
   it("renders no visible text, so streamed public HTML carries no placeholder copy", () => {
     const { container } = render(<Loading />);
     expect(container.textContent).toBe("");
@@ -19,14 +19,10 @@ describe("Loading (root route boundary)", () => {
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
   });
 
-  it("should have correct structure", () => {
+  it("sits in the route's layout: no screen height, no surface of its own", () => {
     const { container } = render(<Loading />);
-    expect(container.firstChild as HTMLElement).toHaveClass(
-      "flex",
-      "h-screen",
-      "w-full",
-      "items-center",
-      "justify-center",
+    expect((container.firstChild as HTMLElement).className).not.toMatch(
+      /h-screen|bg-/,
     );
   });
 });
