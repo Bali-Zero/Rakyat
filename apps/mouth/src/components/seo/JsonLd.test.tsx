@@ -7,7 +7,12 @@ import {
   LocalBusinessJsonLd,
   OrganizationJsonLd,
 } from "./JsonLd";
-import { ArticleWithFAQJsonLd, EnhancedArticleJsonLd } from "./EnhancedJsonLd";
+import {
+  ArticleWithFAQJsonLd,
+  EnhancedArticleJsonLd,
+  resolveArticleAuthor,
+} from "./EnhancedJsonLd";
+import { sanitizeArticleAuthor } from "@/lib/blog/sanitize-article";
 import {
   SSOT_ADDRESS,
   SSOT_FOUNDING_DATE,
@@ -281,15 +286,46 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
     });
   });
 
-  it("BZ-004: EnhancedArticleJsonLd falls back to #organization for AI/editorial placeholder authors", () => {
+  it("BZ-004: EnhancedArticleJsonLd falls back to #organization for AI, organizational, and wire-source bylines", () => {
+    const nonPersonInputs: unknown[] = [
+      { name: "Zantara AI", role: "AI Immigration Advisor", isAI: true },
+      "Bali Zero Research Team",
+      {
+        name: "Bali Zero Advisory Team",
+        role: "Indonesian Legal, Tax & Licensing Advisory",
+        isAI: false,
+      },
+      { name: "Redazione Bali Zero", role: "Team Editoriale", isAI: false },
+      { name: "Tim Redaksi Bali Zero", role: "Tim Redaksi", isAI: false },
+      { name: "Indonesia Expat", isAI: false },
+      { name: "ANTARA", isAI: false },
+      { name: "Kemnaker RI", isAI: false },
+      { name: "detikcom", isAI: false },
+      { name: "Warta Ekonomi", isAI: false },
+      { name: "Source report, 2026-11-30", isAI: false },
+      { name: "Exa: news.ddtc.co.id", isAI: false },
+    ];
+
+    for (const raw of nonPersonInputs) {
+      const sanitized = sanitizeArticleAuthor(raw);
+      expect(
+        resolveArticleAuthor(sanitized),
+        `expected #organization for ${JSON.stringify(raw)}`,
+      ).toEqual({ "@id": "https://balizero.com/#organization" });
+    }
+
     const schema = parseJsonLd(
       <EnhancedArticleJsonLd
         title="Test"
         description="Test"
         slug="test"
-        category="visas"
+        category="business"
         publishedAt="2026-12-14"
-        author={{ name: "Zantara AI", role: "AI Immigration Advisor" }}
+        author={sanitizeArticleAuthor({
+          name: "Bali Zero Advisory Team",
+          role: "Indonesian Legal, Tax & Licensing Advisory",
+          isAI: false,
+        })}
       />,
     );
     const graph = schema["@graph"] as Record<string, unknown>[];

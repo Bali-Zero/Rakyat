@@ -65,12 +65,23 @@ function buildWebsiteSchema(inLanguage: string) {
   };
 }
 
-const ORG_AUTHOR_RE =
-  /^(?:zantara(?:\s+ai)?|bali\s+zero(?:\s+(?:team|editorial|tax|legal|immigration|business|property)(?:\s+team)?)?)$/i;
+const NON_PERSON_AUTHOR_RE =
+  /zantara|bali\s*zero|\b(?:team|tim|redazione|redaksi|editorial|desk|advisory|research|intelligence|agency|ministry|government|secretariat|news|post|times|magazine|journal|observer|klinik|law|consultancy|report(?:ing)?|strategy|regulations?|analysis|survey|update|release|website|visa|immigration|expat|indonesia|bali|aktual|merdeka|kompas|detik(?:com)?|okezone|suara|bisnis|koranjuri|balebengong|taxindo|hukumonline|smartraveller|watershore|kemnaker|warta)\b|\.[a-z]{2,}\b|[:,/\d]|^[A-Z]{2,6}$/i;
 
-function resolveArticleAuthor(author?: { name: string; role?: string }) {
+const AI_ROLE_RE = /\b(?:ai|ia|ии)\b/i;
+
+export function resolveArticleAuthor(author?: {
+  name: string;
+  role?: string;
+  isAI?: boolean;
+}) {
   const name = author?.name?.trim();
-  if (!name || ORG_AUTHOR_RE.test(name)) {
+  if (
+    !name ||
+    author?.isAI ||
+    NON_PERSON_AUTHOR_RE.test(name) ||
+    (author?.role && AI_ROLE_RE.test(author.role))
+  ) {
     return { "@id": `${baseUrl}/#organization` };
   }
   return {
@@ -103,7 +114,7 @@ interface EnhancedArticleJsonLdProps {
   category: string;
   publishedAt: string;
   updatedAt?: string;
-  author?: { name: string; role?: string };
+  author?: { name: string; role?: string; isAI?: boolean };
   image?: string;
   tags?: string[];
   readingTime?: number;
