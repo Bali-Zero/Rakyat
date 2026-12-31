@@ -31,6 +31,10 @@ describe("Unit 76: visible verbatim FAQs (BZ-013) and /insights/ 301 cleanup on 
         expect(raw).not.toMatch(/\bB211\b/);
       }
       expect(content).not.toContain("(/insights/");
+      const faqH2s = content
+        .split("\n")
+        .filter((line) => /^##\s+(?:FAQ|Frequently Asked Questions)\b/i.test(line));
+      expect(faqH2s).toHaveLength(1);
     },
   );
 
