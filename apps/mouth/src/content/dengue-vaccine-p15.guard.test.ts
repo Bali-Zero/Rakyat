@@ -54,6 +54,11 @@ describe("P15 follow-up: dengue-alert-2026 removes discontinued Dengvaxia, align
       expect(raw).toContain("TAK-003");
       expect(raw).toMatch(/5(?:\s*à\s*|[–-])30/);
       expect(raw).toMatch(/5[,. ]000(?:\s*à\s*|[–-])20[,. ]000/);
+      // Never attribute medical air evacuation to the $5,000-$20,000 ICU hospital bracket
+      expect(raw).not.toMatch(
+        /(?:evacuation|evakuasi|evacuazione|évacuation|эвакуац)[^.\n()]{0,80}5[,. ]000(?:\s*à\s*|[–-])20[,. ]000/i,
+      );
+      expect(raw).not.toMatch(/\b(?:voyageurs courts|viaggiatori brevi)\b/i);
 
       expect(typeof data.seoTitle).toBe("string");
       expect(data.seoTitle.length).toBeGreaterThanOrEqual(35);
