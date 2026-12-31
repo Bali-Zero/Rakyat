@@ -57,7 +57,7 @@ const COPY: Record<TaxServiceLocale, LocalizedTaxCopy> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle: "Tasse a Bali per Italiani & PT PMA 2026 | Bali Zero",
+    metaTitle: "Tasse a Bali per Italiani & PT PMA | CoreTax | Bali Zero",
     metaDescription:
       "Consulenza fiscale in Indonesia per italiani e PT PMA a Bali: residenza >183 giorni PER-23/PJ/2025, NPWP CoreTax, SPT annuale e Trattato DTA.",
     eyebrow: "Bali Zero · Desk Fiscale Indonesia & Trattati DTA (Italiano)",
@@ -119,7 +119,7 @@ const COPY: Record<TaxServiceLocale, LocalizedTaxCopy> = {
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle: "Pajak Orang Asing & PT PMA Bali 2026 | CoreTax | Bali Zero",
+    metaTitle: "Pajak Orang Asing & PT PMA Bali | CoreTax | Bali Zero",
     metaDescription:
       "Konsultan pajak WNA dan PT PMA di Bali: aktivasi NPWP 16 digit CoreTax, aturan 183 hari PER-23/PJ/2025, SPT Tahunan, P3B Form DGT & LKPM.",
     eyebrow: "Bali Zero · Konsultan Pajak WNA & Kepatuhan PT PMA",
