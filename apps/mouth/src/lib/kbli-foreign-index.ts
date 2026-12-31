@@ -30,6 +30,7 @@ export interface ForeignOwnershipIndexEntry {
   riskTiers: string;
   baliPosture: string;
   baliTone: BaliPostureTone;
+  kbli2020Ancestors: string[];
 }
 
 export interface ForeignOwnershipSummary {
@@ -116,6 +117,9 @@ function resolveBaliPosture(record: KBLICode): { baliPosture: string; baliTone: 
 export function deriveForeignOwnershipEntry(record: KBLICode): ForeignOwnershipIndexEntry {
   const { pmaDisplayStatus, pmaMaxForeignDisplay } = resolvePmaDisplay(record.pma);
   const { baliPosture, baliTone } = resolveBaliPosture(record);
+  const kbli2020Ancestors = Array.isArray(record.transition?.bpsCrosswalk?.codes)
+    ? record.transition.bpsCrosswalk.codes.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+    : [];
   return {
     code: record.code,
     titleId: record.titleId,
@@ -127,7 +131,12 @@ export function deriveForeignOwnershipEntry(record: KBLICode): ForeignOwnershipI
     riskTiers: resolveRiskTiers(record.licensing),
     baliPosture,
     baliTone,
+    kbli2020Ancestors,
   };
+}
+
+export function buildAllForeignOwnershipEntries(): ForeignOwnershipIndexEntry[] {
+  return getAllCodes().map((record) => deriveForeignOwnershipEntry(record));
 }
 
 export function buildForeignOwnershipIndex(): { summary: ForeignOwnershipSummary; entries: ForeignOwnershipIndexEntry[] } {

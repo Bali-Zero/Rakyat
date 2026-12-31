@@ -21,6 +21,7 @@ import {
 } from "@/components/seo/ssot-organization";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { RUMAH_CLASS, RUMAH_VARS } from "@/lib/theme/rumahVars";
+import { LOCALE_HUB_FAQS } from "./locale-home-hub-faq";
 
 export type HubLocale = "id" | "it" | "ru" | "fr";
 
@@ -733,6 +734,7 @@ function ServiceIcon({ icon }: { icon: HubService["icon"] }) {
 
 export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
   const hub = HUBS[locale];
+  const faqSection = LOCALE_HUB_FAQS[locale];
   const pageUrl = `${ORIGIN}/${locale}`;
   const webPageJsonLd = {
     "@context": "https://schema.org",
@@ -744,6 +746,20 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
     inLanguage: locale,
     isPartOf: { "@id": `${ORIGIN}/#website` },
     about: { "@id": `${ORIGIN}/#organization` },
+  };
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${pageUrl}#faq`,
+    inLanguage: locale,
+    mainEntity: faqSection.items.map((item) => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.answer,
+      },
+    })),
   };
 
   return (
@@ -758,6 +774,10 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(webPageJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
       <div
         lang={locale}
@@ -941,6 +961,68 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
                     ))}
                   </ul>
                 </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+          <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-12 lg:py-16">
+            <h2
+              className="tracking-tight mb-2"
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontWeight: 500,
+                fontSize: "clamp(24px, 2.6vw, 32px)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {faqSection.heading}
+            </h2>
+            <p
+              className="text-sm md:text-base mb-8 max-w-3xl"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {faqSection.subheading}
+            </p>
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 gap-6"
+              data-locale-hub-faq="true"
+            >
+              {faqSection.items.map((item) => (
+                <article
+                  key={item.question}
+                  className="rounded-xl p-6 flex flex-col justify-between gap-4"
+                  style={{
+                    background: "var(--r19-surface)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div>
+                    <h3
+                      data-faq-question="true"
+                      className="text-base font-medium leading-snug mb-3"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {item.question}
+                    </h3>
+                    <p
+                      data-faq-answer="true"
+                      className="text-sm leading-relaxed"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {item.answer}
+                    </p>
+                  </div>
+                  <Link
+                    href={item.ctaHref}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
+                    style={{ color: "var(--r19-copper)" }}
+                  >
+                    {item.ctaLabel}
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </article>
               ))}
             </div>
           </div>
