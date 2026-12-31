@@ -32,10 +32,15 @@ describe("/business/pt-pma-cost-calculator SSR & SEO contract", () => {
     );
   });
 
-  it("renders SSR HTML with WebApplication/BreadcrumbList/FAQPage JSON-LD matching visible FAQ text verbatim", () => {
+  it("renders SSR HTML with no nested <main>, Art. 27(1) lock-in, no 'working capital', and verbatim FAQPage JSON-LD", () => {
     const html = renderToStaticMarkup(<PtPmaCostCalculatorPage />);
     expect(html).toContain("<h1");
-    expect(html).toContain("Perka BKPM 7/2026 Art. 26");
+    expect(html).not.toContain("<main");
+    expect(html).not.toMatch(/working capital/i);
+    expect(html).toContain("Art. 27(1)");
+    expect(html).toContain("12 months");
+    expect(html).toContain("IDR 10,000,000,000 Paid-Up Minimum");
+    expect(html).toContain("Responsible desk:");
     expect(html).toContain("Adit (Director)");
     expect(html).toContain("Dian Purnomo (Corporate Manager)");
     expect(html).toContain("Ari (Tax)");

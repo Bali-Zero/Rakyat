@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import {
-  calculatePtPmaYearOneBudget, formatIdr,
+  calculatePtPmaYearOneBudget, clampPtPmaCount, formatIdr,
   type CompliancePlanMode, type KitasLocationMode, type SectorPermitMode,
 } from "@/lib/business/pt-pma-cost-planner";
 
@@ -15,7 +15,7 @@ export function PtPmaCostCalculator() {
   const [investorKitasCount, setInvestorKitasCount] = useState(1);
   const [workingKitasCount, setWorkingKitasCount] = useState(0);
   const [kitasMode, setKitasMode] = useState<KitasLocationMode>("offshore");
-  const [compliancePlan, setCompliancePlan] = useState<CompliancePlanMode>("zero");
+  const [compliancePlan, setCompliancePlan] = useState<CompliancePlanMode>("none");
   const [sectorPermit, setSectorPermit] = useState<SectorPermitMode>("none");
 
   const result = useMemo(
@@ -29,15 +29,15 @@ export function PtPmaCostCalculator() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">5-Digit KBLI × Locations (1–5)</span>
-          <input type="number" min={1} max={5} value={kbliLocationPairs} onChange={(e) => setKbliLocationPairs(Number(e.target.value) || 1)} className={FIELD_CLS} />
+          <input type="number" min={1} max={5} value={kbliLocationPairs} onChange={(e) => setKbliLocationPairs(clampPtPmaCount(Number(e.target.value), 1, 5))} className={FIELD_CLS} />
         </label>
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">Investor KITAS E28A (0–5)</span>
-          <input type="number" min={0} max={5} value={investorKitasCount} onChange={(e) => setInvestorKitasCount(Number(e.target.value) || 0)} className={FIELD_CLS} />
+          <input type="number" min={0} max={5} value={investorKitasCount} onChange={(e) => setInvestorKitasCount(clampPtPmaCount(Number(e.target.value), 0, 5))} className={FIELD_CLS} />
         </label>
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">Working KITAS E23 (0–5)</span>
-          <input type="number" min={0} max={5} value={workingKitasCount} onChange={(e) => setWorkingKitasCount(Number(e.target.value) || 0)} className={FIELD_CLS} />
+          <input type="number" min={0} max={5} value={workingKitasCount} onChange={(e) => setWorkingKitasCount(clampPtPmaCount(Number(e.target.value), 0, 5))} className={FIELD_CLS} />
         </label>
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">KITAS Application Route</span>
@@ -49,9 +49,9 @@ export function PtPmaCostCalculator() {
         <label className="block space-y-1.5 text-sm">
           <span className="font-medium text-[#1a1a1a]">Year-1 Tax &amp; LKPM Compliance</span>
           <select value={compliancePlan} onChange={(e) => setCompliancePlan(e.target.value as CompliancePlanMode)} className={FIELD_CLS}>
-            <option value="zero">Pre-Operational (Zero SPT + LKPM)</option>
-            <option value="operational_tier1">Operational (from Tier 0–50 Monthly + SPT + LKPM)</option>
-            <option value="none">Exclude ongoing compliance for now</option>
+            <option value="none">Setup &amp; Visas Only (Quote Tax &amp; LKPM Separately)</option>
+            <option value="bundled_tier1">Monthly Tax Bundled (from Tier 0–50, incl. LKPM &amp; Annual)</option>
+            <option value="basic_monthly">Monthly Tax Basic (from Tier 0–50, excl. LKPM &amp; Annual)</option>
           </select>
         </label>
         <label className="block space-y-1.5 text-sm">
@@ -59,7 +59,7 @@ export function PtPmaCostCalculator() {
           <select value={sectorPermit} onChange={(e) => setSectorPermit(e.target.value as SectorPermitMode)} className={FIELD_CLS}>
             <option value="none">None / General Services</option>
             <option value="slhs">SLHS — Restaurant / Cafe</option>
-            <option value="sls_villa">SLS — Villa &amp; Boutique Stay</option>
+            <option value="sls_hotel">SLS — Hotel &amp; Resort (PT PMA-eligible)</option>
           </select>
         </label>
       </div>
@@ -73,12 +73,17 @@ export function PtPmaCostCalculator() {
         <div className="rounded-xl border border-[#1a1a1a] bg-[#faf8f4] p-5 space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#57534e]">1. Estimated Bali Zero Service Fees (Year 1)</p>
           <p className="text-2xl sm:text-3xl font-bold text-[#1a1a1a]">{result.hasFloorEstimate ? "From " : ""}{formatIdr(result.totalServiceFeesIdr)}</p>
-          <p className="text-xs text-[#57534e]">Setup &amp; permits: {formatIdr(result.formationSubtotalIdr)} · Tax &amp; LKPM: {formatIdr(result.complianceSubtotalIdr)}</p>
+          <p className="text-xs text-[#57534e]">Setup &amp; permits: {formatIdr(result.formationSubtotalIdr)} · Tax &amp; LKPM: {result.complianceSubtotalIdr > 0 ? `${result.hasFloorEstimate ? "From " : ""}${formatIdr(result.complianceSubtotalIdr)}` : "Contact for quote"}</p>
         </div>
         <div className="rounded-xl border border-[#d6d2c9] bg-[#f5f3ee] p-5 space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#57534e]">2. Statutory Capital (Company Working Capital — Not a Fee)</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#57534e]">2. Statutory Company Capital (12-Month Lock-In — Not a Fee)</p>
           <p className="text-xl sm:text-2xl font-bold text-[#1a1a1a]">{formatIdr(result.paidUpCapitalIdr)} Paid-Up Minimum</p>
-          <p className="text-xs text-[#57534e]">Baseline investment plan ({result.clampedKbliLocationPairs} KBLI × location): over {formatIdr(result.investmentPlanBaselineIdr)} (ex. land &amp; building, subject to Perka BKPM 7/2026 Art. 26 sector exceptions).</p>
+          <p className="text-xs text-[#57534e]">
+            {result.clampedInvestorKitasCount > 0
+              ? `Reflects ${result.clampedInvestorKitasCount} Investor KITAS shareholder(s) × IDR 10B paid-up shares (company floor without Investor KITAS: ${formatIdr(result.companyPaidUpFloorIdr)}). `
+              : `Company floor under Perka BKPM 7/2026 Art. 26(11); locked 12 months under Art. 27(1) except capital assets, buildings, or equipment. `}
+            Investment plan ({result.clampedKbliLocationPairs} KBLI × location): over {formatIdr(result.investmentPlanBaselineIdr)} (ex. land &amp; building, Art. 26 sector rules apply).
+          </p>
         </div>
       </div>
 
