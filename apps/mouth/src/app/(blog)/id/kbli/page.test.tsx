@@ -17,15 +17,17 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
   it("exports canonical, reciprocal hreflang with /kbli/foreign-ownership-index, id_ID OG, and @balizero Twitter Card", () => {
     expect(metadata.alternates?.canonical).toBe("https://balizero.com/id/kbli");
     expect(metadata.alternates?.languages).toEqual({
-      id: "https://balizero.com/id/kbli",
       en: "https://balizero.com/kbli/foreign-ownership-index",
+      id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
+      ru: "https://balizero.com/ru/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
     expect(enIndexMeta.alternates?.languages).toEqual({
       en: "https://balizero.com/kbli/foreign-ownership-index",
       id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
+      ru: "https://balizero.com/ru/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
     expect(metadata.openGraph?.siteName).toBe("Bali Zero");

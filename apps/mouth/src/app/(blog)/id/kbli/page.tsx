@@ -8,11 +8,11 @@ import {
   type BaliPostureTone,
 } from "@/lib/kbli-foreign-index";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { KBLI_HUB_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 
 export const revalidate = 3600;
 
 const PAGE_URL = "https://balizero.com/id/kbli";
-const EN_INDEX_URL = "https://balizero.com/kbli/foreign-ownership-index";
 const PAGE_TITLE = "Cek KBLI 2025 & Kepemilikan Asing PT PMA";
 const PAGE_DESCRIPTION =
   "Cek kode KBLI 2025 (BPS 7/2025), batas saham asing PT PMA (Perpres 10/2021 jo. 49/2021), tingkat risiko PP 28/2025, dan aturan Bali.";
@@ -22,12 +22,7 @@ export const metadata: Metadata = {
   description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
-    languages: {
-      id: PAGE_URL,
-      en: EN_INDEX_URL,
-      it: "https://balizero.com/it/kbli",
-      "x-default": EN_INDEX_URL,
-    },
+    languages: { ...KBLI_HUB_ALTERNATES },
   },
   openGraph: {
     title: `${PAGE_TITLE} | Bali Zero`,

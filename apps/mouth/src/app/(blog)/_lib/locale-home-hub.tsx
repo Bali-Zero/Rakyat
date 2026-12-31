@@ -447,7 +447,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Due Diligence недвижимости",
       },
       {
-        href: "/kbli",
+        href: "/ru/kbli",
         icon: "kbli",
         title: "Навигатор KBLI 2025 (1 559 кодов)",
         summary:
