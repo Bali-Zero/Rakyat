@@ -445,7 +445,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       },
       {
         href: "/taxes/gap",
-        title: "Tax Gap Analysis Tool: Audit Your Indonesian Tax Posture",
+        title: "Tax Gap Analysis (Indonesian Consultation): Audit Your Tax Posture",
       },
     ],
   },
