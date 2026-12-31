@@ -491,3 +491,20 @@ describe("llms.txt states the Second Home senior (E33E / E33F) income or allowan
     expect(findForbidden(augmented)).toEqual([]);
   });
 });
+
+describe("llms.txt uses live canonical section paths and advertises live hubs & calculators", () => {
+  it("contains zero legacy /immigration/, /tax-legal/, /lifestyle/, or /digital-nomad/ paths", () => {
+    const text = readFileSync(llmsTxtPath, "utf8");
+    expect(text).not.toContain("`/immigration/`");
+    expect(text).not.toContain("`/tax-legal/`");
+    expect(text).not.toContain("`/lifestyle/`");
+    expect(text).not.toContain("`/digital-nomad/`");
+    expect(text).toContain("`/visas`");
+    expect(text).toContain("`/taxes`");
+    expect(text).toContain("`/living`");
+    expect(text).toContain("https://balizero.com/llms-index.txt");
+    expect(text).toContain("https://balizero.com/kbli/2020-to-2025");
+    expect(text).toContain("https://balizero.com/taxes/183-day-calculator");
+    expect(text).toContain("https://balizero.com/business/pt-pma-cost-calculator");
+  });
+});
