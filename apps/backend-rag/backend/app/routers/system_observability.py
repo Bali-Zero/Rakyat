@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.routers.team_activity import get_admin_user
 from backend.services.monitoring.unified_health_service import (
     UnifiedHealthService,
@@ -85,7 +86,10 @@ async def get_table_data(
     offset: int = 0,
     admin_user: dict = Depends(get_admin_user),
 ) -> dict[str, Any]:
-    """Get raw data from a table (ADMIN ONLY)"""
+    """Get raw data from a table (OWNER ONLY: any table, the confidential ones included)"""
+    if str(admin_user.get("email") or "").strip().lower() not in OWNER_EMAILS:
+        raise HTTPException(status_code=403, detail="Owner access required")
+
     from datetime import datetime
 
     import asyncpg
