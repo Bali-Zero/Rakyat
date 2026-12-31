@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
@@ -143,6 +145,16 @@ describe("/taxes/183-day-calculator SEO, JSON-LD, and routing contract", () => {
     for (const q of faq?.mainEntity ?? []) {
       expect(visibleHtml).toContain(q.name ?? "");
       expect(visibleHtml).toContain(q.acceptedAnswer?.text ?? "");
+    }
+  });
+
+  it("uses R19 light-paper contrast tokens (forbids dark:text-*, --foreground-*, and dark-theme var(--border))", () => {
+    for (const rel of ["page.tsx", "_components/TaxResidencyCalculator.tsx"]) {
+      const src = fs.readFileSync(path.join(__dirname, rel), "utf8");
+      expect(src).not.toMatch(/dark:text-/);
+      expect(src).not.toContain("--foreground-muted");
+      expect(src).not.toContain("--foreground-secondary");
+      expect(src).not.toContain("var(--border)");
     }
   });
 });

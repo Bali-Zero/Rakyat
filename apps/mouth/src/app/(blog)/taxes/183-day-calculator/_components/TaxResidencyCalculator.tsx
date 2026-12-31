@@ -49,23 +49,23 @@ export function TaxResidencyCalculator() {
 
   const badgeTone =
     result.status === "invalid-input"
-      ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+      ? "border-amber-700 bg-amber-50 text-amber-950"
       : result.status === "spdn-presence"
-        ? "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+        ? "border-red-700 bg-red-50 text-red-900"
         : result.status === "spdn-domicile-review"
-          ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-          : "border-emerald-600/40 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300";
+          ? "border-amber-700 bg-amber-50 text-amber-950"
+          : "border-emerald-700 bg-emerald-50 text-emerald-950";
 
   return (
-    <section aria-label="Indonesia 183-Day Tax Residency Calculator" className="rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated,var(--background))] p-5 sm:p-7 space-y-6">
+    <section aria-label="Indonesia 183-Day Tax Residency Calculator" className="rounded-2xl border border-[var(--border-default)] bg-[var(--surface-elevated,var(--background))] p-5 sm:p-7 space-y-6">
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold">1. Enter Your Indonesia Stay Dates</h2>
-          <button type="button" onClick={addPeriod} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-semibold hover:opacity-80">
+          <button type="button" onClick={addPeriod} className="inline-flex items-center gap-1.5 rounded-lg border border-[#78716c] px-3 py-1.5 text-xs font-semibold hover:opacity-80">
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Stay
           </button>
         </div>
-        <p className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">
+        <p className="text-xs text-[var(--text-secondary)]">
           Include arrival and departure dates. Overlapping ranges are deduplicated automatically.
         </p>
         <div className="space-y-2.5">
@@ -73,13 +73,13 @@ export function TaxResidencyCalculator() {
             <div key={p.id} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] items-end">
               <label className="flex flex-col gap-1 text-xs font-medium">
                 <span>Stay {idx + 1} — Arrival</span>
-                <input type="date" value={p.start} onChange={(e) => updatePeriod(p.id, "start", e.target.value)} className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm" />
+                <input type="date" value={p.start} onChange={(e) => updatePeriod(p.id, "start", e.target.value)} className="rounded-lg border border-[#78716c] bg-transparent px-3 py-2 text-sm" />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium">
                 <span>Stay {idx + 1} — Departure</span>
-                <input type="date" value={p.end} onChange={(e) => updatePeriod(p.id, "end", e.target.value)} className="rounded-lg border border-[var(--border)] bg-transparent px-3 py-2 text-sm" />
+                <input type="date" value={p.end} onChange={(e) => updatePeriod(p.id, "end", e.target.value)} className="rounded-lg border border-[#78716c] bg-transparent px-3 py-2 text-sm" />
               </label>
-              <button type="button" onClick={() => removePeriod(p.id)} disabled={periods.length <= 1} aria-label={`Remove Stay ${idx + 1}`} className="inline-flex items-center justify-center rounded-lg border border-[var(--border)] p-2.5 text-xs disabled:opacity-40">
+              <button type="button" onClick={() => removePeriod(p.id)} disabled={periods.length <= 1} aria-label={`Remove Stay ${idx + 1}`} className="inline-flex items-center justify-center rounded-lg border border-[#78716c] p-2.5 text-xs disabled:opacity-40">
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
@@ -87,7 +87,7 @@ export function TaxResidencyCalculator() {
         </div>
       </div>
 
-      <fieldset className="space-y-2.5 border-t border-[var(--border)] pt-5">
+      <fieldset className="space-y-2.5 border-t border-[var(--border-default)] pt-5">
         <legend className="text-lg font-bold mb-1">2. Domicile &amp; Intention Indicators (PER-23/PJ/2025)</legend>
         {SIGNAL_OPTIONS.map(([key, label]) => (
           <label key={key} className="flex items-start gap-2.5 text-sm cursor-pointer">
@@ -97,25 +97,25 @@ export function TaxResidencyCalculator() {
         ))}
       </fieldset>
 
-      <div role="status" aria-live="polite" className="rounded-xl border border-[var(--border)] p-4 sm:p-5 space-y-4">
+      <div role="status" aria-live="polite" className="rounded-xl border border-[var(--border-default)] p-4 sm:p-5 space-y-4">
         <div className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${badgeTone}`}>{badgeText}</div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div>
-            <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Peak Rolling 12-Month Days</div>
+            <div className="text-xs text-[var(--text-secondary)]">Peak Rolling 12-Month Days</div>
             <div className="text-2xl font-extrabold">{result.status === "invalid-input" ? "—" : result.peakRolling12MonthDays}</div>
           </div>
           <div>
-            <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Days Left Before Day 184</div>
+            <div className="text-xs text-[var(--text-secondary)]">Days Left Before Day 184</div>
             <div className="text-2xl font-extrabold">{result.status === "invalid-input" ? "—" : result.daysRemainingBeforeTrigger}</div>
           </div>
           <div className="col-span-2 sm:col-span-1">
-            <div className="text-xs text-[var(--foreground-muted,var(--text-secondary))]">Peak 12-Month Window</div>
+            <div className="text-xs text-[var(--text-secondary)]">Peak 12-Month Window</div>
             <div className="text-sm font-semibold mt-1">
               {result.peakWindowStart && result.peakWindowEnd ? `${result.peakWindowStart} → ${result.peakWindowEnd}` : "Fix or complete dates above"}
             </div>
           </div>
         </div>
-        <p className="text-xs leading-relaxed text-[var(--foreground-muted,var(--text-secondary))]">
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
           Under UU PPh Pasal 2(3)(a) (UU 7/2021 &amp; UU 6/2023), physical presence triggers domestic tax residency (SPDN) once you exceed{" "}
           <strong>{INDONESIA_PRESENCE_THRESHOLD_DAYS} days</strong> (Day 184+) in any rolling 12-month period, or earlier if domicile/intention criteria apply. Informational only — confirm treaty tie-breakers (P3B / DGT) and CoreTax filings with a licensed consultant.
         </p>
