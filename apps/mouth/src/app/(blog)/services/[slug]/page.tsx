@@ -139,7 +139,6 @@ export async function generateMetadata({
       creator: "@balizero",
       title: resolvedTitle,
       description: resolvedDescription,
-      images: ["/static/og-image.jpg"],
     },
   };
 }
@@ -683,6 +682,7 @@ export default async function ServiceDetailPage({
                         {dossier.comparison.columns.map((col) => (
                           <th
                             key={col}
+                            scope="col"
                             className="px-4 py-3 text-xs font-semibold uppercase tracking-wider"
                             style={{ color: "var(--text-tertiary)" }}
                           >
@@ -702,20 +702,26 @@ export default async function ServiceDetailPage({
                                 : undefined,
                           }}
                         >
-                          {row.map((cell, cellIdx) => (
-                            <td
-                              key={`${row[0]}-${cellIdx}`}
-                              className={`px-4 py-3 align-top ${cellIdx === 0 ? "font-medium" : ""}`}
-                              style={{
-                                color:
-                                  cellIdx === 0
-                                    ? "var(--text-primary)"
-                                    : "var(--text-secondary)",
-                              }}
-                            >
-                              {cell}
-                            </td>
-                          ))}
+                          {row.map((cell, cellIdx) =>
+                            cellIdx === 0 ? (
+                              <th
+                                key={`${row[0]}-${cellIdx}`}
+                                scope="row"
+                                className="px-4 py-3 align-top font-medium text-left"
+                                style={{ color: "var(--text-primary)" }}
+                              >
+                                {cell}
+                              </th>
+                            ) : (
+                              <td
+                                key={`${row[0]}-${cellIdx}`}
+                                className="px-4 py-3 align-top"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                {cell}
+                              </td>
+                            ),
+                          )}
                         </tr>
                       ))}
                     </tbody>

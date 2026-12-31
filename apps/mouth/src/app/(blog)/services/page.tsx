@@ -41,6 +41,14 @@ export const metadata: Metadata = {
       },
     ],
   },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Bali Visa, PT PMA, Tax & Property Services | Bali Zero",
+    description:
+      "Visa, KITAS, PT PMA company setup, tax compliance and property due diligence — handled in Bali by a licensed Indonesian team since 2020.",
+  },
 };
 
 interface Service {
