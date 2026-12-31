@@ -12,6 +12,42 @@ import SectorDetailPage, {
 } from "./sectors/[id]/page";
 import { metadata as decoderMeta } from "./decoder/page";
 import { metadata as builderMeta } from "./builder/page";
+import KBLIHomePage, { metadata as kbliHomeMeta } from "./(index)/page";
+import KBLICodePage, {
+  generateMetadata as generateKbliCodeMeta,
+} from "./[code]/page";
+import { metadata as foreignIndexMeta } from "./foreign-ownership-index/page";
+
+vi.mock("@balizero/core", () => ({
+  FunnelFrame: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="funnel-frame">{children}</div>
+  ),
+}));
+vi.mock("@/components/kbli/KBLISearch", () => ({
+  KBLISearch: () => <div data-testid="kbli-search" />,
+}));
+vi.mock("@/components/kbli/KBLISectorBrowser", () => ({
+  KBLISectorBrowser: () => <div data-testid="kbli-sector-browser" />,
+}));
+vi.mock("@/components/kbli/ZantaraChat", () => ({
+  ZantaraChat: () => <div data-testid="zantara-chat" />,
+}));
+vi.mock("@/components/kbli/KBLIPersonaDoors", () => ({
+  KBLIPersonaDoors: () => <div data-testid="kbli-persona-doors" />,
+}));
+vi.mock("@/components/kbli/KBLIPageTracker", () => ({
+  KBLIPageTracker: () => null,
+}));
+vi.mock("@/components/kbli/MarkdownClient", () => ({
+  MarkdownClient: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+}));
+vi.mock("@/components/lead/WhatsAppLeadButton", () => ({
+  WhatsAppLeadButton: ({ children }: { children: React.ReactNode }) => (
+    <a href="https://wa.me/628213454721">{children}</a>
+  ),
+}));
 
 function extractImageUrls(images: unknown): string[] {
   const list = Array.isArray(images) ? images : images ? [images] : [];
@@ -119,5 +155,68 @@ describe("KBLI hub pages OG/Twitter metadata and CollectionPage JSON-LD", () => 
       | undefined;
     expect(cp?.url).toBe("https://balizero.com/kbli/sectors");
     expect(cp?.mainEntity?.numberOfItems).toBeGreaterThanOrEqual(18);
+  });
+
+  it("/kbli home exports complete OG/Twitter metadata (inherited alt) and links to foreign-ownership-index and /services/company", async () => {
+    expect(kbliHomeMeta.alternates?.canonical).toBe("https://balizero.com/kbli");
+    expect(kbliHomeMeta.openGraph?.url).toBe("https://balizero.com/kbli");
+    expect(kbliHomeMeta.openGraph?.siteName).toBe("Bali Zero");
+    expect(
+      extractImageUrls(kbliHomeMeta.openGraph?.images).some((u) =>
+        u.endsWith("/static/og-image.jpg"),
+      ),
+    ).toBe(true);
+    const tw = kbliHomeMeta.twitter as
+      | { card?: string; site?: string; creator?: string; images?: unknown }
+      | undefined;
+    expect(tw?.card).toBe("summary_large_image");
+    expect(tw?.site).toBe("@balizero");
+    expect(tw?.creator).toBe("@balizero");
+    expect(tw?.images).toBeUndefined();
+
+    const el = await KBLIHomePage({
+      searchParams: Promise.resolve({}),
+    });
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain('href="/kbli/foreign-ownership-index"');
+    expect(html).toContain('href="/services/company"');
+  });
+
+  it("/kbli/[code] exports @balizero Twitter Card with inherited alt and links to foreign-ownership-index and /services/company", async () => {
+    const meta = await generateKbliCodeMeta({
+      params: Promise.resolve({ code: "55203" }),
+    });
+    expect(meta.alternates?.canonical).toBe("https://balizero.com/kbli/55203");
+    expect(meta.openGraph?.siteName).toBe("Bali Zero");
+    expect(
+      extractImageUrls(meta.openGraph?.images).some((u) =>
+        u.endsWith("/api/og/kbli/55203"),
+      ),
+    ).toBe(true);
+    const tw = meta.twitter as
+      | { card?: string; site?: string; creator?: string; images?: unknown }
+      | undefined;
+    expect(tw?.card).toBe("summary_large_image");
+    expect(tw?.site).toBe("@balizero");
+    expect(tw?.creator).toBe("@balizero");
+    expect(tw?.images).toBeUndefined();
+
+    const el = await KBLICodePage({
+      params: Promise.resolve({ code: "55203" }),
+    });
+    const html = renderToStaticMarkup(el);
+    expect(html).toContain('href="/kbli/foreign-ownership-index"');
+    expect(html).toContain('href="/services/company"');
+  });
+
+  it("/kbli/foreign-ownership-index sets openGraph.siteName and omits bare twitter.images so twitter:image:alt inherits", () => {
+    expect(foreignIndexMeta.openGraph?.siteName).toBe("Bali Zero");
+    const tw = foreignIndexMeta.twitter as
+      | { card?: string; site?: string; creator?: string; images?: unknown }
+      | undefined;
+    expect(tw?.card).toBe("summary_large_image");
+    expect(tw?.site).toBe("@balizero");
+    expect(tw?.creator).toBe("@balizero");
+    expect(tw?.images).toBeUndefined();
   });
 });

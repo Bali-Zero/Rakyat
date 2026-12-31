@@ -18,6 +18,7 @@ import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
 import { ServiceJsonLd } from "@/components/seo/service-schema";
 import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
+import { COMPANY_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-company-service";
 import { VISA_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-visa-service";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
@@ -118,9 +119,11 @@ export async function generateMetadata({
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {
       canonical: canonicalUrl,
-      ...(slug === "visa"
-        ? { languages: { ...VISA_SERVICE_ALTERNATES } }
-        : {}),
+      ...(slug === "company"
+        ? { languages: { ...COMPANY_SERVICE_ALTERNATES } }
+        : slug === "visa"
+          ? { languages: { ...VISA_SERVICE_ALTERNATES } }
+          : {}),
     },
     openGraph: {
       type: "website",

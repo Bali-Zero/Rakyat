@@ -20,11 +20,18 @@ export const metadata: Metadata = {
   description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
+    languages: {
+      en: PAGE_URL,
+      id: "https://balizero.com/id/kbli",
+      it: "https://balizero.com/it/kbli",
+      "x-default": PAGE_URL,
+    },
   },
   openGraph: {
     title: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
     url: PAGE_URL,
+    siteName: "Bali Zero",
     type: "website",
     images: [
       {
@@ -41,7 +48,6 @@ export const metadata: Metadata = {
     creator: "@balizero",
     title: PAGE_TITLE,
     description: PAGE_DESCRIPTION,
-    images: [OG_IMAGE_URL],
   },
 };
 
