@@ -10,9 +10,10 @@ import { generateMetadata as enServiceMetadata } from "@/app/(blog)/services/[sl
 import { buildCoreSitemapEntries } from "@/lib/seo/sitemap-data";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { getExactSnapshotPrice } from "@/lib/pricing-snapshot";
+import { LIVE_VISA_SKUS } from "@/app/(blog)/_lib/localized-visa-service";
 
 describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/visa)", () => {
-  it("emits self-canonicals, reciprocal 3-way hreflang with /services/visa, and inherits twitter:image:alt", async () => {
+  it("emits self-canonicals, reciprocal 3-way hreflang with /services/visa, accurate 1024x1024 OG image metadata, and omits twitter.images", async () => {
     const enMeta = await enServiceMetadata({ params: Promise.resolve({ slug: "visa" }) });
     const expectedLangs = {
       en: "https://balizero.com/services/visa",
@@ -36,26 +37,33 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
     }
     expect(itMetadata.twitter).not.toHaveProperty("images");
     expect(idMetadata.twitter).not.toHaveProperty("images");
-    expect(itMetadata.openGraph?.images).toBeTruthy();
-    expect(idMetadata.openGraph?.images).toBeTruthy();
+    for (const meta of [itMetadata, idMetadata]) {
+      const imgs = meta.openGraph?.images;
+      expect(Array.isArray(imgs)).toBe(true);
+      const first = (imgs as Array<{ url: string; width?: number; height?: number }>)[0];
+      expect(first?.url).toBe("/static/og-image.jpg");
+      expect(first?.width).toBe(1024);
+      expect(first?.height).toBe(1024);
+    }
   });
 
   it.each([
-    ["it", ItalianVisaServicePage, "https://balizero.com/it/services/visa"],
-    ["id", IndonesianVisaServicePage, "https://balizero.com/id/services/visa"],
-  ] as const)("/%s/services/visa renders live PricingTool fees, comparison table, leads, and verbatim Service/Breadcrumb/FAQPage JSON-LD", (locale, PageComponent, url) => {
+    ["it", ItalianVisaServicePage, "https://balizero.com/it/services/visa", "Bali Zero Immigration"],
+    ["id", IndonesianVisaServicePage, "https://balizero.com/id/services/visa", "Tim Imigrasi"],
+  ] as const)("/%s/services/visa renders all 6 live snapshot prices, comparison table, team link without staff PII, and verbatim Service/Breadcrumb/FAQPage JSON-LD", (locale, PageComponent, url, teamLabel) => {
     const html = renderToStaticMarkup(<PageComponent />);
-    const c1Price = getExactSnapshotPrice("single_entry_visas", "C1 Tourism");
-    const e28aPrice = getExactSnapshotPrice("kitas_permits", "Investor KITAS 2 Years (Offshore)");
 
     expect(html).toContain(`lang="${locale}"`);
-    expect(html).toContain("Zainal Abidin");
-    expect(html).toContain("Dian Purnomo");
+    expect(html).toContain('href="/team"');
+    expect(html).toContain(teamLabel);
     expect(html).toContain("evisa.imigrasi.go.id");
     expect(html).not.toContain("molina.imigrasi.go.id");
     expect(html).not.toContain("GovernmentService");
-    if (c1Price) expect(html).toContain(c1Price);
-    if (e28aPrice) expect(html).toContain(e28aPrice);
+    for (const sku of LIVE_VISA_SKUS) {
+      const price = getExactSnapshotPrice(sku.category, sku.key);
+      expect(price).toBeTruthy();
+      expect(html).toContain(price!);
+    }
 
     const ldMatches = [...html.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)];
     const parsed = ldMatches.map((m) => JSON.parse(m[1]));

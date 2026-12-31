@@ -14,7 +14,7 @@ const ORIGIN = "https://balizero.com";
 
 export { VISA_SERVICE_ALTERNATES };
 
-const LIVE_VISA_SKUS = [
+export const LIVE_VISA_SKUS = [
   { id: "c1", category: "single_entry_visas", key: "C1 Tourism" },
   { id: "d1", category: "multiple_entry_visas", key: "D1 Tourism (1 Year)" },
   { id: "e33g", category: "kitas_permits", key: "E33G Remote Worker (Offshore)" },
@@ -49,6 +49,8 @@ interface LocalizedVisaCopy {
   mistakesHeading: string;
   mistakes: readonly string[];
   leadsHeading: string;
+  leadsTeamLabel: string;
+  leadsRoleLabel: string;
   leadsNote: string;
   faqHeading: string;
   faqs: ReadonlyArray<{ q: string; a: string }>;
@@ -106,11 +108,13 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       "Richiedere un KITAS con passaporto in scadenza prima del termine del permesso o con meno di 6 mesi residui.",
       "Dimenticare la comunicazione di cambio indirizzo/passaporto o l'Exit Permit Only (EPO) al cambio sponsor o alla partenza definitiva.",
     ],
-    leadsHeading: "Referenti Responsabili del Desk Immigrazione Bali Zero",
+    leadsHeading: "Desk Immigrazione Responsabile Bali Zero",
+    leadsTeamLabel: "Bali Zero Immigration & Visa Desk",
+    leadsRoleLabel: "Direzione & Corporate Compliance · Kerobokan, Bali",
     leadsNote: "Verificato a dicembre 2026 · Fonti ufficiali: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 jo. 11/2024, PP 34/2021 art. 19, ngurahrai.imigrasi.go.id.",
     faqHeading: "Domande Frequenti su Visti e KITAS a Bali",
     faqs: [
-      { q: "Quanto tempo richiede l'emissione di un visto o KITAS?", a: "La maggior parte dei visti e KITAS delle serie C, D ed E richiede 7-10 giorni dalla presentazione all'emissione dell'e-Visa. Solo il Working KITAS (E23) e l'Impresariat richiedono 4-6 settimane per l'approvazione RPTKA." },
+      { q: "Quanto tempo richiede l'emissione di un visto o KITAS?", a: "Secondo le nostre stime operative a documentazione completa, la maggior parte dei visti e KITAS delle serie C, D ed E richiede circa 7-10 giorni lavorativi (la verifica ufficiale dell'e-Visa richiede in genere circa 5 giorni lavorativi dopo il deposito completo). Il Working KITAS (E23) e l'Impresariat richiedono in genere 4-6 settimane per l'approvazione RPTKA." },
       { q: "Qual è la differenza tra richiesta offshore e onshore?", a: "Offshore significa presentare domanda fuori dall'Indonesia prima dell'arrivo; onshore significa convertire lo status mentre si è già in Indonesia con un altro visto. Sono servizi distinti a listino con tariffe e tempistiche dedicate." },
       { q: "Serve il permesso di lavoro (RPTKA) per tutti i KITAS?", a: "No. L'approvazione RPTKA è richiesta alla società che assume personale estero con Working KITAS (E23). Remote Worker (E33G), pensionamento (E33E/E33F) e famiglia (E31) seguono quadri diversi; per l'Investor KITAS (E28A) un direttore o commissario può essere esente con partecipazione qualificata (PP 34/2021 art. 19)." },
       { q: "Come si arriva alla residenza permanente (KITAP)?", a: "Non tutti i KITAS danno accesso al KITAP. Dopo almeno 3 anni consecutivi dal primo KITAS è aperto a dirigenti apicali, religiosi, investitori con quote di almeno 15 miliardi IDR e titolari Second Home. Il ricongiungimento familiare non richiede i 3 anni ma per il coniuge di cittadino indonesiano servono 2 anni di matrimonio. Sono richiesti la Dichiarazione di integrazione (Pernyataan Integrasi) e l'approvazione discrezionale dell'ufficio immigrazione (Permenkumham 22/2023 artt. 120, 173, 176 e 179, mod. 11/2024)." },
@@ -173,11 +177,13 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       "Mengajukan KITAS dengan masa berlaku paspor kurang dari 6 bulan atau lebih pendek dari durasi izin yang dimohonkan.",
       "Melupakan pelaporan mutasi alamat/paspor atau Exit Permit Only (EPO) saat berpindah sponsor maupun meninggalkan Indonesia permanen.",
     ],
-    leadsHeading: "Penanggung Jawab Tim Imigrasi Bali Zero",
+    leadsHeading: "Tim Penanggung Jawab Imigrasi Bali Zero",
+    leadsTeamLabel: "Tim Imigrasi & Visa Bali Zero",
+    leadsRoleLabel: "Manajemen & Kepatuhan Korporat · Kerobokan, Bali",
     leadsNote: "Diverifikasi Desember 2026 · Sumber resmi: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 jo. 11/2024, PP 34/2021 Pasal 19, ngurahrai.imigrasi.go.id.",
     faqHeading: "Pertanyaan yang Sering Diajukan tentang Biaya & Proses KITAS",
     faqs: [
-      { q: "Berapa lama proses pengurusan visa dan KITAS di Bali?", a: "Sebagian besar visa dan KITAS seri C, D, dan E memakan waktu 7-10 hari sejak pengajuan hingga penerbitan e-Visa. Hanya KITAS Kerja (E23) dan Impresariat yang membutuhkan 4-6 minggu karena tahapan pengesahan RPTKA." },
+      { q: "Berapa lama proses pengurusan visa dan KITAS di Bali?", a: "Berdasarkan estimasi layanan kami dengan berkas lengkap, sebagian besar visa dan KITAS seri C, D, dan E memakan waktu sekitar 7-10 hari kerja (verifikasi resmi e-Visa umumnya sekitar 5 hari kerja setelah pengajuan lengkap). KITAS Kerja (E23) dan Impresariat umumnya membutuhkan 4-6 minggu karena tahapan pengesahan RPTKA." },
       { q: "Apa perbedaan pengajuan KITAS offshore dan onshore?", a: "Offshore berarti pengajuan dilakukan dari luar Indonesia sebelum kedatangan; onshore berarti alih status dari dalam Indonesia saat memegang izin tinggal lain. Keduanya merupakan layanan terpisah di katalog dengan tarif dan syarat masing-masing." },
       { q: "Apakah semua KITAS memerlukan pengesahan RPTKA?", a: "Tidak. RPTKA diwajibkan bagi perusahaan yang mempekerjakan tenaga asing dengan KITAS Kerja (E23). Remote Worker (E33G), lansia (E33E/E33F), dan keluarga (E31) mengikuti ketentuan tersendiri; untuk KITAS Investor (E28A), direksi atau komisaris dengan kepemilikan saham sesuai ketentuan dapat dikecualikan dari RPTKA (PP 34/2021 Pasal 19)." },
       { q: "Bagaimana jalur dari KITAS menuju izin tinggal tetap (KITAP)?", a: "Tidak semua KITAS dapat dialihstatuskan ke KITAP. Setelah minimal 3 tahun berturut-turut sejak KITAS pertama, jalur ini terbuka bagi pimpinan tertinggi perusahaan, rohaniwan, investor dengan saham minimal Rp 15 miliar, dan pemegang Second Home. Penyatuan keluarga tidak mensyaratkan masa tunggu 3 tahun, namun pasangan WNI memerlukan usia perkawinan minimal 2 tahun. Pengajuan memerlukan Pernyataan Integrasi dan persetujuan kantor imigrasi (Permenkumham 22/2023 Pasal 120, 173, 176, dan 179 jo. 11/2024)." },
@@ -202,7 +208,7 @@ export function buildLocalizedVisaMetadata(locale: VisaServiceLocale): Metadata 
     alternates: { canonical: url, languages: { ...VISA_SERVICE_ALTERNATES } },
     openGraph: {
       type: "website", siteName: "Bali Zero", locale: c.ogLocale, title: c.metaTitle, description: c.metaDescription, url,
-      images: [{ url: "/static/og-image.jpg", width: 1200, height: 630, alt: c.metaTitle }],
+      images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: c.metaTitle }],
     },
     twitter: { card: "summary_large_image", site: "@balizero", creator: "@balizero", title: c.metaTitle, description: c.metaDescription },
   };
@@ -299,7 +305,7 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
 
       <section aria-labelledby="leads-heading" className="rounded-xl border border-[var(--border-default)] p-5 space-y-2 text-sm">
         <h2 id="leads-heading" className="text-base font-bold">{c.leadsHeading}</h2>
-        <p><Link href="/team" className="font-semibold underline underline-offset-4">Zainal Abidin</Link> (CEO &amp; Founder) · <Link href="/team" className="font-semibold underline underline-offset-4">Dian Purnomo</Link> (Corporate Manager)</p>
+        <p><Link href="/team" className="font-semibold underline underline-offset-4">{c.leadsTeamLabel}</Link> ({c.leadsRoleLabel})</p>
         <p className="text-xs text-[var(--text-secondary)]">{c.leadsNote}</p>
       </section>
 
