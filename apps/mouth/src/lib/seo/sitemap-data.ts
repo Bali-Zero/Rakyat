@@ -13,6 +13,7 @@ import {
 import {
   LOCALE_HOME_ALTERNATES,
   COMPANY_SERVICE_ALTERNATES,
+  VISA_SERVICE_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
@@ -81,10 +82,13 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services + localized PT PMA hubs)
+  // 3. Service money pages (4 main services + localized PT PMA & Visa hubs)
   const companyAlternates = { languages: { ...COMPANY_SERVICE_ALTERNATES } };
+  const visaAlternates = { languages: { ...VISA_SERVICE_ALTERNATES } };
   routes.push(
-    { url: `${SITEMAP_BASE_URL}/services/visa` },
+    { url: `${SITEMAP_BASE_URL}/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/visa`, alternates: visaAlternates },
     { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },

@@ -15,3 +15,10 @@ export const COMPANY_SERVICE_ALTERNATES = {
   id: `${ORIGIN}/id/services/company`,
   "x-default": `${ORIGIN}/services/company`,
 } as const;
+
+export const VISA_SERVICE_ALTERNATES = {
+  en: `${ORIGIN}/services/visa`,
+  it: `${ORIGIN}/it/services/visa`,
+  id: `${ORIGIN}/id/services/visa`,
+  "x-default": `${ORIGIN}/services/visa`,
+} as const;

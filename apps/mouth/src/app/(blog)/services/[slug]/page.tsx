@@ -18,7 +18,10 @@ import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
 import { ServiceJsonLd } from "@/components/seo/service-schema";
 import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
-import { COMPANY_SERVICE_ALTERNATES } from "@/lib/seo/hreflang-alternates";
+import {
+  COMPANY_SERVICE_ALTERNATES,
+  VISA_SERVICE_ALTERNATES,
+} from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
@@ -120,7 +123,9 @@ export async function generateMetadata({
       canonical: canonicalUrl,
       ...(slug === "company"
         ? { languages: { ...COMPANY_SERVICE_ALTERNATES } }
-        : {}),
+        : slug === "visa"
+          ? { languages: { ...VISA_SERVICE_ALTERNATES } }
+          : {}),
     },
     openGraph: {
       type: "website",
