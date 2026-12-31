@@ -54,15 +54,31 @@ const BALI_ZERO_ORG = {
   sameAs: [...SSOT_SAME_AS],
 };
 
-// WebSite schema for sitelinks search
-const WEBSITE_SCHEMA = {
-  "@type": "WebSite",
-  "@id": `${baseUrl}/#website`,
-  url: baseUrl,
-  name: "Bali Zero",
-  publisher: { "@id": `${baseUrl}/#organization` },
-  inLanguage: "en-US",
-};
+function buildWebsiteSchema(inLanguage: string) {
+  return {
+    "@type": "WebSite",
+    "@id": `${baseUrl}/#website`,
+    url: baseUrl,
+    name: "Bali Zero",
+    publisher: { "@id": `${baseUrl}/#organization` },
+    inLanguage,
+  };
+}
+
+const ORG_AUTHOR_RE =
+  /^(?:zantara(?:\s+ai)?|bali\s+zero(?:\s+(?:team|editorial|tax|legal|immigration|business|property)(?:\s+team)?)?)$/i;
+
+function resolveArticleAuthor(author?: { name: string; role?: string }) {
+  const name = author?.name?.trim();
+  if (!name || ORG_AUTHOR_RE.test(name)) {
+    return { "@id": `${baseUrl}/#organization` };
+  }
+  return {
+    "@type": "Person",
+    name,
+    ...(author?.role ? { jobTitle: author.role } : {}),
+  };
+}
 
 /**
  * Map entity mentions to JSON-LD with sameAs linking
@@ -133,6 +149,7 @@ function renderArticleJsonLd(
     category,
     publishedAt,
     updatedAt,
+    author,
     image,
     tags,
     readingTime,
@@ -155,7 +172,7 @@ function renderArticleJsonLd(
     "@context": "https://schema.org",
     "@graph": [
       BALI_ZERO_ORG,
-      WEBSITE_SCHEMA,
+      buildWebsiteSchema(locale),
       {
         "@type": "WebPage",
         "@id": articleUrl,
@@ -164,8 +181,6 @@ function renderArticleJsonLd(
         isPartOf: { "@id": `${baseUrl}/#website` },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        lastReviewed: updatedAt || publishedAt,
-        reviewedBy: { "@id": `${baseUrl}/#organization` },
         inLanguage: locale,
         breadcrumb: faq ? { "@id": `${baseUrl}/#breadcrumb` } : undefined,
       },
@@ -184,7 +199,7 @@ function renderArticleJsonLd(
         },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        author: { "@id": `${baseUrl}/#organization` },
+        author: resolveArticleAuthor(author),
         publisher: { "@id": `${baseUrl}/#organization` },
         mainEntityOfPage: { "@id": articleUrl },
         keywords: tags?.join(", "),

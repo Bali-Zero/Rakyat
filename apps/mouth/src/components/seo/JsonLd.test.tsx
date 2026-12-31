@@ -233,7 +233,72 @@ describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate ident
     expect(localSchema.hasMap).toBe(SSOT_HAS_MAP);
 
     for (const schema of [orgSchema, localSchema]) {
-      expect(schema.sameAs).not.toContain("https://www.linkedin.com/company/balizero");
+      expect(schema.sameAs).not.toContain(
+        "https://www.linkedin.com/company/balizero",
+      );
     }
+  });
+
+  it("LocalBusinessJsonLd carries unified aggregateRating so root layout emits one ProfessionalService", () => {
+    const localSchema = parseJsonLd(<LocalBusinessJsonLd />);
+    const rating = localSchema.aggregateRating as
+      Record<string, unknown> | undefined;
+    expect(rating).toBeDefined();
+    expect(rating?.ratingValue).toBe(GOOGLE_RATING);
+    expect(rating?.ratingCount).toBe(String(GOOGLE_REVIEW_COUNT));
+  });
+
+  it("BZ-004: EnhancedArticleJsonLd omits fabricated lastReviewed/reviewedBy, drops dangling #breadcrumb, sets locale inLanguage, and honors human authors", () => {
+    const schema = parseJsonLd(
+      <EnhancedArticleJsonLd
+        title="Guida E33G"
+        description="Guida completa"
+        slug="e33g-remote-worker-visa-guide"
+        canonicalUrl="https://balizero.com/it/visas/e33g-remote-worker-visa-guide"
+        locale="it"
+        category="visas"
+        publishedAt="2026-12-14"
+        updatedAt="2026-12-20"
+        author={{ name: "Dian Purnomo", role: "Corporate Manager" }}
+      />,
+    );
+    const graph = schema["@graph"] as Record<string, unknown>[];
+    const webPage = graph.find((node) => node["@type"] === "WebPage");
+    const webSite = graph.find((node) => node["@type"] === "WebSite");
+    const article = graph.find(
+      (node) =>
+        Array.isArray(node["@type"]) && node["@type"].includes("Article"),
+    );
+
+    expect(webPage).not.toHaveProperty("lastReviewed");
+    expect(webPage).not.toHaveProperty("reviewedBy");
+    expect(webPage).not.toHaveProperty("breadcrumb");
+    expect(webSite?.inLanguage).toBe("it");
+    expect(article?.author).toEqual({
+      "@type": "Person",
+      name: "Dian Purnomo",
+      jobTitle: "Corporate Manager",
+    });
+  });
+
+  it("BZ-004: EnhancedArticleJsonLd falls back to #organization for AI/editorial placeholder authors", () => {
+    const schema = parseJsonLd(
+      <EnhancedArticleJsonLd
+        title="Test"
+        description="Test"
+        slug="test"
+        category="visas"
+        publishedAt="2026-12-14"
+        author={{ name: "Zantara AI", role: "AI Immigration Advisor" }}
+      />,
+    );
+    const graph = schema["@graph"] as Record<string, unknown>[];
+    const article = graph.find(
+      (node) =>
+        Array.isArray(node["@type"]) && node["@type"].includes("Article"),
+    );
+    expect(article?.author).toEqual({
+      "@id": "https://balizero.com/#organization",
+    });
   });
 });
