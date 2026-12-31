@@ -44,7 +44,6 @@ interface LocalizedCompanyCopy {
   mistakes: readonly string[];
   leadsHeading: string;
   leadsNote: string;
-  sourcesHeading: string;
   faqHeading: string;
   faqs: ReadonlyArray<{ q: string; a: string }>;
   guidesHeading: string;
@@ -55,9 +54,9 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle: "Aprire una Società PT PMA a Bali 2026 | Costi, KBLI e OSS | Bali Zero",
+    metaTitle: "Aprire PT PMA a Bali 2026 | Costi, KBLI e OSS | Bali Zero",
     metaDescription:
-      "Apri una società PT PMA a Bali con team indonesiano con licenza: verifica KBLI 2025, regole capitale BKPM 7/2026, atto notarile, AHU, NPWP CoreTax e NIB OSS.",
+      "Apri una PT PMA a Bali con team autorizzato: verifica KBLI 2025, capitale BKPM 7/2026, atto notarile, AHU, NPWP CoreTax e licenza NIB OSS RBA.",
     eyebrow: "Bali Zero · Costituzione Societaria PT PMA (Italiano)",
     h1: "Aprire una Società PT PMA a Bali e in Indonesia",
     directAnswer:
@@ -96,7 +95,6 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     ],
     leadsHeading: "Referenti Responsabili del Desk Corporate Bali Zero",
     leadsNote: "Verificato a dicembre 2026 · Fonti ufficiali: oss.go.id (PP 28/2025), Perka BKPM 7/2026 art. 26 (modifica BKPM 5/2025), bps.go.id (BPS 7/2025).",
-    sourcesHeading: "Fonti Normative Ufficiali",
     faqHeading: "Domande Frequenti sulla Costituzione PT PMA a Bali",
     faqs: [
       { q: "Qual è il capitale minimo versato e il piano di investimento per aprire una PT PMA?", a: "Secondo la normativa Permeninvest/BKPM 5/2025 modificata dal Perka BKPM 7/2026 art. 26, il capitale versato minimo alla costituzione è generalmente di 2,5 miliardi IDR, mentre l'impegno di investimento complessivo superiore a 10 miliardi IDR si applica per singolo codice KBLI a 5 cifre per sede di progetto (esclusi terreni ed edifici, fatte salve le eccezioni settoriali previste dall'art. 26)." },
@@ -115,7 +113,7 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle: "Jasa Pendirian PT PMA di Bali 2026 | Biaya, KBLI 2025 & OSS RBA | Bali Zero",
+    metaTitle: "Jasa Pendirian PT PMA Bali 2026 | KBLI & OSS | Bali Zero",
     metaDescription:
       "Jasa pendirian PT PMA di Bali oleh tim berlisensi: cek KBLI 2025, aturan modal BKPM 7/2026, akta notaris, SK AHU, NPWP CoreTax, dan NIB OSS RBA.",
     eyebrow: "Bali Zero · Jasa Pendirian Perusahaan PT PMA",
@@ -156,7 +154,6 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
     ],
     leadsHeading: "Penanggung Jawab Tim Corporate Bali Zero",
     leadsNote: "Diverifikasi Desember 2026 · Sumber resmi: oss.go.id (PP 28/2025), Perka BKPM 7/2026 Pasal 26 (perubahan BKPM 5/2025), bps.go.id (Peraturan BPS 7/2025).",
-    sourcesHeading: "Dasar Hukum Resmi",
     faqHeading: "Pertanyaan yang Sering Diajukan tentang Pendirian PT PMA",
     faqs: [
       { q: "Berapa modal disetor minimum dan rencana investasi PT PMA terbaru?", a: "Berdasarkan Permeninvest/BKPM 5/2025 sebagaimana diubah oleh Perka BKPM 7/2026 Pasal 26, modal ditempatkan dan disetor minimum PT PMA umumnya Rp 2,5 miliar pada saat pendirian, sedangkan nilai investasi lebih dari Rp 10 miliar berlaku per kode KBLI 5 digit per lokasi proyek di luar tanah dan bangunan (kecuali pengecualian sektor tertentu pada Pasal 26)." },
@@ -178,7 +175,7 @@ export function buildLocalizedCompanyMetadata(locale: CompanyServiceLocale): Met
   const c = COPY[locale];
   const url = COMPANY_SERVICE_ALTERNATES[locale];
   return {
-    title: c.metaTitle,
+    title: { absolute: c.metaTitle },
     description: c.metaDescription,
     alternates: { canonical: url, languages: { ...COMPANY_SERVICE_ALTERNATES } },
     openGraph: {

@@ -21,6 +21,11 @@ describe("Localized PT PMA commercial service pages (/it/services/company & /id/
     expect(idMeta.alternates?.languages).toEqual(COMPANY_SERVICE_ALTERNATES);
 
     for (const meta of [itMeta, idMeta]) {
+      const titleObj = meta.title as { absolute?: string } | undefined;
+      expect(typeof titleObj?.absolute).toBe("string");
+      expect(titleObj!.absolute!.length).toBeLessThanOrEqual(60);
+      expect(titleObj!.absolute!.match(/Bali Zero/g)?.length).toBe(1);
+      expect(String(meta.description ?? "").length).toBeLessThanOrEqual(155);
       expect(meta.openGraph?.siteName).toBe("Bali Zero");
       const tw = meta.twitter as { card?: string; site?: string; creator?: string; images?: unknown } | undefined;
       expect(tw?.card).toBe("summary_large_image");
@@ -53,9 +58,12 @@ describe("Localized PT PMA commercial service pages (/it/services/company & /id/
       | { mainEntity?: Array<{ name?: string; acceptedAnswer?: { text?: string } }> }
       | undefined;
     expect(faq?.mainEntity?.length).toBe(4);
+    const visibleHtml = html
+      .replace(/<script\b[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g, "")
+      .replace(/&#x27;/g, "'");
     for (const q of faq?.mainEntity ?? []) {
-      expect(html).toContain(q.name ?? "");
-      expect(html).toContain(q.acceptedAnswer?.text ?? "");
+      expect(visibleHtml).toContain(q.name ?? "");
+      expect(visibleHtml).toContain(q.acceptedAnswer?.text ?? "");
     }
   });
 });
