@@ -297,6 +297,11 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     ],
     pillarGuides: [
       {
+        href: "/kbli/foreign-ownership-index",
+        title:
+          "KBLI 2025 Foreign-Ownership & BPS 2020 Crosswalk Index (1,559 Codes)",
+      },
+      {
         href: "/kbli",
         title: "KBLI 2025 Navigator: Check All 1,559 Codes & Foreign Ownership",
       },
@@ -405,10 +410,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         verifiedDate: "December 2026",
       },
       {
-        label: "Ministry of Finance JDIH — Double Tax Treaty Procedures",
-        url: "https://jdih.kemenkeu.go.id/dok/pmk-112-tahun-2025/summary",
+        label: "Ministry of Finance JDIH — Double Tax Treaty Procedures (PMK 112/2025 PDF)",
+        url: "https://jdih.kemenkeu.go.id/api/download/8830a44a-12f5-4717-84c0-fed0e6239bdf/2025pmkeuangan112.pdf",
         regulation:
-          "PMK 112/2025 (Tax Treaty / Form DGT Procedures), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
+          "PMK 112/2025 (Form DGT for WPLN & SKD SPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
         verifiedDate: "December 2026",
       },
     ],
@@ -437,6 +442,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         href: "/taxes/vat-ppn-guide",
         title: "Indonesia VAT (PPN) Under PMK 131/2024 & PKP Thresholds",
+      },
+      {
+        href: "/taxes/gap",
+        title: "Tax Gap Analysis Tool: Audit Your Indonesian Tax Posture",
       },
     ],
   },
@@ -554,6 +563,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         href: "/property/leasehold-vs-freehold",
         title: "Leasehold vs Freehold in Indonesia: Rights, Risks & Terms",
+      },
+      {
+        href: "/property/property-due-diligence-bali",
+        title: "Bali Property Due Diligence: BPN Title, Zoning & PBG Checklist",
       },
       {
         href: "/property/land-certificates-indonesia-guide",

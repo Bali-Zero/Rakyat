@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { GoogleReviewsBlock } from "../_components/GoogleReviewsBlock";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import { ServicesItemListJsonLd } from "@/components/seo/service-schema";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
@@ -146,6 +147,12 @@ export default function ServicesPage() {
         color: "var(--text-primary)",
       }}
     >
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Services", url: "https://balizero.com/services" },
+        ]}
+      />
       <ServicesItemListJsonLd />
       {/* Hero */}
       <section

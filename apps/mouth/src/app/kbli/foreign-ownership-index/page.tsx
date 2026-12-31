@@ -4,24 +4,42 @@ import { ForeignOwnershipFinder } from "@/components/kbli/ForeignOwnershipFinder
 import {
   buildAllForeignOwnershipEntries,
   buildForeignOwnershipIndex,
+  toFinderRow,
 } from "@/lib/kbli-foreign-index";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 
 const PAGE_URL = "https://balizero.com/kbli/foreign-ownership-index";
+const OG_IMAGE_URL = "/static/og-image.jpg";
+const PAGE_TITLE =
+  "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)";
+const PAGE_DESCRIPTION =
+  "Search all 1,559 KBLI 2025 codes & BPS 2020 crosswalk: PT PMA foreign-ownership basis (722 verified, 837 NOT_VERIFIED), PP 28/2025 risk tiers, and Bali posture.";
 
 export const metadata: Metadata = {
-  title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
-  description:
-    "KBLI 2025 PT PMA foreign-ownership basis (722 verified, 837 marked NOT_VERIFIED), PP 28/2025 risk tiers, and conservative Bali posture across 1,559 codes.",
+  title: PAGE_TITLE,
+  description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
   },
   openGraph: {
-    title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
-    description:
-      "Top 50 foreign-investor KBLI 2025 codes with official PMA status (NOT_VERIFIED where unverified), PP 28/2025 risk tiers, and conservative Bali posture.",
+    title: PAGE_TITLE,
+    description: PAGE_DESCRIPTION,
     url: PAGE_URL,
     type: "website",
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: 1200,
+        height: 630,
+        alt: "Indonesia KBLI 2025 & Bali Foreign Ownership Index — Bali Zero",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: PAGE_TITLE,
+    description: PAGE_DESCRIPTION,
+    images: [OG_IMAGE_URL],
   },
 };
 
@@ -57,6 +75,8 @@ function buildFaqs(summary: {
 export default function ForeignOwnershipIndexPage() {
   const { summary, entries } = buildForeignOwnershipIndex();
   const allEntries = buildAllForeignOwnershipEntries();
+  const featuredRows = entries.map(toFinderRow);
+  const allRows = allEntries.map(toFinderRow);
   const topVerifiedCount = entries.filter((e) => e.pmaDisplayStatus !== "NOT_VERIFIED").length;
   const faqs = buildFaqs(summary);
 
@@ -100,8 +120,8 @@ export default function ForeignOwnershipIndexPage() {
     { label: "PMA Verified", value: summary.pmaVerifiedCount.toLocaleString("en-US") },
     { label: "Not Verified (Honest Gap)", value: summary.pmaUnverifiedCount.toLocaleString("en-US") },
     { label: "OSS-Scoped Codes", value: summary.ossScopedCount.toLocaleString("en-US") },
-    { label: "Bali Closed (Disclosed)", value: summary.baliClosedCount.toLocaleString("en-US") },
-    { label: "Bali Caution / Restricted", value: summary.baliRestrictedCount.toLocaleString("en-US") },
+    { label: "Bali L4 Blocked", value: summary.baliClosedCount.toLocaleString("en-US") },
+    { label: "Bali Caution / Scope", value: summary.baliRestrictedCount.toLocaleString("en-US") },
   ];
 
   return (
@@ -133,8 +153,8 @@ export default function ForeignOwnershipIndexPage() {
         ))}
       </section>
       <ForeignOwnershipFinder
-        featuredEntries={entries}
-        allEntries={allEntries}
+        featuredEntries={featuredRows}
+        allEntries={allRows}
       />
       <section aria-labelledby="faq-heading" className="space-y-4">
         <h2 id="faq-heading" className="text-2xl font-bold text-[var(--kbli-text-primary)]">Frequently Asked Questions</h2>
