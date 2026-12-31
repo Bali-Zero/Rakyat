@@ -103,21 +103,43 @@ describe("the build step and the reader", () => {
   });
 
   it("offers three articles, published and in the reader's language", async () => {
-    for (const n of ["one", "two", "three", "four", "five"]) {
-      write(`immigration/${n}.mdx`, `KITAS renewal ${n}`);
-    }
+    // Hand-written frontmatter: a list written as one slug, a number as text,
+    // minutes with their unit or as an object.
+    write(
+      "immigration/one.mdx",
+      "KITAS renewal one",
+      "relatedArticles: [broken, five, four]\n",
+    );
+    write("immigration/two.mdx", "KITAS renewal two");
+    write("immigration/three.mdx", "KITAS renewal three");
+    write(
+      "immigration/four.mdx",
+      "KITAS renewal four",
+      "readingTime: { minutes: 18 }\n",
+    );
+    write(
+      "immigration/five.mdx",
+      "KITAS renewal five",
+      'readingTime: "18 min read"\n',
+    );
     write("immigration/one.it.mdx", "Rinnovo KITAS uno");
     write("immigration/five.it.mdx", "Rinnovo KITAS cinque");
     write("immigration/draft.mdx", "KITAS renewal draft", "status: draft\n");
     write("immigration/hidden.mdx", "KITAS renewal hidden", "noIndex: true\n");
-    // Hand-written frontmatter: a list written as one slug, a number as text.
     write("lifestyle/scooters.mdx", "Scooters", "relatedArticles: five\n");
     write("lifestyle/broken.mdx", "KITAS renewal broken", "excerpt: 2026\n");
     generate();
 
     const english = await read("visas", "one", "en");
     expect(english).toHaveLength(3);
+    expect(english.slice(0, 2)).toEqual([
+      "KITAS renewal five",
+      "KITAS renewal four",
+    ]);
     expect(english.join()).not.toMatch(/draft|hidden|broken|one/);
+    const { getRelatedArticles } = await import("./related-articles");
+    const [five, four] = await getRelatedArticles("visas", "one", "en");
+    expect([five.readingTime, four.readingTime]).toEqual([18, 1]);
     expect((await read("living", "scooters", "en"))[0]).toBe(
       "KITAS renewal five",
     );
