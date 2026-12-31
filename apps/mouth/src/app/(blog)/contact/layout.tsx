@@ -25,10 +25,12 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
+    site: "@balizero",
     title: "Contact Bali Zero | Free Visa Consultation",
     description:
       "Get a free consultation on Indonesia visas, company setup, and tax compliance from Bali Zero.",
     creator: "@balizero",
+    images: [`${baseUrl}/static/og-image.jpg`],
   },
   alternates: {
     canonical: `${baseUrl}/contact`,
