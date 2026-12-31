@@ -25,6 +25,7 @@ export const metadata: Metadata = {
     languages: {
       id: PAGE_URL,
       en: EN_INDEX_URL,
+      it: "https://balizero.com/it/kbli",
       "x-default": EN_INDEX_URL,
     },
   },

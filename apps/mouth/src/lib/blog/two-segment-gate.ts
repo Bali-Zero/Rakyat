@@ -29,6 +29,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   assessment: ["briefing"],
   book: "*",
   id: ["kbli"],
+  it: ["kbli"],
   kbli: "*",
   "open-data": ["kbli-2025.csv", "kbli-2025.json", "pricing.json"],
   property: ["eligibility"],
