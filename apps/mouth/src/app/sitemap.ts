@@ -8,6 +8,7 @@ import {
   articleLanguageAlternates,
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
+import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
@@ -47,9 +48,17 @@ function toValidDate(val: unknown): Date | undefined {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const routes: MetadataRoute.Sitemap = [];
 
-  // 1. Static pages
+  // 1. Static pages (homepage + localized home hubs carry reciprocal hreflang)
+  const homeAlternates = { languages: { ...LOCALE_HOME_ALTERNATES } };
+  routes.push(
+    { url: baseUrl, alternates: homeAlternates },
+    { url: `${baseUrl}/id`, alternates: homeAlternates },
+    { url: `${baseUrl}/it`, alternates: homeAlternates },
+    { url: `${baseUrl}/ru`, alternates: homeAlternates },
+    { url: `${baseUrl}/fr`, alternates: homeAlternates },
+  );
+
   const staticPaths = [
-    "",
     "/kbli",
     "/services",
     "/news",
