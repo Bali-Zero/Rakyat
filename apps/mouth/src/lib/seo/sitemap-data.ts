@@ -10,8 +10,10 @@ import {
   articleLanguageAlternates,
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
-import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
-import { COMPANY_SERVICE_ALTERNATES } from "@/app/(blog)/_lib/localized-company-service";
+import {
+  LOCALE_HOME_ALTERNATES,
+  COMPANY_SERVICE_ALTERNATES,
+} from "@/lib/seo/hreflang-alternates";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
