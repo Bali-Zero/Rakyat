@@ -1,10 +1,17 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { render, cleanup } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isR19Route } from "@/components/r19/routePolicy";
+import { I18nProvider } from "@/i18n";
+import { LANG_OWNER_ATTR, LANG_OWNER_CONTENT } from "@/i18n/content-locale";
 import { OFFERED_LOCALES } from "@/i18n/types";
+import {
+  getArticleByLocale,
+  getIndexableArticleLocales,
+} from "@/lib/blog/articles";
 import * as idPage from "../id/page";
 import * as itPage from "../it/page";
 import * as ruPage from "../ru/page";
@@ -46,7 +53,6 @@ vi.mock("@/lib/api", () => ({ api: { blog: { getArticle: vi.fn() } } }));
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MOUTH_ROOT = path.resolve(THIS_DIR, "../../../..");
-const ARTICLES_DIR = path.join(MOUTH_ROOT, "src/content/articles");
 const ORIGIN = "https://balizero.com";
 
 const EXPECTED_HOME_LANGUAGES = {
@@ -67,24 +73,17 @@ const HUB_MODULES = {
 
 const LOCALE_HUBS = ["id", "it", "ru", "fr"] as const;
 
-function findMdxForLocale(slug: string, locale: string): string | null {
-  const stack = [ARTICLES_DIR];
-  const target = `${slug}.${locale}.mdx`;
-  while (stack.length) {
-    const dir = stack.pop()!;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) stack.push(full);
-      else if (entry.name === target) return full;
-    }
-  }
-  return null;
-}
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  document.documentElement.removeAttribute(LANG_OWNER_ATTR);
+  document.documentElement.lang = "en";
+});
 
 describe("localized home hubs (/id, /it, /ru, /fr)", () => {
   it.each(LOCALE_HUBS)(
-    "/%s exports static self-canonical, reciprocal hreflang, and native hub markup",
-    (locale) => {
+    "/%s exports static self-canonical, reciprocal hreflang, indexable guides via production resolver, and native hub markup",
+    async (locale) => {
       const mod = HUB_MODULES[locale];
       const meta = mod.metadata;
       expect(meta?.alternates?.canonical).toBe(`${ORIGIN}/${locale}`);
@@ -113,12 +112,28 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       );
       expect(guideLinks.length).toBeGreaterThanOrEqual(8);
       for (const href of guideLinks) {
-        const slug = href.split("/").filter(Boolean)[2];
-        const filePath = findMdxForLocale(slug, locale);
-        expect(filePath, `missing ${locale} MDX for ${href}`).not.toBeNull();
-        const head = fs.readFileSync(filePath!, "utf8").slice(0, 1500);
-        expect(head).not.toContain("noIndex: true");
-        expect(head).not.toContain("draft: true");
+        const [, category, slug] = href.split("/").filter(Boolean);
+        const indexableLocales = await getIndexableArticleLocales(
+          category,
+          slug,
+        );
+        expect(
+          indexableLocales,
+          `guide ${href} is not indexable in ${locale} (base or locale noIndex/draft)`,
+        ).toContain(locale);
+
+        const article = await getArticleByLocale(category, slug, locale);
+        expect(
+          article,
+          `production resolver returned null for ${href}`,
+        ).not.toBeNull();
+        expect(
+          article?.noIndex,
+          `guide ${href} resolved with noIndex=true`,
+        ).not.toBe(true);
+        expect(article?.category, `guide ${href} category mismatch`).toBe(
+          category,
+        );
       }
 
       const scripts = Array.from(
@@ -134,6 +149,28 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
 
       expect(html).not.toMatch(/PT\s+Bali\s+Zero\s+(?:Indonesia|Investama)/i);
       expect(html).not.toMatch(/hello@balizero\.com/i);
+    },
+  );
+
+  it.each(LOCALE_HUBS)(
+    "leaving /%s hub for an English page under persistent I18nProvider restores <html lang='en'>",
+    (locale) => {
+      const mod = HUB_MODULES[locale];
+      const { rerender } = render(<I18nProvider>{mod.default()}</I18nProvider>);
+
+      expect(document.documentElement.lang).toBe(locale);
+      expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBe(
+        LANG_OWNER_CONTENT,
+      );
+
+      rerender(
+        <I18nProvider>
+          <main>English Services</main>
+        </I18nProvider>,
+      );
+
+      expect(document.documentElement.getAttribute(LANG_OWNER_ATTR)).toBeNull();
+      expect(document.documentElement.lang).toBe("en");
     },
   );
 

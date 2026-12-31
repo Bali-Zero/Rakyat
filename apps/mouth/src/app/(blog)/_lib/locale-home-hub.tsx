@@ -491,8 +491,9 @@ const HUBS: Record<HubLocale, HubContent> = {
             title: "Налоговые правила Индонезии для экспатов и инвесторов",
           },
           {
-            href: "/ru/taxes/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
-            title: "Глобальный минимальный налог (GMT) в Индонезии",
+            href: "/ru/taxes/indonesia-keeps-kek-tax-holidays-but-globe-top-up-tax-looms",
+            title:
+              "Налоговые каникулы KEK и глобальный минимальный налог (GloBE)",
           },
         ],
       },
@@ -638,8 +639,8 @@ const HUBS: Record<HubLocale, HubContent> = {
               "Règles fiscales en Indonésie pour expatriés et investisseurs",
           },
           {
-            href: "/fr/taxes/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
-            title: "Impôt minimum mondial (GMT) en Indonésie",
+            href: "/fr/taxes/indonesia-keeps-kek-tax-holidays-but-globe-top-up-tax-looms",
+            title: "Exonération fiscale KEK et impôt minimum mondial (GloBE)",
           },
         ],
       },
