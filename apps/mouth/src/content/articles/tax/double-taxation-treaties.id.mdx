@@ -72,10 +72,10 @@ tags:
   - cross-border tax
   - foreign investor tax
   - treaty benefits
-canonicalUrl: "https://balizero.com/id/tax/double-taxation-treaties"
+canonicalUrl: "https://balizero.com/id/taxes/double-taxation-treaties"
 ogImage: "/static/insights/tax/double-taxation.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "3b37fa3ac8aefbc00150821246ce41a068dc046a1c1bb4f5e1c819c1d183bbc6"
+source_sha256: "ac78f90de50cfa4fcb17bb7cf1c311fb2469a0245607058c3aee5fe03c186ef3"
 ---
 
 import {
@@ -181,19 +181,19 @@ Indonesia memiliki DTA dengan lebih dari 70 negara.
 
 ## Mengajukan Manfaat Perjanjian
 
-Untuk panduan langkah demi langkah mengenai pengajuan manfaat perjanjian, lihat [Perjanjian Penghindaran Pajak Berganda: Mengajukan Manfaat](/tax/double-tax-agreement-claiming-benefits).
+Untuk panduan langkah demi langkah mengenai pengajuan manfaat perjanjian, lihat [Perjanjian Penghindaran Pajak Berganda: Mengajukan Manfaat](/id/taxes/double-tax-agreement-claiming-benefits).
 
 <InfoCard variant="warning" title="Certificate Required">
 Untuk menerapkan tarif perjanjian, penerima asing harus menyediakan:
 
-**Form DGT-1** (Surat Keterangan Domisili)
+**Form DGT** (Surat Keterangan Domisili terpadu berdasarkan PMK 112/2025)
 
 - Diisi oleh non-residen
 - Disahkan oleh otoritas pajak mereka
 - Diserahkan kepada pembayar di Indonesia
-- Berlaku selama 12 bulan
+- Berlaku hingga 12 bulan (Pasal 8(4))
 
-Tanpa DGT-1, pemotongan standar 20% berlaku!
+Tanpa Form DGT, pemotongan standar 20% berlaku!
 
 </InfoCard>
 
@@ -205,8 +205,8 @@ Tanpa DGT-1, pemotongan standar 20% berlaku!
   persistKey="treaty-checklist"
   items={[
     {
-      id: "dgt1",
-      label: "Obtain Form DGT-1",
+      id: "dgt",
+      label: "Obtain Form DGT",
       description: "From Indonesian tax office or online",
       required: true,
       category: "documentation",
@@ -378,8 +378,8 @@ Indonesia memiliki perjanjian pajak komprehensif dengan:
 
 | Masalah             | Dampak                       |
 | ------------------- | ---------------------------- |
-| DGT-1 tidak diberikan | Tarif 20% berlaku          |
-| DGT-1 kedaluwarsa   | Tarif 20% berlaku            |
+| Form DGT tidak diberikan | Tarif 20% berlaku          |
+| Form DGT kedaluwarsa   | Tarif 20% berlaku            |
 | Formulir tidak benar | Dapat ditolak               |
 | Treaty shopping     | Dapat dipersoalkan           |
 | Tarif salah diterapkan | Risiko pemeriksaan         |
@@ -394,11 +394,23 @@ Memeriksa perjanjian mana yang berlaku atas suatu pembayaran dan menyimpan surat
 
 ## Pertanyaan Umum
 
+### Berapa banyak perjanjian pajak berganda yang dimiliki Indonesia?
+
+Indonesia telah menandatangani perjanjian penghindaran pajak berganda (P3B) dengan lebih dari 71 negara termasuk AS, Inggris, Australia, Singapura, Jepang, dan sebagian besar negara UE. Setiap perjanjian merinci pengurangan tarif pemotongan untuk dividen, bunga, royalti, dan jenis penghasilan lainnya.
+
+### Bagaimana cara mengklaim manfaat tax treaty di Indonesia?
+
+Serahkan formulir DGT (Direktorat Jenderal Pajak) yang membuktikan residensi pajak Anda di negara mitra perjanjian. Formulir tersebut harus disertifikasi oleh otoritas pajak negara asal Anda. Serahkan kepada pemotong pajak di Indonesia sebelum pembayaran untuk menerapkan tarif treaty yang dikurangi.
+
+### Tarif pemotongan pajak apa yang berlaku berdasarkan tax treaty Indonesia?
+
+Tarif standar tanpa treaty adalah 20%. Dengan treaty, dividen biasanya turun menjadi 10-15%, bunga menjadi 10%, dan royalti menjadi 8-15%. Tarif tepatnya bervariasi menurut negara. Tarif treaty Singapura untuk dividen adalah 10% (standar 15%), sementara tarif treaty AS juga 10-15%.
+
 <AskZantara
   context="Double taxation treaty, tax treaty Indonesia, DTA, withholding tax reduction"
   placeholder="Ask about tax treaties..."
   suggestedQuestions={[
-    "How do I get a DGT-1 form?",
+    "How do I complete Form DGT?",
     "What's the treaty rate with Singapore?",
     "Can I claim foreign tax credit?",
     "Does Indonesia have treaty with my country?",
@@ -409,6 +421,6 @@ Memeriksa perjanjian mana yang berlaku atas suatu pembayaran dan menyimpan surat
 
 ## Artikel Terkait
 
-- [Panduan Pajak Pemotongan](/insights/tax-legal/withholding-tax-guide)
-- [Panduan Pajak Penghasilan Orang Pribadi](/taxes/pph-21-expat-guide)
-- [Pajak Penghasilan Badan](/insights/tax-legal/corporate-income-tax)
+- [Panduan Pajak Pemotongan](/id/taxes/withholding-tax-guide)
+- [Panduan Pajak Penghasilan Orang Pribadi](/id/taxes/pph-21-expat-guide)
+- [Pajak Penghasilan Badan](/id/taxes/corporate-income-tax)
