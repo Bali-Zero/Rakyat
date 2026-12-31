@@ -13,8 +13,13 @@ import {
   isNationalClosure,
   nationalClosureBasis,
 } from "./kbli-bali-block";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
-import goldData from "../../data/kbli-gold-all.json";
+const _TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const rawData = JSON.parse(
+  readFileSync(join(_TEST_DIR, "../../data/KBLI_2025_FINAL_CLEAN.json"), "utf8"),
+);
+const goldData = JSON.parse(
+  readFileSync(join(_TEST_DIR, "../../data/kbli-gold-all.json"), "utf8"),
+);
 import { buildKbliFaq } from "./kbli-faq";
 import { getAllCodes, getBaliCensus } from "./kbli-data";
 import type { KBLICode } from "./kbli-types";
