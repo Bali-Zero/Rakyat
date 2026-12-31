@@ -1,12 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { findClusterBySlug, type ArticleRef } from "@/data/clusters";
+import {
+  findClusterBySlug,
+  getCluster,
+  type ArticleRef,
+} from "@/data/clusters";
 import { normalizeCategory } from "@/lib/blog/categories";
 
 interface ArticleClusterCTAProps {
   /** Slug of the currently rendered article (pillar or spoke). */
-  slug: string;
+  slug?: string;
+  /** Optional explicit cluster ID (e.g. "c6-vat-ppn") used by MDX callers without slug. */
+  cluster?: string;
 }
 
 /** Deterministic FNV-1a 32-bit hash for hydration-safe spoke selection. */
@@ -46,15 +52,20 @@ function canonicalArticleHref(ref: ArticleRef): string {
 /** Maximum number of spoke links shown below the pillar. */
 const MAX_SPOKES = 3;
 
-export function ArticleClusterCTA({ slug }: ArticleClusterCTAProps) {
-  const cluster = findClusterBySlug(slug);
+export function ArticleClusterCTA({
+  slug,
+  cluster: clusterId,
+}: ArticleClusterCTAProps) {
+  const cluster =
+    (slug ? findClusterBySlug(slug) : undefined) ??
+    (clusterId ? getCluster(clusterId) : undefined);
 
-  // Return nothing when the current article does not belong to any cluster
+  // Return nothing when neither slug nor cluster resolves to a known cluster
   if (!cluster) return null;
 
   const displayedSpokes = selectDeterministicSpokes(
     cluster.spokes,
-    slug,
+    slug ?? cluster.id,
     MAX_SPOKES,
   );
 
