@@ -3,7 +3,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
 import { resolvePmaCap } from "./kbli-pma-cap";
-import rawData from "../../data/KBLI_2025_FINAL_CLEAN.json";
+const rawData = JSON.parse(
+  readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../../data/KBLI_2025_FINAL_CLEAN.json"),
+    "utf8",
+  ),
+);
 
 interface RawRecord {
   kode_kbli_2025: string;
