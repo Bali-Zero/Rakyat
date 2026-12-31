@@ -13,7 +13,7 @@ import { getExactSnapshotPrice } from "@/lib/pricing-snapshot";
 import { LIVE_VISA_SKUS } from "@/app/(blog)/_lib/localized-visa-service";
 
 describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/visa)", () => {
-  it("emits self-canonicals, reciprocal 3-way hreflang with /services/visa, accurate 1024x1024 OG image metadata, and omits twitter.images", async () => {
+  it("emits self-canonicals, reciprocal 3-way hreflang with /services/visa, accurate 1200x630 OG image metadata, and omits twitter.images", async () => {
     const enMeta = await enServiceMetadata({ params: Promise.resolve({ slug: "visa" }) });
     const expectedLangs = {
       en: "https://balizero.com/services/visa",
@@ -42,8 +42,8 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
       expect(Array.isArray(imgs)).toBe(true);
       const first = (imgs as Array<{ url: string; width?: number; height?: number }>)[0];
       expect(first?.url).toBe("/static/og-image.jpg");
-      expect(first?.width).toBe(1024);
-      expect(first?.height).toBe(1024);
+      expect(first?.width).toBe(1200);
+      expect(first?.height).toBe(630);
     }
   });
 

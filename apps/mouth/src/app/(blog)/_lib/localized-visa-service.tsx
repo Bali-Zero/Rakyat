@@ -208,7 +208,7 @@ export function buildLocalizedVisaMetadata(locale: VisaServiceLocale): Metadata 
     alternates: { canonical: url, languages: { ...VISA_SERVICE_ALTERNATES } },
     openGraph: {
       type: "website", siteName: "Bali Zero", locale: c.ogLocale, title: c.metaTitle, description: c.metaDescription, url,
-      images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: c.metaTitle }],
+      images: [{ url: "/static/og-image.jpg", width: 1200, height: 630, alt: c.metaTitle }],
     },
     twitter: { card: "summary_large_image", site: "@balizero", creator: "@balizero", title: c.metaTitle, description: c.metaDescription },
   };
