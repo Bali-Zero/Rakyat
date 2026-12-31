@@ -3602,6 +3602,85 @@ describe("OracleShell persistent consultant contact", () => {
     },
   );
 
+  it.each([
+    "lost",
+    "visible",
+    "keydown",
+    "wheel",
+    "pointerdown",
+    "touchstart",
+    "blur",
+    "pagehide",
+    "persisted",
+    "unmount",
+    "complete",
+    "new intent",
+  ] as const)(
+    "reconciles delayed browser restoration once and respects %s",
+    async (scenario) => {
+      vi.spyOn(document, "readyState", "get").mockReturnValue(
+        scenario === "complete" ? "complete" : "interactive",
+      );
+      resumeBeforeVerdict([]);
+      const container = document.body.appendChild(
+        document.createElement("div"),
+      );
+      const shell = (
+        <StrictMode>
+          <OracleShell />
+        </StrictMode>
+      );
+      const referral = () =>
+        container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+      container.innerHTML = renderToString(shell);
+      referral().focus();
+      const mounted = render(shell, { container, hydrate: true });
+      await act(async () => {});
+      const link = referral();
+      expect(link).toHaveFocus();
+      const scroll = vi.fn();
+      link.scrollIntoView = scroll;
+      const focus = vi.spyOn(link, "focus");
+      vi.spyOn(link, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(
+          10,
+          scenario === "visible" ? 50 : window.innerHeight + 50,
+          100,
+          24,
+        ),
+      );
+      if (scenario === "blur") {
+        link.blur();
+        link.focus();
+        focus.mockClear();
+      }
+      if (
+        ["wheel", "keydown", "pointerdown", "touchstart", "pagehide"].includes(
+          scenario,
+        )
+      ) {
+        window.dispatchEvent(new Event(scenario));
+      }
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", {
+          persisted: scenario === "persisted",
+        }),
+      );
+      if (scenario === "new intent") window.dispatchEvent(new Event("wheel"));
+      if (scenario === "unmount") mounted.unmount();
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      expect(scroll).toHaveBeenCalledTimes(scenario === "lost" ? 1 : 0);
+      expect(focus).not.toHaveBeenCalled();
+      scroll.mockClear();
+      window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      expect(scroll).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   for (const language of ["en", "id"] as const) {
     it.each(["new", "question", "review", "expired"] as const)(
       `keeps focus on the guide referral in ${language} on %s`,
