@@ -106,7 +106,7 @@ const expected = new Map<string, string>([
   ["D2 Business (5 Years)", "13.000.000 IDR"],
   ["D12 Business Investigation (1 Year)", "7.500.000 IDR"],
   ["D12 Business Investigation (2 Years)", "10.000.000 IDR"],
-  ["D12 Business Investigation — Extension", "3.750.000 IDR"],
+  ["D12 Business Investigation — Extension", "3.500.000 IDR"],
   ["EPO (Exit Permit Only)", "700.000 IDR"],
   ["TSP (Termination Stay Permit)", "800.000 IDR"],
   ["Investor KITAP + MERP", "55.000.000 IDR"],
