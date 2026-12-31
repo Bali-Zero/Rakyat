@@ -48,7 +48,8 @@ describe("ForeignOwnershipFinder (1,559-code KBLI 2025 + BPS 2020 crosswalk)", (
       ? pageMetadata.openGraph.images
       : [];
     expect(JSON.stringify(ogImages)).toContain("/static/og-image.jpg");
-    expect(JSON.stringify(pageMetadata.twitter)).toContain("/static/og-image.jpg");
+    // Omitting bare twitter.images lets Next.js inherit full openGraph.images (incl. twitter:image:alt/width/height).
+    expect(pageMetadata.twitter).not.toHaveProperty("images");
     expect(pageMetadata.openGraph?.description).toContain("1,559");
   });
 
