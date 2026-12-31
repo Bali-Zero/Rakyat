@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     url: PAGE_URL,
     siteName: "Bali Zero",
     type: "website",
-    images: [{ url: "/static/og-image.jpg", width: 1024, height: 1024, alt: "Indonesia 183-Day Tax Residency Calculator — Bali Zero" }],
+    images: [{ url: "/static/og-image.jpg", width: 1200, height: 630, alt: "Indonesia 183-Day Tax Residency Calculator — Bali Zero" }],
   },
   twitter: {
     card: "summary_large_image",
