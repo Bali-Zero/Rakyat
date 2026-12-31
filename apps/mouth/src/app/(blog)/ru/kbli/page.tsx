@@ -214,9 +214,10 @@ export default function RussianKbliHubPage() {
           Источники: <a href="https://www.bps.go.id/" target="_blank" rel="noopener noreferrer" className="underline">BPS (Регл. 7/2025)</a> · <a href="https://oss.go.id/" target="_blank" rel="noopener noreferrer" className="underline">OSS RBA (PP 28/2025)</a> · <a href="https://peraturan.bpk.go.id/Download/426840/Perka%20BKPM%20No%207%20Tahun%202026.pdf" target="_blank" rel="noopener noreferrer" className="underline">Perka BKPM 7/2026 ст. 26</a>. Ответственные: <Link href="/team" className="underline">Корпоративный и лицензионный отдел Bali Zero</Link> (Керобокан, Бали).
         </p>
         <ul className="list-disc pl-5 space-y-1">
-          <li><Link href="/ru/business/setting-up-a-pt-pma-in-2026-costs-capital-and-ongoing" className="underline underline-offset-4">Открытие PT PMA на Бали: стоимость, капитал и комплаенс</Link></li>
+          <li><Link href="/ru/business/foreign-company-incorporation-steps" className="underline underline-offset-4">Пошаговое открытие PT PMA в Индонезии: капитал, NIB и комплаенс</Link></li>
+          <li><Link href="/ru/business/kbli-2025-hospitality-villa-hotel-bali-investment-guide" className="underline underline-offset-4">KBLI 2025 для вилл и отелей на Бали: 55203, 55101 и требования OSS</Link></li>
           <li><Link href="/ru/business/kbli-2025-food-beverage-fnb" className="underline underline-offset-4">Гид по KBLI 2025 для ресторанов и кафе на Бали</Link></li>
-          <li><a href="/open-data/kbli-2025.json" className="underline underline-offset-4">Набор данных JSON</a> · <a href="/open-data/kbli-2025.csv" className="underline underline-offset-4">CSV</a> · <Link href="/ru" className="underline underline-offset-4">Главная Bali Zero (RU)</Link></li>
+          <li><Link href="/business/pt-pma-cost-calculator" className="underline underline-offset-4">Калькулятор стоимости и капитала PT PMA</Link> · <a href="/open-data/kbli-2025.json" className="underline underline-offset-4">JSON</a> · <a href="/open-data/kbli-2025.csv" className="underline underline-offset-4">CSV</a> · <Link href="/ru" className="underline underline-offset-4">Главная Bali Zero (RU)</Link></li>
         </ul>
       </nav>
     </article>
