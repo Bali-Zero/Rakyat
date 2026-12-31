@@ -444,6 +444,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         title: "Indonesia VAT (PPN) Under PMK 131/2024 & PKP Thresholds",
       },
       {
+        href: "/taxes/183-day-calculator",
+        title: "Indonesia 183-Day Tax Residency Calculator (UU PPh & PER-23/PJ/2025)",
+      },
+      {
         href: "/taxes/gap",
         title: "Tax Gap Analysis (in Indonesian): Audit Your Tax Posture",
       },
