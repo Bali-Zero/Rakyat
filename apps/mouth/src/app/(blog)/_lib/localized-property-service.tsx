@@ -51,7 +51,7 @@ const COPY: Record<PropertyServiceLocale, LocalizedPropertyCopy> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle: "Comprare Villa a Bali 2026 | Due Diligence | Bali Zero",
+    metaTitle: "Comprare Villa a Bali | Due Diligence & HGB | Bali Zero",
     metaDescription:
       "Due diligence immobiliare indipendente a Bali (non broker): certificati BPN, zonizzazione LP2B/Perda 4/2026, PBG/SLF, Leasehold e HGB via PT PMA.",
     eyebrow: "Bali Zero · Due Diligence Immobiliare Indipendente (Italiano)",
@@ -112,7 +112,7 @@ const COPY: Record<PropertyServiceLocale, LocalizedPropertyCopy> = {
   fr: {
     locale: "fr",
     ogLocale: "fr_FR",
-    metaTitle: "Acheter Villa à Bali 2026 | Leasehold & HGB | Bali Zero",
+    metaTitle: "Acheter une Villa à Bali | Leasehold & HGB | Bali Zero",
     metaDescription:
       "Due diligence immobilière indépendante à Bali (hors courtage) : titres BPN, zonage LP2B/Perda 4/2026, permis PBG/SLF, bail Hak Sewa et HGB PT PMA.",
     eyebrow: "Bali Zero · Audit Juridique Immobilier Indépendant (Français)",

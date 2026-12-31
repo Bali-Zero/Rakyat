@@ -112,7 +112,11 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
         expect(hrefs).toContain("/it/kbli");
       }
       expect(hrefs).toContain("/services/tax");
-      expect(hrefs).toContain("/services/property");
+      const expectedPropertyHref =
+        locale === "it" || locale === "fr"
+          ? `/${locale}/services/property`
+          : "/services/property";
+      expect(hrefs).toContain(expectedPropertyHref);
       expect(hrefs).toContain("/kbli/foreign-ownership-index");
       expect(hrefs).toContain("/contact");
 
