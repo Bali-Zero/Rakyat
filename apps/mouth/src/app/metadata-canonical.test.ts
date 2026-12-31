@@ -80,11 +80,7 @@ const NOT_PUBLIC = [
  * none carries an internal <a href> (measured: 0 occurrences each), which is
  * why they rank below /terms and /privacy in urgency — not why they are fine.
  */
-const KNOWN_BARE = [
-  "(book)/book/[chapter]/page.tsx",
-  "(book)/book/page.tsx",
-  "agents/page.tsx",
-];
+const KNOWN_BARE = ["agents/page.tsx"];
 
 /** `"…"`, `'…'` or a template literal — all three shapes occur in this tree. */
 const QUOTED = String.raw`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\`(?:[^\`\\]|\\.)*\``;

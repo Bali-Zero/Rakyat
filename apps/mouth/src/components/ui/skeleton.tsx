@@ -170,53 +170,6 @@ export function WidgetSkeleton({ height = 200 }: { height?: number }) {
 }
 
 /**
- * Skeleton for sidebar conversation items
- */
-export function ConversationItemSkeleton() {
-  return (
-    <div className="flex items-center gap-3 p-3 rounded-lg">
-      <Skeleton variant="circular" width={36} height={36} />
-      <div className="flex-1 min-w-0">
-        <Skeleton variant="text" width="80%" height={14} className="mb-1" />
-        <Skeleton variant="text" width="60%" height={12} />
-      </div>
-    </div>
-  );
-}
-
-/**
- * Skeleton for sidebar (list of conversations)
- */
-export function SidebarSkeleton({ count = 5 }: { count?: number }) {
-  return (
-    <div className="space-y-2 p-2">
-      {Array.from({ length: count }).map((_, i) => (
-        <ConversationItemSkeleton key={i} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * Skeleton for table rows
- */
-export function TableRowSkeleton({ columns = 4 }: { columns?: number }) {
-  return (
-    <tr className="border-b border-[var(--border)]">
-      {Array.from({ length: columns }).map((_, i) => (
-        <td key={i} className="p-4">
-          <Skeleton
-            variant="text"
-            width={i === 0 ? "60%" : "80%"}
-            height={16}
-          />
-        </td>
-      ))}
-    </tr>
-  );
-}
-
-/**
  * Full page loading skeleton
  */
 export function PageSkeleton() {

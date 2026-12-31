@@ -1,7 +1,7 @@
 import {
   resumeAndConfirm,
-  scenarioDate,
-  startVisaScenario,
+  publicScenarioDate as scenarioDate,
+  startPublicVisaScenario as startVisaScenario,
 } from "./visa-oracle-scenario";
 import { expect, test, type Page } from "@playwright/test";
 import {
@@ -12,7 +12,7 @@ import {
   type FlowState,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/flow";
 import type { OracleQuestion } from "../src/app/(visa-oracle)/visa-oracle/_lib/tree";
-import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
+import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
 
 /**
  * W-C1e — the four Visa Oracle outcome-state colours, computed BY THE

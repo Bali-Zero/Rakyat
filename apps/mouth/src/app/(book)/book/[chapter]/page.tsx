@@ -26,9 +26,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     // chapter data instead of asserting about this line.
     title: chapterTitleMetadata(chapter.title),
     description: chapter.subtitle,
+    alternates: {
+      canonical: `https://balizero.com/book/${chapterId}`,
+    },
     openGraph: {
       title: `${chapter.title} — Bali Zero`,
       description: chapter.subtitle,
+      url: `https://balizero.com/book/${chapterId}`,
       images: [
         {
           url: `/api/og/book?chapter=${chapterId}&title=${encodeURIComponent(chapter.title)}`,

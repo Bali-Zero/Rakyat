@@ -7,7 +7,6 @@
  * - SpeakableSpecification for voice search
  * - Passage-level optimization hints
  * - Citation-worthy structured data for GEO/AEO/LLMO
- * - TopLevelArticleJsonLd: standalone top-level @type: Article (2026-06-04)
  *
  * Sources: schema.org, Google Search Central, llmstxt.org
  */
@@ -55,15 +54,42 @@ const BALI_ZERO_ORG = {
   sameAs: [...SSOT_SAME_AS],
 };
 
-// WebSite schema for sitelinks search
-const WEBSITE_SCHEMA = {
-  "@type": "WebSite",
-  "@id": `${baseUrl}/#website`,
-  url: baseUrl,
-  name: "Bali Zero",
-  publisher: { "@id": `${baseUrl}/#organization` },
-  inLanguage: "en-US",
-};
+function buildWebsiteSchema(inLanguage: string) {
+  return {
+    "@type": "WebSite",
+    "@id": `${baseUrl}/#website`,
+    url: baseUrl,
+    name: "Bali Zero",
+    publisher: { "@id": `${baseUrl}/#organization` },
+    inLanguage,
+  };
+}
+
+const NON_PERSON_AUTHOR_RE =
+  /zantara|bali\s*zero|\b(?:team|tim|redazione|redaksi|editorial|desk|advisory|research|intelligence|agency|ministry|government|secretariat|news|post|times|magazine|journal|observer|klinik|law\s+(?:firm|office)|consultancy|report(?:ing)?|strategy|regulations?|analysis|survey|update|release|website|visa|immigration|expat|indonesia|bali|aktual|merdeka|kompas|detik(?:com)?|okezone|suara|bisnis|koranjuri|balebengong|taxindo|hukumonline|smartraveller|watershore|kemnaker|warta)\b|\.[a-z]{2,}\b|[:,/\d]|^[A-Z]{2,6}$/i;
+
+const AI_ROLE_RE = /(?:^|[^\p{L}\p{N}_])(?:ai|ia|ии)(?:$|[^\p{L}\p{N}_])/iu;
+
+export function resolveArticleAuthor(author?: {
+  name: string;
+  role?: string;
+  isAI?: boolean;
+}) {
+  const name = author?.name?.trim();
+  if (
+    !name ||
+    author?.isAI ||
+    NON_PERSON_AUTHOR_RE.test(name) ||
+    (author?.role && AI_ROLE_RE.test(author.role))
+  ) {
+    return { "@id": `${baseUrl}/#organization` };
+  }
+  return {
+    "@type": "Person",
+    name,
+    ...(author?.role ? { jobTitle: author.role } : {}),
+  };
+}
 
 /**
  * Map entity mentions to JSON-LD with sameAs linking
@@ -88,7 +114,7 @@ interface EnhancedArticleJsonLdProps {
   category: string;
   publishedAt: string;
   updatedAt?: string;
-  author?: { name: string; role?: string };
+  author?: { name: string; role?: string; isAI?: boolean };
   image?: string;
   tags?: string[];
   readingTime?: number;
@@ -134,6 +160,7 @@ function renderArticleJsonLd(
     category,
     publishedAt,
     updatedAt,
+    author,
     image,
     tags,
     readingTime,
@@ -156,7 +183,7 @@ function renderArticleJsonLd(
     "@context": "https://schema.org",
     "@graph": [
       BALI_ZERO_ORG,
-      WEBSITE_SCHEMA,
+      buildWebsiteSchema(locale),
       {
         "@type": "WebPage",
         "@id": articleUrl,
@@ -165,8 +192,6 @@ function renderArticleJsonLd(
         isPartOf: { "@id": `${baseUrl}/#website` },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        lastReviewed: updatedAt || publishedAt,
-        reviewedBy: { "@id": `${baseUrl}/#organization` },
         inLanguage: locale,
         breadcrumb: faq ? { "@id": `${baseUrl}/#breadcrumb` } : undefined,
       },
@@ -185,7 +210,7 @@ function renderArticleJsonLd(
         },
         datePublished: publishedAt,
         dateModified: updatedAt || publishedAt,
-        author: { "@id": `${baseUrl}/#organization` },
+        author: resolveArticleAuthor(author),
         publisher: { "@id": `${baseUrl}/#organization` },
         mainEntityOfPage: { "@id": articleUrl },
         keywords: tags?.join(", "),
@@ -209,157 +234,6 @@ function renderArticleJsonLd(
   return (
     <script
       id={faq ? "article-faq-jsonld" : "enhanced-article-jsonld"}
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
-    />
-  );
-}
-
-// ============================================================================
-// HowTo Schema (for step-by-step guides)
-// ============================================================================
-
-interface HowToStep {
-  name: string;
-  text: string;
-}
-
-interface HowToJsonLdProps {
-  name: string;
-  description: string;
-  steps: HowToStep[];
-  totalTime?: string;
-  image?: string;
-}
-
-export function HowToJsonLd({
-  name,
-  description,
-  steps,
-  totalTime,
-  image,
-}: Readonly<HowToJsonLdProps>) {
-  const imageUrl = image?.startsWith("http")
-    ? image
-    : `${baseUrl}${image || "/static/og-image.jpg"}`;
-
-  const schema = {
-    "@context": "https://schema.org",
-    "@type": "HowTo",
-    name,
-    description,
-    image: imageUrl,
-    totalTime: totalTime || undefined,
-    step: steps.map((step, i) => ({
-      "@type": "HowToStep",
-      position: i + 1,
-      name: step.name,
-      text: step.text,
-    })),
-  };
-
-  return (
-    <script
-      id="howto-jsonld"
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
-    />
-  );
-}
-
-// ============================================================================
-// Top-Level Article JSON-LD (standalone, NOT inside @graph)
-// Required for Google Rich Results eligibility — audit 2026-06-04
-// ============================================================================
-
-interface TopLevelArticleJsonLdProps {
-  title: string;
-  description?: string;
-  slug: string;
-  category: string;
-  publishedAt: string; // ISO 8601 string
-  updatedAt?: string; // ISO 8601 string
-  image?: string;
-}
-
-/**
- * Emits a standalone top-level @type: Article JSON-LD block.
- *
- * This is the form Google requires for Article rich results eligibility.
- * Must coexist with (not replace) the @graph-based composite schemas.
- *
- * - datetime: ISO 8601 full format with +07:00 (WIB timezone)
- * - image: falls back to og-default.jpg if null/undefined
- * - author + publisher: always Bali Zero Organization
- */
-export function TopLevelArticleJsonLd({
-  title,
-  description,
-  slug,
-  category,
-  publishedAt,
-  updatedAt,
-}: Readonly<TopLevelArticleJsonLdProps>) {
-  const articleUrl = `${baseUrl}/${category}/${slug}`;
-
-  /**
-   * Normalize an ISO string to include the WIB timezone (+07:00).
-   * If the string already carries a timezone offset or 'Z', we strip the
-   * trailing Z/+00:00 and append +07:00 only when no tz is present,
-   * so we never double-apply a timezone.
-   */
-  function toWibIso(isoString: string): string {
-    // Already has a named timezone offset → return as-is
-    if (/[+-]\d{2}:\d{2}$/.test(isoString)) return isoString;
-    // Ends with 'Z' (UTC) → replace with +07:00
-    if (isoString.endsWith("Z")) {
-      return isoString.slice(0, -1) + "+07:00";
-    }
-    // No timezone — assume it's a date-only or datetime without tz, append +07:00
-    // Ensure it has a time component (YYYY-MM-DD → YYYY-MM-DDT00:00:00)
-    const hasTime = /T/.test(isoString);
-    return hasTime ? `${isoString}+07:00` : `${isoString}T00:00:00+07:00`;
-  }
-
-  const schema = {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: title,
-    description: description ?? undefined,
-    url: articleUrl,
-    datePublished: toWibIso(publishedAt),
-    dateModified: toWibIso(updatedAt ?? publishedAt),
-    image: {
-      "@type": "ImageObject",
-      url: `${baseUrl}/og-default.jpg`,
-      width: 1200,
-      height: 630,
-    },
-    author: {
-      "@type": "Organization",
-      name: "Bali Zero",
-      url: baseUrl,
-    },
-    publisher: {
-      "@type": "Organization",
-      name: "Bali Zero",
-      url: baseUrl,
-      logo: {
-        "@type": "ImageObject",
-        url: `${baseUrl}/static/balizero-logo-clean.png`,
-      },
-    },
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": articleUrl,
-    },
-    inLanguage: "en-US",
-    isAccessibleForFree: true,
-  };
-
-  return (
-    <script
-      id="top-level-article-jsonld"
       type="application/ld+json"
       dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
     />

@@ -352,13 +352,18 @@ async def test_five_serialisation_failures_stop_at_the_limit(caplog) -> None:
 
 
 @pytest.mark.asyncio
-async def test_five_none_events_abort_without_completed() -> None:
+@pytest.mark.parametrize("invalid", [[None] * 5, [None, "bad", 0, [], False]])
+async def test_five_invalid_events_abort_without_completed(invalid) -> None:
     async def events():
-        for _ in range(7):
-            yield None
+        for event in invalid:
+            yield event
+        yield {"type": "done", "data": "[DONE]"}
 
     body = await _run_stream(events)
-    assert "too_many_errors" in body
+    (error,) = [e["data"] for e in _events_of(body) if e["type"] == "error"]
+    assert error["error_type"] == "too_many_errors"
+    assert error["correlation_id"] == "corr-3"
+    assert error["fatal"] is True
     assert COMPLETED not in body
 
 

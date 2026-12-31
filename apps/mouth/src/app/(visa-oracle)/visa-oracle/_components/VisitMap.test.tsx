@@ -42,6 +42,100 @@ const props = {
   now: at,
 };
 describe("editable visit map", () => {
+  for (const language of ["en", "id"] as const) {
+    it.each([
+      "NEEDS_INPUT",
+      "HUMAN_REVIEW_REQUIRED",
+      "TEMPORARILY_UNAVAILABLE",
+    ] as const)(
+      `hides a stale rule update when the new result is %s in ${language}`,
+      (state) => {
+        const current = buildEngineOutcome(makeVisaOracleResponse(state), {
+          facts,
+        });
+        expect(current.state).toBe(state);
+        const el = render(
+          <VisitMap
+            {...props}
+            language={language}
+            packChanged={true}
+            outcome={current}
+          />,
+        );
+        expect(el.container).toBeEmptyDOMElement();
+        el.rerender(
+          <VisitMap
+            {...props}
+            language={language}
+            packChanged={true}
+            previous={{ outcome: current, facts }}
+          />,
+        );
+        expect(screen.queryByRole("status")).toBeNull();
+      },
+    );
+  }
+
+  it.each(["en", "id"] as const)(
+    "retires a no-path pack notice at its own boundary (%s)",
+    (language) => {
+      const denied = buildEngineOutcome(
+        makeVisaOracleResponse("NO_SUPPORTED_PATH"),
+        { facts },
+      );
+      if (denied.state !== "NO_SUPPORTED_PATH" || !denied.assessment)
+        throw Error("fixture");
+      denied.assessment.displayUntilMs = at + 1;
+      const input = { ...props, language, packChanged: true, outcome: denied };
+      const el = render(<VisitMap {...input} />);
+      expect(screen.getByRole("status")).toBeVisible();
+      el.rerender(<VisitMap {...input} now={at + 1} />);
+      expect(el.container).toBeEmptyDOMElement();
+      el.rerender(
+        <VisitMap
+          {...input}
+          outcome={props.outcome}
+          previous={{ outcome: denied, facts }}
+          now={at + 1}
+        />,
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["en", false],
+    ["en", true],
+    ["id", false],
+    ["id", true],
+  ] as const)(
+    "withdraws every previous reference at the boundary (%s, renewal %s)",
+    (language, renewal) => {
+      const earlier = outcome();
+      if (!earlier.assessment?.ruleset) throw Error("fixture");
+      earlier.assessment.displayUntilMs = at + 1;
+      if (renewal) earlier.assessment.ruleset.version = "vPrevious";
+      render(
+        <VisitMap
+          {...props}
+          now={at + 1}
+          language={language}
+          previous={{ ...props, outcome: earlier }}
+          outcome={outcome(45)}
+          facts={{ ...facts, stay_days: "45" }}
+        />,
+      );
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+      expect(
+        screen.getByText(
+          language === "en"
+            ? /B1 needs an extension/i
+            : /B1 perlu diperpanjang/i,
+        ),
+      ).toBeVisible();
+    },
+  );
   it.each([
     { trip_scope: "unsure" },
     { trip_scope: "multiple" },
@@ -149,7 +243,8 @@ describe("editable visit map", () => {
       />,
     );
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.getByText(/rules changed/i)).toBeVisible();
+    expect(screen.getByText(/different rule packs/i)).toBeVisible();
+    expect(screen.queryByText(/rules changed/i)).toBeNull();
   });
   it("omits a map without a fresh, supported engine outcome", () => {
     const el = render(<VisitMap {...props} now={at + 1800000} />);

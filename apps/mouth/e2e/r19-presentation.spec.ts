@@ -16,30 +16,29 @@ test.afterEach(async ({ page }) => {
 
 test.describe("R19 integration page Page", () => {
   for (const width of [980, 981, 1024]) {
-    test(`header and sticky photo stay aligned at ${width}px`, async ({
+    test(`header and sticky aside stay aligned at ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/news");
       await page.evaluate(() => document.fonts.ready);
-      const photo = page
-        .locator('div[class*="md:sticky"][class*="md:max-h-"]')
-        .first();
-      await expect(photo).toBeVisible();
-      await page.evaluate(() => document.fonts.ready);
-      const target = await photo.evaluate(
+      const aside = page.locator("main aside");
+      await expect(aside).toBeVisible();
+      const target = await aside.evaluate(
         (el) => el.getBoundingClientRect().top + scrollY,
       );
       await page.evaluate(
         (y) => scrollTo({ top: y + 60, behavior: "instant" }),
         target,
       );
+      // Stuck 24px under the header, whose height it reads from the same token.
       await expect
         .poll(() =>
-          photo.evaluate((el) =>
+          aside.evaluate((el) =>
             Math.abs(
               el.getBoundingClientRect().top -
-                document.querySelector("nav")!.getBoundingClientRect().bottom,
+                document.querySelector("nav")!.getBoundingClientRect().bottom -
+                24,
             ),
           ),
         )
@@ -349,6 +348,20 @@ test.describe("R19 integration page Page", () => {
         );
       });
     }
+  }
+
+  for (const path of ["/", "/news", "/business", "/property", "/kbli"]) {
+    test(`${path} gives the browser a light scrollbar`, async ({ page }) => {
+      await page.goto(path);
+      await expect(
+        page.locator('[data-presentation="r19"]').first(),
+      ).toBeAttached();
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).colorScheme,
+        ),
+      ).toBe("light");
+    });
   }
 
   test("/property uses the R19 paper navigation", async ({ page }) => {

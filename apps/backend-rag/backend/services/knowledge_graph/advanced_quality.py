@@ -12,6 +12,7 @@ Advanced improvements beyond basic filtering:
 import logging
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -446,6 +447,40 @@ class EnhancementStats:
         }
 
 
+async def insert_relationships(
+    conn: asyncpg.Connection,
+    relationships: list[dict],
+    collection: str,
+    *,
+    on_error: Callable[[str], None] | None = None,
+) -> None:
+    """Insert graph edges in order. Only the CLI reports errors and continues."""
+    for rel in relationships:
+        rel_id = f"{rel['source_id']}_{rel['type']}_{rel['target_id']}"
+        try:
+            await conn.execute(
+                """
+                INSERT INTO kg_edges (
+                    relationship_id, source_entity_id, target_entity_id,
+                    relationship_type, properties, confidence,
+                    source_collection, created_at
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+                ON CONFLICT DO NOTHING
+                """,
+                rel_id,
+                rel["source_id"],
+                rel["target_id"],
+                rel["type"],
+                f'{{"evidence": "{rel["evidence"]}"}}',
+                rel["confidence"],
+                collection,
+            )
+        except Exception as exc:
+            if on_error is None:
+                raise
+            on_error(f"Failed to insert relation {rel_id}: {exc}")
+
+
 async def enhance_kg_quality(
     collection: str,
     apply_normalization: bool = True,
@@ -523,25 +558,7 @@ async def enhance_kg_quality(
             stats.hierarchical_relations = len(hierarchical)
 
             if not dry_run and hierarchical:
-                for rel in hierarchical:
-                    rel_id = f"{rel['source_id']}_{rel['type']}_{rel['target_id']}"
-                    await conn.execute(
-                        """
-                        INSERT INTO kg_edges (
-                            relationship_id, source_entity_id, target_entity_id,
-                            relationship_type, properties, confidence,
-                            source_collection, created_at
-                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-                        ON CONFLICT DO NOTHING
-                    """,
-                        rel_id,
-                        rel["source_id"],
-                        rel["target_id"],
-                        rel["type"],
-                        f'{{"evidence": "{rel["evidence"]}"}}',
-                        rel["confidence"],
-                        collection,
-                    )
+                await insert_relationships(conn, hierarchical, collection)
 
             logger.info(f"Detected {stats.hierarchical_relations} hierarchical relationships")
 
@@ -574,25 +591,7 @@ async def enhance_kg_quality(
             stats.domain_relations = len(domain_rels)
 
             if not dry_run and domain_rels:
-                for rel in domain_rels:
-                    rel_id = f"{rel['source_id']}_{rel['type']}_{rel['target_id']}"
-                    await conn.execute(
-                        """
-                        INSERT INTO kg_edges (
-                            relationship_id, source_entity_id, target_entity_id,
-                            relationship_type, properties, confidence,
-                            source_collection, created_at
-                        ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-                        ON CONFLICT DO NOTHING
-                    """,
-                        rel_id,
-                        rel["source_id"],
-                        rel["target_id"],
-                        rel["type"],
-                        f'{{"evidence": "{rel["evidence"]}"}}',
-                        rel["confidence"],
-                        collection,
-                    )
+                await insert_relationships(conn, domain_rels, collection)
 
             logger.info(f"Inferred {stats.domain_relations} domain relationships")
 

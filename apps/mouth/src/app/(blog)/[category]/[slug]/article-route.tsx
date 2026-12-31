@@ -28,6 +28,10 @@ import {
   EnhancedArticleJsonLd,
   BreadcrumbJsonLd,
 } from "@/components/seo";
+import {
+  LOCALE_HUB_HOME_LABEL,
+  type HubLocale,
+} from "@/app/(blog)/_lib/locale-home-hub";
 import { logger } from "@/lib/logger";
 
 // Metadata and the rendered page resolve the same article within a request.
@@ -291,8 +295,17 @@ export async function renderArticlePage({
   const articleUrl = articleLanguageUrl(category, slug, contentLocale);
   const locales = article.noIndex ? [] : indexableLocales(category, slug);
 
+  const isLocalizedHub =
+    contentLocale === "id" ||
+    contentLocale === "it" ||
+    contentLocale === "ru" ||
+    contentLocale === "fr";
+  const hubLocale: HubLocale | null = isLocalizedHub ? contentLocale : null;
+
   const breadcrumbItems = [
-    { name: "Home", url: "/" },
+    hubLocale
+      ? { name: LOCALE_HUB_HOME_LABEL[hubLocale], url: `/${hubLocale}` }
+      : { name: "Home", url: "/" },
     { name: CATEGORY_LABELS[category] || category, url: `/${category}` },
     { name: article.title, url: articleUrl },
   ];
@@ -349,25 +362,38 @@ export async function renderArticlePage({
       <ArticleClient
         key={articleUrl}
         languageLinks={
-          locales.length > 1 && (
+          (locales.length > 1 || hubLocale) && (
             <nav
               aria-label="Article languages"
               className="flex flex-wrap gap-x-4 gap-y-2 mb-4 text-sm"
             >
-              {LOCALES.filter((locale) => locales.includes(locale)).map(
-                (locale) => (
-                  <a
-                    key={locale}
-                    href={articleLanguageUrl(category, slug, locale)}
-                    hrefLang={locale}
-                    lang={locale}
-                    aria-current={locale === contentLocale ? "page" : undefined}
-                    className="underline underline-offset-4"
-                  >
-                    {LOCALE_NAMES[locale]}
-                  </a>
-                ),
+              {hubLocale && (
+                <a
+                  href={`/${hubLocale}`}
+                  hrefLang={hubLocale}
+                  lang={hubLocale}
+                  className="font-medium underline underline-offset-4"
+                >
+                  {LOCALE_HUB_HOME_LABEL[hubLocale]}
+                </a>
               )}
+              {locales.length > 1 &&
+                LOCALES.filter((locale) => locales.includes(locale)).map(
+                  (locale) => (
+                    <a
+                      key={locale}
+                      href={articleLanguageUrl(category, slug, locale)}
+                      hrefLang={locale}
+                      lang={locale}
+                      aria-current={
+                        locale === contentLocale ? "page" : undefined
+                      }
+                      className="underline underline-offset-4"
+                    >
+                      {LOCALE_NAMES[locale]}
+                    </a>
+                  ),
+                )}
             </nav>
           )
         }

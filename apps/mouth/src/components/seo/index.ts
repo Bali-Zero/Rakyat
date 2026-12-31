@@ -1,9 +1,7 @@
 export {
   OrganizationJsonLd,
   LocalBusinessJsonLd,
-  ArticleJsonLd,
   FAQJsonLd,
-  ServiceJsonLd,
   BreadcrumbJsonLd,
   WebsiteJsonLd,
   AggregateRatingJsonLd,
@@ -17,9 +15,7 @@ export {
 
 export {
   ArticleWithFAQJsonLd,
-  HowToJsonLd,
   EnhancedArticleJsonLd,
-  TopLevelArticleJsonLd,
 } from "./EnhancedJsonLd";
 
 export { DynamicJsonLd } from "./DynamicJsonLd";

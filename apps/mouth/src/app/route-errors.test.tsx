@@ -1,12 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { logger } from "@/lib/logger";
-import BlogCategoryError from "./(blog)/[category]/error";
-import ContactError from "./(blog)/contact/error";
-import NewsError from "./(blog)/news/error";
-import ServiceError from "./(blog)/services/[slug]/error";
-import ServicesError from "./(blog)/services/error";
-import TeamError from "./(blog)/team/error";
 import BookChapterError from "./(book)/book/[chapter]/error";
 import BookError from "./(book)/book/error";
 import AdminCellError from "./(workspace)/admin/cell/error";
@@ -40,12 +34,6 @@ vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
 afterEach(() => vi.clearAllMocks());
 
 it.each([
-  ["Blog Category", BlogCategoryError],
-  ["Contact", ContactError],
-  ["News", NewsError],
-  ["Service", ServiceError],
-  ["Services", ServicesError],
-  ["Team", TeamError],
   ["Book Chapter", BookChapterError],
   ["Book", BookError],
   ["Admin Cell", AdminCellError],

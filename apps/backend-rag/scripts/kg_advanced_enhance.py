@@ -47,6 +47,7 @@ async def run_enhancement(
     from backend.services.knowledge_graph.advanced_quality import (
         detect_hierarchical_relationships,
         infer_domain_relationships,
+        insert_relationships,
         normalize_entity_name,
     )
 
@@ -118,28 +119,7 @@ async def run_enhancement(
             total_hierarchical += len(hierarchical)
 
             if not dry_run and hierarchical:
-                for rel in hierarchical:
-                    rel_id = f"{rel['source_id']}_{rel['type']}_{rel['target_id']}"
-                    try:
-                        await conn.execute(
-                            """
-                            INSERT INTO kg_edges (
-                                relationship_id, source_entity_id, target_entity_id,
-                                relationship_type, properties, confidence,
-                                source_collection, created_at
-                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-                            ON CONFLICT DO NOTHING
-                        """,
-                            rel_id,
-                            rel["source_id"],
-                            rel["target_id"],
-                            rel["type"],
-                            f'{{"evidence": "{rel["evidence"]}"}}',
-                            rel["confidence"],
-                            coll,
-                        )
-                    except Exception as e:
-                        logger.warning(f"Failed to insert relation {rel_id}: {e}")
+                await insert_relationships(conn, hierarchical, coll, on_error=logger.warning)
             else:
                 for rel in hierarchical[:5]:
                     logger.info(
@@ -173,28 +153,7 @@ async def run_enhancement(
             total_domain += len(domain_rels)
 
             if not dry_run and domain_rels:
-                for rel in domain_rels:
-                    rel_id = f"{rel['source_id']}_{rel['type']}_{rel['target_id']}"
-                    try:
-                        await conn.execute(
-                            """
-                            INSERT INTO kg_edges (
-                                relationship_id, source_entity_id, target_entity_id,
-                                relationship_type, properties, confidence,
-                                source_collection, created_at
-                            ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
-                            ON CONFLICT DO NOTHING
-                        """,
-                            rel_id,
-                            rel["source_id"],
-                            rel["target_id"],
-                            rel["type"],
-                            f'{{"evidence": "{rel["evidence"]}"}}',
-                            rel["confidence"],
-                            coll,
-                        )
-                    except Exception as e:
-                        logger.warning(f"Failed to insert relation {rel_id}: {e}")
+                await insert_relationships(conn, domain_rels, coll, on_error=logger.warning)
             else:
                 for rel in domain_rels[:5]:
                     logger.info(

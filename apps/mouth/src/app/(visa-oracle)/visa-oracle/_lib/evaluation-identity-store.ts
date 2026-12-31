@@ -94,6 +94,7 @@ function readEnvelope(
     if (
       envelope.schemaVersion !== IDENTITY_SCHEMA_VERSION ||
       typeof envelope.expiresAtIso !== "string" ||
+      !Number.isFinite(Date.parse(envelope.expiresAtIso)) ||
       Date.parse(envelope.expiresAtIso) <= now.getTime() ||
       typeof envelope.entries !== "object" ||
       envelope.entries === null ||
@@ -125,6 +126,58 @@ function readEnvelope(
       // Browser storage can become unavailable between operations.
     }
     return null;
+  }
+}
+
+// The session can outlive the opt-in. Match the attempt to the shortest
+// interview deadline, including an earlier deadline found after hashing.
+export function draftIdentityStorage(
+  storage: EvaluationIdentityStorage,
+  deadline: () => number | null,
+): EvaluationIdentityStorage {
+  function activeUntil() {
+    const end = deadline();
+    return end !== null && Number.isSafeInteger(end) && end > Date.now()
+      ? end
+      : null;
+  }
+  return {
+    getItem(key) {
+      if (activeUntil() !== null) return storage.getItem(key);
+      storage.removeItem(key);
+      return null;
+    },
+    removeItem: (key) => storage.removeItem(key),
+    setItem(key, value) {
+      const end = activeUntil();
+      const envelope: IdentityEnvelope = JSON.parse(value);
+      const until = Math.min(end ?? NaN, Date.parse(envelope.expiresAtIso));
+      if (!Number.isSafeInteger(until) || until <= Date.now()) {
+        storage.removeItem(key);
+        return;
+      }
+      envelope.expiresAtIso = new Date(until).toISOString();
+      storage.setItem(key, JSON.stringify(envelope));
+    },
+  };
+}
+
+// A saved attempt written by an older build or under a longer deadline
+// must also be shortened even if the visitor never requests another check.
+export function shortenSavedIdentities(
+  expiresAt: number,
+  storage: EvaluationIdentityStorage | null = browserEvaluationIdentityStorage(),
+): void {
+  if (!storage) return;
+  const envelope = readEnvelope(storage, new Date());
+  if (!envelope || Date.parse(envelope.expiresAtIso) <= expiresAt) return;
+  try {
+    draftIdentityStorage(storage, () => expiresAt).setItem(
+      VISA_ORACLE_IDENTITY_KEY,
+      JSON.stringify(envelope),
+    );
+  } catch {
+    clearEvaluationIdentities(storage);
   }
 }
 

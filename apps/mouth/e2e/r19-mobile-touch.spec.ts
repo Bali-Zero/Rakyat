@@ -92,27 +92,46 @@ test.describe("R19 mobile touch page Page", () => {
     }
   });
 
-  test("news: topic pills are at least 44px tall", async ({ page }) => {
+  test("news: menu, search and page controls are at least 44px tall", async ({
+    page,
+  }) => {
     await page.goto("/news");
-    const pills = page
-      .locator("section a")
-      .filter({ hasText: /^(KITAS|Golden Visa)$/ });
-    await expect(pills.first()).toBeVisible();
-    const boxes = await heights(pills);
-    expect(boxes.length).toBeGreaterThan(0);
-    for (const b of boxes) expect(b.h, b.label).toBeGreaterThanOrEqual(MIN_TAP);
+    for (const controls of [
+      page.getByRole("navigation", { name: "Article categories" }).locator("a"),
+      page.getByRole("search").locator("input[type=search], button"),
+      page.getByRole("navigation", { name: "Pages" }).locator("a"),
+    ]) {
+      await expect(controls.first()).toBeVisible();
+      for (const b of await heights(controls))
+        expect(b.h, b.label).toBeGreaterThanOrEqual(MIN_TAP);
+    }
   });
 
-  test("category page: category chips are at least 44px tall", async ({
+  test("news: the search field shows a keyboard focus ring", async ({
+    page,
+  }) => {
+    await page.goto("/news");
+    const input = page.getByRole("searchbox", { name: "Search articles" });
+    await input.focus();
+    await expect
+      .poll(() =>
+        input.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`;
+        }),
+      )
+      .toBe("solid 2px rgb(164, 75, 54)");
+  });
+
+  test("category page: category links are at least 44px tall", async ({
     page,
   }) => {
     await page.goto("/business");
-    const chips = page
-      .locator("nav")
-      .filter({ has: page.getByRole("button", { name: "Trends" }) })
-      .getByRole("button");
-    await expect(chips.first()).toBeVisible();
-    const boxes = await heights(chips);
+    const links = page
+      .getByRole("navigation", { name: "Article categories" })
+      .getByRole("link");
+    await expect(links.first()).toBeVisible();
+    const boxes = await heights(links);
     expect(boxes.length).toBeGreaterThanOrEqual(7);
     for (const b of boxes) expect(b.h, b.label).toBeGreaterThanOrEqual(MIN_TAP);
   });

@@ -620,6 +620,18 @@ describe("ZeroVideoPlayer", () => {
     expect(p1.uploadDate).toBe("2026-12-29T18:28:00+08:00");
     expect(p2.uploadDate).toBe("2026-12-30T12:00:00+08:00");
     expect(p3.uploadDate).toBe("2026-12-30T17:30:00+08:00");
+    expect(p1.citations?.join(" ")).toContain("90% waived if 10% paid by 31 Dec 2026");
+    expect(p1.citations?.join(" ")).toContain("75% if 25% paid by 30 Jun 2027");
+    expect(p2.citations).toContain("PP No. 94/2010 Pasal 12 (4 cumulative interest-free shareholder loan conditions)");
+    expect(p2.citations?.join(" ")).not.toMatch(/PP No\. 55\/2022/);
+    expect(p2.embedUrl).toBe("https://www.youtube-nocookie.com/embed/VLb-VUMgL1c");
+    expect(p3.citations).toContain("PMK 169/PMK.010/2015 (4:1 debt-to-equity ratio)");
+    expect(p3.citations?.join(" ")).not.toMatch(/PMK\.03/);
+    expect(p3.embedUrl).toBe("https://www.youtube-nocookie.com/embed/SlYRVf-MTWg");
+    expect(p2.socialLinks?.youtube).toBe("https://www.youtube.com/watch?v=VLb-VUMgL1c");
+    expect(p2.socialLinks?.instagram).toBe("https://www.instagram.com/reel/DhjvpxiMIKL/");
+    expect(p3.socialLinks?.youtube).toBe("https://www.youtube.com/watch?v=SlYRVf-MTWg");
+    expect(p3.socialLinks?.instagram).toBe("https://www.instagram.com/reel/DhkVcIYux9g/");
     const ld = buildVideoJsonLd(p1);
     expect(ld.episodeNumber).toBe(1);
     expect(ld.partOfSeries).toEqual({
