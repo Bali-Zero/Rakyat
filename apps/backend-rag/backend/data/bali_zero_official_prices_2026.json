@@ -1410,11 +1410,12 @@
       },
       "EPO (Exit Permit Only)": {
         "name": "EPO (Exit Permit Only)",
-        "price": "700.000 IDR",
+        "price": "800.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "",
         "notes": "",
+        "verified_on": "2026-12-31",
         "description_en": "Exit Permit Only (EPO) for KITAS or KITAP holders permanently leaving Indonesia and surrendering their stay permit (onshore — filed from within Indonesia).",
         "icon_id": "other-epo"
       },

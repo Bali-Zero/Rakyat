@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Source of record: apps/backend-rag/backend/data/bali_zero_official_prices_2026.json
-//  - "EPO (Exit Permit Only)": 700.000 IDR, no urgent row in 2026.
+//  - "EPO (Exit Permit Only)": 800.000 IDR since 2027-01-01, no urgent row.
 //  - "ERP (Exit Re-entry Permit)" is named "TSP (Termination Stay Permit)":
 //    800.000 IDR, the offshore termination of a stay permit. KITAS/KITAP
 //    holders are granted a re-entry permit (Law 6/2011 art. 64 as amended by
@@ -55,13 +55,13 @@ const URGENT_13M =
 const isTableRow = (l: string) => l.trimStart().startsWith("|");
 const firstCell = (l: string) => l.split("|")[1] ?? "";
 
-// EPO: every money amount next to EPO is exactly 700,000.
+// EPO: every money amount next to EPO is exactly 800,000.
 const wrongEpo = (line: string) => {
   const ws = /^\|/.test(line.trimStart()) && EPO.test(firstCell(line))
     ? [line]
     : windows(line, EPO);
   EPO.lastIndex = 0;
-  return ws.some((w) => moneyIn(w).some((n) => n !== 700000));
+  return ws.some((w) => moneyIn(w).some((n) => n !== 800000));
 };
 // The clause that holds an ERP mention: it stops at a comma-space, a semicolon,
 // a pipe, a closing parenthesis, a coordinating word or the next EPO.
@@ -90,9 +90,11 @@ const wrongErp = (line: string) =>
   URGENT_13M.test(line) ||
   (/\bMERP\b/.test(line) && /800\s?K\s?[-–]\s?1\s?M/.test(line));
 
-describe("EPO follows the 2026 price list (700,000, no urgent rate)", () => {
+describe("EPO follows the 2027 price list (800,000, no urgent rate)", () => {
   it.each([
     "- EPO: IDR 1,000,000 (urgent rate)",
+    "- EPO: IDR 700,000, all-inclusive (Bali Zero)",
+    "| EPO | IDR 700,000 | included | included |",
     "- Pay government fees at the cashier (IDR 700,000 for EPO, IDR 800,000 for ERP)",
     "- Urgent processing: Same day or next day (+IDR 300,000 for EPO, +IDR 500,000 for ERP)",
     "| EPO    | IDR 300-500K   | IDR 300-500K | IDR 600K-1M |",
@@ -101,9 +103,9 @@ describe("EPO follows the 2026 price list (700,000, no urgent rate)", () => {
     "**Biaya:** EPO IDR 1.000.000 | ERP IDR 1.300.000",
   ])("rejects: %s", (s) => expect(wrongEpo(s) || wrongErp(s)).toBe(true));
   it.each([
-    "- EPO: IDR 700,000, all-inclusive (Bali Zero)",
-    "| EPO | IDR 700,000 | included | included |",
-    "- EPO (Exit Only): IDR 700.000",
+    "- EPO: IDR 800,000, all-inclusive (Bali Zero)",
+    "| EPO | IDR 800,000 | included | included |",
+    "- EPO (Exit Only): IDR 800.000",
     "Overstaying results in fines (IDR 1,000,000 per day) and a blacklist. Get EPO and depart before KITAS expiry date.",
     "- You get MERP valid until December 31, 2026",
   ])("spares: %s", (s) => expect(wrongEpo(s)).toBe(false));

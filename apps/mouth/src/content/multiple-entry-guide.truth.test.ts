@@ -35,8 +35,7 @@ const requiredByLocale: Record<(typeof locales)[number], string[]> = {
     "IDR 2,300,000",
     "re-entry is automatically included",
     "Investor IDR 55,000,000",
-    "costs IDR 700,000",
-    "costs IDR 800,000",
+    "costs IDR 800,000, filed from inside Indonesia or from abroad",
     "up to 60 days from the entry stamp",
   ],
   ".id": [
@@ -44,8 +43,7 @@ const requiredByLocale: Record<(typeof locales)[number], string[]> = {
     "IDR 2.300.000",
     "masuk kembali otomatis termasuk",
     "Investor IDR 55.000.000",
-    "berharga IDR 700.000",
-    "berharga IDR 800.000",
+    "Harganya IDR 800.000, baik diajukan dari dalam Indonesia maupun dari luar negeri",
     "paling lama 60 hari sejak tanda masuk",
   ],
   ".it": [
@@ -53,8 +51,7 @@ const requiredByLocale: Record<(typeof locales)[number], string[]> = {
     "IDR 2.300.000",
     "il rientro è incluso automaticamente",
     "Investor IDR 55.000.000",
-    "costa IDR 700.000",
-    "costa IDR 800.000",
+    "Costa IDR 800.000, sia presentato dall'interno dell'Indonesia sia dall'estero",
     "al massimo 60 giorni dal timbro di ingresso",
   ],
   ".fr": [
@@ -62,8 +59,7 @@ const requiredByLocale: Record<(typeof locales)[number], string[]> = {
     "IDR 2 300 000",
     "la rentrée est automatiquement incluse",
     "Investor IDR 55 000 000",
-    "coûte IDR 700 000",
-    "coûte IDR 800 000",
+    "coûte IDR 800 000, qu'il soit déposé depuis l'Indonésie ou depuis l'étranger",
     "60 jours au plus à compter du cachet d'entrée",
   ],
   ".ru": [
@@ -71,8 +67,7 @@ const requiredByLocale: Record<(typeof locales)[number], string[]> = {
     "IDR 2 300 000",
     "повторный въезд автоматически включен",
     "Investor IDR 55 000 000",
-    "стоит IDR 700 000",
-    "стоит IDR 800 000",
+    "стоит IDR 800 000 при подаче как из Индонезии, так и из-за рубежа",
     "не более 60 дней со дня отметки о въезде",
   ],
 };
@@ -81,8 +76,11 @@ const eightHundred =
   "(?:800(?:[., ]000|K)|eight hundred thousand|delapan ratus ribu|ottocentomila|huit cent mille|восемьсот тысяч)";
 const erp =
   "(?:single ERP|ERP singolo|ERP tunggal|ERP unique|ERP по отдельности|ERP)";
+// The EPO costs 800,000 too since 2027-01-01. So ERP counts as a word of its own
+// (never the end of MERP), and a figure in a later table cell counts only after
+// a cell that is the ERP's label, not one that explains it ("ERP: granted...").
 const obsoleteErpPrice = new RegExp(
-  `${erp}[^\\n]{0,120}${eightHundred}|${eightHundred}[^\\n]{0,120}${erp}`,
+  `\\b${erp}[^\\n|]{0,120}${eightHundred}|${eightHundred}[^\\n|]{0,120}\\b${erp}|\\|[^\\n|:;]*\\b${erp}\\b[^\\n|:;]*\\|[^\\n]*${eightHundred}`,
   "iu",
 );
 const merpOnRequest =
@@ -107,7 +105,7 @@ const expected = new Map<string, string>([
   ["D12 Business Investigation (1 Year)", "7.500.000 IDR"],
   ["D12 Business Investigation (2 Years)", "10.000.000 IDR"],
   ["D12 Business Investigation — Extension", "3.500.000 IDR"],
-  ["EPO (Exit Permit Only)", "700.000 IDR"],
+  ["EPO (Exit Permit Only)", "800.000 IDR"],
   ["TSP (Termination Stay Permit)", "800.000 IDR"],
   ["Investor KITAP + MERP", "55.000.000 IDR"],
   ["Dependent KITAP + MERP", "33.000.000 IDR"],
@@ -332,6 +330,22 @@ describe("multiple-entry guide follows the 2026 price list", () => {
       expect(pricedMerp.test(innocent)).toBe(false);
     },
   );
+
+  it("tells the ERP's own table row from the EPO price beside it", () => {
+    const row = (cells: string) => `${cells}\nMERP: price on request`;
+    for (const guilty of [
+      "| ERP | Immigration office | IDR 800,000 |",
+      "| **ERP (single)** | - | IDR 800K |",
+      "| Service | Single ERP | IDR 800,000 |",
+      "Fees: IDR 800,000 for EPO and IDR 800,000 for ERP",
+    ])
+      expect(hasObsoletePricingModel(row(guilty))).toBe(true);
+    for (const innocent of [
+      "| **Cost** | ERP: granted with the KITAS/KITAP; MERP: on request | IDR 800,000 |",
+      "EPO IDR 800K for final departure, MERP price on request.",
+    ])
+      expect(hasObsoletePricingModel(row(innocent))).toBe(false);
+  });
 
   it.each([
     [
