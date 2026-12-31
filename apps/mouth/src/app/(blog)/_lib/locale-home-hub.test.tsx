@@ -98,11 +98,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const hrefs = Array.from(doc.querySelectorAll("a"), (a) =>
         a.getAttribute("href"),
       );
-      const expectedVisaHref =
-        locale === "id" || locale === "it"
-          ? `/${locale}/services/visa`
-          : "/services/visa";
-      expect(hrefs).toContain(expectedVisaHref);
+      expect(hrefs).toContain(`/${locale}/services/visa`);
       const expectedCompanyHref =
         locale === "id" || locale === "it"
           ? `/${locale}/services/company`

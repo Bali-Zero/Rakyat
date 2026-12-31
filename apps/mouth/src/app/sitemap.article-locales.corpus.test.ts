@@ -101,12 +101,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/visa`,
     it: `${BASE_URL}/it/services/visa`,
     id: `${BASE_URL}/id/services/visa`,
+    fr: `${BASE_URL}/fr/services/visa`,
+    ru: `${BASE_URL}/ru/services/visa`,
     "x-default": `${BASE_URL}/services/visa`,
   };
   for (const url of [
     `${BASE_URL}/services/visa`,
     `${BASE_URL}/it/services/visa`,
     `${BASE_URL}/id/services/visa`,
+    `${BASE_URL}/fr/services/visa`,
+    `${BASE_URL}/ru/services/visa`,
   ]) {
     expected.set(url, visaServiceLanguages);
   }
