@@ -49,6 +49,32 @@ function Meta({ article }: { article: ArticleListItem }): React.JSX.Element {
   );
 }
 
+/** One article of a dated list: title, excerpt, date and a small cover. */
+export function ArticleRow({
+  article,
+  href,
+}: {
+  article: ArticleListItem;
+  href: string;
+}): React.JSX.Element {
+  return (
+    <li>
+      <Link href={href} className={styles.row}>
+        <div>
+          <h3>{article.title}</h3>
+          <p className={styles.excerpt}>{article.excerpt}</p>
+          <Meta article={article} />
+        </div>
+        <div className={styles.cover}>
+          {article.coverImage && (
+            <Image src={article.coverImage} alt="" width={176} height={110} />
+          )}
+        </div>
+      </Link>
+    </li>
+  );
+}
+
 interface ArticleIndexProps {
   /** The articles of this page only, newest first. */
   articles: ArticleListItem[];
@@ -147,25 +173,11 @@ export default function ArticleIndex({
               <h2 className={styles.month}>{group.month}</h2>
               <ul className={styles.list}>
                 {group.articles.map((article) => (
-                  <li key={article.id}>
-                    <Link href={articleHref(article)} className={styles.row}>
-                      <div>
-                        <h3>{article.title}</h3>
-                        <p className={styles.excerpt}>{article.excerpt}</p>
-                        <Meta article={article} />
-                      </div>
-                      <div className={styles.cover}>
-                        {article.coverImage && (
-                          <Image
-                            src={article.coverImage}
-                            alt=""
-                            width={176}
-                            height={110}
-                          />
-                        )}
-                      </div>
-                    </Link>
-                  </li>
+                  <ArticleRow
+                    key={article.id}
+                    article={article}
+                    href={articleHref(article)}
+                  />
                 ))}
               </ul>
             </section>
