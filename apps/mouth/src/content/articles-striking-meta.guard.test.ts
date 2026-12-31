@@ -90,6 +90,8 @@ describe("striking-distance commercial article metadata hygiene", () => {
     expect(en?.seoDescription).toMatch(/C1\/C2/);
     expect(en?.seoDescription).toMatch(/5 working days/);
     expect(en?.seoDescription).toMatch(/Bali Zero estimate/i);
+    expect(en?.content).not.toMatch(/B211A \(3-5 days\)/);
+    expect(en?.content).not.toMatch(/\bB211A\b(?![^(\n]*\))/);
 
     const id = await getArticleByLocale(
       "visas",
@@ -99,6 +101,8 @@ describe("striking-distance commercial article metadata hygiene", () => {
     expect(id?.seoDescription).toMatch(/C1\/C2/);
     expect(id?.seoDescription).toMatch(/5 hari kerja/);
     expect(id?.seoDescription).toMatch(/estimasi Bali Zero/i);
+    expect(id?.content).not.toMatch(/B211A \(3-5 hari\)/);
+    expect(id?.content).not.toMatch(/\bB211A\b(?![^(\n]*\))/);
 
     const passport = await getArticleByLocale(
       "visas",
