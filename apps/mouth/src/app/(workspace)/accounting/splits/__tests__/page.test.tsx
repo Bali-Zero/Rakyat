@@ -81,11 +81,40 @@ describe("Prices and splits", () => {
       "Rp 25.000was Rp 50.000",
       "Rp 35.000was Rp 10.000",
       "Rp 90.000",
-      "Rp 25.000was Rp 50.000",
+      "Rp 25.000",
       "Rp 25.000",
     ]);
     expect(screen.getAllByText("To Partner Co")).toHaveLength(2);
     expect(screen.getByText("Through Reseller Co")).toBeInTheDocument();
+  });
+
+  it("shows what the partner got through the reseller before, its own share there or the direct one", async () => {
+    const before = { partner_share_idr: 50_000, reseller_price_idr: 90_000 };
+    const now = amounts({
+      reseller_price_idr: 90_000,
+      reseller_margin_idr: 25_000,
+    });
+    getSplits.mockResolvedValue({
+      ...LISTED,
+      list: {
+        ...LISTED.list!,
+        rows: [
+          { ...now, service: "Same share", previous: amounts(before) },
+          {
+            ...now,
+            service: "Own share",
+            previous: amounts({
+              ...before,
+              reseller_partner_share_idr: 30_000,
+            }),
+          },
+        ],
+      },
+    });
+    render(<SplitsPage />);
+    await screen.findByText("Same share");
+    expect(cells("Same share")[5]).toBe("Rp 25.000was Rp 50.000");
+    expect(cells("Own share")[5]).toBe("Rp 25.000was Rp 30.000");
   });
 
   it("says a share is not in the list and never shows it, or its margin, as zero", async () => {

@@ -118,7 +118,8 @@ function ServiceRow({ row }: { row: SplitService }) {
         <Amount
           value={sold ? (row.reseller_partner_share_idr ?? share) : null}
           before={
-            before && sold
+            // No reseller price in the list before: there was no share on that channel.
+            sold && before && before.reseller_price_idr !== null
               ? (before.reseller_partner_share_idr ?? before.partner_share_idr)
               : null
           }
