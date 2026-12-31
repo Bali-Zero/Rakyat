@@ -12,6 +12,7 @@ import { ArrowLeft } from "lucide-react";
 import { Money } from "@balizero/core";
 import {
   EYEBROW,
+  Field,
   FOCUS,
   Masthead,
   Notice,
@@ -23,6 +24,7 @@ import {
   type SplitService,
 } from "@/lib/api/workspace/accounting.api";
 import { logger } from "@/lib/logger";
+import { normalise } from "@/lib/practice-type-suggest";
 
 const day = (iso: string) =>
   new Intl.DateTimeFormat("en-GB", {
@@ -40,11 +42,28 @@ function bySection(rows: SplitService[]): [string, SplitService[]][] {
   return [...sections];
 }
 
+/**
+ * The services that answer what was typed: every part starts at a word of theirs, in any order. Capitals never matter,
+ * and the spaces after that word do not either ("c-1", "2years"). Never from the middle of a word: that finds "tsp"
+ * inside "Dependent/Spouse". The codes carry words the names lack ("extend").
+ */
+function find(rows: SplitService[], typed: string): SplitService[] {
+  const parts = normalise(typed).split(" ");
+  return rows.filter((row) => {
+    const words = normalise(
+      [row.service, row.section, ...row.practice_codes].join(" "),
+    ).split(" ");
+    const tails = words.map((_, at) => words.slice(at).join(""));
+    const has = (part: string) => tails.some((tail) => tail.startsWith(part));
+    return parts.every(has) || has(parts.join(""));
+  });
+}
+
 const CELL = "px-3 py-2.5 text-right align-top tabular-nums";
 /** The first column of a channel: a hairline parts direct clients from the reseller. */
 const EDGE = "border-l border-[var(--bz-border)]";
 
-/** An amount, and under it what it was in the list before when that differs. */
+/** An amount, and struck through under it what it was in the list before when that differs. */
 function Amount({
   value,
   before,
@@ -68,7 +87,10 @@ function Amount({
       />
       {before !== undefined && before !== null && before !== value && (
         <span className="block text-xs text-[var(--tx-secondary)]">
-          was <Money value={before} />
+          <span className="sr-only">was </span>
+          <s>
+            <Money value={before} />
+          </s>
         </span>
       )}
     </>
@@ -141,19 +163,25 @@ const HEAD = `${EYEBROW} px-3 py-2 text-right align-bottom`;
 
 function SplitTable({
   list,
+  rows: shown,
 }: {
   list: NonNullable<SplitListResponse["list"]>;
+  rows: SplitService[];
 }) {
   return (
-    // Focusable: on a phone the table scrolls sideways, and a keyboard must reach it.
+    // Focusable: on a phone the table scrolls sideways, and a keyboard must reach it. `relative` keeps the hidden "was"
+    // of a far column inside the box: outside it, that word made the whole page wider than the screen.
     <div
       role="region"
       aria-label="Prices and splits"
       tabIndex={0}
-      className={`overflow-x-auto ${FOCUS}`}
+      className={`relative overflow-x-auto ${FOCUS}`}
     >
       <table className="w-full min-w-[60rem] border-collapse text-[13px]">
-        <colgroup />
+        {/* A width of its own: the column stays in place on a phone, and a long note would cover the amounts. */}
+        <colgroup>
+          <col className="w-36 sm:w-52" />
+        </colgroup>
         <colgroup span={4} />
         <colgroup span={3} />
         <thead>
@@ -204,7 +232,7 @@ function SplitTable({
             </th>
           </tr>
         </thead>
-        {bySection(list.rows).map(([section, rows]) => (
+        {bySection(shown).map(([section, rows]) => (
           <tbody key={section}>
             <tr>
               <th
@@ -229,6 +257,8 @@ function SplitTable({
 export default function SplitsPage() {
   // null: the newest list.
   const [wanted, setWanted] = useState<string | null>(null);
+  // Kept across dates: the same service in the list before.
+  const [typed, setTyped] = useState("");
   // Each answer carries the date it was asked for, so no list shows under another's date.
   const [answer, setAnswer] = useState<{
     wanted: string | null;
@@ -264,6 +294,7 @@ export default function SplitsPage() {
   const failed = failure?.wanted === wanted ? failure : null;
   const data = !failed && answer?.wanted === wanted ? answer.data : null;
   const list = data?.list ?? null;
+  const found = list ? find(list.rows, typed) : [];
   // The dates stay in the menu while another list loads.
   const versions = failed?.refused ? [] : (answer?.data.versions ?? []);
 
@@ -311,7 +342,37 @@ export default function SplitsPage() {
       ) : !list ? (
         <Notice tone="wait">No list has been saved yet.</Notice>
       ) : (
-        <SplitTable list={list} />
+        <>
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <Field
+              id="find-service"
+              label="Find a service"
+              type="search"
+              autoComplete="off"
+              placeholder="C1, EPO, investor extend"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              wrapperClassName="w-full max-w-sm"
+            />
+            {list.previous_valid_from && (
+              <p className="text-xs text-[var(--tx-secondary)]">
+                Struck through: the amount in the list of{" "}
+                {day(list.previous_valid_from)}.
+              </p>
+            )}
+          </div>
+          {/* Always here, so a screen reader hears it change. */}
+          <p
+            role="status"
+            className="break-words text-sm text-[var(--tx-secondary)]"
+          >
+            {typed.trim() &&
+              (found.length > 0
+                ? `${found.length} of ${list.rows.length} services`
+                : `No service here answers “${typed.trim()}”.`)}
+          </p>
+          {found.length > 0 && <SplitTable list={list} rows={found} />}
+        </>
       )}
     </div>
   );
