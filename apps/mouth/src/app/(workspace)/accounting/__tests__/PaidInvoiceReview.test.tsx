@@ -8,7 +8,7 @@ const get = vi.hoisted(() => vi.fn());
 const error = vi.hoisted(() => vi.fn());
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ error }) }));
 vi.mock("@/lib/logger");
-vi.mock("@/lib/api", () => ({ api: { get } }));
+vi.mock("@/lib/api", () => ({ api: { get, getProfile: async () => null } }));
 vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getSummary: async () => null,
