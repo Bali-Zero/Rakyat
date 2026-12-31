@@ -36,7 +36,7 @@ def app(mock_unified_health_service):
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_admin_user] = lambda: {
-        "email": "admin@example.com",
+        "email": "zero@balizero.com",
         "role": "admin",
     }
     app.dependency_overrides[get_unified_health_service] = lambda: mock_unified_health_service
@@ -127,13 +127,26 @@ class TestSystemObservabilityRouter:
         app = FastAPI()
         app.include_router(router)
         app.dependency_overrides[get_admin_user] = lambda: {
-            "email": "admin@example.com",
+            "email": "zero@balizero.com",
             "role": "admin",
         }
         client = TestClient(app)
 
         response = client.get("/api/admin/postgres/data?table=test-table!")
         assert response.status_code == 400
+
+
+    @pytest.mark.parametrize("email", ["admin@example.com", "asya@balizero.com", "", None])
+    @patch("asyncpg.connect")
+    def test_table_data_is_for_the_owner_not_for_every_admin(self, mock_connect, email):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_admin_user] = lambda: {"email": email, "role": "admin"}
+
+        response = TestClient(app).get("/api/admin/postgres/data?table=clients")
+
+        assert response.status_code == 403
+        mock_connect.assert_not_called()
 
 
 class TestQdrantPointsCollectionName:
