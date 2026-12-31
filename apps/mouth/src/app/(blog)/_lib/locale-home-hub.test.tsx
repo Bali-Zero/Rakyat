@@ -102,6 +102,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       expect(hrefs).toContain("/services/company");
       expect(hrefs).toContain("/services/tax");
       expect(hrefs).toContain("/services/property");
+      expect(hrefs).toContain("/kbli/foreign-ownership-index");
       expect(hrefs).toContain("/contact");
 
       const guideLinks = hrefs.filter(
