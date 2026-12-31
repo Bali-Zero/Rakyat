@@ -73,13 +73,13 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
     expect(readJpegDimensions(buf)).toEqual({ width: 1200, height: 630 });
   });
 
-  it("readJpegDimensions handles legal 0xFF fill bytes and lengthless markers while rejecting malformed SOF or post-EOI frames", () => {
+  it("readJpegDimensions handles legal 0xFF fill bytes and lengthless markers while rejecting malformed SOF, post-EOI, post-SOS, stuffed-0x00, or zero-dim frames", () => {
     const assetPath = resolve(process.cwd(), "public/static/og-image.jpg");
     const realBuf = readFileSync(assetPath);
-    // Legal 0xFF fill byte + TEM (0xFF 0x01) inserted immediately after SOI
+    // Legal 0xFF fill bytes + TEM (0xFF 0x01) + RST0 (0xFF 0xD0) inserted immediately after SOI
     const padded = Buffer.concat([
       realBuf.subarray(0, 2),
-      Buffer.from([0xff, 0xff, 0x01, 0xff]),
+      Buffer.from([0xff, 0xff, 0x01, 0xff, 0xd0, 0xff]),
       realBuf.subarray(2),
     ]);
     expect(readJpegDimensions(padded)).toEqual({ width: 1200, height: 630 });
@@ -99,6 +99,34 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
     ]);
     expect(() => readJpegDimensions(afterEoi)).toThrow(
       /Unexpected JPEG marker 0xd9 before SOF/,
+    );
+
+    // Readable SOF2 appearing after Start of Scan (SOS, 0xFF 0xDA)
+    const afterSos = Buffer.from([
+      0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00,
+      0xff, 0xc2, 0x00, 0x0b, 0x08, 0x02, 0x76, 0x04, 0xb0, 0x01, 0x01, 0x11,
+      0x00,
+    ]);
+    expect(() => readJpegDimensions(afterSos)).toThrow(
+      /Unexpected JPEG marker 0xda before SOF/,
+    );
+
+    // Readable SOF2 preceded by byte-stuffed 0xFF 0x00 before SOF
+    const afterStuffedZero = Buffer.from([
+      0xff, 0xd8, 0xff, 0x00, 0xff, 0xc2, 0x00, 0x0b, 0x08, 0x02, 0x76, 0x04,
+      0xb0, 0x01, 0x01, 0x11, 0x00,
+    ]);
+    expect(() => readJpegDimensions(afterStuffedZero)).toThrow(
+      /Unexpected JPEG marker 0x0 before SOF/,
+    );
+
+    // Zero-dimension SOF0 frame
+    const zeroDimSof = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x00, 0x04, 0xb0, 0x01,
+      0x01, 0x11, 0x00,
+    ]);
+    expect(() => readJpegDimensions(zeroDimSof)).toThrow(
+      /Invalid zero JPEG dimensions/,
     );
   });
 
