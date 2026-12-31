@@ -1,14 +1,42 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { MapPin, BadgeCheck, Calendar } from "lucide-react";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import { rosterBySlug } from "@/data/team-roster";
 import { publicEntries } from "@/lib/team-public-listing";
+
+const ABOUT_DESCRIPTION =
+  "Started in Kerobokan, Bali in 2006 (CV Bayu Santero) and operating as Bali Zero since 2020. Licensed Indonesian specialists in visas, PT PMA, tax, and property.";
 
 export const metadata: Metadata = {
   alternates: {
     canonical: "https://balizero.com/about",
   },
   title: { absolute: "About Bali Zero" },
+  description: ABOUT_DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "Bali Zero",
+    url: "https://balizero.com/about",
+    title: "About Bali Zero",
+    description: ABOUT_DESCRIPTION,
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1024,
+        height: 1024,
+        alt: "About Bali Zero — Licensed Team in Kerobokan, Bali",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "About Bali Zero",
+    description: ABOUT_DESCRIPTION,
+    images: ["/static/og-image.jpg"],
+  },
 };
 
 const STATS = [
@@ -39,6 +67,12 @@ const TEAM_MEMBERS = publicEntries([
 export default function AboutPage() {
   return (
     <div>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "About", url: "https://balizero.com/about" },
+        ]}
+      />
       {/* Hero band — team photo wide */}
       <section
         className="relative overflow-hidden"

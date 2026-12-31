@@ -81,7 +81,10 @@ export default async function CategoryPage({
     url: pageUrl,
     isPartOf: { "@id": "https://balizero.com/#website" },
     publisher: { "@id": "https://balizero.com/#organization" },
-    numberOfItems: index.total,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: index.total,
+    },
   };
 
   return (

@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import type { Metadata } from "next";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import { TaxGapCTA } from "./_components/TaxGapCTA";
 
 export const metadata: Metadata = {
@@ -17,6 +18,14 @@ export const metadata: Metadata = {
     url: "https://balizero.com/taxes/gap",
     siteName: "Bali Zero",
     type: "website",
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1024,
+        height: 1024,
+        alt: "Bali Zero Tax Gap Analysis",
+      },
+    ],
   },
 };
 
@@ -29,6 +38,13 @@ export default function TaxGapPage(): ReactElement {
         minHeight: "100vh",
       }}
     >
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Taxes", url: "https://balizero.com/taxes" },
+          { name: "Tax Gap Analysis", url: "https://balizero.com/taxes/gap" },
+        ]}
+      />
       <TaxGapCTA />
     </main>
   );
