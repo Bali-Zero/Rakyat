@@ -3428,6 +3428,47 @@ html[data-oracle-theme-bootstrap="dark"]
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
+/* Server-rendered while we wait for the local draft check. No active answers. */
+.oracle-root .oracle-loading {
+  max-width: var(--oracle-reading-width);
+  margin-inline: auto;
+  padding: 0 var(--oracle-gutter) 1.5rem;
+  color: var(--oracle-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.oracle-loading .oracle-opening-label {
+  font-size: 0.9375rem;
+  color: var(--oracle-ink-muted);
+}
+.oracle-loading h2 {
+  margin-block: 0.25rem 0.625rem;
+  font: 400 clamp(1.75rem, 5vw, 2.5rem)/1.15 var(--atlas-serif);
+}
+.oracle-loading [role="status"] {
+  margin-top: 1.25rem;
+  color: var(--oracle-ink-muted);
+}
+.oracle-opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-top: 0.25rem;
+}
+.oracle-opening-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--oracle-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-weight: 600;
+}
+.oracle-opening-actions a:focus-visible {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 2px;
+}
 @media (scripting: none) {
   .oracle-root .oracle-loading {
     display: none;
