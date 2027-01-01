@@ -54,7 +54,7 @@ export async function generateMetadata({
     { title: string; description: string; keywords?: string[] }
   > = {
     visa: {
-      title: "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
+      title: "Bali Visa Agency | KITAS & Work Visas | Bali Zero",
       description:
         "Bali visas and KITAS handled end to end by a licensed Indonesian team: visit visas, investor, working, family and retirement KITAS, documents, timelines.",
       keywords: [
@@ -70,7 +70,7 @@ export async function generateMetadata({
       ],
     },
     company: {
-      title: "PT PMA & Company Setup in Bali 2026 | Bali Zero",
+      title: "PT PMA & Company Setup in Bali | Bali Zero",
       description:
         "Set up a PT PMA in Bali with a licensed Indonesian team: capital rules, KBLI choice, OSS licensing, notary deed, NPWP and bank account.",
       keywords: [
@@ -114,11 +114,11 @@ export async function generateMetadata({
   const canonicalUrl = `https://balizero.com/services/${slug}`;
   const resolvedTitle = override
     ? override.title
-    : `${service.name} Bali 2026 | Cost & Requirements | Bali Zero`;
+    : `${service.name} Bali | Cost & Requirements | Bali Zero`;
   const resolvedDescription = override ? override.description : service.tagline;
 
   return {
-    title: slug === "property" || slug === "tax" ? { absolute: resolvedTitle } : resolvedTitle,
+    title: { absolute: resolvedTitle },
     description: resolvedDescription,
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {

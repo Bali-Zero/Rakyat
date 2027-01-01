@@ -4,7 +4,7 @@ Real email+PIN authentication using bcrypt and JWT tokens
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import asyncpg
@@ -705,6 +705,36 @@ async def _send_magic_link_email(to_email: str, name: str | None, link_url: str)
         return False
 
 
+async def send_sign_in_link(email: str, req: Request, db_pool: asyncpg.Pool) -> None:
+    """Mail a one-time sign-in link to `email` when it belongs to a portal client.
+
+    Never raises and returns nothing, so no caller can tell its visitor whether the
+    address is known.
+    """
+    from backend.services.portal.magic_link_service import MagicLinkService
+
+    client_ip = req.client.host if req and req.client else None
+    service = MagicLinkService(db_pool)
+
+    try:
+        result = await service.request_magic_link(email, created_ip=client_ip)
+    except Exception as e:
+        # Type only: a refused write names the address it was refused for.
+        logger.error("Magic-link request failed: %s", type(e).__name__)
+        result = {"token": None}
+
+    raw_token = result.get("token")
+    if raw_token:
+        import os
+
+        base = os.getenv("PORTAL_BASE_URL", "https://my.balizero.com").rstrip("/")
+        link_url = f"{base}/portal/magic?token={raw_token}"
+        spawn(
+            _send_magic_link_email(result["email"], result.get("name"), link_url),
+            name="magic-link-email",
+        )
+
+
 @router.post("/request-magic-link")
 async def request_magic_link(
     body: MagicLinkRequest,
@@ -718,28 +748,7 @@ async def request_magic_link(
     a portal account. A link is emailed only when the email IS an active portal
     client (and is not rate-limited).
     """
-    from backend.services.portal.magic_link_service import MagicLinkService
-
-    client_ip = req.client.host if req and req.client else None
-    service = MagicLinkService(db_pool)
-
-    try:
-        result = await service.request_magic_link(body.email, created_ip=client_ip)
-    except Exception as e:
-        # Don't leak internals; still answer with the generic message.
-        log_error(logger, "Magic-link request error", error=e)
-        result = {"token": None}
-
-    raw_token = result.get("token")
-    if raw_token:
-        import os
-
-        base = os.getenv("PORTAL_BASE_URL", "https://my.balizero.com").rstrip("/")
-        link_url = f"{base}/portal/magic?token={raw_token}"
-        spawn(
-            _send_magic_link_email(result["email"], result.get("name"), link_url),
-            name="magic-link-email",
-        )
+    await send_sign_in_link(body.email, req, db_pool)
 
     # Always the same body — never reveal account existence.
     return {
@@ -761,37 +770,43 @@ async def verify_magic_link(
     On success issues the SAME JWT + httpOnly cookie + CSRF token as a PIN login,
     so the client lands authenticated. The token is single-use and consumed here.
     """
-    from backend.services.monitoring.audit_service import get_audit_service
     from backend.services.portal.magic_link_service import MagicLinkService
 
-    client_ip = req.client.host if req and req.client else None
-    user_agent = req.headers.get("user-agent") if req else None
-
-    service = MagicLinkService(db_pool)
-    user = await service.verify_magic_link(token)
-
-    audit_service = get_audit_service()
-    if not audit_service.pool:
-        try:
-            await audit_service.connect()
-        except Exception:
-            pass
-
+    user = await MagicLinkService(db_pool).verify_magic_link(token)
     if not user:
-        try:
-            await audit_service.log_auth_event(
-                email="unknown",
-                action="failed_login",
-                success=False,
-                ip_address=client_ip,
-                user_agent=user_agent,
-                failure_reason="Invalid or expired magic link",
-            )
-        except Exception:
-            pass
-        raise HTTPException(status_code=401, detail="This sign-in link is invalid or expired.")
+        await refuse_sign_in_link(req, "Invalid or expired magic link")
+    return await open_client_session(user, req, response, db_pool)
 
-    # Issue the session — mirror the PIN-login path exactly.
+
+async def _audit_link_sign_in(req: Request, **event: Any) -> None:
+    """Record a link sign-in or its refusal; an audit failure never blocks the visitor."""
+    from backend.services.monitoring.audit_service import get_audit_service
+
+    try:
+        audit_service = get_audit_service()
+        if not audit_service.pool:
+            await audit_service.connect()
+        await audit_service.log_auth_event(
+            ip_address=req.client.host if req and req.client else None,
+            user_agent=req.headers.get("user-agent") if req else None,
+            **event,
+        )
+    except Exception as e:
+        logger.warning("Link sign-in audit failed: %s", type(e).__name__)
+
+
+async def refuse_sign_in_link(req: Request, reason: str) -> NoReturn:
+    """Audit a link that opens nothing and answer 401, the same for every reason."""
+    await _audit_link_sign_in(
+        req, email="unknown", action="failed_login", success=False, failure_reason=reason
+    )
+    raise HTTPException(status_code=401, detail="This sign-in link is invalid or expired.")
+
+
+async def open_client_session(
+    user: dict[str, Any], req: Request, response: Response, db_pool: asyncpg.Pool
+) -> LoginResponse:
+    """Issue the session of a PIN login to a client an e-mail link has identified."""
     jwt_data = {
         "sub": str(user["id"]),
         "email": user["email"],
@@ -804,17 +819,17 @@ async def verify_magic_link(
         expires_delta=timedelta(hours=JWT_ACCESS_TOKEN_EXPIRE_HOURS),
     )
 
+    await _audit_link_sign_in(
+        req, email=user["email"], action="login", success=True, user_id=str(user["id"])
+    )
     try:
-        await audit_service.log_auth_event(
-            email=user["email"],
-            action="login",
-            success=True,
-            ip_address=client_ip,
-            user_agent=user_agent,
-            user_id=str(user["id"]),
-        )
-    except Exception:
-        pass
+        # Kita reads this column to tell who has been in; a PIN login writes it too.
+        async with db_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE team_members SET last_login = NOW() WHERE id = $1", str(user["id"])
+            )
+    except Exception as e:
+        logger.warning("Link sign-in time not recorded: %s", type(e).__name__)
 
     csrf_token = set_auth_cookies(
         response=response,

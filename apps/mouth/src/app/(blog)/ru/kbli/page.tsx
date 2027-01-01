@@ -62,7 +62,7 @@ function buildRussianFaqs(summary: { totalCodes: number; pmaVerifiedCount: numbe
   return [
     {
       q: "Что изменилось при переходе с KBLI 2020 (55193) на KBLI 2025 (55203) для вилл на Бали?",
-      a: "По Регламенту BPS № 7/2025 прежний код KBLI 2020 55193 (Vila) перешёл в код KBLI 2025 55203 (Aktivitas Vila). Управление виллами по всей Индонезии зарезервировано за кооперативами и микро-, малыми и средними предприятиями (UMKM) согласно Приложению II к Perpres 49/2021: квота для PT PMA — 0 % без исключений. Отели относятся к отдельным кодам (55101–55103) со своими ограничениями на Бали.",
+      a: "По Регламенту BPS № 7/2025 прежний код KBLI 2020 55193 (Vila) перешёл в код KBLI 2025 55203 (Aktivitas Vila). Управление виллами по всей Индонезии зарезервировано за кооперативами и микро-, малыми и средними предприятиями (UMKM) согласно Приложению II к Perpres 49/2021 (позиция 48): квота для PT PMA — 0 %. Отели относятся к отдельным кодам (55101–55103) со своими ограничениями на Бали.",
     },
     {
       q: "Какой код KBLI 2025 нужен для ресторана или кафе на Бали через PT PMA?",
@@ -135,7 +135,7 @@ export default function RussianKbliHubPage() {
             Интерактивный поиск по всем {summary.totalCodes.toLocaleString("ru-RU")} кодам →
           </Link>
           <Link href="/kbli/2020-to-2025" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">Таблица KBLI 2020 → 2025 (55193 → 55203)</Link>
-          <Link href="/services/company" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">Открытие PT PMA и лицензии OSS</Link>
+          <Link href="/ru/services/company" className="rounded-xl border border-[var(--border-default)] px-4 py-2.5 hover:opacity-80">Открытие PT PMA и лицензии OSS</Link>
         </div>
       </header>
 

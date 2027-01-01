@@ -138,8 +138,10 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     expect(urls).toContain(`${SITEMAP_BASE_URL}/it`);
     expect(urls).toContain(`${SITEMAP_BASE_URL}/ru`);
     expect(urls).toContain(`${SITEMAP_BASE_URL}/fr`);
+    expect(urls).toContain(`${SITEMAP_BASE_URL}/visa-oracle`);
     expect(urls).not.toContain(`${SITEMAP_BASE_URL}/tax-calendar`);
-    expect(urls).not.toContain(`${SITEMAP_BASE_URL}/visa-oracle`);
+    expect(urls).not.toContain(`${SITEMAP_BASE_URL}/visa-oracle/privacy`);
+    expect(urls).not.toContain(`${SITEMAP_BASE_URL}/visa-oracle/unlock`);
     expect(urls).not.toContain(`${SITEMAP_BASE_URL}/visa/voa`);
 
     for (const shPath of [

@@ -18,6 +18,8 @@ import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { generateArticleMetadata } from "@/lib/blog/metadata";
 import { CATEGORY_SEO } from "@/lib/blog/category-seo";
 import { stripImports } from "@/lib/blog/strip-imports";
+import { getRelatedArticles } from "@/lib/blog/related-articles";
+import { KeepReading } from "@/components/blog/KeepReading";
 import { renderMDXBody } from "@/components/blog/MDXContentRSC";
 import {
   ArticleClient,
@@ -294,6 +296,7 @@ export async function renderArticlePage({
 
   const articleUrl = articleLanguageUrl(category, slug, contentLocale);
   const locales = article.noIndex ? [] : indexableLocales(category, slug);
+  const related = await getRelatedArticles(category, slug, contentLocale);
 
   const isLocalizedHub =
     contentLocale === "id" ||
@@ -402,6 +405,11 @@ export async function renderArticlePage({
         initialArticle={initialArticle}
         mdxBody={mdxBody}
         fallbackLinks={mdxBody ? undefined : bodyLinks}
+        keepReading={
+          related.length > 0 && (
+            <KeepReading articles={related} locale={contentLocale} />
+          )
+        }
       />
     </>
   );
