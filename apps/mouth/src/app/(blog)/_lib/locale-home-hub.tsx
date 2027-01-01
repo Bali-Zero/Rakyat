@@ -423,7 +423,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Услуги и тарифы по визам",
       },
       {
-        href: "/services/company",
+        href: "/ru/services/company",
         icon: "company",
         title: "Открытие компании PT PMA",
         summary:
@@ -579,7 +579,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Tarifs & visas",
       },
       {
-        href: "/services/company",
+        href: "/fr/services/company",
         icon: "company",
         title: "Création de PT PMA & Licences",
         summary:
