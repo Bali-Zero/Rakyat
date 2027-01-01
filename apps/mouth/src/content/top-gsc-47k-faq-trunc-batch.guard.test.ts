@@ -83,4 +83,23 @@ describe("Unit 83: top-GSC 46.5k-impression FAQ parity, non-truncated snippets, 
       }
     },
   );
+
+  it("enforces factual consistency on fintech outbound transfers and Starlink PT Starlink Service Indonesia licensing", () => {
+    const fintech = readFileSync(
+      path.join(ARTICLES_ROOT, "tech/fintech-payments-indonesia.mdx"),
+      "utf8",
+    );
+    expect(fintech).not.toMatch(/\bRemitly\b/i);
+    expect(fintech).not.toMatch(/bank wire transfers \(higher fees, 1-3 days\)/i);
+    expect(fintech).toContain("2-5 business days");
+    expect(fintech).toContain("Instarem");
+
+    const starlink = readFileSync(
+      path.join(ARTICLES_ROOT, "tech/starlink-indonesia-guide.mdx"),
+      "utf8",
+    );
+    expect(starlink).toContain("PT Starlink Service Indonesia");
+    expect(starlink).not.toMatch(/under Telkomsel's existing telecommunications license/i);
+    expect(starlink).not.toMatch(/Telkomsel as the licensed local partner/i);
+  });
 });
