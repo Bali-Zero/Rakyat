@@ -110,15 +110,22 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
           "E28A Investor KITAS",
           "PT PMA shareholders with qualifying IDR 10 billion shareholding",
           "Sponsoring PT PMA",
-          "Exempt if qualifying director/commissioner (PP 34/2021 Art. 19)",
+          "Investor stay distinct from salaried work verified under Law 27/2026 (RPTKA)",
           "2 years (extendable)",
         ],
         [
           "E23 Working KITAS",
           "Foreign employees & specialists working in Indonesia",
           "Indonesian employer / PT PMA",
-          "Yes (RPTKA required)",
+          "Yes (RPTKA required under Law 27/2026)",
           "Up to 1–2 years (per RPTKA)",
+        ],
+        [
+          "E31 Family (E31A / E31C / E31D / E31B–E31E)",
+          "Spouses of Indonesian citizens (E31A), children tied to WNA–WNI marriages (E31C/E31D), and other dependants",
+          "Indonesian spouse (E31A) or KITAS sponsor",
+          "3 statutory tiers: E31A family activity (UU 6/2011 Art. 61) & 5-year marriage RPTKA exemption (UU 27/2026 Art. 62(4)); E31C/E31D stay (Art. 52(f)) & family activity (Art. 61), with UU 27/2026 Art. 63 special workforce plan scoped to E31C (E31D alone does not automatically grant Art. 63); E31B/E31E stay only",
+          "1–2 years (extendable)",
         ],
         [
           "E33 / E33E / E33F Second Home & Senior",
@@ -157,11 +164,11 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         verifiedDate: "December 2026",
       },
       {
-        label: "JDIH / Peraturan Pemerintah — Foreign Manpower",
+        label: "JDIH / Peraturan Pemerintah — Foreign Manpower & Immigration",
         url: "https://peraturan.go.id/",
         regulation:
-          "PP 34/2021 Art. 19 (RPTKA & Director/Commissioner Exemption)",
-        verifiedDate: "December 2026",
+          "Law 27/2026 (Foreign Manpower & RPTKA, Arts. 62–63) & UU 6/2011 Arts. 52 & 61 (as amended by UU 63/2024)",
+        verifiedDate: "January 2027",
       },
     ],
     responsibleLeads: [
@@ -421,8 +428,8 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         label: "Ministry of Finance JDIH — Double Tax Treaty Procedures (PMK 112/2025 PDF)",
         url: "https://jdih.kemenkeu.go.id/api/download/8830a44a-12f5-4717-84c0-fed0e6239bdf/2025pmkeuangan112.pdf",
         regulation:
-          "PMK 112/2025 (Form DGT for WPLN & SKD SPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
-        verifiedDate: "December 2026",
+          "PMK 112/2025 (Form DGT for WPLN & SKD SPDN / SKD WPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
+        verifiedDate: "January 2027",
       },
     ],
     responsibleLeads: [
@@ -588,6 +595,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         href: "/property/construction-costs-bali-2026",
         title: "Bali Villa Construction Costs & PBG Permit Breakdown",
+      },
+      {
+        href: "/property/due-diligence-checklist",
+        title: "Interactive 12-Point Bali Property Due-Diligence Checklist",
       },
       {
         href: "/property/eligibility",
