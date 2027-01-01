@@ -99,7 +99,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
         a.getAttribute("href"),
       );
       const expectedVisaHref =
-        locale === "id" || locale === "it"
+        locale === "id" || locale === "it" || locale === "fr"
           ? `/${locale}/services/visa`
           : "/services/visa";
       expect(hrefs).toContain(expectedVisaHref);

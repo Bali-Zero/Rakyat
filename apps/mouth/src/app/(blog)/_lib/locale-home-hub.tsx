@@ -571,7 +571,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarifs publics transparents, vérification réglementaire en amont et suivi direct depuis notre bureau à Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/fr/services/visa",
         icon: "visa",
         title: "Visas & KITAS Indonésie",
         summary:

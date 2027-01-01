@@ -22,6 +22,7 @@ export const VISA_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/visa`,
   it: `${ORIGIN}/it/services/visa`,
   id: `${ORIGIN}/id/services/visa`,
+  fr: `${ORIGIN}/fr/services/visa`,
   "x-default": `${ORIGIN}/services/visa`,
 } as const;
 

@@ -107,7 +107,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       { href: "/business/pt-pma-cost-calculator", label: "Calculateur de Coût & Capital PT PMA (Perka BKPM 7/2026)" },
       { href: "/fr/business/foreign-company-incorporation-steps", label: "Étapes de Création d'une PT PMA en Indonésie (Akta, AHU, NIB)" },
       { href: "/fr/business/pt-pma-capital-requirements", label: "Exigences de Capital PT PMA & Plan d'Investissement (BKPM 7/2026)" },
-      { href: "/services/visa", label: "Service Visa & Investor KITAS E28A" },
+      { href: "/fr/services/visa", label: "Service Visa & Investor KITAS E28A" },
       { href: "/fr/services/tax", label: "Fiscalité PT PMA, CoreTax et LKPM" },
     ],
   },
