@@ -99,17 +99,13 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
         a.getAttribute("href"),
       );
       const expectedVisaHref =
-        locale === "id" || locale === "it"
+        locale === "id" || locale === "it" || locale === "fr"
           ? `/${locale}/services/visa`
           : "/services/visa";
       expect(hrefs).toContain(expectedVisaHref);
       expect(hrefs).toContain(`/${locale}/services/company`);
       expect(hrefs).toContain(`/${locale}/kbli`);
-      const expectedTaxHref =
-        locale === "id" || locale === "it"
-          ? `/${locale}/services/tax`
-          : "/services/tax";
-      expect(hrefs).toContain(expectedTaxHref);
+      expect(hrefs).toContain(`/${locale}/services/tax`);
       expect(hrefs).toContain(`/${locale}/services/property`);
       expect(hrefs).toContain("/kbli/foreign-ownership-index");
       expect(hrefs).toContain("/contact");
