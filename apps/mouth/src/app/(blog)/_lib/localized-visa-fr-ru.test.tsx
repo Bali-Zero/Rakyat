@@ -156,6 +156,43 @@ describe("native French & Russian Visa & KITAS money pages (/fr/services/visa & 
         expect(visibleText).toContain(q.name);
         expect(visibleText).toContain(q.acceptedAnswer.text);
       }
+
+      // Scoped assertions on Tier 2 card and FAQ #3: preserve E31C/E31D art. 52(f)+61
+      // while scoping UU 27/2026 art. 63 specifically to E31C (not auto-extending to E31D).
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const e31Cards = Array.from(
+        doc.querySelectorAll('section[aria-labelledby="e31-heading"] > div > div'),
+      );
+      expect(e31Cards).toHaveLength(3);
+      const tier2Text = e31Cards[1]?.textContent ?? "";
+      const faq3Text: string = faq.mainEntity[2]?.acceptedAnswer?.text ?? "";
+      for (const block of [tier2Text, faq3Text]) {
+        expect(block).toContain("E31C");
+        expect(block).toContain("E31D");
+        expect(block).toContain(art52fCite);
+        expect(block).toMatch(locale === "fr" ? /art(?:icle|\.)\s*61/ : /ст\.\s*61/);
+        expect(block).toContain(art63Cite);
+        expect(block).toContain(
+          locale === "fr"
+            ? "E31D seul n'ouvre pas automatiquement"
+            : "статус E31D",
+        );
+        expect(block).toContain(
+          locale === "fr"
+            ? "mariage légal WNA–WNI (E31C)"
+            : "брака WNA–WNI (E31C)",
+        );
+      }
+      expect(tier2Text).toContain(
+        locale === "fr"
+          ? "autorisation de travail distincte"
+          : "отдельного разрешения на работу",
+      );
+      expect(faq3Text).toContain(
+        locale === "fr"
+          ? "autorisation de travail distincte"
+          : "отдельного разрешения на работу",
+      );
     },
   );
 
