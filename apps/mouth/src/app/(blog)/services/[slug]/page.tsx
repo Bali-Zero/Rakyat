@@ -22,6 +22,7 @@ import {
   COMPANY_SERVICE_ALTERNATES,
   VISA_SERVICE_ALTERNATES,
   PROPERTY_SERVICE_ALTERNATES,
+  TAX_SERVICE_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
@@ -83,7 +84,7 @@ export async function generateMetadata({
       ],
     },
     tax: {
-      title: "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
+      title: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
       description:
         "Indonesia tax compliance for expats and companies in Bali: NPWP registration, monthly tax reporting, annual SPT filing and BPJS, by a licensed team.",
       keywords: [
@@ -117,7 +118,7 @@ export async function generateMetadata({
   const resolvedDescription = override ? override.description : service.tagline;
 
   return {
-    title: slug === "property" ? { absolute: resolvedTitle } : resolvedTitle,
+    title: slug === "property" || slug === "tax" ? { absolute: resolvedTitle } : resolvedTitle,
     description: resolvedDescription,
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {
@@ -128,6 +129,8 @@ export async function generateMetadata({
           ? { languages: { ...VISA_SERVICE_ALTERNATES } }
           : slug === "property"
             ? { languages: { ...PROPERTY_SERVICE_ALTERNATES } }
+            : slug === "tax"
+              ? { languages: { ...TAX_SERVICE_ALTERNATES } }
             : {}),
     },
     openGraph: {
