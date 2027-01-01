@@ -39,9 +39,12 @@ describe("FR & RU PT PMA money pages (/fr/services/company, /ru/services/company
       expect(html).toContain("27(1)");
       expect(html).toContain(prices.ptPma!);
       expect(html).toContain(prices.virtualOffice!);
+      expect(html).toContain(`href="/${locale}/kbli"`);
       expect(html).toContain('href="/business/pt-pma-cost-calculator"');
       expect(html).toContain('href="/kbli/2020-to-2025"');
+      expect(html).toContain("27/2026");
       expect(html).not.toContain("GovernmentService");
+      expect(html).not.toMatch(/18 secteurs|18 ограниченных/);
 
       const scripts = [
         ...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g),
