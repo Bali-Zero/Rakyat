@@ -29,6 +29,8 @@ it: Saturday, Sunday, libur nasional and cuti bersama all push it (`business_day
 decreed holiday table the roll degrades to weekends only, and `propose` attaches
 "holiday calendar for <year> not loaded" to that proposal's needs_review_reason so the reviewer
 sees a date the engine could not finish computing. roll=none never moves, holiday or not.
+`due.announced` (calendar quarters only) lists the single periods whose date the authority moved by
+official notice: that date replaces the computed one and is never rolled.
 The horizon window is [start, start + horizon_days): start inclusive, end exclusive, after rolling.
 """
 
@@ -77,7 +79,16 @@ _RULE_KEYS = frozenset(
     | {"needs_review_reason", "trigger", "notes"}
 )
 _DUE_KEYS = frozenset(
-    {"frequency", "day", "month", "months_after_period_end", "roll", "basis", "fixed_date"}
+    {
+        "frequency",
+        "day",
+        "month",
+        "months_after_period_end",
+        "roll",
+        "basis",
+        "fixed_date",
+        "announced",
+    }
 )
 _RULE_ID_RE = re.compile(r"^[a-z0-9_]{3,64}$")
 _FYE_RE = re.compile(r"^\d{2}-\d{2}$")
@@ -162,6 +173,8 @@ class DueRule:
     roll: str
     basis: str
     fixed_date: date | None = None  # one_time only: the statutory deadline, when there is one
+    # quarterly only: (period_key, due date) of the periods the authority moved by official notice
+    announced: tuple[tuple[str, date], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -253,6 +266,26 @@ def _parse_fixed_date(raw: Any, frequency: str, where: str) -> date | None:
         raise CatalogError(f"{where}: impossible fixed_date {raw!r}") from None
 
 
+def _parse_announced(raw: Any, frequency: str, basis: str, where: str) -> tuple:
+    """The periods whose due date the authority announced instead of the computed one.
+
+    A mapping of period key to date, on calendar-quarter rules only: that is where one exists
+    today, and a key nothing reads must not load. The date is final: it is never rolled.
+    """
+    if raw is None:
+        return ()
+    _require(
+        frequency == "quarterly" and basis == "calendar",
+        where,
+        "announced is only for calendar-quarter rules",
+    )
+    _require(isinstance(raw, Mapping) and bool(raw), where, "announced must be a non-empty mapping")
+    for key, due in raw.items():
+        ok = isinstance(key, str) and bool(re.match(r"^\d{4}-Q[1-4]$", key)) and type(due) is date
+        _require(ok, where, f"announced takes YYYY-Qn: YYYY-MM-DD, got {key!r}: {due!r}")
+    return tuple(sorted(raw.items()))
+
+
 def _parse_due(raw: Any, where: str) -> DueRule:
     _require(isinstance(raw, Mapping), where, "due must be a mapping")
     extra = set(raw) - _DUE_KEYS
@@ -271,7 +304,8 @@ def _parse_due(raw: Any, where: str) -> DueRule:
     month_ok = month is None or (freq == "annual" and _is_int(month) and 1 <= month <= 12)
     _require(month_ok, where, "month must be null, or 1..12 on annual rules")
     fixed_date = _parse_fixed_date(raw.get("fixed_date"), freq, where)
-    return DueRule(freq, day, month, after, roll, basis, fixed_date)
+    announced = _parse_announced(raw.get("announced"), freq, basis, where)
+    return DueRule(freq, day, month, after, roll, basis, fixed_date, announced)
 
 
 def _parse_rule(raw: Any, index: int) -> ObligationRule:
@@ -380,6 +414,14 @@ def _periods(
                 yield f"FY{y:04d}", _on_day(y + 1, due.month, day) if later else first
 
 
+def _final_due(rule: ObligationRule, period_key: str, due: date) -> date:
+    """The date a period is really due: the announced one if there is one, else rolled as the rule says."""
+    for key, announced in rule.due.announced:
+        if key == period_key:
+            return announced
+    return next_business_day(due) if rule.due.roll == "next_business_day" else due
+
+
 def due_dates(
     rule: ObligationRule, profile: ClientProfile, start: date, horizon_days: int
 ) -> list[tuple[str, date]]:
@@ -390,8 +432,7 @@ def due_dates(
     span = rule.due.months_after_period_end // 12 + 2
     out = []
     for key, due in _periods(rule, profile, range(start.year - span, end.year + 2)):
-        if rule.due.roll == "next_business_day":
-            due = next_business_day(due)
+        due = _final_due(rule, key, due)
         if start <= due < end:
             out.append((key, due))
     return sorted(out, key=lambda kd: (kd[1], kd[0]))
@@ -413,7 +454,7 @@ def due_date_for(rule: ObligationRule, period_key: str, fiscal_year_end: str = "
     year = int(match.group(1))
     for key, due in _periods(rule, profile, range(year, year + 1)):
         if key == period_key:
-            return next_business_day(due) if rule.due.roll == "next_business_day" else due
+            return _final_due(rule, key, due)
     raise ValueError(f"rule {rule.id!r} has no period {period_key!r}")
 
 
