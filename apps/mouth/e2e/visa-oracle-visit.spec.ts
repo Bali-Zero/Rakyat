@@ -51,8 +51,10 @@ async function saveVisit(page: Page, at: Date) {
 
 for (const lang of ["en", "id"] as const) {
   test(
-    "revise 21 days to 45, confirm the declaration again and undo in " + lang,
+    "@offline revise 21 days to 45, confirm the declaration again and undo in " +
+      lang,
     async ({ page, baseURL }) => {
+      await page.emulateMedia({ colorScheme: "light", forcedColors: "none" });
       const at = await startVisaScenario(page);
       const id = lang === "id";
       await saveVisit(page, at);
@@ -108,6 +110,32 @@ for (const lang of ["en", "id"] as const) {
         name: id ? "Kunjungan Anda" : "Your visit",
       });
       await expect(map).toBeVisible();
+      // Enter keyboard mode. The shared outline rule wins on buttons and
+      // links, while the disclosure uses the card's own focus rule.
+      await expect(map).toHaveCSS("background-color", "rgb(54, 58, 62)");
+      const edits = map.getByRole("button");
+      await expect(edits).toHaveCount(3);
+      await edits.nth(1).focus();
+      await page.keyboard.press("Shift+Tab");
+      const sources = map.locator("summary");
+      const source = map.getByRole("link").first();
+      for (const control of [
+        edits.nth(0),
+        edits.nth(1),
+        edits.nth(2),
+        sources,
+        source,
+      ]) {
+        await expect(control).toBeFocused();
+        await expect(control).toHaveCSS("outline-style", "solid");
+        const size = control === sources ? "3px" : "2px";
+        await expect(control).toHaveCSS("outline-width", size);
+        await expect(control).toHaveCSS("outline-offset", size);
+        await expect(control).toHaveCSS("outline-color", "rgb(244, 196, 48)");
+        if (control === source) break;
+        if (control === sources) await page.keyboard.press("Enter");
+        await page.keyboard.press("Tab");
+      }
       await map
         .getByRole("button", { name: id ? "Ubah durasi" : "Edit stay" })
         .click();
