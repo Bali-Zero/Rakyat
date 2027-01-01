@@ -36,3 +36,11 @@ export const TAX_SERVICE_ALTERNATES = {
   id: `${ORIGIN}/id/services/tax`,
   "x-default": `${ORIGIN}/services/tax`,
 } as const;
+
+export const KBLI_HUB_ALTERNATES = {
+  en: `${ORIGIN}/kbli/foreign-ownership-index`,
+  id: `${ORIGIN}/id/kbli`,
+  it: `${ORIGIN}/it/kbli`,
+  ru: `${ORIGIN}/ru/kbli`,
+  "x-default": `${ORIGIN}/kbli/foreign-ownership-index`,
+} as const;

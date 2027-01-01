@@ -16,6 +16,7 @@ import {
   VISA_SERVICE_ALTERNATES,
   PROPERTY_SERVICE_ALTERNATES,
   TAX_SERVICE_ALTERNATES,
+  KBLI_HUB_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
@@ -174,12 +175,7 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       })),
     );
     const kbliForeignAlternates = {
-      languages: {
-        en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-        id: `${SITEMAP_BASE_URL}/id/kbli`,
-        it: `${SITEMAP_BASE_URL}/it/kbli`,
-        "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      },
+      languages: { ...KBLI_HUB_ALTERNATES },
     };
     routes.push(
       {
@@ -194,6 +190,11 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       },
       {
         url: `${SITEMAP_BASE_URL}/it/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/ru/kbli`,
         lastModified: kbliLastModified,
         alternates: kbliForeignAlternates,
       },

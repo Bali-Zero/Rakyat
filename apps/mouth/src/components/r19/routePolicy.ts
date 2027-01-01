@@ -32,6 +32,7 @@ export function isR19Route(pathname: string): boolean {
       "/it",
       "/it/kbli",
       "/ru",
+      "/ru/kbli",
       "/fr",
       "/news",
       "/team",
