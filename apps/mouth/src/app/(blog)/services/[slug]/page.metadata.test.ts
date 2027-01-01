@@ -166,6 +166,11 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
           absolute: "Bali Property Due Diligence & Leasehold | Bali Zero",
         });
       }
+      if (slug === "tax") {
+        expect(meta.title).toEqual({
+          absolute: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
+        });
+      }
       expect(meta.alternates?.canonical).toBe(expectedUrl);
       expect(meta.openGraph?.url).toBe(expectedUrl);
       expect(meta.openGraph?.title).toBe(expectedTitle);

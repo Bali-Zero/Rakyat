@@ -5,11 +5,11 @@ import { BreadcrumbJsonLd } from "@/components/seo";
 import { getSections } from "@/lib/kbli-data";
 import { buildForeignOwnershipIndex, type BaliPostureTone } from "@/lib/kbli-foreign-index";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { KBLI_HUB_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 
 export const revalidate = 3600;
 
 const PAGE_URL = "https://balizero.com/it/kbli";
-const EN_INDEX_URL = "https://balizero.com/kbli/foreign-ownership-index";
 const META_TITLE = "Codici KBLI 2025, Villa e Ristorante Bali | Bali Zero";
 const PAGE_DESCRIPTION =
   "Verifica i codici KBLI 2025 (BPS 7/2025), il passaggio 55193 → 55203 per ville e 56101 ristoranti a Bali, quote PT PMA e rischio OSS PP 28/2025.";
@@ -19,12 +19,7 @@ export const metadata: Metadata = {
   description: PAGE_DESCRIPTION,
   alternates: {
     canonical: "https://balizero.com/it/kbli",
-    languages: {
-      en: EN_INDEX_URL,
-      id: "https://balizero.com/id/kbli",
-      it: PAGE_URL,
-      "x-default": EN_INDEX_URL,
-    },
+    languages: { ...KBLI_HUB_ALTERNATES },
   },
   openGraph: {
     title: META_TITLE,
