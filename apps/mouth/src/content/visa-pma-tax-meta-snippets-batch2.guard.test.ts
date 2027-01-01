@@ -8,13 +8,20 @@ const ARTICLES_ROOT = path.resolve(__dirname, "articles");
 interface ArticleSpec {
   relPath: string;
   requiredSnippetTokens: string[];
+  forbiddenPatterns?: RegExp[];
 }
 
 const TARGETS: ArticleSpec[] = [
   {
     relPath:
       "immigration/working-kitas-e23-indonesias-revised-legal-framework-explained.mdx",
-    requiredSnippetTokens: ["E23", "RPTKA", "One Sponsor Policy"],
+    requiredSnippetTokens: [
+      "E23",
+      "RPTKA",
+      "19 prohibited positions (Kepmenaker 349/2019)",
+      "One Sponsor Policy",
+    ],
+    forbiddenPatterns: [/permitted-role decrees.*349\/2019/i],
   },
   {
     relPath:
@@ -44,7 +51,8 @@ const TARGETS: ArticleSpec[] = [
   {
     relPath:
       "business/indonesia-tightens-pma-rules-what-foreign-investors-must-know.mdx",
-    requiredSnippetTokens: ["PMA", "KBLI", "OSS"],
+    requiredSnippetTokens: ["PMA", "KBLI", "OSS", "nominee agreement"],
+    forbiddenPatterns: [/nominee PTs are void/i, /local nominee PT is legally void/i],
   },
   {
     relPath:
@@ -89,6 +97,10 @@ describe("high-impression visa, PMA, and tax metadata & AI summary guard (Unit 9
       expect(answerSnippet).toMatch(/[.!?]$/);
       for (const token of target.requiredSnippetTokens) {
         expect(answerSnippet).toContain(token);
+      }
+      for (const pattern of target.forbiddenPatterns ?? []) {
+        expect(seoDescription).not.toMatch(pattern);
+        expect(answerSnippet).not.toMatch(pattern);
       }
     });
   }
