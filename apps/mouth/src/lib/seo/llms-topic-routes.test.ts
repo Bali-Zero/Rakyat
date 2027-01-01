@@ -184,4 +184,34 @@ describe("single-segment static /llms-<topic>.txt AI feeds", () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it("indexes all 30 live localized hubs and 4 interactive tools in public/llms.txt", () => {
+    const llmsTxt = fs.readFileSync(
+      path.resolve(process.cwd(), "public/llms.txt"),
+      "utf8",
+    );
+    const locales = ["id", "it", "fr", "ru"] as const;
+    const expectedUrls = [
+      "https://balizero.com",
+      ...locales.map((l) => `https://balizero.com/${l}`),
+      "https://balizero.com/services/visa",
+      ...locales.map((l) => `https://balizero.com/${l}/services/visa`),
+      "https://balizero.com/services/company",
+      ...locales.map((l) => `https://balizero.com/${l}/services/company`),
+      "https://balizero.com/services/property",
+      ...locales.map((l) => `https://balizero.com/${l}/services/property`),
+      "https://balizero.com/services/tax",
+      ...locales.map((l) => `https://balizero.com/${l}/services/tax`),
+      "https://balizero.com/kbli/foreign-ownership-index",
+      ...locales.map((l) => `https://balizero.com/${l}/kbli`),
+      "https://balizero.com/kbli/2020-to-2025",
+      "https://balizero.com/taxes/183-day-calculator",
+      "https://balizero.com/business/pt-pma-cost-calculator",
+      "https://balizero.com/property/due-diligence-checklist",
+      "https://balizero.com/property/eligibility",
+    ];
+    for (const url of expectedUrls) {
+      expect(llmsTxt).toContain(url);
+    }
+  });
 });

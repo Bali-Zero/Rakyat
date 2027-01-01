@@ -37,6 +37,9 @@ describe("FR & RU PT PMA money pages (/fr/services/company, /ru/services/company
       expect(html).toContain('href="/team"');
       expect(html).toContain("Perka BKPM 7/2026");
       expect(html).toContain("27(1)");
+      if (locale === "fr") {
+        expect(html).toContain("bloqué au moins 12 mois");
+      }
       expect(html).toContain(prices.ptPma!);
       expect(html).toContain(prices.virtualOffice!);
       expect(html).toContain(`href="/${locale}/kbli"`);

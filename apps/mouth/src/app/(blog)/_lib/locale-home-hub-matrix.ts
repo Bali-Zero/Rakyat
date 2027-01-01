@@ -45,7 +45,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "evisa.imigrasi.go.id",
         sourceUrl: OFFICIAL.imigrasi,
         actionLabel: "Layanan Visa & KITAS",
-        actionHref: "/services/visa",
+        actionHref: "/id/services/visa",
       },
       {
         topic: "Pendirian PT PMA & KBLI 2025",
@@ -55,7 +55,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
         actionLabel: "Indeks PMA KBLI 2025",
-        actionHref: "/kbli/foreign-ownership-index",
+        actionHref: "/id/kbli",
       },
       {
         topic: "Pajak WNA, CoreTax & P3B",
@@ -65,7 +65,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "pajak.go.id",
         sourceUrl: OFFICIAL.pajak,
         actionLabel: "Layanan Pajak & CoreTax",
-        actionHref: "/services/tax",
+        actionHref: "/id/services/tax",
       },
       {
         topic: "Properti & Sertifikat Tanah Bali",
@@ -96,7 +96,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "evisa.imigrasi.go.id",
         sourceUrl: OFFICIAL.imigrasi,
         actionLabel: "Servizio Visti & KITAS",
-        actionHref: "/services/visa",
+        actionHref: "/it/services/visa",
       },
       {
         topic: "Società PT PMA & KBLI 2025",
@@ -106,7 +106,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
         actionLabel: "Indice PMA KBLI 2025",
-        actionHref: "/kbli/foreign-ownership-index",
+        actionHref: "/it/kbli",
       },
       {
         topic: "Fiscalità, CoreTax & Trattati P3B",
@@ -116,7 +116,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "pajak.go.id",
         sourceUrl: OFFICIAL.pajak,
         actionLabel: "Consulenza Fiscale",
-        actionHref: "/services/tax",
+        actionHref: "/it/services/tax",
       },
       {
         topic: "Immobili & Titoli Fondiari a Bali",
@@ -147,7 +147,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "evisa.imigrasi.go.id",
         sourceUrl: OFFICIAL.imigrasi,
         actionLabel: "Услуги по визам и KITAS",
-        actionHref: "/services/visa",
+        actionHref: "/ru/services/visa",
       },
       {
         topic: "Регистрация PT PMA и KBLI 2025",
@@ -157,7 +157,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
         actionLabel: "Индекс PMA KBLI 2025",
-        actionHref: "/kbli/foreign-ownership-index",
+        actionHref: "/ru/kbli",
       },
       {
         topic: "Налоги, CoreTax и соглашения DTA",
@@ -167,7 +167,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "pajak.go.id",
         sourceUrl: OFFICIAL.pajak,
         actionLabel: "Налоговое сопровождение",
-        actionHref: "/services/tax",
+        actionHref: "/ru/services/tax",
       },
       {
         topic: "Недвижимость и земля на Бали",
@@ -198,7 +198,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "evisa.imigrasi.go.id",
         sourceUrl: OFFICIAL.imigrasi,
         actionLabel: "Service Visas & KITAS",
-        actionHref: "/services/visa",
+        actionHref: "/fr/services/visa",
       },
       {
         topic: "Création de PT PMA & KBLI 2025",
@@ -208,7 +208,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "oss.go.id",
         sourceUrl: OFFICIAL.oss,
         actionLabel: "Index PMA KBLI 2025",
-        actionHref: "/kbli/foreign-ownership-index",
+        actionHref: "/fr/kbli",
       },
       {
         topic: "Fiscalité, CoreTax & Conventions P3B",
@@ -218,7 +218,7 @@ export const LOCALE_HUB_MATRIX: Record<HubLocale, LocaleMatrixSection> = {
         sourceLabel: "pajak.go.id",
         sourceUrl: OFFICIAL.pajak,
         actionLabel: "Service Fiscal & CoreTax",
-        actionHref: "/services/tax",
+        actionHref: "/fr/services/tax",
       },
       {
         topic: "Immobilier & Titres Fonciers à Bali",
