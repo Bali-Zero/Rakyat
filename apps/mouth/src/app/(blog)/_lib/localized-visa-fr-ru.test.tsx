@@ -36,7 +36,11 @@ describe("localized Visa & KITAS money pages (/fr/services/visa & /ru/services/v
       }
       expect(html).toContain("Kepmen M.IP-08.GR.01.01/2025");
       expect(html).toContain("UU 27/2026");
+      expect(html).toContain("UU 6/2011");
+      expect(html).toContain("E31A");
       expect(html).not.toContain("PP 34/2021");
+      expect(html).not.toContain("famille (E31) ne donnent pas droit");
+      expect(html).not.toContain("семейные (E31) не дают права");
       expect(html).toContain('href="/team"');
       expect(html).not.toContain("GovernmentService");
       const scripts = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
