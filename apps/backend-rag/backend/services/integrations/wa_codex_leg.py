@@ -126,6 +126,7 @@ from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
     catalogue_price_rows,
     finalize_wa_answer,
+    quote_matches_catalogue,
 )
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import (
@@ -155,6 +156,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.misc.pricing_intent import catalogue_query, has_pricing_intent
 from backend.services.pricing.pricing_service import get_pricing_service
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
@@ -1572,6 +1574,16 @@ async def _attempt(
         return CodexLegResult(
             reason=f"finalize:{result.defect_reason or 'blank_send_text'}"
         )
+
+    # The shared veto also permits regulatory amounts from retrieved text.
+    # For a service quote, recheck the final wording against the public
+    # price fields before a completion (including a retry) can reach send.
+    frozen = parsed_wire.get("pricing_block")
+    if frozen is not None or has_pricing_intent(question):
+        terms = catalogue_query(question)
+        current = get_pricing_service().get_pricing_for_clients(terms) if terms else None
+        if not quote_matches_catalogue(result.text, frozen, current):
+            return CodexLegResult(reason="finalize:pricing_outside_package")
 
     # A REATTACHED completion was offered by an EARLIER claim with ITS OWN
     # package (`wa_broker.py`'s reattach path selects the still-alive job by

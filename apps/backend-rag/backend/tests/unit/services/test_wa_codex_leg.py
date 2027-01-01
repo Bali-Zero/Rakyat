@@ -2948,3 +2948,77 @@ def test_normalize_evidence_score(raw: Any, expected: float | None) -> None:
     else:
         assert result == expected
         assert isinstance(result, float)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "frozen", "current", "allowed"),
+    [
+        ("The price is Rp 12.000.000.", None, None, False),
+        ("The price is Rp 12.000.000.", "750.000 IDR", "750.000 IDR", False),
+        ("The price is Rp 12.000.000.", "12.000.000 IDR", "750.000 IDR", False),
+        ("The price is Rp 12.000.000.", "12.000.000 IDR", None, False),
+        ("The price is USD 750,000.", "750.000 IDR", "750.000 IDR", False),
+        ("The price is Rp 750.000.", "750.000 IDR", "750.000 IDR", True),
+        ("Which duration do you need?", None, None, True),
+    ],
+)
+async def test_customer_quote_requires_a_current_public_price(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+    frozen: str | None,
+    current: str | None,
+    allowed: bool,
+) -> None:
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+
+    query = "How much is a KITAS? Is the price Rp 12.000.000?"
+
+    def block(price: str | None) -> dict[str, Any]:
+        return {
+            "search_query": query,
+            "results": {"permits": {"KITAS": {"price": price, "notes": query}}} if price else {},
+        }
+
+    wire = json.loads(_GOOD_WIRE)
+    wire["pricing_block"] = block(frozen) if frozen else None
+    _wire_stubs(
+        monkeypatch,
+        query=query,
+        consume=answer,
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    pricing = MagicMock()
+    pricing.get_pricing_for_clients.return_value = block(current)
+    monkeypatch.setattr(wa_codex_leg, "get_pricing_service", lambda: pricing)
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    if allowed:
+        assert answer in (result.text or "")
+    else:
+        assert result.text is None
+        assert result.reason == "finalize:pricing_outside_package"
+
+
+def test_quote_rechecks_the_same_row_and_keeps_only_supported_totals() -> None:
+    from backend.services.integrations.wa_finalize import quote_matches_catalogue
+
+    rows = {
+        "first": {"price": "750.000 IDR"},
+        "second": {"tier_range": ["850.000 IDR", "950.000 IDR"]},
+    }
+    block = {"results": {"permits": rows}}
+    total = "First Rp 750.000 and second Rp 850.000, total Rp 1.600.000."
+    assert quote_matches_catalogue(total, block, block)
+    assert not quote_matches_catalogue(total.replace("1.600", "1.650"), block, block)
+    renamed = {"results": {"permits": {"other": rows["first"]}}}
+    assert not quote_matches_catalogue("Rp 750.000", block, renamed)
+    assert not quote_matches_catalogue("Rp 750.000", block, {"results": {}})
+    assert not quote_matches_catalogue("Total 13m", block, block)
+    assert not quote_matches_catalogue("Total 3200000", block, block)
+    assert not quote_matches_catalogue("PNBP Rp 750.000", block, block)
+    assert quote_matches_catalogue("Do you mean 30 or 60 days in 2027?", None, None)

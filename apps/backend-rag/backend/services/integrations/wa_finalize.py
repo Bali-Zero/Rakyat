@@ -690,6 +690,43 @@ def _is_shown_total(
     return False
 
 
+def quote_matches_catalogue(text: str, frozen: Any, current: Any) -> bool:
+    """Check the outgoing WhatsApp quote against both snapshots of the same service.
+
+    Search terms, descriptions and retrieval snippets can repeat the customer's
+    own number. Only named public services with matching price fields count.
+    A missing or ambiguous row can still yield a request for clarification.
+    """
+    old = frozen.get("results") if isinstance(frozen, dict) else None
+    live = current.get("results") if isinstance(current, dict) else None
+    rows: list[_PriceRow] = []
+    if isinstance(old, dict) and isinstance(live, dict):
+        for category, entries in old.items():
+            public = live.get(category)
+            if not isinstance(entries, dict) or not isinstance(public, dict):
+                continue
+            for name, entry in entries.items():
+                match = public.get(name)
+                if not isinstance(entry, dict) or not isinstance(match, dict):
+                    continue
+                fields = {k: match.get(k) for k in ("price", "tier_range")}
+                if all(entry.get(k) == value for k, value in fields.items()):
+                    rows.extend(catalogue_price_rows(fields))
+
+    # Include unknown compact amounts ("17m") as well as known addends.
+    millions = {_canonical_value(m[1], "million") for m in _BARE_SHORT_M_RE.finditer(text)}
+    stated = _stated_amounts(text, {v for v in millions if v is not None})
+    known = {amount for row in rows for amount in row}
+    shown = Counter(amount for amount, fee in stated if not fee and amount in known)
+    marked = set(_currency_amounts(text))
+    for amount, fee in stated:
+        if amount not in marked and 1900 <= amount[1] <= 2100:
+            continue  # bare calendar year
+        if fee or (amount not in known and not _is_shown_total(amount, shown, rows)):
+            return False
+    return True
+
+
 def price_tokens_outside_sources(
     text: str, price_sources: Sequence[str], price_rows: Sequence[_PriceRow] = ()
 ) -> list[str]:
