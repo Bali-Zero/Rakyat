@@ -90,8 +90,7 @@ const HUBS: Record<HubLocale, HubContent> = {
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle:
-      "Bali Zero Indonesia | Jasa Visa, KITAS, PT PMA, Pajak & Properti Bali",
+    metaTitle: "Visa, KITAS, PT PMA, Pajak & Properti Bali | Bali Zero",
     metaDescription:
       "Konsultan visa, KITAS, pendirian PT PMA, KBLI 2025, kepatuhan pajak CoreTax, dan due diligence properti di Bali. Berakar sejak 2006 di Kerobokan.",
     eyebrow: "Bali Zero · Bahasa Indonesia",
@@ -244,8 +243,7 @@ const HUBS: Record<HubLocale, HubContent> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle:
-      "Consulente Visti, KITAS, PT PMA e Immobili a Bali | Bali Zero",
+    metaTitle: "Consulente Visti, KITAS, PT PMA e Casa a Bali | Bali Zero",
     metaDescription:
       "Consulenza a Bali in italiano per visti e KITAS (E33G, Second Home E33, Investor E28A, Pensione), apertura società PT PMA, KBLI 2025, fisco e immobili.",
     eyebrow: "Bali Zero · Italiano",
@@ -399,10 +397,9 @@ const HUBS: Record<HubLocale, HubContent> = {
   ru: {
     locale: "ru",
     ogLocale: "ru_RU",
-    metaTitle:
-      "Bali Zero на русском | Визы, KITAS, PT PMA, Налоги и Недвижимость на Бали",
+    metaTitle: "Визы, KITAS, PT PMA, Налоги и Виллы на Бали | Bali Zero",
     metaDescription:
-      "Лицензированная поддержка на Бали: оформление виз и KITAS, регистрация PT PMA и коды KBLI 2025, налоговый учёт в Индонезии и юридическая проверка недвижимости.",
+      "Лицензированная поддержка на Бали: визы и KITAS, открытие PT PMA, коды KBLI 2025, налоги CoreTax в Индонезии и юридическая проверка недвижимости.",
     eyebrow: "Bali Zero · Русский",
     h1: "Визы, KITAS, компании PT PMA, налоги и недвижимость на Бали",
     lead: "Лицензированная команда в Керобокане (Бали) сопровождает иностранцев и инвесторов в Индонезии: оформление KITAS и виз, регистрация PT PMA с проверкой KBLI 2025 в системе OSS RBA, налоговая отчётность CoreTax и независимая юридическая проверка недвижимости.",
@@ -415,7 +412,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Прозрачные опубликованные тарифы, проверка требований до подачи документов и работа через наш офис на Бали.",
     services: [
       {
-        href: "/services/visa",
+        href: "/ru/services/visa",
         icon: "visa",
         title: "Визы и KITAS в Индонезии",
         summary:
@@ -555,10 +552,9 @@ const HUBS: Record<HubLocale, HubContent> = {
   fr: {
     locale: "fr",
     ogLocale: "fr_FR",
-    metaTitle:
-      "Bali Zero en français | Visas, KITAS, Société PT PMA, Fiscalité & Immobilier",
+    metaTitle: "Visas, KITAS, PT PMA, Impôts et Villa à Bali | Bali Zero",
     metaDescription:
-      "Cabinet licencié à Bali : visas et KITAS (E33G, Second Home E33, Investor E28A, Retraite), création PT PMA, KBLI 2025, fiscalité CoreTax et audit immobilier.",
+      "Cabinet licencié à Bali : visas et KITAS (E33G, E33, E28A, Retraite), création PT PMA, KBLI 2025, fiscalité CoreTax et due diligence immobilière.",
     eyebrow: "Bali Zero · Français",
     h1: "Visas, KITAS, Société PT PMA, Fiscalité et Immobilier à Bali",
     lead: "Basée à Kerobokan (Bali), notre équipe licenciée accompagne les expatriés et investisseurs en Indonésie : permis de séjour KITAS et visas, création de société PT PMA et licences KBLI 2025 via OSS RBA, conformité fiscale CoreTax et due diligence immobilière indépendante.",

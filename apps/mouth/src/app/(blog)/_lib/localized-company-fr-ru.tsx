@@ -95,7 +95,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
     leadsNote: "Vérifié janvier 2027 · Sources officielles : oss.go.id (PP 28/2025), Perka BKPM 7/2026 art. 26 (modifiant BKPM 5/2025), bps.go.id (BPS 7/2025).",
     faqHeading: "Questions Fréquentes sur la Création de PT PMA à Bali",
     faqs: [
-      { q: "Quel est le capital minimum libéré et le plan d'investissement pour une PT PMA ?", a: "Selon le Règlement BKPM 5/2025 modifié par Perka BKPM 7/2026 art. 26, le capital libéré minimum (Modal Disetor) est généralement de 2,5 milliards IDR (bloqué 12 mois sur le compte bancaire de la société selon l'art. 27(1), sauf acquisition d'actifs, construction ou équipements), et le plan d'investissement dépasse 10 milliards IDR par code KBLI à 5 chiffres et par site (hors terrain/bâtiment, sous réserve des exceptions sectorielles de l'art. 26)." },
+      { q: "Quel est le capital minimum libéré et le plan d'investissement pour une PT PMA ?", a: "Selon le Règlement BKPM 5/2025 modifié par Perka BKPM 7/2026 art. 26, le capital libéré minimum (Modal Disetor) est généralement de 2,5 milliards IDR (bloqué au moins 12 mois sur le compte bancaire de la société selon l'art. 27(1), sauf acquisition d'actifs, construction ou équipements), et le plan d'investissement dépasse 10 milliards IDR par code KBLI à 5 chiffres et par site (hors terrain/bâtiment, sous réserve des exceptions sectorielles de l'art. 26)." },
       { q: "Un investisseur français peut-il créer une PT PMA à distance sans venir à Bali ?", a: "Oui, la constitution peut être signée par procuration (Power of Attorney) légalisée/apostillée avec passeports et justificatifs des actionnaires, avant l'ouverture du compte bancaire et le dépôt d'un éventuel Investor KITAS E28A." },
       { q: "Peut-on détenir un bien immobilier commercial ou un bail à travers une PT PMA ?", a: "Oui, une PT PMA peut détenir un titre HGB (Hak Guna Bangunan) ou un bail commercial (Hak Sewa) cohérent avec ses codes KBLI 2025 et le zonage KKPR/RDTR du terrain." },
       { q: "La PT PMA donne-t-elle accès à l'Investor KITAS (E28A) de 2 ans ?", a: "Oui, pour le droit de séjour investisseur de chaque actionnaire étranger détenant au moins 10 milliards IDR de participation qualifiée dans la PT PMA sponsor, sous réserve des obligations OSS, CoreTax et LKPM. La résidence investisseur E28A reste distincte de l'autorisation de travail opérationnel, encadrée par la Loi n° 27/2026 (RPTKA)." },
@@ -170,7 +170,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       { href: "/business/pt-pma-cost-calculator", label: "Калькулятор стоимости и капитала PT PMA (Perka BKPM 7/2026)" },
       { href: "/ru/business/foreign-company-incorporation-steps", label: "Пошаговая регистрация PT PMA в Индонезии (Akta, AHU, NIB)" },
       { href: "/ru/business/pt-pma-capital-requirements", label: "Требования к капиталу и инвестплану PT PMA (BKPM 7/2026)" },
-      { href: "/services/visa", label: "Оформление виз и Investor KITAS E28A" },
+      { href: "/ru/services/visa", label: "Оформление виз и Investor KITAS E28A" },
       { href: "/ru/services/tax", label: "Налоговое сопровождение PT PMA, CoreTax и LKPM" },
     ],
   },

@@ -20,6 +20,7 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
       it: "https://balizero.com/it/services/visa",
       id: "https://balizero.com/id/services/visa",
       fr: "https://balizero.com/fr/services/visa",
+      ru: "https://balizero.com/ru/services/visa",
       "x-default": "https://balizero.com/services/visa",
     };
 
