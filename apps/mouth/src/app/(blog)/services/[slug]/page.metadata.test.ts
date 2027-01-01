@@ -155,9 +155,25 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
       });
 
       const expectedUrl = `https://balizero.com/services/${slug}`;
+      const expectedTitle =
+        typeof meta.title === "object" &&
+        meta.title !== null &&
+        "absolute" in meta.title
+          ? meta.title.absolute
+          : meta.title;
+      if (slug === "property") {
+        expect(meta.title).toEqual({
+          absolute: "Bali Property Due Diligence & Leasehold | Bali Zero",
+        });
+      }
+      if (slug === "tax") {
+        expect(meta.title).toEqual({
+          absolute: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
+        });
+      }
       expect(meta.alternates?.canonical).toBe(expectedUrl);
       expect(meta.openGraph?.url).toBe(expectedUrl);
-      expect(meta.openGraph?.title).toBe(meta.title);
+      expect(meta.openGraph?.title).toBe(expectedTitle);
       expect(meta.openGraph?.description).toBe(meta.description);
       expect(meta.openGraph?.siteName).toBe("Bali Zero");
 
@@ -168,14 +184,14 @@ describe("BZ-010: service detail and layout Open Graph / Twitter metadata", () =
         url: "/static/og-image.jpg",
         width: 1200,
         height: 630,
-        alt: meta.title,
+        alt: expectedTitle,
       });
 
       expect(meta.twitter).toMatchObject({
         card: "summary_large_image",
         site: "@balizero",
         creator: "@balizero",
-        title: meta.title,
+        title: expectedTitle,
         description: meta.description,
       });
       expect(meta.twitter).not.toHaveProperty("images");

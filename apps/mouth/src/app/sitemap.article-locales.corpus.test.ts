@@ -106,6 +106,32 @@ function expectedMagazineUrls() {
   ]) {
     expected.set(url, visaServiceLanguages);
   }
+  const propertyServiceLanguages: Record<string, string> = {
+    en: `${BASE_URL}/services/property`,
+    it: `${BASE_URL}/it/services/property`,
+    fr: `${BASE_URL}/fr/services/property`,
+    "x-default": `${BASE_URL}/services/property`,
+  };
+  for (const url of [
+    `${BASE_URL}/services/property`,
+    `${BASE_URL}/it/services/property`,
+    `${BASE_URL}/fr/services/property`,
+  ]) {
+    expected.set(url, propertyServiceLanguages);
+  }
+  const taxServiceLanguages: Record<string, string> = {
+    en: `${BASE_URL}/services/tax`,
+    it: `${BASE_URL}/it/services/tax`,
+    id: `${BASE_URL}/id/services/tax`,
+    "x-default": `${BASE_URL}/services/tax`,
+  };
+  for (const url of [
+    `${BASE_URL}/services/tax`,
+    `${BASE_URL}/it/services/tax`,
+    `${BASE_URL}/id/services/tax`,
+  ]) {
+    expected.set(url, taxServiceLanguages);
+  }
   for (const folder of fs.readdirSync(ARTICLES, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
     const dir = path.join(ARTICLES, folder.name);
