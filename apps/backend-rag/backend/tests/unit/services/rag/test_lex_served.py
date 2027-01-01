@@ -393,15 +393,23 @@ def rows_response(rows, model="rerank-3"):
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [("on", True), (" ON ", True), ("On\n", True), ("off", False), (" OFF ", False)],
+    [
+        ("on", "on"),
+        (" ON ", "on"),
+        ("On\n", "on"),
+        ("off", "off"),
+        (" OFF ", "off"),
+        ("merge", "merge"),
+        (" Merge\n", "merge"),
+    ],
 )
-def test_the_rerank_setting_reads_on_and_off_with_case_and_space(
+def test_the_rerank_setting_reads_its_three_values_with_case_and_space(
     value, expected, monkeypatch, caplog
 ):
     monkeypatch.setattr(lex_served, "_rerank_warned", False)
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", value)
     with caplog.at_level(logging.WARNING, logger=lex_served.logger.name):
-        assert lex_served.rerank_on(settings) is expected
+        assert lex_served.rerank_mode(settings) == expected
     assert warnings_of(caplog) == []
 
 
@@ -413,8 +421,8 @@ def test_an_unknown_rerank_setting_serves_off_and_warns_once_without_the_value(m
     monkeypatch.setattr(lex_served, "_rerank_warned", False)
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", "maybe-ZZQX7")
     with caplog.at_level(logging.WARNING, logger=lex_served.logger.name):
-        assert lex_served.rerank_on(settings) is False
-        assert lex_served.rerank_on(settings) is False
+        assert lex_served.rerank_mode(settings) == "off"
+        assert lex_served.rerank_mode(settings) == "off"
     assert warnings_of(caplog) == ["legal_lex_v1: unknown rerank setting, serving off"]
     assert "ZZQX7" not in caplog.text
 
@@ -423,7 +431,7 @@ async def test_a_question_without_sparse_terms_never_reads_the_rerank_setting(
     db, wired, monkeypatch
 ):
     read = []
-    monkeypatch.setattr(lex_served, "rerank_on", lambda cfg: read.append(cfg) or True)
+    monkeypatch.setattr(lex_served, "rerank_mode", lambda cfg: read.append(cfg) or "on")
     plant(db, 1, "alfa beta", vec((slot("?!"), 1.0)))
     assert await search(question="?!") == []
     assert read == [] and wired.calls == [] and wired.reranked == []
@@ -440,6 +448,73 @@ async def test_off_is_todays_search_in_io_and_output(db, wired, monkeypatch, cap
     assert query_limits(wired) == (5, [15, 15])
     assert wired.reranked == [] and len(wired.posted) == 1
     assert rerank_lines(caplog) == []
+
+
+def two_lists(db):
+    """Dense places D0..D5 in that order; only D5 holds the question's words."""
+    q = slot(QUESTION)
+    for i in range(6):
+        plant(
+            db,
+            1 + i,
+            f"{QUESTION} pasal" if i == 5 else f"alfa{i} beta{i}",
+            vec((q, 1.0 - 0.08 * i), (900 + i, 0.08 * i)),
+            document_id=f"D{i}",
+        )
+
+
+def served_ids(hits):
+    return [h["metadata"]["document_id"] for h in hits]
+
+
+async def test_merge_counts_dense_ranks_four_times_word_ranks(db, wired, monkeypatch, caplog):
+    two_lists(db)
+    # RRF: D5 = 1/7 + 1/2 leads D0 = 1/2.
+    assert served_ids(await search(limit=6)) == ["D5", "D0", "D1", "D2", "D3", "D4"]
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    wired.results.clear()
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search(limit=6)
+    # D0 = 4/10; D5 = 4/15 + 1/10 = 0.3667; D1 = 4/11 = 0.3636.
+    assert (lex_served.MERGE_WEIGHTS, lex_served.MERGE_K) == ((4.0, 1.0), 10)  # as measured
+    assert served_ids(hits) == ["D0", "D5", "D1", "D2", "D3", "D4"]
+    ((pool, _, _),) = [r for name, r in wired.results if name == "query_batch_points"]
+    by_id = {str(p.id): p for p in pool.points}
+    for hit in hits:  # the text and the RRF score of the pool, untouched
+        assert hit == lex_served._format([by_id[hit["id"]]])[0]
+    assert wired.reranked == []
+    assert rerank_lines(caplog) == ["legal_lex_v1 rerank=merge pool=6"]
+    assert warnings_of(caplog) == []
+
+
+async def test_merge_serves_the_head_of_a_pool_of_100_from_one_request(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    two_lists(db)
+    assert served_ids(await search(limit=2)) == ["D0", "D5"]
+    assert [c[0] for c in wired.calls if c[0].startswith("query")] == ["query_batch_points"]
+    (call,) = [c for c in wired.calls if c[0] == "query_batch_points"]
+    pool, dense, words = call[3]["requests"]
+    eligible = lex_v1.eligible(ON)
+    assert pool.query == models.FusionQuery(fusion=models.Fusion.RRF)
+    assert (pool.limit, [p.limit for p in pool.prefetch]) == (100, [300, 300])
+    assert [p.filter for p in pool.prefetch] == [eligible, eligible]
+    assert (dense.using, words.using) == (lex_v1.DENSE, lex_v1.SPARSE)
+    assert (dense.query, words.query) == tuple(p.query for p in pool.prefetch)
+    assert (dense.limit, words.limit) == (300, 300)
+    assert [r.filter for r in (pool, dense, words)] == [eligible] * 3
+    assert (pool.with_payload, dense.with_payload, words.with_payload) == (True, None, None)
+
+
+async def test_merge_takes_a_pool_of_limit_when_the_limit_is_larger(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    monkeypatch.setattr(lex_served, "RERANK_POOL", 3)
+    two_lists(db)
+    assert len(await search(limit=5)) == 5
+
+
+async def test_merge_with_no_eligible_hit_serves_nothing(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    assert await search() == []
 
 
 # One int score: Voyage sends floats, an int is valid JSON and must be accepted.
