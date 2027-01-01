@@ -165,11 +165,44 @@ async def test_the_documents_say_the_date_before_the_card(db_tx, card, documents
 @pytest.mark.asyncio
 async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
     client = await _client(db_tx)
-    await db_tx.execute("CREATE TEMP TABLE practices (id int, client_id int, client_visible bool)")
-    await db_tx.execute("INSERT INTO practices VALUES (1, $1, false)", client)
+    await db_tx.execute("CREATE TEMP TABLE practices (LIKE public.practices)")
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, client_visible) VALUES (1, $1, false)", client
+    )
     await _document(db_tx, client, "kitas", 5, practice_id=1)
     await _document(db_tx, client + 1, "kitas", 6)
     assert await _told(db_tx, client) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category", "code", "completed", "told"),
+    [
+        ("kitas", "any", -2, []),  # renewed: the old date is no longer true
+        ("other", "other_epo", -2, []),  # left
+        ("other", "any", -2, [("End of stay", 5)]),  # a case that gives no stay
+        ("kitas", "any", -300, [("End of stay", 5)]),  # the case that gave this very permit
+    ],
+)
+async def test_a_completed_case_newer_than_the_permit_silences_it(
+    db_tx, category, code, completed, told
+) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, issue_date=-360)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table})")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', $2)",
+        code,
+        category,
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+        " VALUES (1, $1, 1, 'completed', $2)",
+        client,
+        datetime.now(timezone.utc) + timedelta(days=completed),
+    )
+    assert await _told(db_tx, client) == told
 
 
 @pytest.mark.asyncio

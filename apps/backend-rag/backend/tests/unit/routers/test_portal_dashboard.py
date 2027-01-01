@@ -58,7 +58,9 @@ async def test_deadlines_are_the_clients_own_sorted_and_no_matters() -> None:
         "passport_expiry": future_passport,
     }
     practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
-    mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
+    mock_conn.fetch.side_effect = lambda sql, *_: (
+        [practice] if "practice_types" in sql and "AS closes" not in sql else []
+    )
     not_read: set[str] = set()
     deadlines = await _fetch_deadlines(mock_conn, 42, not_read)
     assert not_read == set()
