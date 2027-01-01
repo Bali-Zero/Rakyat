@@ -98,6 +98,8 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/services/tax`, alternates: taxAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/tax`, alternates: taxAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/tax`, alternates: taxAlternates },
@@ -195,6 +197,11 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       },
       {
         url: `${SITEMAP_BASE_URL}/ru/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/fr/kbli`,
         lastModified: kbliLastModified,
         alternates: kbliForeignAlternates,
       },

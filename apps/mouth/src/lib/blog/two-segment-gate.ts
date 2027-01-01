@@ -29,6 +29,7 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   assessment: ["briefing"],
   book: "*",
   business: ["pt-pma-cost-calculator"],
+  fr: ["kbli"],
   id: ["kbli"],
   it: ["kbli"],
   kbli: "*",
