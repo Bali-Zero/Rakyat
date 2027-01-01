@@ -756,6 +756,14 @@ function isRenderablePin(article: Article): boolean {
   );
 }
 
+/** Whole minutes. Editors also write "18 min read"; anything else is counted. */
+function readingMinutes(value: unknown, content: string): number {
+  return (
+    Number.parseInt(String(value), 10) ||
+    Math.ceil(content.split(/\s+/).length / 200)
+  );
+}
+
 async function getMdxArticleBySlug(
   category: string,
   slug: string,
@@ -807,8 +815,7 @@ async function getMdxArticleBySlug(
     seoDescription: frontmatter.seoDescription
       ? sanitizeArticleSummary(frontmatter.seoDescription)
       : frontmatter.seoDescription,
-    readingTime:
-      frontmatter.readingTime || Math.ceil(content.split(/\s+/).length / 200),
+    readingTime: readingMinutes(frontmatter.readingTime, content),
     viewCount: frontmatter.viewCount || 0,
     shareCount: frontmatter.shareCount || 0,
     likeCount: frontmatter.likeCount || 0,
@@ -980,8 +987,7 @@ export async function getArticleByLocale(
     seoDescription: frontmatter.seoDescription
       ? sanitizeArticleSummary(frontmatter.seoDescription)
       : frontmatter.seoDescription,
-    readingTime:
-      frontmatter.readingTime || Math.ceil(content.split(/\s+/).length / 200),
+    readingTime: readingMinutes(frontmatter.readingTime, content),
     viewCount: frontmatter.viewCount || 0,
     shareCount: frontmatter.shareCount || 0,
     likeCount: frontmatter.likeCount || 0,
