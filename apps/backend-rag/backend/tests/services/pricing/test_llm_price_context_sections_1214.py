@@ -7,6 +7,7 @@ missing: ``compliance_retainers``, and the caller vocabulary of ``get_pricing``
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,8 @@ def _section(text: str, heading: str) -> list[str]:
 
 @pytest.mark.parametrize("key", sorted(_PINNED))
 def test_existing_section_keys_print_byte_identical(service: PricingService, key: str) -> None:
-    text = service.format_for_llm_context(key)
+    # The codes in brackets came on 2027-01-01 (test_visa_codes_in_the_list.py); all the rest is as it was.
+    text = re.sub(r" \[[A-J0-9, ]+\](?=: )", "", service.format_for_llm_context(key))
     assert hashlib.sha256(text.encode()).hexdigest() == _PINNED[key]
 
 
