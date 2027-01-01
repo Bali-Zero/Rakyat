@@ -38,8 +38,8 @@ describe("/services/visa meta description", () => {
 
   it("control: the visa title is the one set for the title limit", async () => {
     const meta = await metadataFor("visa");
-    expect(meta.title).toBe(
-      "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
-    );
+    expect(meta.title).toEqual({
+      absolute: "Bali Visa Agency | KITAS & Work Visas | Bali Zero",
+    });
   });
 });

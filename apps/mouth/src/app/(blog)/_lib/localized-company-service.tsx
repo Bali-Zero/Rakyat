@@ -50,7 +50,7 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle: "Aprire PT PMA a Bali 2026 | Costi, KBLI e OSS | Bali Zero",
+    metaTitle: "Aprire PT PMA a Bali | Costi, KBLI 2025 e OSS | Bali Zero",
     metaDescription:
       "Apri una PT PMA a Bali con team autorizzato: verifica KBLI 2025, capitale BKPM 7/2026, atto notarile, AHU, NPWP CoreTax e licenza NIB OSS RBA.",
     eyebrow: "Bali Zero · Costituzione Societaria PT PMA (Italiano)",
@@ -105,13 +105,13 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
       { href: "/kbli/2020-to-2025", label: "Tabella Conversione KBLI 2020 → KBLI 2025 (BPS 7/2025)" },
       { href: "/it/business/setting-up-a-pt-pma-in-indonesia-what-foreign-investors-must-know", label: "Guida Completa PT PMA in Indonesia per Investitori Stranieri" },
       { href: "/it/services/visa", label: "Servizio Visa & Investor KITAS E28A" },
-      { href: "/services/tax", label: "Desk Fiscale, NPWP, CoreTax e LKPM" },
+      { href: "/it/services/tax", label: "Desk Fiscale, NPWP, CoreTax e LKPM" },
     ],
   },
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle: "Jasa Pendirian PT PMA Bali 2026 | KBLI & OSS | Bali Zero",
+    metaTitle: "Jasa Pendirian PT PMA Bali | KBLI 2025 & OSS | Bali Zero",
     metaDescription:
       "Jasa pendirian PT PMA di Bali oleh tim berlisensi: cek KBLI 2025, aturan modal BKPM 7/2026, akta notaris, SK AHU, NPWP CoreTax, dan NIB OSS RBA.",
     eyebrow: "Bali Zero · Jasa Pendirian Perusahaan PT PMA",
@@ -166,7 +166,7 @@ const COPY: Record<CompanyServiceLocale, LocalizedCompanyCopy> = {
       { href: "/kbli/2020-to-2025", label: "Tabel Konversi KBLI 2020 ke KBLI 2025 (BPS 7/2025)" },
       { href: "/id/business/setting-up-a-pt-pma-in-indonesia-what-foreign-investors-must-know", label: "Panduan Lengkap Pendirian PT PMA untuk Investor Asing" },
       { href: "/id/services/visa", label: "Layanan Visa & KITAS Investor E28A" },
-      { href: "/services/tax", label: "Layanan Pajak, NPWP, CoreTax & LKPM" },
+      { href: "/id/services/tax", label: "Layanan Pajak, NPWP, CoreTax & LKPM" },
     ],
   },
 };
