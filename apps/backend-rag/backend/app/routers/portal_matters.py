@@ -34,6 +34,10 @@ from backend.services.crm.delivery_progress import PARTIAL, documents_pending, w
 from backend.services.crm.practice_state_machine import normalize_state
 from backend.services.crm.practice_stay import propose_entry, stay_of
 from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
+from backend.services.portal._handler_and_slots import (
+    fetch_pending_required_slots,
+    fetch_practice_handlers,
+)
 
 logger = get_logger(__name__)
 
@@ -247,6 +251,8 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
             _FILED_NEXT_STEP if filing else _NEXT_STEP_COPY.get(status, "Wait for the next update")
         ),
         "filing": filing,
+        "handler": None,
+        "missing_docs": [],
     }
 
 
@@ -277,7 +283,7 @@ def _apply_voa_stage(matter: dict[str, Any], stage: str) -> None:
     if stage in {"delivered", "rejected", "refunded"}:
         matter.update(
             progress=100 if stage == "delivered" else 0,
-            pending_docs=[], filing=None, next_deadline=None,
+            pending_docs=[], missing_docs=[], filing=None, next_deadline=None,
         )
 
 
@@ -477,9 +483,19 @@ async def list_matters(
                     if is_garuda_voa(r.get("practice_creator"), r.get("service_code"))
                 ],
             )
+            practice_ids = [int(r["id"]) for r in rows]
+            handlers = await fetch_practice_handlers(conn, client_id, practice_ids)
+            slots_by_practice = await fetch_pending_required_slots(conn, practice_ids)
             matters = []
             for row in rows:
+                pid = int(row["id"])
                 matter = {**_shape_matter(row), "stay": await _stay_of_matter(conn, row)}
+                matter["handler"] = handlers.get(pid)
+                slots = slots_by_practice.get(pid, [])
+                if slots:
+                    matter["missing_docs"] = slots
+                    if not matter["pending_docs"]:
+                        matter["pending_docs"] = [s["document_label"] for s in slots]
                 if row["id"] in stages:
                     _apply_voa_stage(matter, stages[row["id"]])
                 matters.append(matter)
@@ -554,6 +570,14 @@ async def get_matter_detail(
                     logger.warning("matter %s completion wording failed", matter_id, exc_info=True)
             matter = _shape_matter_detail(row, wording)
             matter["stay"] = await _stay_of_matter(conn, row)
+            handlers = await fetch_practice_handlers(conn, client_id, [matter_id])
+            slots_by_practice = await fetch_pending_required_slots(conn, [matter_id])
+            matter["handler"] = handlers.get(matter_id)
+            slots = slots_by_practice.get(matter_id, [])
+            if slots:
+                matter["missing_docs"] = slots
+                if not matter["pending_docs"]:
+                    matter["pending_docs"] = [s["document_label"] for s in slots]
             if is_garuda_voa(row.get("practice_creator"), row.get("service_code")):
                 stages = await stages_for_cases(conn, client_id, [matter_id])
                 if matter_id in stages:

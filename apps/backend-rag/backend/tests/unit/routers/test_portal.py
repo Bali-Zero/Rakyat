@@ -646,7 +646,7 @@ class TestSettings:
         """Only languages supported by the client portal can be persisted."""
         response = client.patch(
             "/api/portal/settings",
-            json={"language": "fr"},
+            json={"language": "de"},
         )
 
         assert response.status_code == 422
