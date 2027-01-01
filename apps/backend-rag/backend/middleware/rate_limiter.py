@@ -398,6 +398,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # A public form that sends one e-mail per call. The site forwards it, so many
         # visitors can share one address: low enough against a flood, not one per person.
         "/api/visa/clock/email": (10, 60),
+        # A public form that writes one row for a person of the team to answer. Same reason.
+        "/api/public/privacy-requests": (10, 60),
     }
 
     #: What a browser may read on a 429 from another origin.
