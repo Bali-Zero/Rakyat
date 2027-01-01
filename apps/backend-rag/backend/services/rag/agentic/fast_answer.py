@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from backend.app.core.config import settings
 from backend.llm.claude_oauth_client import complete_async
 from backend.prompts.channel_overlays import ONE_PRICE
+from backend.services.pricing.pricing_service import get_pricing_context_for_llm
 from backend.services.rag.agentic.fast_answer_pricing import price_category
 from backend.services.rag.agentic.schema import CoreResult
 from backend.services.rag.agentic.tools import KBLICanonicalLookupTool, PricingTool
@@ -26,6 +27,10 @@ _BACKOFF_SECONDS = 120.0
 _backoff_until = 0.0
 _KBLI_CODE = re.compile(r"\b\d{5}\b")
 _PRICING_ERROR = re.compile(r"""^\s*\{\s*['"]error['"]\s*:""")
+_WHOLE_LIST = (
+    "EVERY SERVICE AND ITS PRICE (complete; the details above can stop before the service asked about; "
+    "visa codes in square brackets):"
+)
 _RULES = """You are ZANTARA, the assistant of Bali Zero, a consultancy in Bali for visas and KITAS, company setup (PT PMA), tax and legal matters in Indonesia. Today is {today}.
 
 Rules:
@@ -177,7 +182,12 @@ async def try_fast_answer(
                     if not output.strip() or _PRICING_ERROR.match(output):
                         logger.warning("Fast answer pricing unavailable")
                     else:
-                        blocks.append(("PRICING", output[:6000]))
+                        # The cut keeps 14 of the 129 rows of "all". The list after it, one line a
+                        # service, is never cut: a price that is missing here is refused.
+                        prices = (
+                            f"{output[:6000]}\n\n{_WHOLE_LIST}\n{get_pricing_context_for_llm()}"
+                        )
+                        blocks.append(("PRICING", prices))
                         tools_called.append("get_pricing")
                 except Exception as exc:
                     logger.warning("Fast answer pricing tool failed: %s", type(exc).__name__)

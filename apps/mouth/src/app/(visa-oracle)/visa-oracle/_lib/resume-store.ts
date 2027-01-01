@@ -63,12 +63,14 @@ function effectiveExpiry(
     return null;
   }
   const end = Math.min(expiresAt, updatedAt + VISA_ORACLE_RESUME_TTL_MS);
-  return end > now ? end : null;
+  // A positive lifetime can already have elapsed when the tab wakes up.
+  return end > savedAt ? end : null;
 }
 
 function parseEnvelope(
   value: unknown,
   now: number,
+  onExpired?: () => void,
 ): ResumeEnvelope<unknown> | null {
   if (!isRecord(value)) return null;
   if (value.schemaVersion !== RESUME_SCHEMA_VERSION) return null;
@@ -83,6 +85,10 @@ function parseEnvelope(
     now,
   );
   if (end === null) return null;
+  if (end <= now) {
+    onExpired?.();
+    return null;
+  }
   return {
     schemaVersion: RESUME_SCHEMA_VERSION,
     savedAtIso: value.savedAtIso,
@@ -117,8 +123,10 @@ export function saveInterviewResume<TSnapshot>(
       expiresAtIso: new Date(end).toISOString(),
       snapshot,
     };
-    storage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(envelope));
-    return true;
+    // A write can be dropped, or leave the previous answer behind.
+    const expected = JSON.stringify(envelope);
+    storage.setItem(VISA_ORACLE_RESUME_KEY, expected);
+    return storage.getItem(VISA_ORACLE_RESUME_KEY) === expected;
   } catch {
     return false;
   }
@@ -130,7 +138,7 @@ export function saveInterviewResume<TSnapshot>(
  */
 export function loadInterviewResumeWithExpiry<TSnapshot>(
   validateSnapshot: (value: unknown) => TSnapshot | null,
-  options: ResumeStoreOptions = {},
+  options: ResumeStoreOptions & { onExpired?: () => void } = {},
 ): LoadedInterviewResume<TSnapshot> | null {
   const storage = resolveStorage(options.storage);
   if (!storage) return null;
@@ -140,7 +148,7 @@ export function loadInterviewResumeWithExpiry<TSnapshot>(
     if (raw === null) return null;
 
     const now = options.now?.getTime() ?? Date.now();
-    const envelope = parseEnvelope(JSON.parse(raw), now);
+    const envelope = parseEnvelope(JSON.parse(raw), now, options.onExpired);
     if (envelope === null) {
       storage.removeItem(VISA_ORACLE_RESUME_KEY);
       return null;
@@ -172,7 +180,7 @@ export function loadInterviewResume<TSnapshot>(
 }
 
 export interface ResumeCleanupOptions extends ResumeStoreOptions {
-  onExpired?: () => void;
+  onExpired?: (reason: "expired" | "interrupted") => void;
 }
 
 /**
@@ -184,11 +192,13 @@ export function scheduleInterviewResumeCleanup(
   expiresAtIso: string,
   options: ResumeCleanupOptions = {},
 ): () => void {
-  let expiresAt = Date.parse(expiresAtIso);
+  const deadline = Date.parse(expiresAtIso);
+  let expiresAt = deadline;
   const now = options.now?.getTime() ?? Date.now();
-  const expire = () => {
+  let expired = now >= deadline;
+  const finish = (reason: "expired" | "interrupted") => {
     clearInterviewResume(options);
-    options.onExpired?.();
+    options.onExpired?.(reason);
   };
   // The caller schedules from its own save clock. The stored deadline can
   // be earlier when the snapshot was captured before that clock was read.
@@ -196,12 +206,15 @@ export function scheduleInterviewResumeCleanup(
     const raw = resolveStorage(options.storage)?.getItem(
       VISA_ORACLE_RESUME_KEY,
     );
-    if (raw != null) {
-      const envelope = parseEnvelope(JSON.parse(raw), now);
-      expiresAt = envelope
-        ? Math.min(expiresAt, Date.parse(envelope.expiresAtIso))
-        : NaN;
-    }
+    const envelope =
+      raw == null
+        ? null
+        : parseEnvelope(JSON.parse(raw), now, () => {
+            expired = true;
+          });
+    expiresAt = envelope
+      ? Math.min(deadline, Date.parse(envelope.expiresAtIso))
+      : NaN;
   } catch {
     expiresAt = NaN;
   }
@@ -211,11 +224,11 @@ export function scheduleInterviewResumeCleanup(
     expiresAt <= now ||
     expiresAt - now > VISA_ORACLE_RESUME_TTL_MS
   ) {
-    expire();
+    finish(expired ? "expired" : "interrupted");
     return () => undefined;
   }
 
-  const timer = setTimeout(expire, expiresAt - now);
+  const timer = setTimeout(() => finish("expired"), expiresAt - now);
   return () => clearTimeout(timer);
 }
 

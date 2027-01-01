@@ -76,8 +76,16 @@ ogImage: "/static/insights/business/nib-explained.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "93e9547433dd098569a450ae0047ef476ea5d6ec3b6adae416839916116d6603"
+source_sha256: "a666ad8be22a0063f2d8ff4a38a5347e2ff3246252917519586664ddbbf8f064"
 ---
+
+import {
+  LegalDecoder,
+  InfoCard,
+  Checklist,
+  JourneyMap,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Penjelasan NIB: Nomor Identifikasi Bisnis Anda di Indonesia 2026
 
@@ -86,7 +94,7 @@ NIB (Nomor Induk Berusaha) adalah fondasi utama pendaftaran bisnis di Indonesia.
 ## Apa Itu NIB?
 
 <LegalDecoder
-  title="Definisi NIB"
+  title="NIB Definition"
   documentRef="PP 28/2025"
   documentType="PP"
   status="active"
@@ -96,15 +104,15 @@ NIB (Nomor Induk Berusaha) adalah fondasi utama pendaftaran bisnis di Indonesia.
       original:
         "Nomor Induk Berusaha yang selanjutnya disingkat NIB adalah identitas Pelaku Usaha yang diterbitkan oleh Lembaga OSS setelah Pelaku Usaha melakukan Pendaftaran.",
       explanation:
-        "NIB adalah nomor identifikasi bisnis unik Anda, diterbitkan secara otomatis ketika Anda mendaftar melalui sistem OSS (Online Single Submission). Ini berfungsi sebagai izin usaha dasar dan bukti pendaftaran bisnis legal.",
+        "NIB is your unique business identification number, automatically issued when you register through the OSS (Online Single Submission) system. It serves as your basic business license and proof of legal business registration.",
       keyPoints: [
-        "Identifikator unik 13 digit",
-        "Diterbitkan melalui sistem OSS",
-        "Diperlukan untuk SEMUA aktivitas bisnis",
-        "Menggantikan berbagai izin lama",
+        "13-digit unique identifier",
+        "Issued through OSS system",
+        "Required for ALL business activities",
+        "Replaces multiple old licenses",
       ],
       impact:
-        "Tanpa NIB, Anda tidak dapat beroperasi secara legal, membuka rekening bank, atau mengajukan izin tambahan.",
+        "Without NIB, you cannot legally operate, open bank accounts, or apply for additional permits.",
       severity: "high",
     },
   ]}
@@ -117,15 +125,17 @@ NIB (Nomor Induk Berusaha) adalah fondasi utama pendaftaran bisnis di Indonesia.
 NIB menggabungkan beberapa izin terpisah sebelumnya:
 
 | Izin Lama              | Fungsi                | Sekarang Bagian dari NIB |
-| ----------------------- | --------------------- | ------------------------- |
-| **TDP**                 | Pendaftaran perusahaan | ✓ Digantikan             |
-| **API-U**               | ID Importir Umum      | ✓ Digantikan             |
-| **Angka Pengenal Impor**| Nomor impor           | ✓ Digantikan             |
-| **Akses ke bea cukai**  | Pembersihan impor     | ✓ Termasuk               |
+| ------------------------ | -------------------- | --------------- |
+| **TDP**                  | Pendaftaran perusahaan | ✓ Digantikan      |
+| **API-U**                | ID Importir Umum  | ✓ Digantikan      |
+| **Angka Pengenal Impor** | Nomor impor        | ✓ Digantikan      |
+| **Akses ke bea cukai**    | Pembersihan impor     | ✓ Termasuk      |
 
-<InfoCard variant="tip" title="Satu Nomor, Banyak Fungsi">
+<InfoCard variant="tip" title="One Number, Many Functions">
 
-NIB menyederhanakan pendaftaran bisnis. Alih-alih mendapatkan berbagai izin terpisah, Anda mendapatkan satu NIB yang melayani berbagai tujuan. Ini adalah peningkatan besar dibandingkan sistem sebelum tahun 2018.
+NIB menyederhanakan pendaftaran bisnis. Alih-alih mendapatkan berbagai izin terpisah,
+Anda mendapatkan satu NIB yang melayani berbagai tujuan. Ini adalah peningkatan besar
+dibandingkan sistem sebelum tahun 2018.
 
 </InfoCard>
 
@@ -134,57 +144,57 @@ NIB menyederhanakan pendaftaran bisnis. Alih-alih mendapatkan berbagai izin terp
 ## Cara Mendapatkan NIB
 
 <JourneyMap
-  title="Mendapatkan NIB Anda"
-  description="Proses langkah demi langkah melalui OSS"
-  estimatedTotal="1-3 hari"
+  title="Getting Your NIB"
+  description="Step-by-step process through OSS"
+  estimatedTotal="1-3 days"
   steps={[
     {
       id: "prereq",
-      title: "Persyaratan Awal",
-      description: "Selesaikan pendaftaran legalitas perusahaan terlebih dahulu",
-      duration: "Sebelum memulai",
+      title: "Prerequisites",
+      description: "Complete company legal registration first",
+      duration: "Before starting",
       status: "required",
       documents: [
-        "SK Kemenkumham (persetujuan badan hukum)",
-        "Akta perusahaan",
-        "NPWP perusahaan",
+        "SK Kemenkumham (legal entity approval)",
+        "Company deed",
+        "Company NPWP",
       ],
     },
     {
       id: "account",
-      title: "Buat Akun OSS",
-      description: "Daftar di platform OSS RBA",
-      duration: "30 menit",
+      title: "Create OSS Account",
+      description: "Register on OSS RBA platform",
+      duration: "30 minutes",
       status: "required",
       tips: [
-        "Kunjungi oss.go.id",
-        "Direktur membuat akun",
-        "Hubungkan dengan data perusahaan",
+        "Go to oss.go.id",
+        "Director creates account",
+        "Link to company data",
       ],
     },
     {
       id: "data",
-      title: "Lengkapi Data Perusahaan",
-      description: "Masukkan semua informasi yang diperlukan",
-      duration: "1-2 jam",
+      title: "Complete Company Data",
+      description: "Enter all required information",
+      duration: "1-2 hours",
       status: "required",
       documents: [
-        "Detail perusahaan",
-        "Informasi pemegang saham",
-        "Pemilihan kode KBLI",
-        "Rencana investasi",
+        "Company details",
+        "Shareholder information",
+        "KBLI codes selection",
+        "Investment plan",
       ],
     },
     {
       id: "submit",
-      title: "Ajukan & Hasilkan",
-      description: "NIB dihasilkan secara otomatis",
-      duration: "Sesaat-24 jam",
+      title: "Submit & Generate",
+      description: "NIB generated automatically",
+      duration: "Instant-24 hours",
       status: "required",
       tips: [
-        "NIB diterbitkan secara otomatis setelah selesai",
-        "Unduh dan simpan PDF",
-        "Berisi nomor 13 digit",
+        "NIB issued automatically upon completion",
+        "Download and save PDF",
+        "Contains 13-digit number",
       ],
     },
   ]}
@@ -197,57 +207,57 @@ NIB menyederhanakan pendaftaran bisnis. Alih-alih mendapatkan berbagai izin terp
 Sertifikat NIB Anda mencakup:
 
 <Checklist
-  title="Informasi NIB"
-  description="Apa yang terkandung dalam dokumen NIB Anda"
+  title="NIB Information"
+  description="What your NIB document contains"
   persistKey="nib-info-checklist"
   items={[
     {
       id: "number",
-      label: "Nomor NIB 13 digit",
-      description: "Identifikator bisnis unik Anda",
+      label: "13-digit NIB number",
+      description: "Your unique business identifier",
       required: true,
       category: "core",
     },
     {
       id: "company",
-      label: "Nama dan alamat perusahaan",
-      description: "Nama legal dan alamat terdaftar",
+      label: "Company name and address",
+      description: "Legal name and registered address",
       required: true,
       category: "core",
     },
     {
       id: "kbli",
-      label: "Kode KBLI",
-      description: "Semua aktivitas bisnis yang terdaftar",
+      label: "KBLI codes",
+      description: "All registered business activities",
       required: true,
       category: "business",
     },
     {
       id: "capital",
-      label: "Informasi modal",
-      description: "Investasi dan modal ditempatkan",
+      label: "Capital information",
+      description: "Investment and paid-up capital",
       required: true,
       category: "business",
     },
     {
       id: "directors",
-      label: "Direktur dan komisaris",
-      description: "Struktur manajemen",
+      label: "Directors and commissioners",
+      description: "Management structure",
       required: true,
       category: "business",
     },
     {
       id: "qr",
-      label: "Kode QR untuk verifikasi",
-      description: "Pindai untuk memverifikasi keaslian",
+      label: "QR code for verification",
+      description: "Scan to verify authenticity",
       required: true,
       category: "verification",
     },
   ]}
   categories={[
-    { id: "core", label: "Informasi Utama", color: "blue" },
-    { id: "business", label: "Detail Bisnis", color: "green" },
-    { id: "verification", label: "Verifikasi", color: "purple" },
+    { id: "core", label: "Core Info", color: "blue" },
+    { id: "business", label: "Business Details", color: "green" },
+    { id: "verification", label: "Verification", color: "purple" },
   ]}
   showProgress={true}
 />
@@ -259,30 +269,50 @@ Sertifikat NIB Anda mencakup:
 Di bawah OSS RBA (Risk-Based Approach), NIB Anda menentukan izin tambahan apa yang Anda butuhkan:
 
 | Tingkat Risiko      | NIB + Apa Saja?                        |
-| ------------------- | -------------------------------------- |
-| **Rendah**          | Hanya NIB                              |
-| **Sedang-Rendah**   | NIB + Sertifikat Standar               |
-| **Sedang-Tinggi**   | NIB + Sertifikat Standar + Verifikasi  |
-| **Tinggi**          | NIB + Izin Lengkap                     |
+| --------------- | --------------------------------------- |
+| **Rendah**    | Hanya NIB                                |
+| **Sedang-Rendah**  | NIB + Sertifikat Standar                |
+| **Sedang-Tinggi** | NIB + Sertifikat Standar + Verifikasi |
+| **Tinggi**   | NIB + Izin Lengkap               |
 
-<InfoCard variant="note" title="Risiko Ditentukan oleh KBLI">
+<InfoCard variant="note" title="Risk Determined by KBLI">
 
-Kode aktivitas bisnis Anda (KBLI) menentukan tingkat risiko. Konsultasi teknologi biasanya berisiko rendah-sedang. Produksi makanan memiliki risiko lebih tinggi. Sistem OSS secara otomatis mengklasifikasikan berdasarkan pilihan KBLI Anda.
+Kode aktivitas bisnis Anda (KBLI) menentukan tingkat risiko. Konsultasi teknologi
+biasanya berisiko rendah-sedang. Produksi makanan memiliki risiko lebih tinggi. Sistem OSS
+secara otomatis mengklasifikasikan berdasarkan pilihan KBLI Anda.
 
 </InfoCard>
+
+---
+
+## Pertanyaan yang Sering Diajukan
+
+### Apa saja yang digantikan oleh NIB?
+
+NIB menggantikan: TDP (Tanda Daftar Perusahaan), API (Angka Pengenal Impor), dan hak akses kepabeanan (Hak Akses Kepabeanan). Satu NIB mencakup ketiga fungsi tersebut, sehingga secara signifikan menyederhanakan pendaftaran bisnis.
+
+### Bagaimana cara mendapatkan NIB?
+
+Daftar di oss.go.id, masukkan data perusahaan (akta, pemegang saham, kode KBLI, alamat), dan NIB akan diterbitkan secara otomatis. Untuk PT PMA, Anda memerlukan persetujuan AHU terlebih dahulu. NIB itu sendiri gratis dan diterbitkan segera setelah verifikasi data.
+
+### Apakah NIB sama dengan izin usaha?
+
+NIB adalah identitas bisnis Anda, bukan izin usaha yang lengkap. Bergantung pada tingkat risiko KBLI Anda, Anda mungkin juga memerlukan Sertifikat Standar (risiko menengah) atau Izin (risiko tinggi). Bisnis berisiko rendah dapat beroperasi hanya dengan NIB.
+
+Sebelum memilih kode KBLI Anda di [oss.go.id](https://oss.go.id/), periksa batas kepemilikan asing di [Indeks Kepemilikan Asing KBLI 2025](/kbli/foreign-ownership-index) kami atau gunakan layanan [PT PMA & Perizinan Usaha](/services/company) kami.
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="NIB, Nomor Induk Berusaha, pendaftaran bisnis, OSS, izin bisnis Indonesia"
-  placeholder="Tanya tentang NIB..."
+  context="NIB, Nomor Induk Berusaha, business registration, OSS, Indonesia business license"
+  placeholder="Ask about NIB..."
   suggestedQuestions={[
-    "Berapa lama masa berlaku NIB?",
-    "Bisa saya menambahkan kode KBLI ke NIB nanti?",
-    "Bagaimana jika informasi di NIB salah?",
-    "Apakah NIB sama dengan izin usaha?",
+    "How long is NIB valid?",
+    "Can I add KBLI codes to NIB later?",
+    "What if my NIB has wrong information?",
+    "Is NIB the same as business license?",
   ]}
 />
 
@@ -290,6 +320,6 @@ Kode aktivitas bisnis Anda (KBLI) menentukan tingkat risiko. Konsultasi teknolog
 
 ## Artikel Terkait
 
-- [Sistem OSS: Panduan Lengkap](/insights/business/oss-registration-guide)
-- [Pendaftaran PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Memulai Bisnis di Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
+- [Sistem OSS: Panduan Lengkap](/business/oss-registration-guide)
+- [Pendaftaran PT PMA](/business/foreign-company-incorporation-steps)
+- [Memulai Bisnis di Indonesia](/business/starting-a-business-in-indonesia-complete-guide)

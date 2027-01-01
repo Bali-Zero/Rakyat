@@ -134,6 +134,8 @@ import { AtlasRoute, type AtlasRouteHandle } from "./AtlasRoute";
 const INTERNAL_PREVIEW_NOTICE =
   "INTERNAL PREVIEW — engine output shown for testing. Not an authoritative answer and not cleared for a client.";
 
+type SaveNotice = "interrupted" | "expired";
+
 const SESSION_COPY = {
   en: {
     consultant: "Talk to a consultant",
@@ -147,6 +149,9 @@ const SESSION_COPY = {
     resumeOptIn: "Save my interview on this device for 2 hours",
     until: "Saved until",
     clear: "Clear saved interview",
+    interrupted: "Saving stopped.",
+    expired: "Your saved interview expired.",
+    continueHere: "Continue here without reloading this tab.",
     retry: "Retry verified evaluation",
   },
   id: {
@@ -161,6 +166,9 @@ const SESSION_COPY = {
     resumeOptIn: "Simpan wawancara saya di perangkat ini selama 2 jam",
     until: "Tersimpan hingga",
     clear: "Hapus wawancara tersimpan",
+    interrupted: "Penyimpanan berhenti.",
+    expired: "Wawancara yang tersimpan sudah kedaluwarsa.",
+    continueHere: "Lanjutkan di tab ini tanpa memuat ulang.",
     retry: "Coba lagi evaluasi terverifikasi",
   },
 } as const;
@@ -557,6 +565,7 @@ function OracleShellRuntime({
   const [evaluating, setEvaluating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [resumeUntil, setResumeUntil] = useState(initialResumeExpiresAtIso);
+  const [saveNotice, setSaveNotice] = useState<SaveNotice | null>(null);
   const deadlineRef = useRef(
     initialResumeExpiresAtIso === null
       ? null
@@ -629,20 +638,28 @@ function OracleShellRuntime({
     clearEvaluationIdentities();
   }, [memoryIdentityStorage]);
 
-  const expireResumePersistence = useCallback(() => {
-    cancelResumeCleanupRef.current = null;
-    clearAllEvaluationIdentities();
-    resumeEnabledRef.current = false;
-    setResumeEnabled(false);
-    deadlineRef.current = null;
-    setResumeUntil(null);
-  }, [clearAllEvaluationIdentities]);
+  // A failed save, including a failed immediate read-back, must be visible.
+  // Clearing, starting over and reaching a final answer stop saving by design.
+  const stopSaving = useCallback(
+    (reason: SaveNotice | null) => {
+      // A synchronous cleanup can also reach the caller's failure path.
+      // Only the first automatic stop knows why this opt-in ended.
+      if (reason === null || resumeEnabledRef.current) setSaveNotice(reason);
+      cancelResumeCleanupRef.current = null;
+      clearAllEvaluationIdentities();
+      resumeEnabledRef.current = false;
+      setResumeEnabled(false);
+      deadlineRef.current = null;
+      setResumeUntil(null);
+    },
+    [clearAllEvaluationIdentities],
+  );
 
   const scheduleResumeCleanup = useCallback(
     (expiresAtIso: string) => {
       cancelResumeCleanupRef.current?.();
       const cancel = scheduleInterviewResumeCleanup(expiresAtIso, {
-        onExpired: expireResumePersistence,
+        onExpired: stopSaving,
       });
       // Expiry can run synchronously on an invalid read or at the boundary.
       // Expiry resets both the original deadline and the opt-in.
@@ -651,14 +668,20 @@ function OracleShellRuntime({
         shortenSavedIdentities(Date.parse(expiresAtIso));
       } else cancel();
     },
-    [expireResumePersistence],
+    [stopSaving],
   );
 
-  const disableResumePersistence = useCallback(() => {
-    cancelResumeCleanupRef.current?.();
-    clearInterviewResume();
-    expireResumePersistence();
-  }, [expireResumePersistence]);
+  const disableResumePersistence = useCallback(
+    (reason: SaveNotice | null = null) => {
+      cancelResumeCleanupRef.current?.();
+      clearInterviewResume();
+      const end = deadlineRef.current;
+      stopSaving(
+        reason && end !== null && Date.now() >= end ? "expired" : reason,
+      );
+    },
+    [stopSaving],
+  );
 
   // Timers can be late in a background tab. Once a draft exists, check its
   // stored deadline before updating it or using its request identifiers.
@@ -667,9 +690,15 @@ function OracleShellRuntime({
     if (!resumeEnabledRef.current) return false;
     if (deadlineRef.current === null) return true; // First opt-in.
     const now = new Date();
+    let reason: SaveNotice = "interrupted";
     const saved = loadInterviewResumeWithExpiry(
       (value) => validateStoredSnapshot(value, now),
-      { now },
+      {
+        now,
+        onExpired: () => {
+          reason = "expired";
+        },
+      },
     );
     if (saved !== null) {
       const end = Date.parse(saved.expiresAtIso);
@@ -685,7 +714,7 @@ function OracleShellRuntime({
       )
         return true;
     }
-    disableResumePersistence();
+    disableResumePersistence(reason);
     return false;
   }, [disableResumePersistence, scheduleResumeCleanup]);
 
@@ -743,7 +772,7 @@ function OracleShellRuntime({
       deadlineRef.current ??
       Date.parse(snapshot.updatedAtIso) + VISA_ORACLE_RESUME_TTL_MS;
     if (!saveInterviewResume(snapshot, { now, ttlMs: end - now.getTime() })) {
-      disableResumePersistence();
+      disableResumePersistence("interrupted");
       return;
     }
     const iso = new Date(end).toISOString();
@@ -881,6 +910,7 @@ function OracleShellRuntime({
         disableResumePersistence();
         return;
       }
+      setSaveNotice(null);
       resumeEnabledRef.current = true;
       setResumeEnabled(true);
     },
@@ -1605,6 +1635,15 @@ function OracleShellRuntime({
               </button>
             </div>
           )}
+          {saveNotice && (
+            <p
+              role={saveNotice === "expired" ? "status" : "alert"}
+              className="oracle-save-notice"
+            >
+              <strong>{sessionCopy[saveNotice]}</strong>{" "}
+              {sessionCopy.continueHere}
+            </p>
+          )}
         </header>
 
         <main
@@ -1674,6 +1713,7 @@ function OracleShellRuntime({
               <AtlasEntry
                 language={language}
                 start={(location, hint) => {
+                  if (!resumeEnabled) setSaveNotice(null);
                   setPlan({ category: hint.category, days: hint.days });
                   advance();
                   if (location === "unsure") skip("in_indonesia");

@@ -301,6 +301,269 @@ describe("OracleShell authoritative evaluate integration", () => {
     ).toBe(shorter);
   });
 
+  it.each(["en", "id"] as const)(
+    "explains a failed first save without interrupting the interview (%s)",
+    async (language) => {
+      sessionStorage.clear();
+      const request = vi.fn<typeof fetch>();
+      global.fetch = request;
+      const write = Storage.prototype.setItem;
+      const writes = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(function (
+          this: Storage,
+          key: string,
+          value: string,
+        ) {
+          if (key === VISA_ORACLE_RESUME_KEY) {
+            throw new DOMException("Test capacity", "QuotaExceededError");
+          }
+          write.call(this, key, value);
+        });
+      const { container } = render(<OracleShell initialLanguage={language} />);
+      const en = language === "en";
+      const save = () =>
+        screen.getByRole("checkbox", {
+          name: en ? /save my interview/i : /simpan wawancara saya/i,
+        });
+      const start = () =>
+        screen.getByRole("button", { name: en ? "Start" : "Mulai" });
+      await screen.findByRole("button", { name: en ? "Start" : "Mulai" });
+      fireEvent.click(save());
+      fireEvent.click(start());
+      const message = () => screen.getByRole("alert");
+      const warning = /saving stopped/i;
+      const peringatan = /penyimpanan berhenti/i;
+      expect(message()).toHaveTextContent(en ? warning : peringatan);
+      expect(message()).toHaveTextContent(
+        en ? /without reloading/i : /tanpa memuat ulang/i,
+      );
+      expect(container.querySelector(".oracle-clear-save")).toBeNull();
+      writes.mockRestore();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "q.in_indonesia.opt.no"),
+        }),
+      );
+      const toggle = container.querySelectorAll(
+        ".oracle-topbar .oracle-toggle-group button",
+      );
+      fireEvent.click(toggle[en ? 1 : 0]);
+      expect(message()).toHaveTextContent(en ? peringatan : warning);
+      expect(screen.getByRole("heading", { name: /KITAS/ })).toBeVisible();
+      fireEvent.click(toggle[en ? 0 : 1]);
+      const back = () =>
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: translate(language, "back.button"),
+          }),
+        );
+      back();
+      back();
+      expect(save()).not.toBeChecked();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      // A new start without saving ends the preceding draft's notice.
+      fireEvent.click(start());
+      expect(container.querySelector(".oracle-save-notice")).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      back();
+      fireEvent.click(save());
+      fireEvent.click(start());
+      expect(container.querySelector(".oracle-clear-save")).toBeVisible();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["en", "id"] as const)(
+    "replaces the saved-until row on eviction without moving focus (%s)",
+    async (language) => {
+      sessionStorage.clear();
+      const en = language === "en";
+      render(<OracleShell initialLanguage={language} />);
+      fireEvent.click(
+        await screen.findByRole("checkbox", {
+          name: en ? /save my interview/i : /simpan wawancara saya/i,
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: en ? "Start" : "Mulai" }),
+      );
+      const choice = screen.getByRole("button", {
+        name: en ? /planning ahead/i : /sedang merencanakan/i,
+      });
+      const bar = document.querySelector(".oracle-atlas-header");
+      expect(bar?.querySelector("time")).toBeVisible();
+      choice.focus();
+      sessionStorage.removeItem(VISA_ORACLE_RESUME_KEY);
+      fireEvent(window, new Event("pageshow"));
+      const notice = screen.getByRole("alert");
+      expect(bar).toContainElement(notice);
+      expect(bar?.querySelector("time")).toBeNull();
+      expect(notice).toHaveTextContent(
+        en ? /saving stopped/i : /penyimpanan berhenti/i,
+      );
+      expect(choice).toHaveFocus();
+      fireEvent.click(choice);
+      expect(screen.getByRole("heading", { name: /KITAS/ })).toBeVisible();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    },
+  );
+
+  it.each(["en", "id"] as const)(
+    "reports a shorter deadline already reached at the first recheck (%s)",
+    async (language) => {
+      sessionStorage.clear();
+      const en = language === "en";
+      const { container } = render(<OracleShell initialLanguage={language} />);
+      const start = () =>
+        screen.getByRole("button", { name: en ? "Start" : "Mulai" });
+      fireEvent.click(await screen.findByRole("checkbox"));
+      fireEvent.click(start());
+      const saved = JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!);
+      const end = Date.now() + 1000;
+      sessionStorage.setItem(
+        VISA_ORACLE_RESUME_KEY,
+        JSON.stringify({ ...saved, expiresAtIso: new Date(end).toISOString() }),
+      );
+      vi.setSystemTime(end + (en ? 0 : 1));
+      fireEvent(window, new Event("pageshow"));
+      fireEvent.focus(window);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        en ? /saved interview expired/i : /sudah kedaluwarsa/i,
+      );
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "back.button"),
+        }),
+      );
+      fireEvent.click(start());
+      expect(container.querySelector(".oracle-save-notice")).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    },
+  );
+
+  it("keeps the Indonesian expiry notice when cleanup runs twice at a shorter deadline", async () => {
+    sessionStorage.clear();
+    render(<OracleShell initialLanguage="id" />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /simpan wawancara saya/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Mulai" }));
+    const saved = JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!);
+    const end = Date.now() + 1000;
+    sessionStorage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({ ...saved, expiresAtIso: new Date(end).toISOString() }),
+    );
+    // The first read begins in time. Its immediate verification reaches the boundary.
+    const get = Storage.prototype.getItem;
+    let read = false;
+    const spy = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        const raw = get.call(this, key);
+        if (key === VISA_ORACLE_RESUME_KEY && !read) {
+          read = true;
+          vi.setSystemTime(end);
+        }
+        return raw;
+      });
+    fireEvent.focus(window);
+    spy.mockRestore();
+    expect(read).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent(/sudah kedaluwarsa/i);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+  });
+
+  it("does not claim to save when storage silently retains an earlier answer", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /save my interview/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(/^Saved until /)).toBeVisible();
+    const write = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key !== VISA_ORACLE_RESUME_KEY) write.call(this, key, value);
+      });
+    fireEvent.click(screen.getByRole("button", { name: /planning ahead/i }));
+    spy.mockRestore();
+    expect(screen.getByRole("alert")).toHaveTextContent(/saving stopped/i);
+    expect(screen.queryByText(/^Saved until /)).toBeNull();
+    expect(screen.getByRole("heading", { name: /KITAS/ })).toBeVisible();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+  });
+
+  it("reports an interrupted update, keeps the question and does not retry the save", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /save my interview/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByText(/^Saved until /)).toBeVisible();
+    const write = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key === VISA_ORACLE_RESUME_KEY) throw new Error("Write failed");
+        write.call(this, key, value);
+      });
+    fireEvent.click(screen.getByRole("button", { name: /planning ahead/i }));
+    spy.mockRestore();
+    expect(screen.getByRole("alert")).toHaveTextContent(/saving stopped/i);
+    expect(screen.queryByText(/^Saved until /)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    expect(screen.getByRole("combobox")).toBeVisible();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+  });
+
+  it("distinguishes an expired save from a storage error or a deliberate clear", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /save my interview/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await screen.findByText(/^Saved until /);
+    vi.setSystemTime(Date.now() + VISA_ORACLE_RESUME_TTL_MS);
+    fireEvent.focus(window);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /saved interview expired/i,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /planning ahead/i }),
+    ).toBeVisible();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+  });
+
+  it("keeps the notice hidden when saving is declined before starting", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    const save = await screen.findByRole("checkbox", {
+      name: /save my interview/i,
+    });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    expect(save).not.toBeChecked();
+    expect(document.querySelector(".oracle-save-notice")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.focus(window);
+    expect(document.querySelector(".oracle-save-notice")).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+  });
+
   it("only starts another two-hour lifetime with new consent after clear", async () => {
     sessionStorage.clear();
     render(<OracleShell />);
@@ -329,6 +592,8 @@ describe("OracleShell authoritative evaluate integration", () => {
     vi.setSystemTime(Date.now() + 10_000);
     fireEvent.focus(window);
     expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/saved interview expired/i)).toBeNull();
     await grant();
   });
 
@@ -443,44 +708,52 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(global.fetch).toHaveBeenCalledOnce();
   });
 
-  it("expires at the shorter limit learned on focus without another event", async () => {
-    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
-    const first = render(<OracleShell />);
-    await confirmReview();
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
-    first.unmount();
-    vi.useRealTimers();
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    vi.setSystemTime(new Date(TEST_NOW));
-    const original = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!;
-    render(<OracleShell />);
-    const consent = screen.getByText(/^Saved until /);
-    const shorter = new Date(Date.now() + 12_000).toISOString();
-    sessionStorage.setItem(
-      VISA_ORACLE_RESUME_KEY,
-      JSON.stringify({
-        ...JSON.parse(original),
-        expiresAtIso: shorter,
-      }),
-    );
-    fireEvent.focus(window);
-    expect(consent).toHaveAttribute("datetime", shorter);
-    // A longer value reappearing later must not extend consent.
-    sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, original);
-    act(() => {
-      vi.advanceTimersByTime(11_999);
-    });
-    expect(consent).toBeVisible();
-    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
-    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
-    act(() => {
-      vi.advanceTimersByTime(1);
-    });
-    expect(consent).not.toBeInTheDocument();
-    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
-    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
-    expect(global.fetch).toHaveBeenCalledOnce();
-  });
+  it.each([0, 1])(
+    "expires at the shorter timer limit even when the wall clock lags by %d ms",
+    async (lag) => {
+      global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+      const first = render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+      first.unmount();
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      vi.setSystemTime(new Date(TEST_NOW));
+      const original = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!;
+      render(<OracleShell />);
+      const consent = screen.getByText(/^Saved until /);
+      const shorter = new Date(Date.now() + 12_000).toISOString();
+      sessionStorage.setItem(
+        VISA_ORACLE_RESUME_KEY,
+        JSON.stringify({
+          ...JSON.parse(original),
+          expiresAtIso: shorter,
+        }),
+      );
+      fireEvent.focus(window);
+      expect(consent).toHaveAttribute("datetime", shorter);
+      // A longer value reappearing later must not extend consent.
+      sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, original);
+      act(() => {
+        vi.advanceTimersByTime(11_999);
+      });
+      expect(consent).toBeVisible();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+      vi.setSystemTime(Date.now() - lag);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(consent).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /saved interview expired/i,
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      expect(global.fetch).toHaveBeenCalledOnce();
+    },
+  );
 
   it("does not grant a new deadline on an explicit confirmation", async () => {
     const current = () =>
@@ -1785,6 +2058,7 @@ describe("OracleShell authoritative evaluate integration", () => {
 
     await expectStateHeading(state);
     expect(global.fetch).toHaveBeenCalledOnce();
+    expect(document.querySelector(".oracle-save-notice")).toBeNull();
     if (state === "SUPPORTED_CANDIDATES") {
       expect(screen.getByText("Visit Visa C1")).toBeInTheDocument();
     } else {
@@ -2301,6 +2575,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     await screen.findByRole("button", { name: /planning ahead/i });
     spy.mockRestore();
     expect(failed).toBe(true);
+    expect(screen.getByRole("alert")).toHaveTextContent(/saving stopped/i);
     expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: translate("en", "back.button") }),
@@ -3152,25 +3427,38 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
   });
 
-  it("clears a retryable resume when the interview is restarted", async () => {
-    global.fetch = engineFetch("TEMPORARILY_UNAVAILABLE");
-    render(<OracleShell />);
-    await confirmReview();
-    await expectStateHeading("TEMPORARILY_UNAVAILABLE");
-    expect(
-      window.sessionStorage.getItem(VISA_ORACLE_RESUME_KEY),
-    ).not.toBeNull();
-    expect(
-      window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
-    ).not.toBeNull();
+  it.each([false, true])(
+    "clears a retryable resume and its notice on restart (evicted: %s)",
+    async (evicted) => {
+      global.fetch = engineFetch("TEMPORARILY_UNAVAILABLE");
+      render(<OracleShell />);
+      await confirmReview();
+      await expectStateHeading("TEMPORARILY_UNAVAILABLE");
+      expect(
+        window.sessionStorage.getItem(VISA_ORACLE_RESUME_KEY),
+      ).not.toBeNull();
+      expect(
+        window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
+      ).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /start over/i }));
-    expect(window.sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
-    expect(window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
-    expect(
-      await screen.findByRole("button", { name: /^start$/i }),
-    ).toBeInTheDocument();
-  });
+      if (evicted) {
+        sessionStorage.removeItem(VISA_ORACLE_RESUME_KEY);
+        fireEvent.focus(window);
+        expect(document.querySelector(".oracle-save-notice")).toHaveTextContent(
+          /saving stopped/i,
+        );
+      }
+      fireEvent.click(screen.getByRole("button", { name: /start over/i }));
+      expect(document.querySelector(".oracle-save-notice")).toBeNull();
+      expect(window.sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(
+        window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
+      ).toBeNull();
+      expect(
+        await screen.findByRole("button", { name: /^start$/i }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("survives StrictMode effect replacement with one final authority and no spinner", async () => {
     const fetchMock = engineFetch();

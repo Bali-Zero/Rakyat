@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 import backend.app.routers.auth as auth_module
+from backend.services.portal.magic_link_service import MAGIC_LINK_TTL_MINUTES
 
 LOOPBACK_SINK = "http://127.0.0.1:18181/api/notifications/send-email"
 LINK = "http://127.0.0.1:3101/portal/magic?token=synthetic-token"
@@ -51,14 +52,14 @@ async def _body_for(name: str | None, monkeypatch: pytest.MonkeyPatch) -> str:
 async def test_markup_in_the_name_is_shown_as_text(monkeypatch: pytest.MonkeyPatch) -> None:
     body = await _body_for('<a href="https://evil.example">Ann</a> & "Co" <img src=x>', monkeypatch)
 
-    assert body.startswith(
+    assert (
         "Hello &lt;a href=&quot;https://evil.example&quot;&gt;Ann&lt;/a&gt; "
-        "&amp; &quot;Co&quot; &lt;img src=x&gt;,<br><br>"
-    )
+        "&amp; &quot;Co&quot; &lt;img src=x&gt;, press the button"
+    ) in body
     assert 'evil.example">' not in body
-    assert "<img" not in body
+    assert "<img src=x" not in body
     assert body.count("<a href=") == 1
-    assert f'<a href="{LINK}">' in body
+    assert f'<a href="{LINK}" ' in body
 
 
 @pytest.mark.unit
@@ -66,7 +67,8 @@ async def test_markup_in_the_name_is_shown_as_text(monkeypatch: pytest.MonkeyPat
 async def test_a_plain_name_reads_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     body = await _body_for("Synthetic Client", monkeypatch)
 
-    assert body.startswith("Hello Synthetic Client,<br><br>")
+    assert "Hello Synthetic Client, press the button" in body
+    assert f"expires in {MAGIC_LINK_TTL_MINUTES} minutes" in body
 
 
 @pytest.mark.unit
@@ -74,4 +76,4 @@ async def test_a_plain_name_reads_as_before(monkeypatch: pytest.MonkeyPatch) -> 
 async def test_no_name_greets_without_one(monkeypatch: pytest.MonkeyPatch) -> None:
     body = await _body_for(None, monkeypatch)
 
-    assert body.startswith("Hello,<br><br>")
+    assert "Hello, press the button" in body

@@ -10,6 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { lkpmDeadlineIso } from "@/lib/lkpm-deadline";
 import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   DashboardSummary,
@@ -40,24 +41,6 @@ function lkpmFiled(report: LKPMDraftSummary): boolean {
     report.status === "archived" ||
     report.oss_submitted === true
   );
-}
-
-/**
- * LKPM filing deadline per quarter (month, day). Same table as
- * lkpm_service.QUARTER_DEADLINES and the portal LKPM page; Q4 falls in
- * January of the next year.
- */
-const LKPM_DEADLINE: Record<number, [number, number]> = {
-  1: [4, 15],
-  2: [7, 15],
-  3: [10, 15],
-  4: [1, 15],
-};
-
-function lkpmDeadlineIso(q: number, year: number): string {
-  const [month, day] = LKPM_DEADLINE[q];
-  const y = q === 4 ? year + 1 : year;
-  return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function isReadableReport(r: LKPMDraftSummary): boolean {

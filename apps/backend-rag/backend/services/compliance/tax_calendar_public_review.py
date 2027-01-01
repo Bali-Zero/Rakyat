@@ -51,8 +51,14 @@ def _canonical(value: Any) -> Any:
 
 
 def rule_fingerprint(rule: ObligationRule) -> str:
-    """sha256 over the whole rule, so any edited field changes it."""
-    blob = json.dumps(_canonical(rule), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    """sha256 over the whole rule, so any edited field changes it.
+
+    `due.announced` counts only when it is set: it came after the first reviews were signed, and an
+    empty one says nothing about the rule, so it must not withdraw a clearance."""
+    canonical = _canonical(rule)
+    if not rule.due.announced:
+        del canonical["due"]["announced"]
+    blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 

@@ -28,6 +28,57 @@ logger = get_logger(__name__)
 PLACEHOLDER_PIN_HASH = "$2b$12$000000000000000000000uNOLOGIN.placeholder.hash.nevermatches"
 
 
+# Rows written before addresses were normalised may hold the same mailbox in mixed
+# case. The unique key compares exact text, so the stored spelling is used as the
+# conflict key: such a row meets its own conflict and the guard below, and no second
+# row is created.
+_UPSERT_PROFILE_SQL = """
+    WITH stored AS (
+        SELECT email FROM team_members
+        WHERE LOWER(email) = $2
+        ORDER BY (email = $2) DESC, id
+        LIMIT 1
+    )
+    INSERT INTO team_members (
+        name, full_name, email, pin_hash, role,
+        linked_client_id, portal_access, active
+    )
+    VALUES (
+        $1, $1, COALESCE((SELECT email FROM stored), $2), $3, 'client', $4,
+        true, true
+    )
+    ON CONFLICT (email) DO UPDATE
+        SET linked_client_id = EXCLUDED.linked_client_id,
+            portal_access = true,
+            name = EXCLUDED.name,
+            full_name = COALESCE(
+                team_members.full_name, EXCLUDED.full_name
+            )
+        WHERE team_members.role = 'client'
+          AND (
+              team_members.linked_client_id = EXCLUDED.linked_client_id
+              OR (
+                  team_members.linked_client_id IS NULL
+                  AND team_members.pin_hash = EXCLUDED.pin_hash
+              )
+          )
+    RETURNING id
+"""
+
+
+async def upsert_portal_profile(
+    conn: asyncpg.Connection, client_id: int, email: str, full_name: str
+) -> str | None:
+    """Write the login row of a client on the caller's connection and transaction.
+
+    `email` is already trimmed and lower-cased. Returns the row id, or None when the
+    address belongs to an account the row may not take (see `ensure_portal_profile`).
+    """
+    return await conn.fetchval(
+        _UPSERT_PROFILE_SQL, full_name, email, PLACEHOLDER_PIN_HASH, client_id
+    )
+
+
 class PortalProfileService:
     """Creates and manages portal profiles (team_members with role='client')."""
 
@@ -67,48 +118,7 @@ class PortalProfileService:
 
         try:
             async with self.pool.acquire() as conn:
-                # Rows written before addresses were normalised may hold the same
-                # mailbox in mixed case. The unique key compares exact text, so the
-                # stored spelling is used as the conflict key: such a row meets its
-                # own conflict and the guard below, and no second row is created.
-                member_id = await conn.fetchval(
-                    """
-                    WITH stored AS (
-                        SELECT email FROM team_members
-                        WHERE LOWER(email) = $2
-                        ORDER BY (email = $2) DESC, id
-                        LIMIT 1
-                    )
-                    INSERT INTO team_members (
-                        name, full_name, email, pin_hash, role,
-                        linked_client_id, portal_access, active
-                    )
-                    VALUES (
-                        $1, $1, COALESCE((SELECT email FROM stored), $2), $3, 'client', $4,
-                        true, true
-                    )
-                    ON CONFLICT (email) DO UPDATE
-                        SET linked_client_id = EXCLUDED.linked_client_id,
-                            portal_access = true,
-                            name = EXCLUDED.name,
-                            full_name = COALESCE(
-                                team_members.full_name, EXCLUDED.full_name
-                            )
-                        WHERE team_members.role = 'client'
-                          AND (
-                              team_members.linked_client_id = EXCLUDED.linked_client_id
-                              OR (
-                                  team_members.linked_client_id IS NULL
-                                  AND team_members.pin_hash = EXCLUDED.pin_hash
-                              )
-                          )
-                    RETURNING id
-                    """,
-                    full_name,
-                    email,
-                    PLACEHOLDER_PIN_HASH,
-                    client_id,
-                )
+                member_id = await upsert_portal_profile(conn, client_id, email, full_name)
 
                 if member_id is None:
                     # The address already belongs to an account that is linked to

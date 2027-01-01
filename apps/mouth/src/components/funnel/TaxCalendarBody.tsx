@@ -202,7 +202,8 @@ export function TaxCalendarBody({
         Dates shown are the next occurrence per obligation. PPh 25, PPN and both
         SPT Tahunan returns move forward if the computed date lands on a
         Saturday or Sunday; they are not shifted for Indonesian public holidays.
-        LKPM and PB1 dates are shown as computed, unshifted.
+        LKPM and PB1 dates are not shifted, except for an LKPM period that OSS
+        moves by official notice, such as Q4 2026 (1–10 January 2027).
       </p>
     </section>
   );

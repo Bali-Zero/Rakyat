@@ -76,6 +76,8 @@ NAMED_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/portal/invite/send"): _STAFF,
     ("POST", "/api/portal/invite/resend/{client_id}"): _STAFF,
     ("POST", "/api/portal/invite/complete"): "public invitation-token onboarding, no session",
+    ("POST", "/api/portal/invite/enter"): "public invitation-token sign-in, no session",
+    ("POST", "/api/portal/invite/renew"): "public, mails a link to the address on record only",
     ("POST", "/api/v1/lkpm/config"): _STAFF,
     ("POST", "/api/v1/lkpm/submit-data"): _HELD,
     ("POST", "/api/v1/lkpm/sync-jurnal/{client_id}"): _STAFF,

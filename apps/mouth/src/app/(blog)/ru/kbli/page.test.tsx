@@ -46,6 +46,7 @@ describe("/ru/kbli native Russian KBLI 2025 hub", () => {
     expect(html).toContain('href="/ru/services/company"');
     expect(html).not.toContain('href="/services/company"');
     expect(html).not.toContain("без исключений");
+    expect(html).not.toContain("в перечне закрытых для PMA");
     expect(html).not.toContain("NOT_VERIFIED (0%");
 
     const scripts = [
