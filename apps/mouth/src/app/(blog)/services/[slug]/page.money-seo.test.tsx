@@ -59,10 +59,27 @@ describe("U2B: Money-page editorial dossiers (/services/[slug])", () => {
         expect(c2Row?.[2]).toMatch(/invitation\/correspondence/i);
         expect(dRow?.[2]).toMatch(/no local guarantor/i);
         expect(e33gRow?.[2]).toMatch(/no local guarantor/i);
-        expect(html).not.toContain("PP 34/2021");
+        expect(html).not.toContain("34/2021");
         expect(html).toContain("Law 27/2026");
         expect(html).toContain("E31C");
         expect(html).toContain("E31D");
+
+        const visibleHtml = html
+          .replace(/<script[\s\S]*?<\/script>/g, "")
+          .replace(/&#x27;/g, "'")
+          .replace(/&amp;/g, "&");
+        const faqJsonText = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
+          .map((m) => m[1])
+          .find((txt) => txt.includes('"FAQPage"'));
+        expect(faqJsonText).toBeTruthy();
+        for (const surface of [visibleHtml, faqJsonText!]) {
+          expect(surface).not.toContain("34/2021");
+          expect(surface).toContain("Law 27/2026");
+          expect(surface).toContain("Law 27/2026 art. 63");
+          expect(surface).toContain(
+            "E31D status alone does not automatically confer art. 63",
+          );
+        }
       }
 
       if (slug === "company") {

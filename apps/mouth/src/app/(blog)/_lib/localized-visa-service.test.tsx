@@ -62,7 +62,7 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
     expect(html).toContain("evisa.imigrasi.go.id");
     expect(html).not.toContain("molina.imigrasi.go.id");
     expect(html).not.toContain("GovernmentService");
-    expect(html).not.toContain("PP 34/2021");
+    expect(html).not.toContain("34/2021");
     expect(html).toContain("UU 27/2026");
     expect(html).toContain("E31A");
     expect(html).toContain("E31C");

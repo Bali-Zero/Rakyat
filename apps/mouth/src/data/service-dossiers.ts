@@ -123,7 +123,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         [
           "E31 Family (E31A / E31C / E31D / E31B–E31E)",
           "Spouses of Indonesian citizens (E31A), children tied to WNA–WNI marriages (E31C/E31D), and other dependants",
-          "Indonesian spouse (E31A) or KITAS sponsor",
+          "Indonesian spouse/parent (E31A/E31C/E31D) or foreign KITAS sponsor (E31B/E31E)",
           "3 statutory tiers: E31A family activity (UU 6/2011 Art. 61) & 5-year marriage RPTKA exemption (UU 27/2026 Art. 62(4)); E31C/E31D stay (Art. 52(f)) & family activity (Art. 61), with UU 27/2026 Art. 63 special workforce plan scoped to E31C (E31D alone does not automatically grant Art. 63); E31B/E31E stay only",
           "1–2 years (extendable)",
         ],
