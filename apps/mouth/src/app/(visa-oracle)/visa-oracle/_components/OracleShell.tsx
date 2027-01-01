@@ -237,6 +237,51 @@ function referralReason(
   return "other_no_path";
 }
 
+// On reload the browser may restore the old scroll position *after*
+// hydration, as pageshow finishes. Only correct a displaced opening link.
+// Any later input belongs to the reader, even if focus hasn't moved.
+function watchGuideRestoration(guide: HTMLAnchorElement) {
+  if (document.readyState === "complete") return;
+  const controller = new AbortController();
+  const options = { signal: controller.signal, capture: true, once: true };
+  let timer: number | undefined;
+  const stop = () => {
+    controller.abort();
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  for (const event of [
+    "keydown",
+    "pointerdown",
+    "touchstart",
+    "wheel",
+    "pagehide",
+  ]) {
+    window.addEventListener(event, stop, options);
+  }
+  guide.addEventListener("blur", stop, options);
+  window.addEventListener(
+    "pageshow",
+    (event) => {
+      if (event.persisted) return stop();
+      // Run after restoration even if the browser has suspended painting.
+      timer = window.setTimeout(() => {
+        stop();
+        if (document.activeElement !== guide) return;
+        const bounds = guide.getBoundingClientRect();
+        if (bounds.top < 0 || bounds.bottom > window.innerHeight) {
+          guide.scrollIntoView({ block: "center", behavior: "instant" });
+        }
+      }, 0);
+    },
+    options,
+  );
+  return stop;
+}
+
 type OpeningFocus = "interview" | "guide" | null;
 
 interface HydratedShell {
@@ -764,6 +809,7 @@ function OracleShellRuntime({
       // The guide moves with the height of the interview above it.
       if (active !== guide) guide.focus({ preventScroll: true });
       guide.scrollIntoView?.({ block: "center", behavior: "instant" });
+      if (fromGuide) return watchGuideRestoration(guide);
       return;
     }
     // Some browsers can activate Back without moving focus to the button.
