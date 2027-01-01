@@ -199,6 +199,11 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         alternates: kbliForeignAlternates,
       },
       {
+        url: `${SITEMAP_BASE_URL}/fr/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
         url: `${SITEMAP_BASE_URL}/kbli/2020-to-2025`,
         lastModified: kbliLastModified,
       },

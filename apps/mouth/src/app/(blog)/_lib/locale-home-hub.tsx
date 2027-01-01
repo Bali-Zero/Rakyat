@@ -603,7 +603,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit immobilier",
       },
       {
-        href: "/kbli",
+        href: "/fr/kbli",
         icon: "kbli",
         title: "Navigateur KBLI 2025 (1 559 codes)",
         summary:

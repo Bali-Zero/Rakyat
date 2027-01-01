@@ -21,6 +21,7 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
       id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
       ru: "https://balizero.com/ru/kbli",
+      fr: "https://balizero.com/fr/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
     expect(enIndexMeta.alternates?.languages).toEqual({
@@ -28,6 +29,7 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
       id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
       ru: "https://balizero.com/ru/kbli",
+      fr: "https://balizero.com/fr/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
     expect(metadata.openGraph?.siteName).toBe("Bali Zero");
