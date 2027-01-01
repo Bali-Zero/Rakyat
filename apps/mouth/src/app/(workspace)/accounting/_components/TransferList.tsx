@@ -92,6 +92,8 @@ function reviewHint(item: ReconciliationInboxItem): string | null {
     return "Both open and paid invoices fit.";
   if (item.open_strong > 1) return "More than one open invoice fits.";
   if (item.recorded_strong > 1) return "Several paid invoices look possible.";
+  if (item.recorded_strong === 1)
+    return "Check what is already recorded on the paid invoice.";
   if (item.open_candidates && item.recorded_candidates)
     return "Check the payer and date on open and paid invoices.";
   if (item.recorded_candidates)
