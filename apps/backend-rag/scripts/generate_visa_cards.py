@@ -643,9 +643,9 @@ VISAS = [
         "total_stay": "1 year (renewable)",
         "processing_time_normal": "~4-6 weeks",
         "renewable": True,
-        "cost_visa": "IDR 34,500,000 (offshore) / IDR 36,000,000 (onshore)",
-        "cost_extension": "IDR 31,500,000",
-        "cost_details": {"offshore": "34500000", "onshore": "36000000", "extension": "31500000"},
+        "cost_visa": "IDR 36,500,000 (offshore) / IDR 38,500,000 (onshore)",
+        "cost_extension": "IDR 33,500,000",
+        "cost_details": {"offshore": "36500000", "onshore": "38500000", "extension": "33500000"},
         "requirements": [
             "Passport valid for at least 6 more months",
             "Photo 4x6 red background",

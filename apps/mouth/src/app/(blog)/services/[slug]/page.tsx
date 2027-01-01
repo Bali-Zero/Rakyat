@@ -18,6 +18,11 @@ import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { BreadcrumbJsonLd, FAQJsonLd } from "@/components/seo";
 import { ServiceJsonLd } from "@/components/seo/service-schema";
 import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
+import {
+  COMPANY_SERVICE_ALTERNATES,
+  VISA_SERVICE_ALTERNATES,
+  PROPERTY_SERVICE_ALTERNATES,
+} from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
@@ -90,7 +95,7 @@ export async function generateMetadata({
       ],
     },
     property: {
-      title: "Bali Property Due Diligence 2026 | Bali Zero",
+      title: "Bali Property Due Diligence & Leasehold | Bali Zero",
       description:
         "Bali property due diligence by a licensed Indonesian team: land certificate checks, foreign ownership structures and investment advice before you sign.",
       keywords: [
@@ -112,11 +117,18 @@ export async function generateMetadata({
   const resolvedDescription = override ? override.description : service.tagline;
 
   return {
-    title: resolvedTitle,
+    title: slug === "property" ? { absolute: resolvedTitle } : resolvedTitle,
     description: resolvedDescription,
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {
       canonical: canonicalUrl,
+      ...(slug === "company"
+        ? { languages: { ...COMPANY_SERVICE_ALTERNATES } }
+        : slug === "visa"
+          ? { languages: { ...VISA_SERVICE_ALTERNATES } }
+          : slug === "property"
+            ? { languages: { ...PROPERTY_SERVICE_ALTERNATES } }
+            : {}),
     },
     openGraph: {
       type: "website",
@@ -127,8 +139,8 @@ export async function generateMetadata({
       images: [
         {
           url: "/static/og-image.jpg",
-          width: 1024,
-          height: 1024,
+          width: 1200,
+          height: 630,
           alt: resolvedTitle,
         },
       ],
@@ -139,7 +151,6 @@ export async function generateMetadata({
       creator: "@balizero",
       title: resolvedTitle,
       description: resolvedDescription,
-      images: ["/static/og-image.jpg"],
     },
   };
 }
@@ -683,6 +694,7 @@ export default async function ServiceDetailPage({
                         {dossier.comparison.columns.map((col) => (
                           <th
                             key={col}
+                            scope="col"
                             className="px-4 py-3 text-xs font-semibold uppercase tracking-wider"
                             style={{ color: "var(--text-tertiary)" }}
                           >
@@ -702,20 +714,26 @@ export default async function ServiceDetailPage({
                                 : undefined,
                           }}
                         >
-                          {row.map((cell, cellIdx) => (
-                            <td
-                              key={`${row[0]}-${cellIdx}`}
-                              className={`px-4 py-3 align-top ${cellIdx === 0 ? "font-medium" : ""}`}
-                              style={{
-                                color:
-                                  cellIdx === 0
-                                    ? "var(--text-primary)"
-                                    : "var(--text-secondary)",
-                              }}
-                            >
-                              {cell}
-                            </td>
-                          ))}
+                          {row.map((cell, cellIdx) =>
+                            cellIdx === 0 ? (
+                              <th
+                                key={`${row[0]}-${cellIdx}`}
+                                scope="row"
+                                className="px-4 py-3 align-top font-medium text-left"
+                                style={{ color: "var(--text-primary)" }}
+                              >
+                                {cell}
+                              </th>
+                            ) : (
+                              <td
+                                key={`${row[0]}-${cellIdx}`}
+                                className="px-4 py-3 align-top"
+                                style={{ color: "var(--text-secondary)" }}
+                              >
+                                {cell}
+                              </td>
+                            ),
+                          )}
                         </tr>
                       ))}
                     </tbody>

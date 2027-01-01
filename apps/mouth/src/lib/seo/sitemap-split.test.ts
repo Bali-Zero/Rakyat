@@ -61,18 +61,49 @@ vi.mock("@/lib/blog/articles", () => ({
   ),
 }));
 
-import sitemap from "@/app/sitemap";
-import { GET as getSitemapIndex } from "@/app/sitemap-index.xml/route";
-import { GET as getSitemapCore } from "@/app/sitemap-core.xml/route";
-import { GET as getSitemapKbli } from "@/app/sitemap-kbli.xml/route";
-import { GET as getSitemapArticlesEn } from "@/app/sitemap-articles-en.xml/route";
-import { GET as getSitemapArticlesId } from "@/app/sitemap-articles-id.xml/route";
-import { GET as getSitemapArticlesIt } from "@/app/sitemap-articles-it.xml/route";
-import { GET as getSitemapArticlesRu } from "@/app/sitemap-articles-ru.xml/route";
-import { GET as getSitemapArticlesFr } from "@/app/sitemap-articles-fr.xml/route";
+import {
+  getAllArticles,
+  getIndexableArticleLocaleInventory,
+  getNoIndexSlugs,
+} from "@/lib/blog/articles";
+import sitemap, { dynamic as sitemapDynamic } from "@/app/sitemap";
+import { dynamic as feedDynamic } from "@/app/feed/route";
+import {
+  GET as getSitemapIndex,
+  dynamic as sitemapIndexDynamic,
+} from "@/app/sitemap-index.xml/route";
+import {
+  GET as getSitemapCore,
+  dynamic as sitemapCoreDynamic,
+} from "@/app/sitemap-core.xml/route";
+import {
+  GET as getSitemapKbli,
+  dynamic as sitemapKbliDynamic,
+} from "@/app/sitemap-kbli.xml/route";
+import {
+  GET as getSitemapArticlesEn,
+  dynamic as sitemapArticlesEnDynamic,
+} from "@/app/sitemap-articles-en.xml/route";
+import {
+  GET as getSitemapArticlesId,
+  dynamic as sitemapArticlesIdDynamic,
+} from "@/app/sitemap-articles-id.xml/route";
+import {
+  GET as getSitemapArticlesIt,
+  dynamic as sitemapArticlesItDynamic,
+} from "@/app/sitemap-articles-it.xml/route";
+import {
+  GET as getSitemapArticlesRu,
+  dynamic as sitemapArticlesRuDynamic,
+} from "@/app/sitemap-articles-ru.xml/route";
+import {
+  GET as getSitemapArticlesFr,
+  dynamic as sitemapArticlesFrDynamic,
+} from "@/app/sitemap-articles-fr.xml/route";
 import {
   buildAllSitemapEntries,
   buildArticleSitemapEntriesByLocale,
+  buildArticleSitemapEntriesForLocale,
   buildCoreSitemapEntries,
   buildKbliSitemapEntries,
   renderSitemapIndexXml,
@@ -230,6 +261,89 @@ describe("Split sitemap index and per-type/language sitemaps", () => {
     const indexXml = renderSitemapIndexXml(["/sitemap-core.xml"]);
     expect(indexXml).toContain(
       "<loc>https://balizero.com/sitemap-core.xml</loc>",
+    );
+  });
+
+  it("runs getNoIndexSlugs and getIndexableArticleLocaleInventory sequentially to bound peak MDX-scan memory", async () => {
+    const noIndexMock = vi.mocked(getNoIndexSlugs);
+    const invMock = vi.mocked(getIndexableArticleLocaleInventory);
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const origNoIndex = noIndexMock.getMockImplementation();
+    const origInv = invMock.getMockImplementation();
+
+    noIndexMock.mockImplementationOnce(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight -= 1;
+      return new Set(["hidden-draft-guide"]);
+    });
+    invMock.mockImplementationOnce(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 10));
+      inFlight -= 1;
+      return new Map([
+        ["visas/e33g-remote-worker-visa-guide", ["en", "id", "it", "ru", "fr"]],
+      ]);
+    });
+
+    try {
+      const buckets = await buildArticleSitemapEntriesByLocale();
+      expect(buckets.en).toHaveLength(1);
+      expect(maxInFlight).toBe(1);
+    } finally {
+      if (origNoIndex) noIndexMock.mockImplementation(origNoIndex);
+      if (origInv) invMock.mockImplementation(origInv);
+    }
+  });
+
+  it("serves /sitemap.xml, /feed, and all split sitemap routes force-dynamic to bound build-time heap on CI and Vercel containers", async () => {
+    expect(sitemapDynamic).toBe("force-dynamic");
+    expect(feedDynamic).toBe("force-dynamic");
+    expect(sitemapIndexDynamic).toBe("force-dynamic");
+    expect(sitemapCoreDynamic).toBe("force-dynamic");
+    expect(sitemapKbliDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesEnDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesIdDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesItDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesRuDynamic).toBe("force-dynamic");
+    expect(sitemapArticlesFrDynamic).toBe("force-dynamic");
+
+    for (const res of [
+      getSitemapIndex(),
+      getSitemapCore(),
+      getSitemapKbli(),
+      await getSitemapArticlesEn(),
+    ]) {
+      expect(res.headers.get("cache-control")).toContain("s-maxage=3600");
+    }
+  });
+
+  it("keeps sitemap-data.ts and services/[slug]/page.tsx decoupled from heavy TSX page components via pure hreflang-alternates module", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const sitemapDataSrc = fs.readFileSync(
+      path.resolve(__dirname, "sitemap-data.ts"),
+      "utf8",
+    );
+    const serviceSlugSrc = fs.readFileSync(
+      path.resolve(__dirname, "../../app/(blog)/services/[slug]/page.tsx"),
+      "utf8",
+    );
+    expect(sitemapDataSrc).toContain("@/lib/seo/hreflang-alternates");
+    expect(sitemapDataSrc).not.toContain("@/app/(blog)/_lib/");
+    expect(serviceSlugSrc).toContain("@/lib/seo/hreflang-alternates");
+    expect(serviceSlugSrc).not.toContain("@/app/(blog)/_lib/");
+
+    const pure = await import("@/lib/seo/hreflang-alternates");
+    const homeHub = await import("@/app/(blog)/_lib/locale-home-hub");
+    const companyHub = await import("@/app/(blog)/_lib/localized-company-service");
+    expect(pure.LOCALE_HOME_ALTERNATES).toEqual(homeHub.LOCALE_HOME_ALTERNATES);
+    expect(pure.COMPANY_SERVICE_ALTERNATES).toEqual(
+      companyHub.COMPANY_SERVICE_ALTERNATES,
     );
   });
 });

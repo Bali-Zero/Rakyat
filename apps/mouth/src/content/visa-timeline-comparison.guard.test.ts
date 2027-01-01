@@ -1,13 +1,20 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import matter from "gray-matter";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getArticleByLocale } from "@/lib/blog/articles";
+import { renderMDXBody } from "@/components/blog/MDXContentRSC";
 
 /**
  * Allows retired B211/B211A mentions ONLY inside an explicit historical
- * parenthetical such as `(formerly B211A)` or `(eks B211A)`.
+ * parenthetical such as `(formerly B211A)`, `(eks B211A)`, `(ex-B211A)`,
+ * `(ex B211A)`, or `(ранее B211A)`.
  */
 export function hasLegacyB211OutsideHistoricalNote(text: string): boolean {
   const withoutHistorical = text.replace(
-    /\((?:formerly|eks|sebelumnya)\s+B211A?\)/gi,
+    /\((?:formerly|eks|sebelumnya|ex-?|precedentemente|in\s+precedenza|ранее)\s*B211A?\)/gi,
     "",
   );
   return /\bB211A?\b/i.test(withoutHistorical);
@@ -115,5 +122,57 @@ describe("visa timeline comparison C1/C2 regression guard", () => {
     expect(planning.length).toBeGreaterThan(100);
     expect(hasStaleThreeToFiveDayClaim(planning)).toBe(false);
     expect(hasLegacyB211OutsideHistoricalNote(planning)).toBe(false);
+  });
+
+  it("all 5 locales of indonesia-visa-timeline-comparison have zero molina, zero legacy B211, zero hello@, localized canonicalUrl, rendered verbatim FAQs, and synced source_sha256", async () => {
+    const dir = path.join(process.cwd(), "src", "content", "articles", "immigration");
+    const bodyOf = (raw: string) =>
+      raw.replace(/^---\s*\n([\s\S]*?)\n---\s*\n/, "");
+    const enRaw = fs.readFileSync(
+      path.join(dir, "indonesia-visa-timeline-comparison.mdx"),
+      "utf8",
+    );
+    const enSha = crypto
+      .createHash("sha256")
+      .update(bodyOf(enRaw), "utf8")
+      .digest("hex");
+
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ["", "en", "https://balizero.com/visas/indonesia-visa-timeline-comparison"],
+      [".id", "id", "https://balizero.com/id/visas/indonesia-visa-timeline-comparison"],
+      [".it", "it", "https://balizero.com/it/visas/indonesia-visa-timeline-comparison"],
+      [".fr", "fr", "https://balizero.com/fr/visas/indonesia-visa-timeline-comparison"],
+      [".ru", "ru", "https://balizero.com/ru/visas/indonesia-visa-timeline-comparison"],
+    ];
+
+    for (const [ext, loc, expectedCanonical] of cases) {
+      const raw = fs.readFileSync(
+        path.join(dir, `indonesia-visa-timeline-comparison${ext}.mdx`),
+        "utf8",
+      );
+      const { data, content } = matter(raw);
+      expect(data.canonicalUrl, loc).toBe(expectedCanonical);
+      expect(raw, `${loc} molina`).not.toMatch(/molina/i);
+      expect(raw, `${loc} hello@`).not.toContain("hello@balizero.com");
+      expect(hasLegacyB211OutsideHistoricalNote(content), `${loc} B211`).toBe(
+        false,
+      );
+      if (loc !== "en") {
+        expect(data.source_sha256, `${loc} source_sha256`).toBe(enSha);
+      }
+      const faqs = (data.faq ?? []) as Array<{ question: string; answer: string }>;
+      expect(faqs.length, `${loc} faq count`).toBe(3);
+      const stripped = content
+        .replace(/^import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
+        .trim();
+      const element = await renderMDXBody(stripped);
+      const html = renderToStaticMarkup(element);
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const rendered = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
+      for (const f of faqs) {
+        expect(rendered, `${loc} FAQ Q`).toContain(f.question);
+        expect(rendered, `${loc} FAQ A`).toContain(f.answer);
+      }
+    }
   });
 });

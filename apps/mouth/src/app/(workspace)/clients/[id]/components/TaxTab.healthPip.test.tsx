@@ -14,6 +14,7 @@ import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { lkpmHealth } from "./TaxTab";
+import { witaDateKey } from "./overview-brief";
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -28,7 +29,8 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-const YEAR = new Date().getFullYear();
+// The tab opens on Bali's year, which starts eight hours before UTC's.
+const YEAR = Number(witaDateKey(Date.now()).slice(0, 4));
 
 const { mockGetClientHistory } = vi.hoisted(() => ({
   mockGetClientHistory: vi.fn(),

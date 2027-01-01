@@ -774,7 +774,12 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     const stayRow = page
       .locator(".oracle-confirmation__row")
       .filter({ hasText: /how many days do you plan to stay/i });
-    await stayRow.getByRole("button", { name: /^edit$/i }).click();
+    const editStay = stayRow.getByRole("button", {
+      name: "Edit your answer to: How many days do you plan to stay?",
+      exact: true,
+    });
+    await expect(editStay).toHaveText("Edit");
+    await editStay.press("Enter");
     await page.getByRole("textbox", { name: /./ }).fill("45");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();

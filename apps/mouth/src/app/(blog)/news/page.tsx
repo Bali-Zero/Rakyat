@@ -4,6 +4,7 @@ import Link from "next/link";
 import ArticleIndex from "@/components/blog/ArticleIndex";
 import styles from "@/components/blog/ArticleIndex.module.css";
 import { NotFoundBody } from "@/components/r19/NotFoundBody";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import {
   getNewsPage,
   newsHref,
@@ -59,9 +60,11 @@ export async function generateMetadata({
     },
     twitter: {
       card: "summary_large_image",
+      site: "@balizero",
       title: `${title} | Bali Zero`,
       description: TWITTER_DESCRIPTION,
       creator: "@balizero",
+      images: [`${baseUrl}/static/og-image.jpg`],
     },
     alternates: { canonical: url },
     ...(request.filtered && { robots: { index: false, follow: true } }),
@@ -103,6 +106,12 @@ export default async function NewsRoute({
       }
       newsletterCategories={category && [category]}
     >
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "News", url: "https://balizero.com/news" },
+        ]}
+      />
       <h1>Bali Zero News</h1>
       <p>Visas, business, tax and life in Indonesia.</p>
       <Form action="/news" role="search" className={styles.search}>

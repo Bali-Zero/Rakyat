@@ -62,17 +62,4 @@ export const services = [
     href: destinations.propertyEligibility.href,
     action: "Explore Property Check",
   },
-  {
-    id: "compliance",
-    route: "/services/compliance",
-    title: "Compliance and obligations",
-    description:
-      "Talk through Coretax filings, quarterly LKPM, payroll, BPJS and PSE registration with our team.",
-    tool: "Compliance corner",
-    detail:
-      "Explore the obligations register, retainer options and PSE/PMSE registration support.",
-    image: "tool-tax-illustration.webp",
-    href: undefined,
-    action: undefined,
-  },
 ] as const satisfies readonly HomeServiceEntry[];

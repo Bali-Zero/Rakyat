@@ -1,9 +1,15 @@
-import { Fragment, useEffect } from "react";
+import { Fragment, type Ref, useEffect } from "react";
 import type { Language } from "../_lib/flow";
 import { GUIDE } from "../_lib/guide";
 import { oracleInternalHref } from "../_lib/oracle-locale";
 
-export function OracleGuide({ language }: { language: Language }) {
+export function OracleGuide({
+  language,
+  taxLinkRef,
+}: {
+  language: Language;
+  taxLinkRef?: Ref<HTMLAnchorElement>;
+}) {
   const copy = GUIDE[language];
   // The visit toggle uses history.replaceState to keep the interview in
   // memory. Next does not request new server metadata on that transition.
@@ -57,7 +63,9 @@ export function OracleGuide({ language }: { language: Language }) {
           {copy.referral}{" "}
           {/* Use document navigation. Restoring a cached router segment can
               revive the language from before the visit toggle. */}
-          <a href="/services/tax">{copy.link}</a>
+          <a ref={taxLinkRef} href="/services/tax">
+            {copy.link}
+          </a>
         </dd>
       </dl>
     </section>

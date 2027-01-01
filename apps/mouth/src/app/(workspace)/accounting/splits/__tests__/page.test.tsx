@@ -184,6 +184,113 @@ describe("Prices and splits", () => {
     expect(screen.getByText("Service A")).toBeInTheDocument();
   });
 
+  describe("finding a service", () => {
+    const NAMES = [
+      { service: "C1 Tourism", practice_codes: ["visa_c1_tourism"] },
+      {
+        service: "Investor KITAS 2 years (extension)",
+        practice_codes: ["kitas_investor_2yr_extend"],
+      },
+      {
+        service: "Investor KITAS 2 years (offshore)",
+        practice_codes: ["kitas_investor_2yr_offshore"],
+      },
+      { service: "EPO (Exit Permit Only)", practice_codes: ["other_epo"] },
+      { service: "Dependent/Spouse 1 year", practice_codes: [] },
+      { service: "TSP (Termination Stay Permit)", practice_codes: [] },
+      { service: "Child 1 year (Deposit)", practice_codes: [] },
+    ];
+    const open = async () => {
+      getSplits.mockResolvedValue({
+        ...LISTED,
+        list: {
+          ...LISTED.list!,
+          rows: NAMES.map((name) => ({
+            ...amounts({ ...name, section: "Permits" }),
+            previous: null,
+          })),
+        },
+      });
+      render(<SplitsPage />);
+      await screen.findByText("C1 Tourism");
+    };
+    const type = (value: string) =>
+      fireEvent.change(screen.getByLabelText("Find a service"), {
+        target: { value },
+      });
+    const shown = () =>
+      NAMES.map((name) => name.service).filter((name) =>
+        screen.queryByText(name),
+      );
+
+    it.each([
+      ["", [0, 1, 2, 3, 4, 5, 6]],
+      ["   ", [0, 1, 2, 3, 4, 5, 6]],
+      ["epo", [3]],
+      ["tsp", [5]],
+      ["dependentspouse", [4]],
+      ["c-1", [0, 6]],
+      ["investor 2years", [1, 2]],
+      ["permits epo", [3]],
+      ["C1tourism", [0]],
+      ["2 YEARS investor", [1, 2]],
+      ["investor extend", [1]],
+      ["(offshore) kitas", [2]],
+      ["tour", [0]],
+    ])("%j", async (value, rows) => {
+      await open();
+      type(value);
+      expect(shown()).toEqual(rows.map((at) => NAMES[at].service));
+    });
+
+    it("says so when nothing answers, and brings the list back when cleared", async () => {
+      await open();
+      type("yacht");
+      expect(screen.getByRole("status")).toHaveTextContent("“yacht”");
+      type("investor");
+      expect(screen.getByRole("status")).toHaveTextContent("2 of 7 services");
+      type("yacht");
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      type("");
+      expect(shown()).toHaveLength(NAMES.length);
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    });
+
+    it("keeps what was typed when another date is opened", async () => {
+      await open();
+      type("epo");
+      fireEvent.change(screen.getByLabelText("Valid from"), {
+        target: { value: "2030-01-01" },
+      });
+      await screen.findByText("EPO (Exit Permit Only)");
+      expect(shown()).toEqual(["EPO (Exit Permit Only)"]);
+    });
+  });
+
+  it("names the list the struck-through amounts come from, only when there is one", async () => {
+    getSplits.mockResolvedValueOnce(LISTED);
+    const first = render(<SplitsPage />);
+    await screen.findByText("Service A");
+    expect(
+      [...document.querySelectorAll("s")].map((s) =>
+        s.textContent?.replace(/\u00a0/g, " "),
+      ),
+    ).toEqual(["Rp 50.000", "Rp 10.000"]);
+    // jsdom has no layout: without it the hidden "was" widens the page on a phone.
+    expect(screen.getByRole("region")).toHaveClass("relative");
+    expect(
+      await screen.findByText(/Struck through.*1 January 2030/),
+    ).toBeInTheDocument();
+    first.unmount();
+    getSplits.mockResolvedValueOnce({
+      ...LISTED,
+      list: { ...LISTED.list!, previous_valid_from: null },
+    });
+    render(<SplitsPage />);
+    await screen.findByText("Service A");
+    expect(screen.queryByText(/Struck through/)).not.toBeInTheDocument();
+  });
+
   it("tells someone the server refuses that the page is not theirs", async () => {
     getSplits.mockRejectedValue(
       Object.assign(new Error("no"), { statusCode: 403 }),
