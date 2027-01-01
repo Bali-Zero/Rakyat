@@ -161,6 +161,16 @@ for (const lang of ["en", "id"] as const) {
         await expect(details).toHaveAttribute("open", "");
         await heading.press("Enter");
         await expect(details).not.toHaveAttribute("open", "");
+        // A mouse click just inside either edge should toggle the heading.
+        const { width, height } = await heading.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return { width: box.width, height: box.height };
+        });
+        expect(height).toBeGreaterThanOrEqual(44);
+        await heading.click({ position: { x: width / 2, y: height / 2 - 16 } });
+        await expect(details).toHaveAttribute("open", "");
+        await heading.click({ position: { x: width / 2, y: height / 2 + 16 } });
+        await expect(details).not.toHaveAttribute("open", "");
       }
       await theme.click();
       await expect(root).toHaveAttribute("data-oracle-theme", "light");
