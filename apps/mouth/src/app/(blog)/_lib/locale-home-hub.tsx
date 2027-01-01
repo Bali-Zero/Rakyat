@@ -130,7 +130,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Layanan Pajak",
       },
       {
-        href: "/services/property",
+        href: "/id/services/property",
         icon: "property",
         title: "Due Diligence Properti Bali",
         summary:
@@ -423,7 +423,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Услуги и тарифы по визам",
       },
       {
-        href: "/services/company",
+        href: "/ru/services/company",
         icon: "company",
         title: "Открытие компании PT PMA",
         summary:
@@ -439,7 +439,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Налоговое сопровождение",
       },
       {
-        href: "/services/property",
+        href: "/ru/services/property",
         icon: "property",
         title: "Юридическая проверка недвижимости",
         summary:
@@ -579,7 +579,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Tarifs & visas",
       },
       {
-        href: "/services/company",
+        href: "/fr/services/company",
         icon: "company",
         title: "Création de PT PMA & Licences",
         summary:
