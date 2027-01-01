@@ -37,6 +37,14 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeAll(async () => {
   writeArticle("business", "good-one", "Good one");
   writeArticle("business", "good-two", "Good two");
+  writeArticle("lifestyle", "unit", "Unit", 'readingTime: "18 min read"\n');
+  writeArticle(
+    "lifestyle",
+    "object",
+    "Object",
+    "readingTime: { minutes: 18 }\n",
+  );
+  writeArticle("lifestyle", "unit.it", "Unità", 'readingTime: "18 min read"\n');
   writeArticle("tax", "number-excerpt", "Number excerpt", "excerpt: 2026\n");
   vi.spyOn(process, "cwd").mockReturnValue(root);
   vi.resetModules();
@@ -83,4 +91,13 @@ describe("a file that cannot be built does not abort the listing", () => {
     ]);
     expect(errorSpy).not.toHaveBeenCalled();
   });
+});
+
+it("reads the minutes as a number, whatever the file says", async () => {
+  const { getArticleByLocale } = await import("./articles");
+  const minutes = async (slug: string, locale = "en") =>
+    (await getArticleByLocale("living", slug, locale))?.readingTime;
+  expect(await minutes("unit")).toBe(18);
+  expect(await minutes("object")).toBe(1);
+  expect(await minutes("unit", "it")).toBe(18);
 });

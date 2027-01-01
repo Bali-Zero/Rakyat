@@ -182,6 +182,34 @@ describe("swarm portal-auth contracts", () => {
     );
   });
 
+  it("a refused invitation stays on its page: the token never reaches a login URL", async () => {
+    const request = vi.fn().mockResolvedValue({
+      success: true,
+      data: { token: "opaque", csrfToken: "csrf", user: { id: "u1" } },
+    });
+    const portalApi = new PortalApi({
+      request,
+      setToken: vi.fn(),
+      setCsrfToken: vi.fn(),
+      setUserProfile: vi.fn(),
+    } as unknown as ApiClientBase);
+
+    await portalApi.enterWithInvite("invite-token");
+    await portalApi.renewInvite("invite-token");
+
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      "/api/portal/invite/enter",
+      "/api/portal/invite/renew",
+    ]);
+    for (const [, options] of request.mock.calls) {
+      expect(options).toEqual({
+        method: "POST",
+        body: JSON.stringify({ token: "invite-token" }),
+        redirectOnUnauthorized: false,
+      });
+    }
+  });
+
   it("PORTAL-3C-06: getDocuments & uploadDocument map snake_case fields onto PortalDocument", async () => {
     const { api } = makeApi({
       data: {
@@ -293,7 +321,10 @@ describe("swarm portal-auth contracts", () => {
       vi.fn().mockResolvedValue(
         new Response(
           JSON.stringify({
-            detail: { error: "auth_error", message: "Token signature mismatch" },
+            detail: {
+              error: "auth_error",
+              message: "Token signature mismatch",
+            },
           }),
           { status: 401, headers: { "content-type": "application/json" } },
         ),

@@ -92,7 +92,7 @@ const COPY: Record<PropertyServiceLocale, LocalizedPropertyCopy> = {
       "Accettare clausole di rinnovo leasehold vaghe senza formula di prezzo né diritti chiari di eredità o cessione.",
     ],
     leadsHeading: "Referenti del Desk Immobiliare & Corporate Bali Zero",
-    leadsNote: "Verificato a dicembre 2026 · Fonti ufficiali: regolamento fondiario UU 5/1960 (UUPA), PP 18/2021 art. 37 & 52 (peraturan.go.id), PP 16/2021 PBG/SLF (simbg.pu.go.id), UU 41/2009 art. 44 & 72 & Perda Bali 4/2026 (LP2B).",
+    leadsNote: "Verificato a gennaio 2027 · Fonti ufficiali: Legge Agraria UU 5/1960 (UUPA), PP 18/2021 art. 37 & 52 (peraturan.go.id), PP 16/2021 PBG/SLF (simbg.pu.go.id), UU 41/2009 art. 44 & 72 & Perda Bali 4/2026 (LP2B).",
     faqHeading: "Domande Frequenti su Acquisto Villa e Leasehold a Bali",
     faqs: [
       { q: "Uno straniero può comprare casa o villa in Indonesia?", a: "Gli stranieri non possono detenere la piena proprietà Hak Milik, ma possono stipulare contratti Leasehold (Hak Sewa, in genere 25-30 anni iniziali con clausole notarili di rinnovo), acquisire Hak Pakai residenziale (fino a 80 anni su terreno statale/HPL; 30 anni su Hak Milik) oppure detenere diritti di costruzione HGB tramite una società PT PMA (fino a 80 anni su terreno statale/HPL; 30 anni su Hak Milik)." },
@@ -154,7 +154,7 @@ const COPY: Record<PropertyServiceLocale, LocalizedPropertyCopy> = {
       "Accepter une clause de renouvellement leasehold imprécise, sans formule tarifaire ni droits clairs de transmission ou de sous-location.",
     ],
     leadsHeading: "Responsables du Pôle Immobilier & Corporate Bali Zero",
-    leadsNote: "Vérifié en décembre 2026 · Sources officielles : Loi agraire UU 5/1960 (UUPA), PP 18/2021 art. 37 & 52 (peraturan.go.id), PP 16/2021 PBG/SLF (simbg.pu.go.id), UU 41/2009 art. 44 & 72 & Perda Bali 4/2026 (LP2B).",
+    leadsNote: "Vérifié en janvier 2027 · Sources officielles : Loi agraire UU 5/1960 (UUPA), PP 18/2021 art. 37 & 52 (peraturan.go.id), PP 16/2021 PBG/SLF (simbg.pu.go.id), UU 41/2009 art. 44 & 72 & Perda Bali 4/2026 (LP2B).",
     faqHeading: "Questions Fréquentes sur l'Achat de Villa et le Leasehold à Bali",
     faqs: [
       { q: "Un étranger peut-il acheter une maison ou une villa en Indonésie ?", a: "Les étrangers ne peuvent pas détenir la pleine propriété Hak Milik, mais peuvent signer un bail longue durée Hak Sewa (généralement 25 à 30 ans initiaux avec clauses notariées de prolongation), acquérir un Hak Pakai résidentiel (jusqu'à 80 ans sur terrain d'État/HPL ; 30 ans sur Hak Milik) ou détenir un droit de construire HGB via une PT PMA (jusqu'à 80 ans sur terrain d'État/HPL ; 30 ans sur Hak Milik)." },

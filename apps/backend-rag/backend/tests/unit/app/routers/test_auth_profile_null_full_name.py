@@ -80,7 +80,7 @@ def test_get_current_user_query_coalesces_the_nullable_column() -> None:
 def test_ensure_portal_profile_writes_both_name_columns() -> None:
     """The divergence stops being created: new rows carry full_name too, and
     a re-provision never overwrites a full_name that is already set."""
-    source = inspect.getsource(portal_profile_service.PortalProfileService)
+    source = inspect.getsource(portal_profile_service)
 
     assert "name, full_name, email" in source
     assert "full_name = COALESCE(" in source

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from backend.core.old_article_copy import COPY_FIELD, COPY_VALUE, NEWS_COLLECTION
 from backend.core.refused_examples import EXAMPLES_COLLECTION
 
 if TYPE_CHECKING:
@@ -156,6 +157,9 @@ _qdrant_metrics = {
     "errors": 0,
     "refused_searches": 0,  # of the old examples, which no search reads
 }
+
+# The stores, by URL and collection, where this process has made sure of the index for the article copy.
+_copy_field_indexed: set[tuple[str, str]] = set()
 
 
 def get_qdrant_metrics() -> dict[str, Any]:
@@ -493,6 +497,21 @@ class QdrantClient:
         _qdrant_metrics["refused_searches"] += 1
         return True
 
+    async def _without_article_copy(self, filter: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The filter of a search; in the news collection it also leaves out the old copy of our articles."""
+        if self.collection_name != NEWS_COLLECTION:
+            return filter
+        store = (self.qdrant_url, self.collection_name)
+        if store not in _copy_field_indexed:
+            # The store refuses a filter on a field without an index. If the index cannot be made, the search
+            # is refused and finds nothing: old prices never come back in its place.
+            try:
+                await self.ensure_keyword_payload_index(f"metadata.{COPY_FIELD}")
+                _copy_field_indexed.add(store)
+            except httpx.HTTPError as e:
+                logger.error("No index for the article copy in %s: %s", self.collection_name, e)
+        return {**(filter or {}), COPY_FIELD: {"$ne": COPY_VALUE}}
+
     @staticmethod
     def _no_passages() -> dict[str, Any]:
         """The result of a search that found nothing."""
@@ -531,6 +550,7 @@ class QdrantClient:
 
         if self._holds_old_examples():
             return self._no_passages()
+        filter = await self._without_article_copy(filter)
 
         # A refusal the store answered (4xx) is not retried; with raise_on_error it is
         # kept here and raised once the retry helper returns.
@@ -1352,6 +1372,7 @@ class QdrantClient:
 
         if self._holds_old_examples():
             return {**self._no_passages(), "search_type": "hybrid_rrf"}
+        filter = await self._without_article_copy(filter)
 
         async def _do_hybrid_search() -> dict[str, Any]:
             client = await self._get_client()

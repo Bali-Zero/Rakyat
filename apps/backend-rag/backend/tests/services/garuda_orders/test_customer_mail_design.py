@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.services.garuda_orders import outbox_handlers as jobs
+from backend.services.garuda_portal.customer_email import portal_email
+from backend.services.portal.portal_mail import invitation_email, sign_in_email
 
 
 class _Message(HTMLParser):
@@ -92,11 +94,31 @@ async def test_voa_portal_invitation_uses_the_journey_style_without_changing_oth
     await portal_invite.send_portal_invite_email(**args, garuda_voa=True)
     message = send.call_args.kwargs
     assert message["email_type"] == "portal_invitation"
+    assert message["subject"] == "Open your Visa on Arrival portal | Bali Zero"
     assert _Message(message["body"]).links == [url]
     assert "Visa on Arrival" in message["body"]
-    assert "PIN" in message["body"]
+    assert "72 hours" in message["body"]
     await portal_invite.send_portal_invite_email(**args)
-    assert send.call_args.kwargs["body"] == portal_invite.build_invite_email_html("Example", url)
+    assert send.call_args.kwargs["body"] == portal_invite.invitation_email("Example", url)
+    assert "Visa on Arrival" not in send.call_args.kwargs["body"]
+
+
+@pytest.mark.parametrize("mail", ["invitation", "voa invitation", "sign-in link"])
+def test_the_mails_that_open_the_portal_have_one_link_and_ask_for_no_pin(mail):
+    url = "https://example.invalid/open?token=" + "s" * 43
+    body = {
+        "invitation": lambda: invitation_email("Example", url, "Consultant"),
+        "voa invitation": lambda: portal_email(url),
+        "sign-in link": lambda: sign_in_email("Example", url, 15),
+    }[mail]()
+    doc = _Message(body)
+    text = " ".join("".join(doc.text).split())
+
+    assert doc.links == [url]
+    assert "s" * 43 not in text, "the link is in the button only"
+    assert "PIN" not in text.replace("will ever ask for your PIN", "")
+    assert ("72 hours" in text) is (mail != "sign-in link")
+    assert ("15 minutes" in text) is (mail == "sign-in link")
 
 
 @pytest.mark.asyncio

@@ -132,6 +132,14 @@ async function expectDashboardSettled(page: Page): Promise<void> {
   );
 }
 
+/** The browser remembers the last method, so the PIN field may be there already. */
+async function openPinForm(page: Page): Promise<void> {
+  const choosePin = page.getByRole("button", { name: "Use my PIN instead" });
+  const pin = page.getByLabel("PIN", { exact: true });
+  await expect(choosePin.or(pin)).toBeVisible();
+  if (await choosePin.isVisible()) await choosePin.click();
+}
+
 async function loginViaPortalUi(
   page: Page,
   email: string,
@@ -140,13 +148,11 @@ async function loginViaPortalUi(
   await page.goto("/portal/login-upgraded?redirect=%2Fportal", {
     waitUntil: "domcontentloaded",
   });
-  const emailInput = page.getByRole("textbox", { name: "Corporate Email" });
-  const emailSubmit = page.getByRole("button", { name: "Continue" });
+  const emailInput = page.getByRole("textbox", { name: "Email" });
   await expect(emailInput).toBeEnabled();
   await emailInput.fill(email);
-  await expect(emailSubmit).toBeEnabled();
-  await emailSubmit.click();
-  await page.getByLabel("Access PIN").fill(pin);
+  await openPinForm(page);
+  await page.getByLabel("PIN", { exact: true }).fill(pin);
   const loginResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return (
@@ -154,7 +160,7 @@ async function loginViaPortalUi(
       response.request().method() === "POST"
     );
   });
-  await page.getByRole("button", { name: "Verify Identity" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const loginResponse = await loginResponsePromise;
   expect(loginResponse.status()).toBe(200);
   const loginBody = (await loginResponse.json()) as {
@@ -185,9 +191,9 @@ async function loginPartnerViaPortalUi(
   await page.goto("/portal/login-upgraded?redirect=%2Fportal%2Fbilling", {
     waitUntil: "domcontentloaded",
   });
-  await page.getByRole("textbox", { name: "Corporate Email" }).fill(email);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByLabel("Access PIN").fill(pin);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await openPinForm(page);
+  await page.getByLabel("PIN", { exact: true }).fill(pin);
   const loginResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return (
@@ -195,7 +201,7 @@ async function loginPartnerViaPortalUi(
       response.request().method() === "POST"
     );
   });
-  await page.getByRole("button", { name: "Verify Identity" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const loginResponse = await loginResponsePromise;
   expect(loginResponse.status()).toBe(200);
   const loginBody = (await loginResponse.json()) as {
@@ -361,10 +367,12 @@ test("@qa-be-003 portal-disabled PIN credentials fail closed without a session",
   await page.goto("/portal/login-upgraded", {
     waitUntil: "domcontentloaded",
   });
-  const emailInput = page.getByRole("textbox", { name: "Corporate Email" });
+  const emailInput = page.getByRole("textbox", { name: "Email" });
   await emailInput.fill(environment.disabledClientEmail);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByLabel("Access PIN").fill(environment.disabledClientPin);
+  await openPinForm(page);
+  await page
+    .getByLabel("PIN", { exact: true })
+    .fill(environment.disabledClientPin);
 
   const loginResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -373,7 +381,7 @@ test("@qa-be-003 portal-disabled PIN credentials fail closed without a session",
       response.request().method() === "POST"
     );
   });
-  await page.getByRole("button", { name: "Verify Identity" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   const loginResponse = await loginResponsePromise;
 
   expect(loginResponse.status()).toBe(403);
@@ -381,7 +389,7 @@ test("@qa-be-003 portal-disabled PIN credentials fail closed without a session",
     detail: "Portal access is not available for this account",
   });
   await expect(
-    page.getByRole("alert").filter({ hasText: "Access Denied" }),
+    page.getByRole("alert").filter({ hasText: "Portal access" }),
   ).toContainText(
     "Portal access is not available for this account. Contact team@balizero.com.",
   );
@@ -480,9 +488,7 @@ test("@qa-e2e-001 real auth, restore, deep link, and logout smoke", async ({
         url.searchParams.get("redirect") === "/portal/process"
       );
     });
-    await expect(
-      page.getByRole("textbox", { name: "Corporate Email" }),
-    ).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();
   });
 
   expect(unsafeExternalWrites).toEqual([]);
@@ -1946,11 +1952,13 @@ test("@qa-be-003 real magic-link login is tenant-bound and single-use", async ({
     allowedOrigins,
   );
 
-  await page.goto("/portal/magic-link", { waitUntil: "domcontentloaded" });
-  const submitButton = page.getByRole("button", { name: "Email me a link" });
+  await page.goto("/portal/login-upgraded", { waitUntil: "domcontentloaded" });
+  const submitButton = page.getByRole("button", {
+    name: "Email me a sign-in link",
+  });
   await expect(submitButton).toBeEnabled();
   await page
-    .getByRole("textbox", { name: "Email address" })
+    .getByRole("textbox", { name: "Email" })
     .fill(environment.clientEmail);
   const requestResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -1961,7 +1969,9 @@ test("@qa-be-003 real magic-link login is tenant-bound and single-use", async ({
   });
   await submitButton.click();
   expect((await requestResponsePromise).status()).toBe(200);
-  await expect(page.getByRole("status")).toContainText("If an account exists");
+  await expect(
+    page.getByRole("heading", { name: "Check your inbox." }),
+  ).toBeVisible();
 
   const magicLink = await takeMagicLinkFromSink(page);
   const parsedMagicLink = new URL(magicLink);
@@ -2278,9 +2288,7 @@ test("@qa-be-003 messages, profile, and notification settings mutate real synthe
     await page.getByRole("button", { name: "Log out all sessions" }).click();
     expect((await revokeResponsePromise).status()).toBe(200);
     await expect(page).toHaveURL(/\/portal\/login-upgraded(?:\?|$)/);
-    await expect(
-      page.getByRole("textbox", { name: "Corporate Email" }),
-    ).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();
 
     const revokedResponse = await page.request.get(
       `${environment.backendApiUrl}/api/portal/dashboard`,

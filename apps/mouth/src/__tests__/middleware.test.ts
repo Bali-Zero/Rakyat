@@ -743,19 +743,18 @@ describe("Middleware - Multi-domain Routing", () => {
   });
 
   // =======================================================================
-  // visa.balizero.com → balizero.com/visa (spec 2026-04-21-visa-funnel-fusion)
-  // 1:1 302 redirects so GSC change-of-address propagates cleanly; after
-  // 30d of near-zero traffic, DNS is removed and this block stops firing.
+  // visa.balizero.com → balizero.com/visa-oracle (single-hop 302, ratified
+  // 2027-01-01 Decision #5; /privacy and /terms keep /visa/{privacy,terms})
   // =======================================================================
   describe("visa.balizero.com legacy subdomain redirects", () => {
     const cases: Array<[string, string]> = [
-      ["/", "/visa"],
-      ["/quiz", "/visa/match"],
-      ["/result", "/visa/match"],
-      ["/chat", "/visa/match"],
+      ["/", "/visa-oracle"],
+      ["/quiz", "/visa-oracle"],
+      ["/result", "/visa-oracle"],
+      ["/chat", "/visa-oracle"],
       ["/privacy", "/visa/privacy"],
       ["/terms", "/visa/terms"],
-      ["/random-unmapped-path", "/visa"],
+      ["/random-unmapped-path", "/visa-oracle"],
     ];
 
     for (const [from, to] of cases) {
