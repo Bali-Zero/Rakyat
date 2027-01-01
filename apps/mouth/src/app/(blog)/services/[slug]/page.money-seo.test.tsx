@@ -70,6 +70,7 @@ describe("U2B: Money-page editorial dossiers (/services/[slug])", () => {
         expect(html).not.toContain("DGT-1");
         expect(html).toContain("Form DGT");
         expect(html).toContain("PMK 112/2025");
+        expect(html).toContain('href="/taxes/183-day-calculator"');
         expect(html).toContain('href="/taxes/gap"');
       }
 
@@ -79,7 +80,9 @@ describe("U2B: Money-page editorial dossiers (/services/[slug])", () => {
 
       // Every pillar guide link in SERVICE_DOSSIERS resolves to an indexable article or app route
       const dedicatedAppRoutes = new Set([
+        "/business/pt-pma-cost-calculator",
         "/property/eligibility",
+        "/taxes/183-day-calculator",
         "/taxes/gap",
       ]);
       const dossier = SERVICE_DOSSIERS[slug];

@@ -10,7 +10,14 @@ import {
   articleLanguageAlternates,
   articleLanguageUrl,
 } from "@/lib/blog/article-language-urls";
-import { LOCALE_HOME_ALTERNATES } from "@/app/(blog)/_lib/locale-home-hub";
+import {
+  LOCALE_HOME_ALTERNATES,
+  COMPANY_SERVICE_ALTERNATES,
+  VISA_SERVICE_ALTERNATES,
+  PROPERTY_SERVICE_ALTERNATES,
+  TAX_SERVICE_ALTERNATES,
+  KBLI_HUB_ALTERNATES,
+} from "@/lib/seo/hreflang-alternates";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
 import { logger } from "@/lib/logger";
@@ -70,20 +77,38 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/book",
     "/team",
     "/contact",
+    "/property/due-diligence-checklist",
     "/property/eligibility",
+    "/business/pt-pma-cost-calculator",
+    "/taxes/183-day-calculator",
     "/taxes/gap",
     "/v",
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services)
-  const servicePaths = [
-    "/services/visa",
-    "/services/company",
-    "/services/tax",
-    "/services/property",
-  ];
-  routes.push(...servicePaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
+  // 3. Service money pages (4 main services + localized PT PMA, Visa, Tax & Property hubs)
+  const companyAlternates = { languages: { ...COMPANY_SERVICE_ALTERNATES } };
+  const visaAlternates = { languages: { ...VISA_SERVICE_ALTERNATES } };
+  const taxAlternates = { languages: { ...TAX_SERVICE_ALTERNATES } };
+  const propertyAlternates = { languages: { ...PROPERTY_SERVICE_ALTERNATES } };
+  routes.push(
+    { url: `${SITEMAP_BASE_URL}/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/property`, alternates: propertyAlternates },
+  );
 
   // 4. Category hubs (match actual routes: /{category})
   const categories = [
@@ -153,10 +178,40 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
         lastModified: kbliLastModified,
       })),
     );
-    routes.push({
-      url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      lastModified: kbliLastModified,
-    });
+    const kbliForeignAlternates = {
+      languages: { ...KBLI_HUB_ALTERNATES },
+    };
+    routes.push(
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/id/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/it/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/ru/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/fr/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/kbli/2020-to-2025`,
+        lastModified: kbliLastModified,
+      },
+    );
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",
@@ -189,10 +244,13 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
   return routes;
 }
 
-export async function buildArticleSitemapEntriesByLocale(): Promise<
-  Record<ArticleSitemapLocale, MetadataRoute.Sitemap>
-> {
-  const buckets: Record<ArticleSitemapLocale, MetadataRoute.Sitemap> = {
+type ArticleSitemapBuckets = Record<
+  ArticleSitemapLocale,
+  MetadataRoute.Sitemap
+>;
+
+async function computeArticleSitemapEntriesByLocale(): Promise<ArticleSitemapBuckets> {
+  const buckets: ArticleSitemapBuckets = {
     en: [],
     id: [],
     it: [],
@@ -201,12 +259,11 @@ export async function buildArticleSitemapEntriesByLocale(): Promise<
   };
 
   try {
-    // Wait for backend listing before starting synchronous MDX scans.
+    // Run corpus scans sequentially so peak V8 heap never holds two full-corpus
+    // MDX scans (5,300+ files each) in memory simultaneously.
     const { articles } = await getAllArticles({ limit: 10000 });
-    const [noIndexSlugs, localeInventory] = await Promise.all([
-      getNoIndexSlugs(),
-      getIndexableArticleLocaleInventory(),
-    ]);
+    const noIndexSlugs = await getNoIndexSlugs();
+    const localeInventory = await getIndexableArticleLocaleInventory();
 
     for (const article of articles) {
       if (article.slug.includes("?")) continue;
@@ -239,15 +296,19 @@ export async function buildArticleSitemapEntriesByLocale(): Promise<
         }
       }
     }
+    return buckets;
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load articles",
       {},
       error instanceof Error ? error : new Error(String(error)),
     );
+    return buckets;
   }
+}
 
-  return buckets;
+export async function buildArticleSitemapEntriesByLocale(): Promise<ArticleSitemapBuckets> {
+  return computeArticleSitemapEntriesByLocale();
 }
 
 export async function buildArticleSitemapEntriesForLocale(

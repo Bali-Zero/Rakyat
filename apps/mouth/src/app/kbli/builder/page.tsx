@@ -21,8 +21,8 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/static/og-image.jpg",
-        width: 1024,
-        height: 1024,
+        width: 1200,
+        height: 630,
         alt: "KBLI 2025 Builder — Bali Zero",
       },
     ],

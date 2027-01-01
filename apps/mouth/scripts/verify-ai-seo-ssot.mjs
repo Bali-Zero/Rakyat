@@ -8,7 +8,7 @@
  * - JSON-LD SSOT: no parentOrganization / subOrganization hierarchy, no stale geo coordinates.
  * - Contact SSOT: zantara@balizero.com (no stale hello@balizero.com leaks in touched SSOT files).
  * - Catalog SSOT: SLHS 10.000.000 / 10,000,000 fixed fee (never "Starting from"),
- *   E23 Working KITAS Onshore 36.500.000 / 36,500,000, no obsolete SKLD, SPDN 183+ days + DTA,
+ *   E23 Working KITAS Onshore 38.500.000 / 38,500,000, no obsolete SKLD, SPDN 183+ days + DTA,
  *   PP 18/2021 HGB 30+20+30 (80y), E31A / E31B / E31E family visa codes.
  * - DOM / Journal hygiene: no fractured ALIZER, no raw "**##" markdown headers, no "Exa:" / "Loading Zantara...".
  */
@@ -73,8 +73,8 @@ export function runStaticChecks(mouthDir) {
     if (/hello@balizero\.com/i.test(llms)) {
       errors.push("public/llms.txt still contains hello@balizero.com");
     }
-    if (!/(?<!\d)36[.,]500[.,]000(?!\d)/.test(llms)) {
-      errors.push("public/llms.txt missing E23 Onshore price 36,500,000");
+    if (!/(?<!\d)38[.,]500[.,]000(?!\d)/.test(llms)) {
+      errors.push("public/llms.txt missing E23 Onshore price 38,500,000");
     }
     if (!/(?<!\d)10[.,]000[.,]000(?!\d)/.test(llms)) {
       errors.push("public/llms.txt missing SLHS price 10,000,000");
@@ -172,8 +172,8 @@ export function runStaticChecks(mouthDir) {
       .trim()
       .replace(/,/g, ".")
       .replace(/\s+/g, " ");
-    if (normalizedOnshore !== "36.500.000 IDR") {
-      errors.push("bali-zero-prices.json Working KITAS Onshore price is not 36.500.000 IDR");
+    if (normalizedOnshore !== "38.500.000 IDR") {
+      errors.push("bali-zero-prices.json Working KITAS Onshore price is not 38.500.000 IDR");
     }
   }
 

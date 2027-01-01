@@ -85,7 +85,7 @@ def test_llm_price_list_prints_tsp_and_not_the_old_label(pricing_service):
 
 def test_llm_price_list_keeps_printing_other_rows_by_key(pricing_service):
     context = pricing_service.format_for_llm_context()
-    assert "- EPO (Exit Permit Only): 700.000 IDR" in context
+    assert "- EPO (Exit Permit Only): 800.000 IDR" in context
     assert "- C8A,B:" in context
 
 

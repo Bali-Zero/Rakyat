@@ -22,7 +22,7 @@ const MONEY_LINK_CONTRACTS: Array<[string, string[]]> = [
   ],
   [
     "business/kbli-2025-food-beverage-fnb.id.mdx",
-    ["/services/company", "/kbli/foreign-ownership-index"],
+    ["/id/services/company", "/id/kbli"],
   ],
 ];
 

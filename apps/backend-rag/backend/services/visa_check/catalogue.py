@@ -293,7 +293,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             purposes=frozenset(),
             duration_days=180,
             extensions=(0, 0),  # machine semantics: no extension planned; the stay is capped by the temporary RPTKA, a further stay is a new application (owner ruling 2026-10-19)
-            min_budget_idr=25_800_000,  # Offshore fee lower bound
+            min_budget_idr=26_500_000,  # Offshore fee lower bound
             notes=(
                 "Work/performing arts & sports (DJ, coach, dancer, performer). Sponsored by "
                 "Bali Zero acting as impresario company and employer; temporary RPTKA for the specific role. "

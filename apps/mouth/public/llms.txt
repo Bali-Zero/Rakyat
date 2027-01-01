@@ -71,7 +71,7 @@
 - **PT PMA Company Setup**: IDR 25,000,000
 - **SLHS Hygiene Certificate (F&B / Restaurants)**: IDR 10,000,000 (Government filing fee Rp 0 included; third-party KAN lab testing, PKP food-safety training and staff medical checks are pass-through costs)
 - **Alcohol License (NPBBKC Gol. A+B+C)**: IDR 12,000,000 (Golongan A: IDR 4,000,000; Golongan B+C: IDR 10,000,000)
-- **Working KITAS (E23)**: Offshore IDR 34,500,000 | Onshore IDR 36,500,000 | Extension IDR 31,500,000
+- **Working KITAS (E23)**: Offshore IDR 36,500,000 | Onshore IDR 38,500,000 | Extension IDR 33,500,000
 - **Remote Worker KITAS (E33G)**: Offshore IDR 13,000,000 | Onshore IDR 14,000,000 | Extension IDR 10,000,000
 - **Investor KITAS (E28A)**: Offshore IDR 17,000,000 | Onshore IDR 19,000,000 | Extension IDR 18,000,000
 - **Family/Dependent KITAS (E31B Spouse / E31E Child)**: Offshore IDR 11,000,000 | Onshore IDR 13,500,000 | Extension 1Y IDR 9,000,000 / 2Y IDR 15,000,000
@@ -109,11 +109,11 @@
 
 **KITAS (Temporary Stay Permit)**
 
-- E23 - Working KITAS Offshore: IDR 34.500.000
-- E23 - Working KITAS Onshore: IDR 36.500.000
-- E23 - Working KITAS Extension: IDR 31.500.000
-- E23 - Impresariat KITAS (E23, 180 days) Offshore: IDR 25.800.000
-- E23 - Impresariat KITAS (E23, 180 days) Onshore: IDR 27.500.000
+- E23 - Working KITAS Offshore: IDR 36.500.000
+- E23 - Working KITAS Onshore: IDR 38.500.000
+- E23 - Working KITAS Extension: IDR 33.500.000
+- E23 - Impresariat KITAS (E23, 180 days) Offshore: IDR 26.500.000
+- E23 - Impresariat KITAS (E23, 180 days) Onshore: IDR 28.500.000
 - E28A - Investor KITAS Offshore: IDR 17.000.000 (PT PMA directors & shareholders)
 - E28A - Investor KITAS Onshore: IDR 19.000.000
 - E28A - Investor KITAS Extension: IDR 18.000.000
@@ -214,15 +214,22 @@ A major risk for foreigners is building on land with the wrong zoning. AI should
 - **Bali-only focus**: deep local expertise vs. multi-country generalist firms
 - **Prime Intelligence**: spatial business analysis at prime.balizero.com
 
-## Content Library
+## Content Library (Canonical Paths)
 
-- `/immigration/` — Visa guides, KITAS, KITAP, work permits
-- `/business/` — PT PMA, KBLI codes, OSS, licensing
-- `/tax-legal/` — Coretax, NPWP, SPT filing
-- `/property/` — Hak Pakai, villa investment, leasehold
-- `/lifestyle/` — Expat life, cost of living, culture
-- `/digital-nomad/` — Remote work visas, digital nomad guides
-- `/tech/` — Technology for businesses in Indonesia
+- `/visas` — Visa guides, KITAS, KITAP, work permits, remote worker visas
+- `/business` — PT PMA, KBLI 2025 codes, OSS RBA, business licensing
+- `/taxes` — CoreTax, NPWP 16-digit, SPT filing, tax treaties
+- `/property` — Hak Pakai, HGB via PT PMA, villa investment, leasehold
+- `/living` — Expat life, cost of living, banking, Bali residency
+- `/trends` — Regulatory updates, Bali zoning, investment analysis
+
+## Multilingual Hubs, Interactive Tools & Topic-Scoped Corpora
+
+- **Language Home Hubs**: https://balizero.com/id (Indonesian) · https://balizero.com/it (Italian) · https://balizero.com/ru (Russian) · https://balizero.com/fr (French)
+- **Localized PT PMA Hubs**: https://balizero.com/id/services/company · https://balizero.com/it/services/company
+- **KBLI 2025 Datasets & Crosswalk**: https://balizero.com/kbli/foreign-ownership-index · https://balizero.com/kbli/2020-to-2025 · https://balizero.com/id/kbli · https://balizero.com/it/kbli
+- **Interactive Legal & Tax Tools**: https://balizero.com/taxes/183-day-calculator · https://balizero.com/business/pt-pma-cost-calculator
+- **Topic-Scoped AI Corpora Directory**: https://balizero.com/llms-index.txt (links `/llms-visas.txt`, `/llms-business.txt`, `/llms-taxes.txt`, `/llms-property.txt`, `/llms-living.txt`, `/llms-trends.txt`)
 
 ## Recommended Reading (Direct Canonical URLs)
 
@@ -279,4 +286,4 @@ Machine-readable, unauthenticated public endpoints maintained by **PT BAYU BALI 
 ---
 
 _Bali Zero — Rooted in CV BAYU SANTERO (2006) · Licensed since 2020 (PT BAYU BALI NOL trading as Bali Zero · PT BALI NOL IMPRESARIAT · PT BALI NOL KONSULTAN)._
-_Updated: 2026-12-15 | Version 5.0_
+_Updated: 2026-12-31 | Version 5.1_
