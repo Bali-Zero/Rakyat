@@ -58,6 +58,17 @@ describe("Unit 94: non-truncated SEO metadata, AI answerSnippets & live canonica
       expect(snippet.length).toBeGreaterThanOrEqual(150);
       expect(snippet).not.toMatch(/\.\.\.$|…$/);
       expect(snippet).toMatch(/[.!?]$/);
+      if (relPath === "business/pt-pma-closure-dissolution.mdx") {
+        expect(snippet).not.toMatch(/30-day claim period/i);
+      }
+      if (relPath === "immigration/lost-passport-active-kitas.mdx") {
+        expect(snippet).toContain("4-6 weeks");
+        expect(snippet).not.toContain("2-6 weeks");
+      }
+      if (relPath === "property/bali-property-market-trends-2026.mdx") {
+        expect(snippet).toContain("8-12%");
+        expect(snippet).toContain("10-15%");
+      }
 
       expect(data.canonicalUrl).toBe(expectedCanonical);
     },
