@@ -910,15 +910,15 @@
        "dates": [
         {
          "condition": null,
-         "due_date": "2027-01-15",
-         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
+         "due_date": "2027-01-10",
+         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January; Semester II 2026: 10 January 2027) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
          "overdue": false,
          "rule_id": "lkpm_quarterly",
          "rule_name": "LKPM (Laporan Kegiatan Penanaman Modal), quarterly",
          "verified": true
         }
        ],
-       "due_date": "2027-01-15",
+       "due_date": "2027-01-10",
        "overdue": false,
        "period_key": "2026-Q4",
        "period_label": "2026-Q4"
@@ -1130,15 +1130,15 @@
        "dates": [
         {
          "condition": null,
-         "due_date": "2027-01-15",
-         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
+         "due_date": "2027-01-10",
+         "needs_review_reason": "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January; Semester II 2026: 10 January 2027) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN",
          "overdue": false,
          "rule_id": "lkpm_quarterly",
          "rule_name": "LKPM (Laporan Kegiatan Penanaman Modal), quarterly",
          "verified": true
         }
        ],
-       "due_date": "2027-01-15",
+       "due_date": "2027-01-10",
        "overdue": false,
        "period_key": "2026-Q4",
        "period_label": "2026-Q4"

@@ -27,9 +27,11 @@ rules:
     verified: true
     applies_if:
       - {attr: company_type, op: in, value: [PT_PMA, PT_PMDN]}
-    needs_review_reason: "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN"
-    due: {frequency: quarterly, basis: calendar, day: 15, month: null, months_after_period_end: 1, roll: none}
-    notes: "Day 15, not 10: Perka BKPM 5/2021 set the 10th, and Permen 5/2025 moved it to the 15th. Calendar quarters, whatever the fiscal year. art. 286(7) adjusts a date falling on a libur nasional by official notice rather than automatically, so roll stays none. Sanctions ladder PP 28/2025 art. 355(2): peringatan, penghentian sementara kegiatan usaha, denda administratif, daya paksa polisional, pencabutan lisensi, pencabutan persyaratan dasar/PB (the NIB included)."
+    needs_review_reason: "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January; Semester II 2026: 10 January 2027) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN"
+    # announced: Q4 2026 (and Semester II 2026) is filed 1-10 January 2027, OSS notice of 14 December 2026:
+    # https://oss.go.id/id/pengumuman/penyampaian-lkpm-triwulan-iv-dan-semester-ii-tahun-2026
+    due: {frequency: quarterly, basis: calendar, day: 15, month: null, months_after_period_end: 1, roll: none, announced: {"2026-Q4": 2027-01-10}}
+    notes: "Day 15, not 10: Perka BKPM 5/2021 set the 10th, and Permen 5/2025 moved it to the 15th. Calendar quarters, whatever the fiscal year. art. 286(7), as amended by Permen 7/2026, lets OSS adjust a single period by official notice, so roll stays none and each moved period is listed in due.announced. Sanctions ladder PP 28/2025 art. 355(2): peringatan, penghentian sementara kegiatan usaha, denda administratif, daya paksa polisional, pencabutan lisensi, pencabutan persyaratan dasar/PB (the NIB included)."
 
   - id: pph21_payment
     name: PPh 21/26 on salaries, payment (by the 15th of the following month)
