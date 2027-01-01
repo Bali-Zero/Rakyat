@@ -27,7 +27,7 @@ rules:
     verified: true
     applies_if:
       - {attr: company_type, op: in, value: [PT_PMA, PT_PMDN]}
-    needs_review_reason: "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN"
+    needs_review_reason: "investment scale is not a profile attribute: art. 286(1)(a) puts skala usaha kecil on a 6-month cycle (15 July, 15 January; Semester II 2026: 10 January 2027) and art. 286(2) exempts skala usaha mikro, so reject or reschedule for a small or micro PMDN"
     # announced: Q4 2026 (and Semester II 2026) is filed 1-10 January 2027, OSS notice of 14 December 2026:
     # https://oss.go.id/id/pengumuman/penyampaian-lkpm-triwulan-iv-dan-semester-ii-tahun-2026
     due: {frequency: quarterly, basis: calendar, day: 15, month: null, months_after_period_end: 1, roll: none, announced: {"2026-Q4": 2027-01-10}}

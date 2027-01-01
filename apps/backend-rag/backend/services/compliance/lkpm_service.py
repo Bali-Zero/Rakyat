@@ -74,7 +74,8 @@ QUARTER_DEADLINES = {
 
 # Periods OSS moved by official notice (PerBKPM 5/2025 art. 286(7), as amended by 7/2026). The
 # obligations catalog carries the same dates in `due.announced` of rule lkpm_quarterly; a test
-# keeps the two equal.
+# keeps the two equal. An entry changes the computed dates only: `client_obligations` and
+# `compliance_alerts` rows already stored for that period keep the old date and need their own fix.
 # Q4 2026 and Semester II 2026: filed 1-10 January 2027, OSS notice of 14 December 2026,
 # https://oss.go.id/id/pengumuman/penyampaian-lkpm-triwulan-iv-dan-semester-ii-tahun-2026
 ANNOUNCED_DEADLINES = {

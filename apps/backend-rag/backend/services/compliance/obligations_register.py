@@ -281,8 +281,16 @@ def _parse_announced(raw: Any, frequency: str, basis: str, where: str) -> tuple:
     )
     _require(isinstance(raw, Mapping) and bool(raw), where, "announced must be a non-empty mapping")
     for key, due in raw.items():
-        ok = isinstance(key, str) and bool(re.match(r"^\d{4}-Q[1-4]$", key)) and type(due) is date
+        ok = (
+            isinstance(key, str)
+            and bool(re.fullmatch(r"[0-9]{4}-Q[1-4]", key))
+            and type(due) is date
+        )
         _require(ok, where, f"announced takes YYYY-Qn: YYYY-MM-DD, got {key!r}: {due!r}")
+        # Filed in the quarter after the period: this catches a date typed with the wrong year.
+        index = int(key[:4]) * 4 + int(key[-1])
+        ok = due.year * 4 + (due.month - 1) // 3 == index
+        _require(ok, where, f"announced {key}: {due} is not in the quarter after the period")
     return tuple(sorted(raw.items()))
 
 

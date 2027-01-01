@@ -312,6 +312,9 @@ def test_an_announced_date_is_never_rolled(catalog):
         "{frequency: quarterly, basis: calendar, day: 15, announced: {}}",
         "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q5': 2027-01-10}}",
         "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': '10 January'}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': 2026-01-10}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': 2026-12-31}}",
+        '{frequency: quarterly, basis: calendar, day: 15, announced: {"2026-Q4\\n": 2027-01-10}}',
     ],
 )
 def test_a_malformed_announced_date_does_not_load(tmp_path, due):
