@@ -29,6 +29,8 @@ export const PROPERTY_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/property`,
   it: `${ORIGIN}/it/services/property`,
   fr: `${ORIGIN}/fr/services/property`,
+  id: `${ORIGIN}/id/services/property`,
+  ru: `${ORIGIN}/ru/services/property`,
   "x-default": `${ORIGIN}/services/property`,
 } as const;
 
@@ -36,6 +38,8 @@ export const TAX_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/tax`,
   it: `${ORIGIN}/it/services/tax`,
   id: `${ORIGIN}/id/services/tax`,
+  fr: `${ORIGIN}/fr/services/tax`,
+  ru: `${ORIGIN}/ru/services/tax`,
   "x-default": `${ORIGIN}/services/tax`,
 } as const;
 
