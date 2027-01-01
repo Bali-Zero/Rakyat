@@ -19,7 +19,7 @@ const TARGETS: ArticleSpec[] = [
   {
     relPath:
       "immigration/balis-visa-crackdown-reaches-digital-nomads-as-australia-raises-alert.mdx",
-    requiredSnippetTokens: ["Immigration", "DFAT", "E33G"],
+    requiredSnippetTokens: ["Immigration", "DFAT", "Law No. 6 of 2011"],
   },
   {
     relPath:
