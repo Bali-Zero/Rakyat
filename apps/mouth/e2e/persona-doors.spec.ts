@@ -27,7 +27,6 @@ const DOORS = [
   { door: "company", label: "Business & company", href: "/services/company" },
   { door: "tax", label: "Tax", href: "/services/tax" },
   { door: "property", label: "Property", href: "/services/property" },
-  { door: "compliance", label: "Compliance", href: "/services/compliance" },
 ] as const;
 
 test.describe("persona doors homepage page Page", () => {
@@ -51,6 +50,7 @@ test.describe("persona doors homepage page Page", () => {
       await expect(link).toContainText(label);
       await expect(link).toHaveAttribute("href", href);
     }
+    await expect(page.locator('a[href="/services/compliance"]')).toHaveCount(0);
   });
 
   test("doors are ordered visa · company · tax · property (tax third)", async ({

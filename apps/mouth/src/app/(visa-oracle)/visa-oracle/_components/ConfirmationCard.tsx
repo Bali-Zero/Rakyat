@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import {
   localized,
@@ -17,6 +17,7 @@ import { translate, type I18nKey } from "../_lib/i18n";
 import { D12VisitOption } from "./D12VisitOption";
 
 export interface ConfirmationCardProps {
+  preserveFocusOn?: RefObject<HTMLElement | null>;
   language: Language;
   facts: OracleFacts;
   assumptions: readonly InterviewAssumption[];
@@ -125,6 +126,7 @@ export function assumptionDisplay(
  * Kills the Typeform "I can't see what I said" trap.
  */
 export function ConfirmationCard({
+  preserveFocusOn,
   language,
   facts,
   assumptions,
@@ -140,8 +142,20 @@ export function ConfirmationCard({
   // screen left it.
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    // A result can expire automatically while the reader is in the guide.
+    if (preserveFocusOn?.current === document.activeElement) return;
     headingRef.current?.focus();
-  }, []);
+  }, [preserveFocusOn]);
+
+  // Keep the action distinguishable outside its row without repeating the
+  // person's answer. An uncertain answer can have custom explanatory text.
+  function editName(id: string) {
+    if (!Object.prototype.hasOwnProperty.call(QUESTIONS, id)) return undefined;
+    const prompt = questionPromptI18nKey(QUESTIONS[id], facts) as I18nKey;
+    return translate(language, "outcome.review_cause_edit_aria", {
+      question: translate(language, prompt),
+    });
+  }
 
   const rows = DISPLAY_ORDER.filter(
     (id) => facts[id] !== undefined && facts[id] !== "unsure",
@@ -193,6 +207,7 @@ export function ConfirmationCard({
                     <button
                       type="button"
                       className="oracle-confirmation__edit"
+                      aria-label={editName(row.id)}
                       onClick={() => onEdit(row.id)}
                     >
                       {translate(language, "confirmation.edit")}
@@ -224,6 +239,7 @@ export function ConfirmationCard({
                 <button
                   type="button"
                   className="oracle-confirmation__edit"
+                  aria-label={editName(a.questionId)}
                   onClick={() => onEdit(a.questionId)}
                 >
                   {translate(language, "confirmation.edit")}

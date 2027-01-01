@@ -98,10 +98,11 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const hrefs = Array.from(doc.querySelectorAll("a"), (a) =>
         a.getAttribute("href"),
       );
-      expect(hrefs).toContain("/services/visa");
-      expect(hrefs).toContain("/services/company");
-      expect(hrefs).toContain("/services/tax");
-      expect(hrefs).toContain("/services/property");
+      expect(hrefs).toContain(`/${locale}/services/visa`);
+      expect(hrefs).toContain(`/${locale}/services/company`);
+      expect(hrefs).toContain(`/${locale}/kbli`);
+      expect(hrefs).toContain(`/${locale}/services/tax`);
+      expect(hrefs).toContain(`/${locale}/services/property`);
       expect(hrefs).toContain("/kbli/foreign-ownership-index");
       expect(hrefs).toContain("/contact");
 
@@ -109,6 +110,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
         (h): h is string =>
           typeof h === "string" &&
           h.startsWith(`/${locale}/`) &&
+          !h.startsWith(`/${locale}/services/`) &&
           h.split("/").filter(Boolean).length === 3,
       );
       expect(guideLinks.length).toBeGreaterThanOrEqual(8);

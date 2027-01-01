@@ -297,6 +297,14 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     ],
     pillarGuides: [
       {
+        href: "/business/pt-pma-cost-calculator",
+        title: "PT PMA Setup Cost & Paid-Up Capital Planner (Interactive)",
+      },
+      {
+        href: "/kbli/2020-to-2025",
+        title: "KBLI 2020 to KBLI 2025 Conversion Table (BPS 7/2025 Crosswalk)",
+      },
+      {
         href: "/kbli/foreign-ownership-index",
         title:
           "KBLI 2025 Foreign-Ownership & BPS 2020 Crosswalk Index (1,559 Codes)",
@@ -442,6 +450,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         href: "/taxes/vat-ppn-guide",
         title: "Indonesia VAT (PPN) Under PMK 131/2024 & PKP Thresholds",
+      },
+      {
+        href: "/taxes/183-day-calculator",
+        title: "Indonesia 183-Day Tax Residency Calculator (UU PPh & PER-23/PJ/2025)",
       },
       {
         href: "/taxes/gap",
