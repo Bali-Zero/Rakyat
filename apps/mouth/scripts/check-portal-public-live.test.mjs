@@ -5,6 +5,7 @@ import {
   PROTECTED_API_PATHS,
   PROTECTED_PORTAL_ROUTES,
   PUBLIC_AUTH_ROUTES,
+  RETIRED_AUTH_ROUTES,
   inspectPublicAuthHtml,
   runPortalPublicLiveGate,
 } from "./check-portal-public-live.mjs";
@@ -52,6 +53,12 @@ function passingFetch() {
     }
     if (url.origin === MY_ORIGIN && url.pathname === "/") {
       return response(null, 307, { location: "/portal/login" });
+    }
+    if (
+      url.origin === MY_ORIGIN &&
+      RETIRED_AUTH_ROUTES.includes(url.pathname)
+    ) {
+      return response(null, 308, { location: "/portal/login-upgraded" });
     }
     if (url.origin === MY_ORIGIN && PUBLIC_AUTH_ROUTES.includes(url.pathname)) {
       return response(authHtml(), 200, {
@@ -125,11 +132,8 @@ test("gate classifies the known stale production contract without raw bodies", a
         "content-security-policy-report-only": CSP,
       });
     }
-    if (
-      url.origin === MY_ORIGIN &&
-      url.pathname === "/portal/forgot-password"
-    ) {
-      return response("Recover access", 200, {
+    if (url.origin === MY_ORIGIN && url.pathname === "/portal/register") {
+      return response("Old sign-in shell", 200, {
         "content-security-policy-report-only": CSP,
       });
     }
@@ -143,13 +147,11 @@ test("gate classifies the known stale production contract without raw bodies", a
   assert.ok(
     report.failures.some(
       ({ id, observed }) =>
-        id === "public-auth:/portal/forgot-password" &&
+        id === "public-auth:/portal/register" &&
         observed.includes("metadata fail"),
     ),
   );
-  assert.ok(
-    report.failures.some(({ id }) => id === "csp:/portal/forgot-password"),
-  );
+  assert.ok(report.failures.some(({ id }) => id === "csp:/portal/register"));
   assert.equal(JSON.stringify(report).includes("protected shell"), false);
-  assert.equal(JSON.stringify(report).includes("Recover access"), false);
+  assert.equal(JSON.stringify(report).includes("Old sign-in shell"), false);
 });

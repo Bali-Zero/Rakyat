@@ -27,10 +27,14 @@ export const PROTECTED_PORTAL_ROUTES = Object.freeze([
 
 export const PUBLIC_AUTH_ROUTES = Object.freeze([
   "/portal/login-upgraded",
-  "/portal/forgot-password",
   "/portal/register",
-  "/portal/magic-link",
   "/portal/magic",
+]);
+
+// Retired screens: old mails and bookmarks must still reach the sign-in.
+export const RETIRED_AUTH_ROUTES = Object.freeze([
+  "/portal/forgot-password",
+  "/portal/magic-link",
 ]);
 
 export const PROTECTED_API_PATHS = Object.freeze([
@@ -141,6 +145,12 @@ async function checkProductBoundary(fetcher, failures, counters) {
       status: 307,
       location: `${MY_ORIGIN}/portal/login`,
     },
+    ...RETIRED_AUTH_ROUTES.map((path) => ({
+      id: `retired:${path}`,
+      url: `${MY_ORIGIN}${path}`,
+      status: 308,
+      location: `${MY_ORIGIN}/portal/login-upgraded`,
+    })),
   ];
 
   for (const item of cases) {
