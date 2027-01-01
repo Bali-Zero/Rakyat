@@ -210,8 +210,9 @@ def _search_cutoff(date_range: str) -> datetime | None:
 async def search_intel(request: IntelSearchRequest) -> dict[str, Any]:
     """Search intel news with semantic search.
 
-    The store is asked with no filter, because it refuses conditions on keys it has
-    not indexed. A narrowed tier, an impact level and the date range are applied
+    This route sends no filter, because the store refuses conditions on keys it has
+    not indexed; the client itself leaves out the old copy of our articles
+    (core/old_article_copy.py). A narrowed tier, an impact level and the date range are applied
     here over the fetched points; a point without the field does not match. A
     filtered search fetches a bounded window per collection and answers
     `window_full: true` when a window came back full and the filter dropped points
