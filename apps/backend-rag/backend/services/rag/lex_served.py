@@ -2,9 +2,11 @@
 
 Same query as `lex_v1.search`, but through a dedicated bounded worker pool and a process-wide
 read-only Qdrant client; the Voyage client is built per call. Nothing here runs unless
-`agentic.lex_scope` allows the request. With `LEGAL_LEX_V1_RERANK=on` a larger RRF pool is
-ordered by Voyage `rerank-3` under a fixed instruction (the embedding still reads the bare
-question); any failure of that call serves the pool in RRF order.
+`agentic.lex_scope` allows the request. `LEGAL_LEX_V1_RERANK` picks what orders the hits: `off`
+serves Qdrant's RRF order; `merge` reorders a larger RRF pool by a weighted merge of the dense
+and word ranks, with no rerank call; `on` has Voyage `rerank-3` order that pool under a fixed
+instruction (the embedding still reads the bare question), and any failure of that call serves
+the pool in RRF order.
 """
 
 from __future__ import annotations
@@ -14,9 +16,10 @@ import logging
 import math
 import threading
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from qdrant_client import models
@@ -51,6 +54,12 @@ RERANK_INSTRUCTION = (
     "agencies, state-owned enterprises) unless the question is about that sector.\n"
     "Query: "
 )
+# `merge`: a hit at place p (from 0) of a list earns weight / (MERGE_K + p); the dense list counts
+# four times the word list. Merged here because Qdrant takes RRF weights only from server 1.17.
+# On 125 recorded questions against the RRF order: right law in the first two 88 against 80,
+# article nDCG@10 0.452 against 0.407 (76 with an article label).
+MERGE_WEIGHTS = (4.0, 1.0)
+MERGE_K = 10
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
@@ -125,6 +134,25 @@ def _query(cfg, request: dict[str, Any], where: models.Filter, limit: int) -> li
     )
 
 
+def _merged(cfg, request: dict[str, Any], where: models.Filter, size: int) -> list:
+    """The RRF pool in weighted-merge order; ties keep the RRF order, every hit its RRF score."""
+    pool, *ranked = _reader(cfg).query_batch_points(
+        lex_v1.COLLECTION,
+        requests=[
+            models.QueryRequest(**request, filter=where, limit=size, with_payload=True),
+            *(
+                models.QueryRequest(query=p.query, using=p.using, filter=where, limit=p.limit)
+                for p in request["prefetch"]
+            ),
+        ],
+    )
+    earned: defaultdict[Any, float] = defaultdict(float)
+    for weight, branch in zip(MERGE_WEIGHTS, ranked, strict=True):
+        for place, hit in enumerate(branch.points):
+            earned[hit.id] += weight / (MERGE_K + place)
+    return sorted(pool.points, key=lambda hit: -earned[hit.id])
+
+
 def _format(hits: list) -> list[dict]:
     metadatas, texts = [], []
     for hit in hits:
@@ -156,13 +184,13 @@ async def served_search(
     sparse = _TOKENIZER.generate_query_sparse_vector(question)
     if not sparse["indices"]:
         return []
-    rerank = rerank_on(cfg)
+    mode = rerank_mode(cfg)
     if not _ready_ok:
         await io(_check_ready, cfg)
     async with _provider(cfg) as api:
         (vector,) = await lex_v1.embed_retry(api, [question], documents=False)
     where = lex_v1.eligible(on)
-    size = max(limit, RERANK_POOL) if rerank else limit
+    size = limit if mode == "off" else max(limit, RERANK_POOL)
     request: dict[str, Any] = {
         "prefetch": [
             models.Prefetch(query=list(vector), using=lex_v1.DENSE, limit=3 * size, filter=where),
@@ -175,22 +203,26 @@ async def served_search(
         ],
         "query": models.FusionQuery(fusion=models.Fusion.RRF),
     }
-    if not rerank:
+    if mode == "off":
         return _format(await io(_query, cfg, request, where, limit))
+    if mode == "merge":
+        pool = await io(_merged, cfg, request, where, size)
+        logger.info("legal_lex_v1 rerank=merge pool=%d", len(pool))
+        return _format(pool[:limit])
     pool = await io(_query, cfg, request, where, size)
     return _format(await _reranked(question, pool, limit, cfg, deadline=deadline))
 
 
-def rerank_on(cfg: Any) -> bool:
-    """`LEGAL_LEX_V1_RERANK`: `on` or `off`; any other value serves `off`, logged once."""
+def rerank_mode(cfg: Any) -> Literal["off", "merge", "on"]:
+    """`LEGAL_LEX_V1_RERANK`: `off`, `merge` or `on`; any other value serves `off`, logged once."""
     global _rerank_warned
     value = str(cfg.legal_lex_v1_rerank).strip().lower()
-    if value == "on":
-        return True
-    if value != "off" and not _rerank_warned:
+    if value in ("off", "merge", "on"):
+        return value  # type: ignore[return-value]
+    if not _rerank_warned:
         _rerank_warned = True
         logger.warning("legal_lex_v1: unknown rerank setting, serving off")
-    return False
+    return "off"
 
 
 def _rerank_order(response: httpx.Response, size: int) -> list[int]:
