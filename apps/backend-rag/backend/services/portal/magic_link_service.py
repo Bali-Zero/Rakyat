@@ -77,7 +77,8 @@ _ELIGIBLE_LOGIN_SQL = """
 #: address of the same client. `$1` is the address on the client record, which the lock
 #: holds still until the login is written. A switched-off login is left alone, and an
 #: address that another login holds names nobody. No two live clients share an address
-#: (unique index on the client record).
+#: (unique index on the client record). NO KEY: a login row being written elsewhere for
+#: the client takes a key lock on it, and a full lock would deadlock with that write.
 _INVITED_WITHOUT_LOGIN_SQL = """
     SELECT c.id AS client_id, c.full_name, t.id AS login_id
     FROM clients c
@@ -89,7 +90,7 @@ _INVITED_WITHOUT_LOGIN_SQL = """
       AND (t.id IS NULL OR (t.role = 'client' AND t.active AND t.portal_access))
     ORDER BY t.id
     LIMIT 1
-    FOR UPDATE OF c
+    FOR NO KEY UPDATE OF c
 """
 
 #: Only a login that never held a PIN follows the client record: a registered one keeps

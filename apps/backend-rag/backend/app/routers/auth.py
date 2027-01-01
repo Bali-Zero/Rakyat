@@ -719,8 +719,8 @@ async def send_sign_in_link(email: str, req: Request, db_pool: asyncpg.Pool) -> 
     try:
         result = await service.request_magic_link(email, created_ip=client_ip)
     except Exception as e:
-        # Don't leak internals; still answer with the generic message.
-        log_error(logger, "Magic-link request error", error=e)
+        # Type only: a refused write names the address it was refused for.
+        logger.error("Magic-link request failed: %s", type(e).__name__)
         result = {"token": None}
 
     raw_token = result.get("token")

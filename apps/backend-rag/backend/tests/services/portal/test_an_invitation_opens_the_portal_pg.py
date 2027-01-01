@@ -14,11 +14,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import Response
 
-from backend.app.routers.auth import open_client_session
+from backend.app.routers.auth import open_client_session, send_sign_in_link
 from backend.app.routers.team_invites_messaging import get_portal_status
 from backend.services.portal.invite_service import InviteService, _hash_token
-from backend.services.portal.magic_link_service import _MOVE_LOGIN_SQL, MagicLinkService
-from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
+from backend.services.portal.magic_link_service import (
+    _INVITED_WITHOUT_LOGIN_SQL,
+    _MOVE_LOGIN_SQL,
+    MagicLinkService,
+)
+from backend.services.portal.portal_profile_service import (
+    PLACEHOLDER_PIN_HASH,
+    PortalProfileService,
+)
 
 REAL_PIN = "$2b$12$registeredhashregisteredhashregisteredhashregisteredha"
 MAIL = "client@example.test"
@@ -47,15 +54,17 @@ async def _login(
     pin: str = PLACEHOLDER_PIN_HASH,
     role: str = "client",
     active: bool = True,
+    access: bool = True,
 ) -> str:
     return await pool.fetchval(
         "INSERT INTO team_members (name, full_name, email, pin_hash, role, linked_client_id,"
-        " portal_access, active) VALUES ('Login', 'Login', $1, $2, $3, $4, true, $5) RETURNING id",
+        " portal_access, active) VALUES ('Login', 'Login', $1, $2, $3, $4, $6, $5) RETURNING id",
         email,
         pin,
         role,
         client,
         active,
+        access,
     )
 
 
@@ -110,9 +119,8 @@ async def test_two_presses_at_once_open_one_session(portal_pg_pool, make_client)
     assert len(await _logins(portal_pg_pool)) == 1
 
 
-async def test_a_sibling_that_was_waiting_does_not_open_a_second_session(
-    portal_pg_pool, make_client
-):
+@pytest.mark.parametrize("waits", ["enter", "complete_registration"])
+async def test_a_sibling_that_was_waiting_is_not_redeemed_too(portal_pg_pool, make_client, waits):
     pool = portal_pg_pool
     client = await make_client("Client", MAIL)
     await _invite(pool, client, "first")
@@ -122,7 +130,8 @@ async def test_a_sibling_that_was_waiting_does_not_open_a_second_session(
         await holder.execute(
             "SELECT 1 FROM client_invitations WHERE token = $1 FOR UPDATE", _hash_token("second")
         )
-        waiting = asyncio.create_task(InviteService(pool).enter("second"))
+        pin = ["1234"] if waits == "complete_registration" else []
+        waiting = asyncio.create_task(getattr(InviteService(pool), waits)("second", *pin))
         await asyncio.sleep(0.05)
         await InviteService(pool).enter("first")
 
@@ -227,8 +236,11 @@ async def test_an_invited_client_gets_in_with_the_address_alone(
         "never invited",
         "archived",
         "switched off",
+        "access withdrawn",
+        "linked staff login",
         "registered elsewhere",
         "address held",
+        "address held by an unclaimed login",
         "address held, own login elsewhere",
     ],
 )
@@ -241,7 +253,13 @@ async def test_an_address_that_opens_nothing_changes_nothing(portal_pg_pool, mak
         await _login(pool, client, "earlier@example.test", active=False)
     if case == "registered elsewhere":
         await _login(pool, client, "earlier@example.test", pin=REAL_PIN)
-    if case.startswith("address held"):
+    if case == "access withdrawn":
+        await _login(pool, client, "earlier@example.test", access=False)
+    if case == "linked staff login":
+        await _login(pool, client, "earlier@example.test", role="Tax Lead")
+    if case == "address held by an unclaimed login":
+        await _login(pool, None, MAIL, active=False)
+    elif case.startswith("address held"):
         await _login(pool, None, "Client@Example.test", pin=REAL_PIN, role="Tax Lead")
     if case.endswith("own login elsewhere"):
         await _login(pool, client, "earlier@example.test")
@@ -289,6 +307,27 @@ async def test_an_address_taken_meanwhile_is_not_given_a_second_login(portal_pg_
     await pool.execute(_MOVE_LOGIN_SQL, MAIL, own, PLACEHOLDER_PIN_HASH)
 
     assert await _logins(pool) == before
+
+
+async def test_a_login_written_elsewhere_does_not_wait_for_the_link(portal_pg_pool, make_client):
+    """Waiting here while holding the address is one half of a deadlock."""
+    pool = portal_pg_pool
+    client = await make_client("Client", MAIL)
+    await _invite(pool, client, "old", state="expired")
+
+    async with pool.acquire() as holder, holder.transaction():
+        assert await holder.fetchrow(_INVITED_WITHOUT_LOGIN_SQL, MAIL)
+        written = PortalProfileService(pool).ensure_portal_profile(client, MAIL, "Client")
+        assert await asyncio.wait_for(written, 3)
+
+
+async def test_a_failed_request_logs_no_address(caplog):
+    refused = ValueError(f"Key (email)=({MAIL}) already exists.")
+    with patch.object(MagicLinkService, "request_magic_link", AsyncMock(side_effect=refused)):
+        await send_sign_in_link(MAIL, MagicMock(), MagicMock())
+
+    assert "ValueError" in caplog.text
+    assert MAIL not in caplog.text
 
 
 # --- the team sees who has been in --------------------------------------------------------

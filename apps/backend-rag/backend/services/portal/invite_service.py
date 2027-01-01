@@ -540,14 +540,16 @@ class InviteService:
                 if refusal is not None:
                     raise ValueError(refusal[1])
 
+                # A sibling redeemed while this one waited for the client row skipped it
+                # below, and one redeemed without a PIN leaves no registered account for
+                # the guard above to see.
+                if await conn.fetchval(_SIBLING_REDEEMED_SQL, invitation["id"]):
+                    raise ValueError("Invitation already used")
+
                 if pin is None:
                     # The link opens a session, so it may only ever open a client's.
                     if existing_user is not None and existing_user["role"] != "client":
                         raise ValueError(_NOT_REGISTRABLE[1])
-                    # A sibling redeemed while this one waited for the client row skipped
-                    # it below, and without a PIN no active-account guard refuses it.
-                    if await conn.fetchval(_SIBLING_REDEEMED_SQL, invitation["id"]):
-                        raise ValueError("Invitation already used")
                     pin_hash = PLACEHOLDER_PIN_HASH
                 else:
                     pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode()
@@ -624,7 +626,7 @@ class InviteService:
                 # so a plain UPDATE deadlocks (reproduced on Postgres 17,
                 # the loser surfacing as an HTTP 500). Skipped, the sibling
                 # proceeds after this commit and is refused by the
-                # active-account guard above.
+                # guards above.
                 await conn.execute(
                     """
                     UPDATE client_invitations
