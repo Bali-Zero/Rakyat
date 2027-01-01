@@ -92,7 +92,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       "Oublier la déclaration trimestrielle LKPM sur oss.go.id même avant le premier chiffre d'affaires.",
     ],
     leadsHeading: "Responsables du Pôle Corporate Bali Zero",
-    leadsNote: "Vérifié décembre 2026 · Sources officielles : oss.go.id (PP 28/2025), Perka BKPM 7/2026 art. 26 (modifiant BKPM 5/2025), bps.go.id (BPS 7/2025).",
+    leadsNote: "Vérifié janvier 2027 · Sources officielles : oss.go.id (PP 28/2025), Perka BKPM 7/2026 art. 26 (modifiant BKPM 5/2025), bps.go.id (BPS 7/2025).",
     faqHeading: "Questions Fréquentes sur la Création de PT PMA à Bali",
     faqs: [
       { q: "Quel est le capital minimum libéré et le plan d'investissement pour une PT PMA ?", a: "Selon le Règlement BKPM 5/2025 modifié par Perka BKPM 7/2026 art. 26, le capital libéré minimum (Modal Disetor) est généralement de 2,5 milliards IDR (bloqué 12 mois sur le compte bancaire de la société selon l'art. 27(1), sauf acquisition d'actifs, construction ou équipements), et le plan d'investissement dépasse 10 milliards IDR par code KBLI à 5 chiffres et par site (hors terrain/bâtiment, sous réserve des exceptions sectorielles de l'art. 26)." },
@@ -155,7 +155,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       "Пропускать обязательные ежеквартальные отчёты LKPM в OSS даже на преоперационной стадии без выручки.",
     ],
     leadsHeading: "Ответственные руководители корпоративного отдела Bali Zero",
-    leadsNote: "Проверено в декабре 2026 · Официальные источники: oss.go.id (PP 28/2025), Perka BKPM 7/2026 ст. 26 (изм. BKPM 5/2025), bps.go.id (BPS 7/2025).",
+    leadsNote: "Проверено в январе 2027 · Официальные источники: oss.go.id (PP 28/2025), Perka BKPM 7/2026 ст. 26 (изм. BKPM 5/2025), bps.go.id (BPS 7/2025).",
     faqHeading: "Частые вопросы об открытии PT PMA на Бали",
     faqs: [
       { q: "Каковы требования к оплаченному капиталу и инвестплану PT PMA?", a: "По Регламенту BKPM 5/2025 в редакции Perka BKPM 7/2026 ст. 26 минимальный оплаченный капитал (Modal Disetor) составляет 2,5 млрд IDR (заблокирован на банковском счёте компании минимум на 12 месяцев по ст. 27(1), за исключением приобретения основных средств, строительства или оборудования — это оборотные средства компании, а не плата агентству), а общий инвестиционный план превышает 10 млрд IDR на каждый 5-значный код KBLI на локацию (без учёта земли и здания, с предусмотренными ст. 26 отраслевыми исключениями)." },
