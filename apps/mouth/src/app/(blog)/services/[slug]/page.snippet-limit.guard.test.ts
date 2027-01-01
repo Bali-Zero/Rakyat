@@ -22,7 +22,7 @@ const DESCRIPTION_LIMIT = 155;
 const TITLES: Record<string, string> = {
   visa: "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
   company: "PT PMA & Company Setup in Bali 2026 | Bali Zero",
-  tax: "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
+  tax: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
   property: "Bali Property Due Diligence & Leasehold | Bali Zero",
 };
 
@@ -41,7 +41,7 @@ describe("service metadata fits the search snippet", () => {
           ? meta.title.absolute
           : meta.title;
       expect(resolvedTitle).toBe(title);
-      if (slug === "property") {
+      if (slug === "property" || slug === "tax") {
         expect(meta.title).toEqual({ absolute: title });
       }
       expect(title.length).toBeLessThanOrEqual(TITLE_LIMIT);
