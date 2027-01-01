@@ -42,7 +42,9 @@ export const CLUSTERS: Record<string, Cluster> = {
 };
 
 export function getCluster(id: string): Cluster | undefined {
-  return CLUSTERS[id];
+  return Object.prototype.hasOwnProperty.call(CLUSTERS, id)
+    ? CLUSTERS[id]
+    : undefined;
 }
 
 export function getAllClusters(): Cluster[] {

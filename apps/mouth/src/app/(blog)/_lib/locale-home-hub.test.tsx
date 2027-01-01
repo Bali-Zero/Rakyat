@@ -98,10 +98,25 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const hrefs = Array.from(doc.querySelectorAll("a"), (a) =>
         a.getAttribute("href"),
       );
-      expect(hrefs).toContain("/services/visa");
-      expect(hrefs).toContain("/services/company");
+      const expectedVisaHref =
+        locale === "id" || locale === "it"
+          ? `/${locale}/services/visa`
+          : "/services/visa";
+      expect(hrefs).toContain(expectedVisaHref);
+      const expectedCompanyHref =
+        locale === "id" || locale === "it"
+          ? `/${locale}/services/company`
+          : "/services/company";
+      expect(hrefs).toContain(expectedCompanyHref);
+      if (locale === "it") {
+        expect(hrefs).toContain("/it/kbli");
+      }
       expect(hrefs).toContain("/services/tax");
-      expect(hrefs).toContain("/services/property");
+      const expectedPropertyHref =
+        locale === "it" || locale === "fr"
+          ? `/${locale}/services/property`
+          : "/services/property";
+      expect(hrefs).toContain(expectedPropertyHref);
       expect(hrefs).toContain("/kbli/foreign-ownership-index");
       expect(hrefs).toContain("/contact");
 
@@ -109,6 +124,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
         (h): h is string =>
           typeof h === "string" &&
           h.startsWith(`/${locale}/`) &&
+          !h.startsWith(`/${locale}/services/`) &&
           h.split("/").filter(Boolean).length === 3,
       );
       expect(guideLinks.length).toBeGreaterThanOrEqual(8);
@@ -276,6 +292,48 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
           expect(q.acceptedAnswer.text).toBe(answers[i]);
         },
       );
+    },
+  );
+
+  it.each(LOCALE_HUBS)(
+    "/%s renders accessible primary-source regulatory comparison table with official .go.id links",
+    (locale) => {
+      const mod = HUB_MODULES[locale];
+      const html = renderToString(mod.default());
+      const doc = new DOMParser().parseFromString(html, "text/html");
+
+      const matrix = doc.querySelector('[data-locale-hub-matrix="true"]');
+      expect(matrix).not.toBeNull();
+      const headers = matrix?.querySelectorAll('thead th[scope="col"]') ?? [];
+      expect(headers.length).toBe(4);
+      const rows = matrix?.querySelectorAll("tbody tr") ?? [];
+      expect(rows.length).toBe(4);
+      const rowHeaders = matrix?.querySelectorAll('tbody th[scope="row"]') ?? [];
+      expect(rowHeaders.length).toBe(4);
+
+      const matrixText = matrix?.textContent ?? "";
+      expect(matrixText).toContain("55203");
+      expect(matrixText).toContain("PMK 112/2025");
+      expect(matrixText).toContain("UU HPP 7/2021");
+      expect(matrixText).toContain("Form DGT");
+      expect(matrixText).toContain("SKD SPDN");
+      expect(matrixText).toContain("183");
+      expect(matrixText).not.toContain("IRES");
+
+      const extHrefs = Array.from(matrix?.querySelectorAll("a[href]") ?? [], (a) =>
+        a.getAttribute("href"),
+      );
+      expect(extHrefs).toContain("https://evisa.imigrasi.go.id/");
+      expect(extHrefs).toContain("https://oss.go.id/");
+      expect(extHrefs).toContain("https://www.pajak.go.id/");
+      expect(extHrefs).toContain("https://peraturan.go.id/");
+      expect(extHrefs).toContain("/property/eligibility");
+      if (locale === "it") {
+        const titleObj = mod.metadata?.title as { absolute?: string } | string | undefined;
+        const titleText = typeof titleObj === "string" ? titleObj : titleObj?.absolute ?? "";
+        expect(titleText).toContain("Consulente Visti");
+        expect(titleText.length).toBeLessThanOrEqual(65);
+      }
     },
   );
 });

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   getSections,
@@ -10,6 +11,7 @@ import { KBLICard } from "@/components/kbli/KBLICard";
 import { KBLIBreadcrumbJsonLd } from "@/components/kbli/KBLIStructuredData";
 import { LivingLoop } from "@/components/living/LivingLoop";
 import { kbliSectionLoop } from "@/lib/living/manifest";
+import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 
 export async function generateStaticParams() {
   return getSections()
@@ -27,15 +29,39 @@ export async function generateMetadata({
   if (!meta) return { title: "Sector Not Found" };
 
   const codes = getCodesBySection(id);
-  const title = `Section ${id.toUpperCase()}: ${meta.nameEn} — KBLI 2025 Navigator`;
-  const description = `Browse ${codes.length} KBLI 2025 codes in Section ${id.toUpperCase()} (${meta.nameEn}). ${meta.description}. PMA rules, licensing & risk levels.`;
+  const sectionId = id.toUpperCase();
+  const title = `Section ${sectionId}: ${meta.nameEn} — KBLI 2025 Navigator`;
+  const description = `Browse ${codes.length} KBLI 2025 codes in Section ${sectionId} (${meta.nameEn}). ${meta.description}. PMA rules, licensing & risk levels.`;
+  const canonicalUrl = `https://balizero.com/kbli/sectors/${sectionId}`;
 
   return {
     title,
     description,
-    openGraph: { title, description, type: "website" },
+    openGraph: {
+      title: `${title} | Bali Zero`,
+      description,
+      type: "website",
+      siteName: "Bali Zero",
+      url: canonicalUrl,
+      images: [
+        {
+          url: "/static/og-image.jpg",
+          width: 1200,
+          height: 630,
+          alt: `KBLI 2025 Section ${sectionId}: ${meta.nameEn} — Bali Zero`,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      site: "@balizero",
+      creator: "@balizero",
+      title: `${title} | Bali Zero`,
+      description,
+      images: ["/static/og-image.jpg"],
+    },
     alternates: {
-      canonical: `https://balizero.com/kbli/sectors/${id.toUpperCase()}`,
+      canonical: canonicalUrl,
     },
   };
 }
@@ -55,16 +81,39 @@ export default async function SectorDetailPage({
   // The section's cinemagraph (Linea 7): the single moving peak of this page.
   // Sections not filmed yet keep today's header untouched.
   const loop = kbliSectionLoop(id);
+  const sectionId = id.toUpperCase();
+  const canonicalUrl = `https://balizero.com/kbli/sectors/${sectionId}`;
+  const collectionJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: `Section ${sectionId}: ${meta.nameEn} — KBLI 2025`,
+    description: `${meta.description} — ${codes.length} KBLI 2025 business codes in Section ${sectionId}.`,
+    url: canonicalUrl,
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: codes.length,
+      itemListElement: codes.slice(0, 50).map((code, idx) => ({
+        "@type": "ListItem",
+        position: idx + 1,
+        name: `KBLI ${code.code}: ${code.titleEn}`,
+        url: `https://balizero.com/kbli/${code.code}`,
+      })),
+    },
+  };
 
   return (
     <div className="space-y-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(collectionJsonLd) }}
+      />
       <KBLIBreadcrumbJsonLd
         items={[
           { name: "KBLI Navigator", url: "https://balizero.com/kbli" },
           { name: "Sectors", url: "https://balizero.com/kbli/sectors" },
           {
-            name: `Section ${id.toUpperCase()}`,
-            url: `https://balizero.com/kbli/sectors/${id.toUpperCase()}`,
+            name: `Section ${sectionId}`,
+            url: canonicalUrl,
           },
         ]}
       />
@@ -72,7 +121,7 @@ export default async function SectorDetailPage({
         items={[
           { label: "KBLI Navigator", href: "/kbli" },
           { label: "Sectors", href: "/kbli/sectors" },
-          { label: `Section ${id.toUpperCase()}` },
+          { label: `Section ${sectionId}` },
         ]}
       />
 
@@ -101,7 +150,22 @@ export default async function SectorDetailPage({
         </div>
         <p className="mt-3 text-lg text-[var(--foreground-secondary)]">
           {meta.description} — {codes.length} business codes in Section{" "}
-          {id.toUpperCase()}.
+          {sectionId}. Compare foreign-ownership caps across all 1,559 codes in
+          the{" "}
+          <Link
+            href="/kbli/foreign-ownership-index"
+            className="underline decoration-current underline-offset-4 hover:opacity-80"
+          >
+            KBLI 2025 Foreign Ownership Index
+          </Link>{" "}
+          or explore our{" "}
+          <Link
+            href="/services/company"
+            className="underline decoration-current underline-offset-4 hover:opacity-80"
+          >
+            PT PMA Company Setup Service
+          </Link>
+          .
         </p>
       </div>
 

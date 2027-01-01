@@ -746,7 +746,7 @@ VISA_TYPES = [
         "name": "Working Visa",
         "category": "KITAS/Limited Stay",
         "duration": "See details",
-        "cost_visa": "IDR 34.500.000 (Offshore) / 36.000.000 (Onshore)",
+        "cost_visa": "IDR 36.500.000 (Offshore) / 38.500.000 (Onshore)",
         "requirements": [],
         "description": "",
         "metadata": {
@@ -1722,7 +1722,7 @@ VISA_TYPES = [
         "name": "Impresariat KITAS (E23, 180 days, impresario-sponsored)",
         "category": "KITAS/Limited Stay",
         "duration": "See details",
-        "cost_visa": "IDR 25.800.000 (Offshore) / 27.500.000 (Onshore)",
+        "cost_visa": "IDR 26.500.000 (Offshore) / 28.500.000 (Onshore)",
         "requirements": [],
         "description": (
             "E23 working KITAS (180-day tier, temporary RPTKA) for sports and artistic "
@@ -1740,7 +1740,7 @@ VISA_TYPES = [
         "name": "EPO (Exit Permit Only)",
         "category": "KITAS/Limited Stay",
         "duration": "See details",
-        "cost_visa": "IDR 700.000",
+        "cost_visa": "IDR 800.000",
         "requirements": [],
         "description": "Official title: EPO (Exit Permit Only)",
         "metadata": {

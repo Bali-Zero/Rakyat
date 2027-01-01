@@ -6,6 +6,10 @@
 
 import { getAllArticles } from "@/lib/blog/articles";
 
+// Rendered on demand and cached 1h at Vercel CDN (s-maxage=3600 below) so RSS
+// generation does not scan the MDX corpus inside build-time static-gen workers.
+export const dynamic = "force-dynamic";
+
 const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 
 function escapeXml(str: string): string {

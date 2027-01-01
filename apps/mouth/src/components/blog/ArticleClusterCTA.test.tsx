@@ -51,6 +51,12 @@ describe("ArticleClusterCTA (hydration determinism & canonical route links)", ()
     expect(renderToStaticMarkup(<ArticleClusterCTA cluster="does-not-exist" />)).toBe(
       "",
     );
+    expect(renderToStaticMarkup(<ArticleClusterCTA cluster="constructor" />)).toBe(
+      "",
+    );
+    expect(renderToStaticMarkup(<ArticleClusterCTA cluster="toString" />)).toBe(
+      "",
+    );
   });
 
   it("resolves every emitted cluster href across all clusters to an actual indexable article", async () => {

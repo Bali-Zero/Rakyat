@@ -137,7 +137,10 @@ const INTERNAL_PREVIEW_NOTICE =
 const SESSION_COPY = {
   en: {
     consultant: "Talk to a consultant",
-    loading: "Restoring your private browser session…",
+    first: "First question for a new interview",
+    loading:
+      "Loading the interview. We’ll check for a saved session in this tab.",
+    reload: "Reload interview",
     evaluating: "Checking the verified Visa Oracle engine…",
     resume:
       "Optional: save the full interview, including sensitive immigration, nationality and family answers, in this browser session for up to 2 hours. It expires while this tab stays open and can be cleared at any time.",
@@ -148,7 +151,10 @@ const SESSION_COPY = {
   },
   id: {
     consultant: "Bicara dengan konsultan",
-    loading: "Memulihkan sesi browser privat Anda…",
+    first: "Pertanyaan pertama untuk wawancara baru",
+    loading:
+      "Memuat wawancara. Kami akan memeriksa apakah ada sesi tersimpan di tab ini.",
+    reload: "Muat ulang wawancara",
     evaluating: "Memeriksa mesin Visa Oracle terverifikasi…",
     resume:
       "Opsional: simpan wawancara lengkap, termasuk jawaban sensitif tentang imigrasi, kewarganegaraan, dan keluarga, dalam sesi browser ini hingga 2 jam. Data kedaluwarsa saat tab ini tetap terbuka dan dapat dihapus kapan saja.",
@@ -231,7 +237,10 @@ function referralReason(
   return "other_no_path";
 }
 
+type OpeningFocus = "interview" | "guide" | null;
+
 interface HydratedShell {
+  focusFromOpening: OpeningFocus;
   snapshot: InterviewSnapshot | null;
   restoredAt: Date;
   resumeExpiresAtIso: string | null;
@@ -272,6 +281,8 @@ export function OracleShell({
   internalMode = false,
   initialLanguage = "en",
 }: OracleShellProps = {}) {
+  const opening = useRef<HTMLDivElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
   const [hydrated, setHydrated] = useState<HydratedShell | null>(null);
 
   useEffect(() => {
@@ -280,7 +291,14 @@ export function OracleShell({
       validateStoredSnapshot(value, restoredAt),
     );
     if (restored === null) clearEvaluationIdentities();
+    const active = document.activeElement;
     setHydrated({
+      focusFromOpening:
+        active && active === guideLink.current
+          ? "guide"
+          : opening.current?.contains(active)
+            ? "interview"
+            : null,
       snapshot: restored?.snapshot ?? null,
       restoredAt,
       resumeExpiresAtIso: restored?.expiresAtIso ?? null,
@@ -288,6 +306,8 @@ export function OracleShell({
   }, []);
 
   if (hydrated === null) {
+    const copy = SESSION_COPY[initialLanguage];
+    const other = initialLanguage === "en" ? "id" : "en";
     return (
       <div
         className="oracle-root oracle-atlas"
@@ -300,20 +320,31 @@ export function OracleShell({
         <h1 className="oracle-headline oracle-atlas-entry__title">
           Visa <em>Oracle</em>
         </h1>
-        <p
-          className="oracle-subhead oracle-loading"
-          role="status"
-          aria-live="polite"
-        >
-          {SESSION_COPY[initialLanguage].loading}
-        </p>
-        <OracleGuide language={initialLanguage} />
+        <div ref={opening} className="oracle-loading">
+          <p className="oracle-opening-label">{copy.first}</p>
+          <h2>{translate(initialLanguage, "q.in_indonesia")}</h2>
+          <p>{translate(initialLanguage, "why.in_indonesia")}</p>
+          <p role="status" aria-live="polite">
+            {copy.loading}
+          </p>
+          {/* Native links still work when scripts are enabled but never arrive. */}
+          <div className="oracle-opening-actions">
+            <a href={oracleInternalHref("/visa-oracle", initialLanguage)}>
+              {copy.reload}
+            </a>
+            <a lang={other} href={oracleInternalHref("/visa-oracle", other)}>
+              {other === "id" ? "Bahasa Indonesia" : "English"}
+            </a>
+          </div>
+        </div>
+        <OracleGuide language={initialLanguage} taxLinkRef={guideLink} />
       </div>
     );
   }
 
   return (
     <OracleShellRuntime
+      focusFromOpening={hydrated.focusFromOpening}
       initialSnapshot={hydrated.snapshot}
       restoreToday={hydrated.restoredAt}
       initialResumeExpiresAtIso={hydrated.resumeExpiresAtIso}
@@ -324,6 +355,7 @@ export function OracleShell({
 }
 
 interface OracleShellRuntimeProps {
+  focusFromOpening: OpeningFocus;
   initialSnapshot: InterviewSnapshot | null;
   restoreToday: Date;
   initialResumeExpiresAtIso: string | null;
@@ -452,6 +484,7 @@ function telemetryForFallback(
 }
 
 function OracleShellRuntime({
+  focusFromOpening,
   initialSnapshot,
   restoreToday,
   initialResumeExpiresAtIso,
@@ -536,6 +569,15 @@ function OracleShellRuntime({
   const resumeDescriptionId = useId();
   const resumeCheckboxId = useId();
   const interviewRef = useRef<HTMLElement>(null);
+  const guideLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (
+      focusFromOpening === "interview" &&
+      document.activeElement === document.body
+    ) {
+      interviewRef.current?.focus({ preventScroll: true });
+    }
+  }, [focusFromOpening]);
 
   const clearAllEvaluationIdentities = useCallback(() => {
     clearEvaluationIdentities(memoryIdentityStorage);
@@ -699,12 +741,36 @@ function OracleShellRuntime({
   // layout and `window.scrollTo` is pure noise there (invariant §0.3 tests).
   const stepKey =
     current.kind + (current.kind === "question" ? current.questionId : "");
+  const openingGuideStep = useRef(
+    focusFromOpening === "guide" ? stepKey : null,
+  );
+  const automaticReview =
+    current.kind === "confirmation" &&
+    (notice === "expired" || notice === "unknown");
   useEffect(() => {
     setPreviewCategory(null);
     setDebouncedPreviewCategory(null);
+    const guide = guideLink.current;
+    const active = document.activeElement;
+    // Once the user leaves this step, returning to it is ordinary navigation.
+    if (openingGuideStep.current !== stepKey) openingGuideStep.current = null;
+    const fromGuide =
+      openingGuideStep.current === stepKey &&
+      (active === document.body ||
+        active === guide ||
+        (active?.matches('h1[tabindex="-1"]') &&
+          interviewRef.current?.contains(active)));
+    if (guide && (fromGuide || (automaticReview && active === guide))) {
+      // The guide moves with the height of the interview above it.
+      if (active !== guide) guide.focus({ preventScroll: true });
+      guide.scrollIntoView?.({ block: "center", behavior: "instant" });
+      return;
+    }
+    // Some browsers can activate Back without moving focus to the button.
+    if (guide && active === guide)
+      interviewRef.current?.focus({ preventScroll: true });
     document.documentElement.scrollTop = 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepKey]);
+  }, [stepKey, automaticReview]);
 
   // "Your route" only once the interview has something to recap — mirrors
   // AtlasRoute's own ledger membership test (a question actually recorded a
@@ -1703,6 +1769,7 @@ function OracleShellRuntime({
                   </p>
                 )}
                 <ConfirmationCard
+                  preserveFocusOn={automaticReview ? guideLink : undefined}
                   language={language}
                   facts={state.facts}
                   assumptions={assumptions}
@@ -1895,7 +1962,7 @@ function OracleShellRuntime({
           onSelectCategory={handleSelectCategory}
         />
       </div>
-      <OracleGuide language={language} />
+      <OracleGuide language={language} taxLinkRef={guideLink} />
     </div>
   );
 }
