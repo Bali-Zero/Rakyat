@@ -836,6 +836,36 @@ describe("OracleShell authoritative evaluate integration", () => {
       });
       await closed();
     });
+    it.each(["en", "id"] as const)(
+      "keeps the active guide link in place when a public result expires (%s)",
+      async (language) => {
+        await start(reply(support), language);
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        const link = document.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+        const root = document.documentElement;
+        const previous = root.scrollTop;
+        const blurred = vi.fn();
+        try {
+          link.focus();
+          expect(link).toHaveFocus();
+          link.addEventListener("blur", blurred);
+          root.scrollTop = 800;
+          elapsed = 1_800_000;
+          at(baseTime + elapsed);
+          fireEvent(document, new Event("visibilitychange"));
+          await closed(language);
+          expect(link).toHaveFocus();
+          expect(blurred).not.toHaveBeenCalled();
+          expect(root.scrollTop).toBe(800);
+        } finally {
+          link.removeEventListener("blur", blurred);
+          root.scrollTop = previous;
+        }
+      },
+    );
+
     it("blocks consent activation at an expired assessment boundary", async () => {
       vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
       await start(reply(denial));
@@ -3538,11 +3568,268 @@ describe("OracleShell persistent consultant contact", () => {
     },
   );
 
+  it.each(["en", "id"] as const)(
+    "restores the first screen position on Back even if the guide still has focus in %s",
+    async (language) => {
+      const root = document.documentElement;
+      const previous = root.scrollTop;
+      try {
+        const { container } = render(
+          <OracleShell initialLanguage={language} />,
+        );
+        const start = () =>
+          screen.getByRole("button", {
+            name: translate(language, "framing.cta"),
+          });
+        await waitFor(() => expect(start()).toBeInTheDocument());
+        fireEvent.click(start());
+        const back = screen.getByRole("button", {
+          name: translate(language, "back.button"),
+        });
+        const link = container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+        link.focus();
+        expect(link).toHaveFocus();
+        root.scrollTop = 800;
+        // A button activation need not transfer keyboard focus.
+        fireEvent.click(back);
+        expect(start()).toBeInTheDocument();
+        expect(root.scrollTop).toBe(0);
+      } finally {
+        root.scrollTop = previous;
+      }
+    },
+  );
+
+  it.each([
+    "lost",
+    "top clipped",
+    "no paint",
+    "back",
+    "visible",
+    "keydown",
+    "wheel",
+    "pointerdown",
+    "touchstart",
+    "blur",
+    "pagehide",
+    "persisted",
+    "unmount",
+    "complete",
+    "new intent",
+  ] as const)(
+    "reconciles delayed browser restoration once and respects %s",
+    async (scenario) => {
+      vi.spyOn(document, "readyState", "get").mockReturnValue(
+        scenario === "complete" ? "complete" : "interactive",
+      );
+      resumeBeforeVerdict([]);
+      const container = document.body.appendChild(
+        document.createElement("div"),
+      );
+      const shell = (
+        <StrictMode>
+          <OracleShell />
+        </StrictMode>
+      );
+      const referral = () =>
+        container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+      container.innerHTML = renderToString(shell);
+      referral().focus();
+      const mounted = render(shell, { container, hydrate: true });
+      await act(async () => {});
+      const link = referral();
+      expect(link).toHaveFocus();
+      const scroll = vi.fn();
+      link.scrollIntoView = scroll;
+      const focus = vi.spyOn(link, "focus");
+      vi.spyOn(link, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(
+          10,
+          scenario === "visible"
+            ? 50
+            : scenario === "top clipped"
+              ? -8
+              : window.innerHeight + 50,
+          100,
+          24,
+        ),
+      );
+      if (scenario === "blur") {
+        link.blur();
+        link.focus();
+        focus.mockClear();
+      }
+      if (
+        ["wheel", "keydown", "pointerdown", "touchstart", "pagehide"].includes(
+          scenario,
+        )
+      ) {
+        window.dispatchEvent(new Event(scenario));
+      }
+      // In an offscreen WebKit view the next paint may be suspended.
+      if (scenario === "no paint") {
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+      }
+      const settle = async () => {
+        await new Promise<void>((done) => window.setTimeout(done, 0));
+        if (scenario !== "no paint") {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => done()),
+          );
+        }
+      };
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", {
+          persisted: scenario === "persisted",
+        }),
+      );
+      if (scenario === "new intent") window.dispatchEvent(new Event("wheel"));
+      if (scenario === "unmount") mounted.unmount();
+      if (scenario === "back") {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: translate("en", "back.button"),
+          }),
+        );
+        expect(screen.getAllByRole("radio")).toHaveLength(3);
+        expect(link).not.toHaveFocus();
+      }
+      await settle();
+      expect(scroll).toHaveBeenCalledTimes(
+        ["lost", "top clipped", "no paint"].includes(scenario) ? 1 : 0,
+      );
+      expect(focus).not.toHaveBeenCalled();
+      scroll.mockClear();
+      window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      await settle();
+      expect(scroll).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  for (const language of ["en", "id"] as const) {
+    it.each(["new", "question", "review", "expired"] as const)(
+      `keeps focus on the guide referral in ${language} on %s`,
+      async (kind) => {
+        if (kind === "question") resumeBeforeVerdict([]);
+        if (kind === "review" || kind === "expired") installVerdictResume();
+        if (kind === "expired")
+          vi.setSystemTime(Date.now() + VISA_ORACLE_RESUME_TTL_MS);
+        const box = document.body.appendChild(document.createElement("div"));
+        const shell = (
+          <StrictMode>
+            <OracleShell initialLanguage={language} />
+          </StrictMode>
+        );
+        box.innerHTML = renderToString(shell);
+        const referral = () =>
+          box.querySelector<HTMLAnchorElement>(
+            '.oracle-guide a[href="/services/tax"]',
+          )!;
+        referral().focus();
+        expect(referral()).toHaveFocus();
+        const root = document.documentElement;
+        const previous = root.scrollTop;
+        try {
+          root.scrollTop = 800;
+          render(shell, { container: box, hydrate: true });
+          await act(async () => {});
+          expect(box.querySelector(".oracle-loading")).toBeNull();
+          if (kind === "review") {
+            expect(
+              screen.getByRole("heading", {
+                name: translate(language, "confirmation.title"),
+              }),
+            ).toBeVisible();
+          } else if (kind === "question") {
+            expect(
+              screen.getByRole("button", {
+                name: translate(language, "back.button"),
+              }),
+            ).toBeVisible();
+          } else {
+            expect(screen.getAllByRole("radio")).toHaveLength(3);
+            if (kind === "expired")
+              expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+          }
+          expect(referral()).toHaveFocus();
+          expect(root.scrollTop).toBe(800);
+          expect(global.fetch).not.toHaveBeenCalled();
+        } finally {
+          root.scrollTop = previous;
+        }
+      },
+    );
+
+    it.each(["new", "question", "review"] as const)(
+      `respects the recovery handoff and resumed headings in ${language} on %s`,
+      async (kind) => {
+        if (kind === "question") resumeBeforeVerdict([]);
+        if (kind === "review") installVerdictResume();
+        const box = document.body.appendChild(document.createElement("div"));
+        const shell = <OracleShell initialLanguage={language} />;
+        box.innerHTML = renderToString(shell);
+        box
+          .querySelector<HTMLAnchorElement>(".oracle-opening-actions a")!
+          .focus();
+        render(shell, { container: box, hydrate: true });
+        await act(async () => {});
+        expect(
+          box.querySelector(kind === "new" ? "main" : 'main h1[tabindex="-1"]'),
+        ).toHaveFocus();
+        expect(global.fetch).not.toHaveBeenCalled();
+      },
+    );
+  }
+
+  it.each(["en", "id"] as const)(
+    "offers the first question and recovery before scripts load in %s",
+    (language) => {
+      const box = document.createElement("div");
+      box.innerHTML = renderToString(
+        <OracleShell initialLanguage={language} />,
+      );
+      const opening = box.querySelector(".oracle-loading")!;
+      const other = language === "en" ? "id" : "en";
+      expect(opening.querySelector("h2")?.textContent).toBe(
+        translate(language, "q.in_indonesia"),
+      );
+      expect(opening.textContent).toContain(
+        translate(language, "why.in_indonesia"),
+      );
+      expect(opening.querySelector("[role=status]")?.textContent).toContain(
+        language === "en" ? "saved session" : "sesi tersimpan",
+      );
+      const links = Array.from(opening.querySelectorAll("a"));
+      expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+        [
+          [
+            language === "en" ? "Reload interview" : "Muat ulang wawancara",
+            language === "en" ? "/visa-oracle" : "/visa-oracle?lang=id",
+          ],
+          [
+            other === "id" ? "Bahasa Indonesia" : "English",
+            other === "id" ? "/visa-oracle?lang=id" : "/visa-oracle",
+          ],
+        ],
+      );
+      expect(links[1].lang).toBe(other);
+      expect(
+        box.querySelector("form, input, button, select, textarea"),
+      ).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("withholds consultant consent until browser session hydration completes", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToString(<OracleShell />);
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Restoring your private browser session",
+      "Loading the interview. We’ll check for a saved session in this tab.",
     );
     expect(container.querySelector("#oracle-consultant-toggle")).toBeNull();
     expect(container.querySelector("#oracle-consultant-panel")).toBeNull();

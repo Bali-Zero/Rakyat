@@ -7,7 +7,7 @@ import { KBLISearch } from "./KBLISearch";
  *   - every tap target in the search is at least 44px (min-h-11 / min-w-11);
  *   - the results list is capped to what is visible above the on-screen
  *     keyboard (window.visualViewport), not a fixed 400px that runs under it.
- * The search bar's stickiness lives in app/kbli/page.tsx and is unchanged.
+ * The search bar's stickiness lives in app/kbli/(index)/page.tsx and is unchanged.
  */
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));

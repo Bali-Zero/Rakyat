@@ -136,7 +136,7 @@ describe("the re-entry permit comes with the stay permit", () => {
     "You think leaving without a MERP cancels your KITAP.",
     "Do I need to get a re-entry permit before leaving Indonesia?",
     "KITAS holders get the re-entry permit together with the stay permit.",
-    "Apply for EPO (IDR 700,000) at the immigration office.",
+    "Apply for EPO (IDR 800,000) at the immigration office.",
     "Apply for an Exit Permit Only before a final departure.",
     "Tidak perlu mengajukan izin masuk kembali sebelum bepergian.",
     "Non devi richiedere un permesso di rientro prima di partire.",

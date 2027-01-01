@@ -38,8 +38,8 @@ describe("/services/tax meta description", () => {
 
   it("control: the tax title is the one set for the title limit", async () => {
     const meta = await metadataFor("tax");
-    expect(meta.title).toBe(
-      "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
-    );
+    expect(meta.title).toEqual({
+      absolute: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
+    });
   });
 });
