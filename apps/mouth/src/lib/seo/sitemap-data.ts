@@ -103,6 +103,8 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     { url: `${SITEMAP_BASE_URL}/services/tax`, alternates: taxAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/tax`, alternates: taxAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/tax`, alternates: taxAlternates },
     { url: `${SITEMAP_BASE_URL}/services/property`, alternates: propertyAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/property`, alternates: propertyAlternates },
     { url: `${SITEMAP_BASE_URL}/fr/services/property`, alternates: propertyAlternates },

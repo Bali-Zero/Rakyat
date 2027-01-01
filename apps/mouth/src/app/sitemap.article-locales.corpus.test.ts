@@ -135,12 +135,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/tax`,
     it: `${BASE_URL}/it/services/tax`,
     id: `${BASE_URL}/id/services/tax`,
+    fr: `${BASE_URL}/fr/services/tax`,
+    ru: `${BASE_URL}/ru/services/tax`,
     "x-default": `${BASE_URL}/services/tax`,
   };
   for (const url of [
     `${BASE_URL}/services/tax`,
     `${BASE_URL}/it/services/tax`,
     `${BASE_URL}/id/services/tax`,
+    `${BASE_URL}/fr/services/tax`,
+    `${BASE_URL}/ru/services/tax`,
   ]) {
     expected.set(url, taxServiceLanguages);
   }

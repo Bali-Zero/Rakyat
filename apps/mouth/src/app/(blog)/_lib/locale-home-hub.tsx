@@ -431,7 +431,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Регистрация PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/ru/services/tax",
         icon: "tax",
         title: "Налоги, NPWP и CoreTax",
         summary:
@@ -587,7 +587,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Créer une PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/fr/services/tax",
         icon: "tax",
         title: "Fiscalité, NPWP & CoreTax",
         summary:
