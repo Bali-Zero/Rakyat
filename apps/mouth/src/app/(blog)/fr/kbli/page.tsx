@@ -80,7 +80,7 @@ function buildFrenchFaqs(summary: {
   return [
     {
       q: "Que change le passage KBLI 2020 (55193) vers KBLI 2025 (55203) pour les villas à Bali ?",
-      a: "Avec le Règlement BPS n° 7/2025, l'ancien code KBLI 2020 55193 (Pondok Wisata) est transféré vers KBLI 2025 55203 (Aktivitas Vila). L'exploitation de villas est réservée dans toute l'Indonésie aux coopératives et aux micro, petites et moyennes entreprises locales (UMKM) selon le Perpres 10/2021 mod. 49/2021 (Annexe II, entrée 48) : quota étranger de 0 % pour les PT PMA. Les hôtels relèvent de codes distincts (55101–55103), avec leurs propres restrictions à Bali.",
+      a: "Avec le Règlement BPS n° 7/2025, l'ancien code KBLI 2020 55193 (Vila) est transféré vers KBLI 2025 55203 (Aktivitas Vila). L'exploitation de villas est réservée dans toute l'Indonésie aux coopératives et aux micro, petites et moyennes entreprises locales (UMKM) selon le Perpres 10/2021 mod. 49/2021 (Annexe II, entrée 48) : quota étranger de 0 % pour les PT PMA. Les hôtels relèvent de codes distincts (55101–55103), avec leurs propres restrictions à Bali.",
     },
     {
       q: "Quel code KBLI 2025 utiliser pour ouvrir un restaurant à Bali en PT PMA ?",

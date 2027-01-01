@@ -37,7 +37,8 @@ describe("/fr/kbli native French KBLI 2025 hub", () => {
     expect(html).toContain('lang="fr"');
     expect(html).toContain("55193");
     expect(html).toContain("55203");
-    expect(html).toContain("Pondok Wisata");
+    expect(html).toContain("55193 (Vila)");
+    expect(html).not.toContain("55193 (Pondok Wisata)");
     expect(html).toContain("56101");
     expect(html).toContain("surface bâtie inférieure à 6 000 m²");
     expect(html).toContain("Explorer les 21 Secteurs Économiques KBLI 2025");
