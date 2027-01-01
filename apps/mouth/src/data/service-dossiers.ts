@@ -421,8 +421,8 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         label: "Ministry of Finance JDIH — Double Tax Treaty Procedures (PMK 112/2025 PDF)",
         url: "https://jdih.kemenkeu.go.id/api/download/8830a44a-12f5-4717-84c0-fed0e6239bdf/2025pmkeuangan112.pdf",
         regulation:
-          "PMK 112/2025 (Form DGT for WPLN & SKD SPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
-        verifiedDate: "December 2026",
+          "PMK 112/2025 (Form DGT for WPLN & SKD SPDN / SKD WPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
+        verifiedDate: "January 2027",
       },
     ],
     responsibleLeads: [
@@ -588,6 +588,10 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         href: "/property/construction-costs-bali-2026",
         title: "Bali Villa Construction Costs & PBG Permit Breakdown",
+      },
+      {
+        href: "/property/due-diligence-checklist",
+        title: "Interactive 12-Point Bali Property Due-Diligence Checklist",
       },
       {
         href: "/property/eligibility",
