@@ -6,7 +6,8 @@
  * or Property directly — the previous nav omitted Property entirely.
  *
  * URLs match the real deployed routes:
- *  - visa:     https://visa.balizero.com/
+ *  - visa:     https://balizero.com/visa-oracle (absolute like HOME so
+ *              tax.balizero.com's /tax-calendar rewrite never produces a 404)
  *  - kbli:     /kbli (same-origin on balizero.com)
  *  - tax:      https://tax.balizero.com/
  *  - property: /property/eligibility (same-origin, namespaced away from
@@ -23,7 +24,7 @@ export interface NavItem {
 const HOME: NavItem = { label: "Home", href: "https://balizero.com/" };
 
 const SIBLINGS: Record<FunnelSlug, NavItem> = {
-  visa: { label: "Visa", href: "https://visa.balizero.com/" },
+  visa: { label: "Visa", href: "https://balizero.com/visa-oracle" },
   kbli: { label: "KBLI", href: "/kbli" },
   tax: { label: "Tax", href: "https://tax.balizero.com/" },
   property: { label: "Property", href: "/property/eligibility" },

@@ -774,7 +774,12 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     const stayRow = page
       .locator(".oracle-confirmation__row")
       .filter({ hasText: /how many days do you plan to stay/i });
-    await stayRow.getByRole("button", { name: /^edit$/i }).click();
+    const editStay = stayRow.getByRole("button", {
+      name: "Edit your answer to: How many days do you plan to stay?",
+      exact: true,
+    });
+    await expect(editStay).toHaveText("Edit");
+    await editStay.press("Enter");
     await page.getByRole("textbox", { name: /./ }).fill("45");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
@@ -1350,22 +1355,24 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
   });
 });
 
-test.describe("Visa Oracle noindex — served <head>, not just the metadata object", () => {
-  // #4591 (2026-08-23): source-level analysis (next/dist/lib/metadata/
-  // resolve-metadata.js) proved Next.js resolves `robots` as a whole-field
-  // REPLACEMENT — never merged with the root layout's indexable `googleBot`
-  // — so the exported `metadata.robots` object is trustworthy evidence for
-  // what Next *computes*. It is not evidence for what actually ships in the
-  // response: a page-level `metadata` export added later, a route moved out
-  // from under this layout, a co-deletion of layout+unit-test in one
-  // rewrite, or a future Next upgrade that changes merge semantics would
-  // all be invisible to layout.test.tsx. Assert the SERVED <head> instead,
-  // for every route under the SHADOW-engine layout.
-  for (const routePath of [
-    "/visa-oracle",
-    "/visa-oracle/privacy",
-    "/visa-oracle/unlock",
-  ]) {
+test.describe("Visa Oracle robots — served <head>, not just the metadata object", () => {
+  // 2027-01-01 (Decision #5): `/visa-oracle` is ratified for public indexing
+  // (`index, follow`), while `/visa-oracle/privacy` (legal boilerplate) and
+  // `/visa-oracle/unlock` (internal team-only PIN gate) keep explicit
+  // `noindex, nofollow` layouts. Assert the SERVED <head> for all three routes
+  // so a Next metadata merge change or accidental override fails loud.
+  test("/visa-oracle serves an indexable robots meta tag", async ({ page }) => {
+    await page.goto("/visa-oracle");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /\bindex\b.*\bfollow\b/,
+    );
+    const robotsContent =
+      (await page.locator('meta[name="robots"]').getAttribute("content")) ?? "";
+    expect(robotsContent).not.toMatch(/noindex/);
+  });
+
+  for (const routePath of ["/visa-oracle/privacy", "/visa-oracle/unlock"]) {
     test(`${routePath} serves a noindex robots meta tag`, async ({ page }) => {
       await page.goto(routePath);
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute(

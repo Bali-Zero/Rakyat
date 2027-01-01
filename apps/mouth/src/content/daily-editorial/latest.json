@@ -1,65 +1,71 @@
 {
-  "date": "2026-12-29",
-  "slug": "2026-12-29-kek-top-up-tax-december-31",
+  "date": "2027-01-01",
+  "slug": "2027-01-01-ten-day-company-triage",
   "eyebrow": "Bali Zero Daily Editorial",
-  "title": "The Tax Holiday Survives. The December 31 Bill Does Too.",
-  "deck": "Indonesia is keeping its zone incentives, but companies within Global Minimum Tax scope face a top-up bill before the year closes.",
+  "title": "Ten Days, One Report: Your Company's New Year Starts Now",
+  "deck": "The LKPM window opened today and it is short. File first, check your capital second, and plan around tax rules only once they are confirmed.",
   "mood": "alert",
-  "mood_label": "Deadline Alert",
-  "mood_note": "A surviving incentive still comes with a year-end bill",
+  "mood_label": "Compliance Alert",
+  "mood_note": "A ten-day filing window sets the order of work",
   "byline": "Bali Zero Editorial Desk",
   "reading_time_min": 3,
   "paragraphs": [
-    "Some companies in Indonesia's Special Economic Zones have one job left this year, and it cannot wait for January. The Ministry of Finance has reaffirmed that tax holidays granted inside the zones, known as KEK, are not cancelled by the Global Minimum Tax. That is the comforting half of the message. The other half is a top-up tax bill due December 31 for companies within the minimum tax's scope. A company can keep its holiday and still owe money. Anyone who read only the first half should go back and read the second today.",
-    "The first question is scope, not size of discount. A zone address does not settle whether the top-up applies, and neither does the holiday certificate in the file. If you run a KEK company that belongs to a larger group, ask your tax adviser for a written answer: are we in scope, and if so, who is handling the payment? Get the group's finance team and the Indonesian entity on the same call. The worst outcome is each side assuming the other has dealt with it. If you are clearly outside the scope, record why and move on.",
-    "The louder tax story needs less urgency. Indonesia's 2027 tax target has prompted economist Syafruddin Karimi to call for a broader tax base, rather than leaning harder on audits. It is a sensible argument, and it raises a practical question for new businesses: what does it cost to become compliant and stay that way? But it is a proposal, not a rule. It has not changed filing deadlines or audit procedures. Owners should follow the debate without rewriting their compliance calendar around it. The obligations you had before the headline are the obligations you have now.",
-    "Banking deserves a harder look. The Financial Services Authority, OJK, revoked the licences of 20 rural banks in 2026, covering both conventional and sharia lenders, and two of them were in Bali. The regulator's push is to consolidate and strengthen community banking, so these closures belong to a sustained policy rather than a run of isolated accidents. That is no reason to distrust every small lender. It is a reason to know exactly which institution holds your operating cash, to check its current status, and to avoid leaving payroll dependent on a single account you have not reviewed all year.",
-    "Investors, meanwhile, are still putting money into the north. Buleleng regency reported Rp 741.5 billion in realised investment through the end of November 2026, or 91 percent of its full-year target, with hotels leading. That is a real signal of appetite beyond Bali's crowded south, though a regency total says nothing about whether a particular plot, permit or room rate makes sense. Taken together, the day's news describes a country that still wants capital and expects it to be properly accounted for. Settle the December 31 question first. The plans for the north can wait until that answer is in writing."
+    "The first business deadline of 2027 is already running. Indonesia's filing window for the LKPM, the Investment Activity Report, opened today, and companies have ten days to comply or face sanctions. The duty reaches every company registered in the Online Single Submission system that holds a business identification number, the NIB. That is a broad net. If you own a PT PMA and have been treating the report as something for bigger investors, check your registration before you check anything else.",
+    "Owners tend to start January with the largest worry on the list. This year, start with the shortest clock. Confirm that your company's NIB is in order, name the person responsible for the LKPM, and ask for proof once it has been submitted. If an outside consultant handles your reporting, get a written answer on whether yours is in hand. An assumption shared by two people, each convinced the other has filed, is a poor defence when the window closes.",
+    "Next, look at your capital. Founders often treat the deed of incorporation and the ministry's ratification decree as the finish line. They are not. Indonesia also has a 60-day capital deposit rule, and it deserves attention while the company is still new. If you set up a PT recently, pull out the incorporation papers, establish where you stand against that 60-day limit, and make sure you can show evidence of the deposit. If you are about to incorporate, have the money planned before you sign.",
+    "Tax needs a cooler head. The landscape shifts from today, but not every expected change has been confirmed: as of December 29, reporting by DDTCNews, Ortax and CNBC Indonesia separated the rules that are locked in from those still deferred. Budget for the first group and keep the second on a watch list. The global minimum tax belongs in its proper place too. The top-up now being enforced concerns nine multinational companies operating in Special Economic Zones. For a villa operator or a small consultancy, that is a signal about how Indonesia now treats tax incentives, not a bill to expect this month.",
+    "Property investors have their own line to respect. On December 30, Governor Wayan Koster reaffirmed Bali's island-wide 15-meter height cap at a stakeholder forum in Denpasar. Three exceptions are under consideration, but an exception under consideration is not a permit, and no budget should depend on one. The same discipline runs through all of today's news: act on what is in force, and wait for the rest to be settled. So file the report, verify the capital, sort confirmed tax rules from pending ones, and test any building plan against the cap as it stands. If you cannot say with confidence where your company sits on those four points, book one consultation with Bali Zero and bring your NIB, your deed and your latest LKPM. Do it early in the ten days, while there is still time to fix what the review turns up."
   ],
   "takeaways": [
     {
-      "label": "Confirm GMT scope",
-      "detail": "KEK companies should get written confirmation of whether the top-up tax due December 31 applies to them."
+      "label": "File LKPM first",
+      "detail": "The window opened January 1, and OSS-registered companies holding an NIB have ten days to comply or face sanctions."
     },
     {
-      "label": "Check your bank",
-      "detail": "OJK revoked 20 rural bank licences in 2026, two of them in Bali, so verify the status of any small lender holding your cash."
+      "label": "Check your capital",
+      "detail": "New PT founders should establish where they stand against the 60-day capital deposit rule and keep evidence of the deposit."
     },
     {
-      "label": "Keep your calendar",
-      "detail": "Syafruddin Karimi's call for a broader tax base has not changed filing deadlines or audit rules."
+      "label": "Plan on confirmed rules",
+      "detail": "Some 2027 tax changes remain deferred, and Bali's 15-meter height cap stands while three exceptions are considered."
     }
   ],
   "sources": [
     {
-      "title": "OJK Shuts Down 20 Rural Banks in 2026 — Two Were in Bali",
+      "title": "LKPM Filing Window Opens January 1: Ten Days to Comply or Face Sanctions",
       "category": "business",
-      "slug": "ojk-shuts-down-20-rural-banks-in-2026-two-were-in-bali",
-      "url": "/business/ojk-shuts-down-20-rural-banks-in-2026-two-were-in-bali"
+      "slug": "lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions",
+      "url": "/business/lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions"
     },
     {
-      "title": "Indonesia Eyes $141B Tax Target: Grow the Base, Not the Audit Squad",
+      "title": "Zero-Tax Holiday Is Over: SEZ Giants Face Indonesia GMT Top-Up Today",
       "category": "taxes",
-      "slug": "indonesia-eyes-141b-tax-target-grow-the-base-not-the-audit-squad",
-      "url": "/taxes/indonesia-eyes-141b-tax-target-grow-the-base-not-the-audit-squad"
+      "slug": "zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today",
+      "url": "/taxes/zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today"
     },
     {
-      "title": "KEK Tax Holiday Survives GMT — But Top-Up Tax Bill Is Due December 31",
+      "title": "Indonesia's 2027 Tax Reset: What's Locked In and What's Still Pending",
       "category": "taxes",
-      "slug": "kek-tax-holiday-survives-gmt-but-top-up-tax-bill-is-due-december-31",
-      "url": "/taxes/kek-tax-holiday-survives-gmt-but-top-up-tax-bill-is-due-december-31"
+      "slug": "indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending",
+      "url": "/taxes/indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending"
     },
     {
-      "title": "Buleleng Clocks Rp 741.5B in 2026 Investment, Hotels Lead the Charge",
+      "title": "Bali Holds the Line on 15-Meter Height Cap, Eyes Three Exceptions",
+      "category": "property",
+      "slug": "bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions",
+      "url": "/property/bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions"
+    },
+    {
+      "title": "Indonesia's 60-Day Capital Deposit Rule: What PT Founders Must Know",
       "category": "business",
-      "slug": "buleleng-clocks-rp-7415b-in-2026-investment-hotels-lead-the-charge",
-      "url": "/business/buleleng-clocks-rp-7415b-in-2026-investment-hotels-lead-the-charge"
+      "slug": "indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know",
+      "url": "/business/indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know"
     }
   ],
   "cover": {
-    "src": "/static/editorial/2026-12-29.jpg",
-    "alt": "Unfinished concrete hotel behind a weathered boundary post on a rainy black-sand coast in north Bali",
-    "caption": "On Bali's northern coast, new concrete rises behind an old boundary post as the monsoon closes out the year.",
+    "src": "/static/editorial/2027-01-01.jpg",
+    "alt": "Unfinished concrete building beside a flooded Bali rice terrace and tall coconut palms in monsoon rain",
+    "caption": "An unfinished concrete frame meets a working rice terrace in Bali, where building plans still answer to a 15-meter cap.",
     "credit": "Bali Zero Visual Desk · Codex Imagegen"
   },
   "generated_by": {

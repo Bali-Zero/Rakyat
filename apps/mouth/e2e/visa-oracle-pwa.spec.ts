@@ -13,7 +13,7 @@ test("Visa Oracle has one install identity, distinct from the portal", async ({
   await expect(link).toHaveAttribute("href", manifestPath);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
     "content",
-    /noindex.*nofollow/,
+    /\bindex\b.*\bfollow\b/,
   );
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",

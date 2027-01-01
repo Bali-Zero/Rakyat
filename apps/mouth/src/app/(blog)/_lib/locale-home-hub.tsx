@@ -90,8 +90,7 @@ const HUBS: Record<HubLocale, HubContent> = {
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle:
-      "Bali Zero Indonesia | Jasa Visa, KITAS, PT PMA, Pajak & Properti Bali",
+    metaTitle: "Visa, KITAS, PT PMA, Pajak & Properti Bali | Bali Zero",
     metaDescription:
       "Konsultan visa, KITAS, pendirian PT PMA, KBLI 2025, kepatuhan pajak CoreTax, dan due diligence properti di Bali. Berakar sejak 2006 di Kerobokan.",
     eyebrow: "Bali Zero · Bahasa Indonesia",
@@ -106,7 +105,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarif resmi transparan, daftar dokumen jelas, dan pendampingan langsung oleh konsultan kami di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/id/services/visa",
         icon: "visa",
         title: "Visa & KITAS Indonesia",
         summary:
@@ -114,7 +113,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail & Tarif Visa",
       },
       {
-        href: "/services/company",
+        href: "/id/services/company",
         icon: "company",
         title: "Pendirian PT PMA & Perizinan",
         summary:
@@ -122,7 +121,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Pendirian PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/id/services/tax",
         icon: "tax",
         title: "Pajak, NPWP & CoreTax",
         summary:
@@ -130,7 +129,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Layanan Pajak",
       },
       {
-        href: "/services/property",
+        href: "/id/services/property",
         icon: "property",
         title: "Due Diligence Properti Bali",
         summary:
@@ -138,12 +137,12 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Due Diligence",
       },
       {
-        href: "/kbli",
+        href: "/id/kbli",
         icon: "kbli",
-        title: "Navigator KBLI 2025 (1.559 Kode)",
+        title: "Cek KBLI 2025 & PMA (1.559 Kode)",
         summary:
-          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali.",
-        cta: "Buka Navigator KBLI",
+          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali dalam Bahasa Indonesia.",
+        cta: "Cek KBLI 2025",
       },
       {
         href: "/kbli/foreign-ownership-index",
@@ -244,8 +243,7 @@ const HUBS: Record<HubLocale, HubContent> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle:
-      "Consulente Visti, KITAS, PT PMA e Immobili a Bali | Bali Zero",
+    metaTitle: "Consulente Visti, KITAS, PT PMA e Casa a Bali | Bali Zero",
     metaDescription:
       "Consulenza a Bali in italiano per visti e KITAS (E33G, Second Home E33, Investor E28A, Pensione), apertura società PT PMA, KBLI 2025, fisco e immobili.",
     eyebrow: "Bali Zero · Italiano",
@@ -260,7 +258,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Listino pubblico trasparente, verifica normativa prima di firmare contratti e supporto diretto dal nostro ufficio di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/it/services/visa",
         icon: "visa",
         title: "Visti & KITAS Indonesia",
         summary:
@@ -268,7 +266,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Visti & Listino Ufficiale",
       },
       {
-        href: "/services/company",
+        href: "/it/services/company",
         icon: "company",
         title: "Aprire una Società PT PMA",
         summary:
@@ -276,7 +274,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Costituzione PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/it/services/tax",
         icon: "tax",
         title: "Fiscalità, NPWP & CoreTax",
         summary:
@@ -284,7 +282,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Consulenza Fiscale",
       },
       {
-        href: "/services/property",
+        href: "/it/services/property",
         icon: "property",
         title: "Due Diligence Immobiliare",
         summary:
@@ -292,7 +290,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit Immobiliare",
       },
       {
-        href: "/kbli",
+        href: "/it/kbli",
         icon: "kbli",
         title: "Navigatore KBLI 2025 (1.559 Codici)",
         summary:
@@ -399,10 +397,9 @@ const HUBS: Record<HubLocale, HubContent> = {
   ru: {
     locale: "ru",
     ogLocale: "ru_RU",
-    metaTitle:
-      "Bali Zero на русском | Визы, KITAS, PT PMA, Налоги и Недвижимость на Бали",
+    metaTitle: "Визы, KITAS, PT PMA, Налоги и Виллы на Бали | Bali Zero",
     metaDescription:
-      "Лицензированная поддержка на Бали: оформление виз и KITAS, регистрация PT PMA и коды KBLI 2025, налоговый учёт в Индонезии и юридическая проверка недвижимости.",
+      "Лицензированная поддержка на Бали: визы и KITAS, открытие PT PMA, коды KBLI 2025, налоги CoreTax в Индонезии и юридическая проверка недвижимости.",
     eyebrow: "Bali Zero · Русский",
     h1: "Визы, KITAS, компании PT PMA, налоги и недвижимость на Бали",
     lead: "Лицензированная команда в Керобокане (Бали) сопровождает иностранцев и инвесторов в Индонезии: оформление KITAS и виз, регистрация PT PMA с проверкой KBLI 2025 в системе OSS RBA, налоговая отчётность CoreTax и независимая юридическая проверка недвижимости.",
@@ -415,7 +412,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Прозрачные опубликованные тарифы, проверка требований до подачи документов и работа через наш офис на Бали.",
     services: [
       {
-        href: "/services/visa",
+        href: "/ru/services/visa",
         icon: "visa",
         title: "Визы и KITAS в Индонезии",
         summary:
@@ -423,7 +420,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Услуги и тарифы по визам",
       },
       {
-        href: "/services/company",
+        href: "/ru/services/company",
         icon: "company",
         title: "Открытие компании PT PMA",
         summary:
@@ -431,7 +428,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Регистрация PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/ru/services/tax",
         icon: "tax",
         title: "Налоги, NPWP и CoreTax",
         summary:
@@ -439,7 +436,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Налоговое сопровождение",
       },
       {
-        href: "/services/property",
+        href: "/ru/services/property",
         icon: "property",
         title: "Юридическая проверка недвижимости",
         summary:
@@ -447,7 +444,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Due Diligence недвижимости",
       },
       {
-        href: "/kbli",
+        href: "/ru/kbli",
         icon: "kbli",
         title: "Навигатор KBLI 2025 (1 559 кодов)",
         summary:
@@ -555,10 +552,9 @@ const HUBS: Record<HubLocale, HubContent> = {
   fr: {
     locale: "fr",
     ogLocale: "fr_FR",
-    metaTitle:
-      "Bali Zero en français | Visas, KITAS, Société PT PMA, Fiscalité & Immobilier",
+    metaTitle: "Visas, KITAS, PT PMA, Impôts et Villa à Bali | Bali Zero",
     metaDescription:
-      "Cabinet licencié à Bali : visas et KITAS (E33G, Second Home E33, Investor E28A, Retraite), création PT PMA, KBLI 2025, fiscalité CoreTax et audit immobilier.",
+      "Cabinet licencié à Bali : visas et KITAS (E33G, E33, E28A, Retraite), création PT PMA, KBLI 2025, fiscalité CoreTax et due diligence immobilière.",
     eyebrow: "Bali Zero · Français",
     h1: "Visas, KITAS, Société PT PMA, Fiscalité et Immobilier à Bali",
     lead: "Basée à Kerobokan (Bali), notre équipe licenciée accompagne les expatriés et investisseurs en Indonésie : permis de séjour KITAS et visas, création de société PT PMA et licences KBLI 2025 via OSS RBA, conformité fiscale CoreTax et due diligence immobilière indépendante.",
@@ -571,7 +567,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarifs publics transparents, vérification réglementaire en amont et suivi direct depuis notre bureau à Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/fr/services/visa",
         icon: "visa",
         title: "Visas & KITAS Indonésie",
         summary:
@@ -579,7 +575,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Tarifs & visas",
       },
       {
-        href: "/services/company",
+        href: "/fr/services/company",
         icon: "company",
         title: "Création de PT PMA & Licences",
         summary:
@@ -587,7 +583,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Créer une PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/fr/services/tax",
         icon: "tax",
         title: "Fiscalité, NPWP & CoreTax",
         summary:
@@ -595,7 +591,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Conformité fiscale",
       },
       {
-        href: "/services/property",
+        href: "/fr/services/property",
         icon: "property",
         title: "Due Diligence Immobilière",
         summary:
@@ -603,7 +599,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit immobilier",
       },
       {
-        href: "/kbli",
+        href: "/fr/kbli",
         icon: "kbli",
         title: "Navigateur KBLI 2025 (1 559 codes)",
         summary:
@@ -729,8 +725,8 @@ export function buildLocaleHubMetadata(locale: HubLocale): Metadata {
       images: [
         {
           url: "/static/og-image.jpg",
-          width: 1024,
-          height: 1024,
+          width: 1200,
+          height: 630,
           alt: hub.metaTitle,
         },
       ],

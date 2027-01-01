@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
 import { buildAllSitemapEntries } from "@/lib/seo/sitemap-data";
 
-// Explicit ISR cadence so build-phase corpus memoization in `sitemap-data.ts`
-// never lets `/sitemap.xml` fall back to `revalidate: false` when another
-// sitemap route in the same build worker invokes `listAllArticles` first.
-export const revalidate = 60;
+// Rendered on demand so `/sitemap.xml` does not scan all 5,300+ MDX files
+// inside Next.js build-time static-gen workers (alongside 1,559 KBLI pages),
+// which caused intermittent 8 GB Vercel build OOMs (exit 137, e.g. dpl_7FyQkQjdUnHBAwCFmVLkSS6q5Jy3).
+// Search engines also read `/sitemap-index.xml` and the 8 split child sitemaps (CDN s-maxage=3600).
+export const dynamic = "force-dynamic";
 
 /**
  * Dynamic Sitemap Generator
