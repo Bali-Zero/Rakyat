@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -167,6 +168,30 @@ describe("Q4 2026 is filed from 1 to 10 January 2027", () => {
     },
   );
 
+  // One mention per file is not enough: a schedule row that lists the four
+  // quarters on one line must carry the exception itself. Months may be
+  // abbreviated there ("Jan 15", "15 gen").
+  const januaryRow =
+    /(?:Q4|K4|T4)\s?:\s*(?:15\s+(?:jan|gen|\u044f\u043d\u0432)|jan[a-z]*\.?\s+15)/iu;
+  it.each(["Q4: Jan 15", "Q4: 15 gen", "T4 : 15 janvier", "Q4: 15 Januari"])(
+    "sees a January schedule row: %s",
+    (sample) => expect(januaryRow.test(sample)).toBe(true),
+  );
+  it.each(cases)(
+    "%s/%s%s: no four-quarter row stops at the 15th",
+    (dir, name, l) => {
+      const raw = fs.readFileSync(
+        path.join(articlesRoot, dir, `${name}${l}.mdx`),
+        "utf8",
+      );
+      const bare = raw
+        .split("\n")
+        .filter((line) => januaryRow.test(line))
+        .filter((line) => line.search(announcedQ4) === -1);
+      expect(bare).toEqual([]);
+    },
+  );
+
   // Art. 286(1): medium and large file every three months, small every six.
   // Art. 26(1): a PT PMA is a large business. The first version of this article
   // sent medium businesses to the six-monthly report.
@@ -188,8 +213,21 @@ describe("Q4 2026 is filed from 1 to 10 January 2027", () => {
       expect(raw).toMatch(mediumQuarterly[l]);
       expect(raw).toContain(ossNotice);
       expect(raw).not.toMatch(
-        /Medium-scale|file semi-annually|no grace period/i,
+        /Medium-scale|file semi-annually|no grace period|or Face Sanctions/i,
       );
+    },
+  );
+
+  // The hourly translator rewrites a twin whose stamp is not the hash of the
+  // English body, final newline included.
+  it.each(locales.filter(Boolean))(
+    "the January article%s carries the stamp of the English body",
+    (l) => {
+      const read = (suffix: string) =>
+        fs.readFileSync(path.join(root, `${news}${suffix}.mdx`), "utf8");
+      const english = read("").replace(/^---\s*\n([\s\S]*?)\n---\s*\n/, "");
+      const digest = createHash("sha256").update(english, "utf8").digest("hex");
+      expect(read(l)).toContain(`source_sha256: "${digest}"`);
     },
   );
 });
