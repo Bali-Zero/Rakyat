@@ -43,6 +43,8 @@ describe("/fr/kbli native French KBLI 2025 hub", () => {
     expect(html).toContain("surface bâtie inférieure à 6 000 m²");
     expect(html).toContain("Explorer les 21 Secteurs Économiques KBLI 2025");
     expect(html).toContain('href="/business/pt-pma-cost-calculator"');
+    expect(html).toContain('href="/fr/services/company"');
+    expect(html).not.toContain('href="/services/company"');
     expect(html).not.toContain("sans exception");
     expect(html).not.toContain("NOT_VERIFIED (0%");
 

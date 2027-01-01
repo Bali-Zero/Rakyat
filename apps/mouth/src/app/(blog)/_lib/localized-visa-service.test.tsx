@@ -20,6 +20,7 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
       it: "https://balizero.com/it/services/visa",
       id: "https://balizero.com/id/services/visa",
       fr: "https://balizero.com/fr/services/visa",
+      ru: "https://balizero.com/ru/services/visa",
       "x-default": "https://balizero.com/services/visa",
     };
 
@@ -29,10 +30,11 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
     expect(idMetadata.alternates?.canonical).toBe("https://balizero.com/id/services/visa");
     expect(idMetadata.alternates?.languages).toEqual(expectedLangs);
 
-    for (const meta of [itMetadata, idMetadata]) {
+    for (const meta of [enMeta, itMetadata, idMetadata]) {
       const titleObj = meta.title as { absolute?: string } | undefined;
       expect(typeof titleObj?.absolute).toBe("string");
       expect(titleObj!.absolute!.length).toBeLessThanOrEqual(60);
+      expect(titleObj!.absolute!).not.toContain("2026");
       expect(titleObj!.absolute!.match(/Bali Zero/g)?.length).toBe(1);
       expect(String(meta.description ?? "").length).toBeLessThanOrEqual(155);
     }
@@ -60,6 +62,15 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
     expect(html).toContain("evisa.imigrasi.go.id");
     expect(html).not.toContain("molina.imigrasi.go.id");
     expect(html).not.toContain("GovernmentService");
+    expect(html).not.toContain("34/2021");
+    expect(html).toContain("UU 27/2026");
+    expect(html).toContain("E31A");
+    expect(html).toContain("E31C");
+    expect(html).toContain("E31D");
+    expect(html).toContain("E31B");
+    expect(html).toContain("E31E");
+    expect(html).toContain(`href="/${locale}/services/company"`);
+    expect(html).toContain(`href="/${locale}/services/tax"`);
     for (const sku of LIVE_VISA_SKUS) {
       const price = getExactSnapshotPrice(sku.category, sku.key);
       expect(price).toBeTruthy();
@@ -84,6 +95,31 @@ describe("localized Visa & KITAS money pages (/it/services/visa & /id/services/v
     for (const q of faq.mainEntity) {
       expect(visibleText).toContain(q.name);
       expect(visibleText).toContain(q.acceptedAnswer.text);
+    }
+
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const e31Cards = Array.from(
+      doc.querySelectorAll('section[aria-labelledby="e31-heading"] > div > div'),
+    );
+    expect(e31Cards).toHaveLength(3);
+    const tier2Text = e31Cards[1]?.textContent ?? "";
+    const faq3Text: string = faq.mainEntity[2]?.acceptedAnswer?.text ?? "";
+    for (const block of [tier2Text, faq3Text]) {
+      expect(block).toContain("E31C");
+      expect(block).toContain("E31D");
+      expect(block).toContain(locale === "it" ? "art. 52(f)" : "Pasal 52 huruf f");
+      expect(block).toContain(locale === "it" ? "art. 61" : "Pasal 61");
+      expect(block).toContain(locale === "it" ? "UU 27/2026 art. 63" : "UU 27/2026 Pasal 63");
+      expect(block).toContain(
+        locale === "it"
+          ? "status E31D da solo non apre automaticamente l'art. 63"
+          : "status E31D semata tidak otomatis membuka Pasal 63",
+      );
+      expect(block).toContain(
+        locale === "it"
+          ? "autorizzazione al lavoro distinta"
+          : "izin kerja terpisah",
+      );
     }
   });
 

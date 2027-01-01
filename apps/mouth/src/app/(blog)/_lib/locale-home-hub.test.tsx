@@ -88,6 +88,11 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const meta = mod.metadata;
       expect(meta?.alternates?.canonical).toBe(`${ORIGIN}/${locale}`);
       expect(meta?.alternates?.languages).toEqual(EXPECTED_HOME_LANGUAGES);
+      const titleObj = meta?.title as { absolute?: string } | string | undefined;
+      const titleText =
+        typeof titleObj === "string" ? titleObj : (titleObj?.absolute ?? "");
+      expect(titleText.length).toBeLessThanOrEqual(60);
+      expect(String(meta?.description ?? "").length).toBeLessThanOrEqual(155);
 
       const html = renderToString(mod.default());
       const doc = new DOMParser().parseFromString(html, "text/html");
@@ -98,11 +103,7 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       const hrefs = Array.from(doc.querySelectorAll("a"), (a) =>
         a.getAttribute("href"),
       );
-      const expectedVisaHref =
-        locale === "id" || locale === "it" || locale === "fr"
-          ? `/${locale}/services/visa`
-          : "/services/visa";
-      expect(hrefs).toContain(expectedVisaHref);
+      expect(hrefs).toContain(`/${locale}/services/visa`);
       expect(hrefs).toContain(`/${locale}/services/company`);
       expect(hrefs).toContain(`/${locale}/kbli`);
       expect(hrefs).toContain(`/${locale}/services/tax`);
@@ -279,9 +280,19 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       faqSchemas[0].mainEntity.forEach(
         (q: { name: string; acceptedAnswer: { text: string } }, i: number) => {
           expect(q.name).toBe(questions[i]);
+          expect(q.name).not.toMatch(/\b(?:nel|en)\s+2026\b/i);
           expect(q.acceptedAnswer.text).toBe(answers[i]);
         },
       );
+
+      const faqCtaHrefs = Array.from(
+        doc.querySelectorAll('[data-locale-hub-faq="true"] a[href]'),
+        (a) => a.getAttribute("href") ?? "",
+      );
+      expect(faqCtaHrefs).toHaveLength(4);
+      for (const href of faqCtaHrefs) {
+        expect(href.startsWith(`/${locale}/`)).toBe(true);
+      }
     },
   );
 
@@ -317,12 +328,15 @@ describe("localized home hubs (/id, /it, /ru, /fr)", () => {
       expect(extHrefs).toContain("https://oss.go.id/");
       expect(extHrefs).toContain("https://www.pajak.go.id/");
       expect(extHrefs).toContain("https://peraturan.go.id/");
+      expect(extHrefs).toContain(`/${locale}/services/visa`);
+      expect(extHrefs).toContain(`/${locale}/kbli`);
+      expect(extHrefs).toContain(`/${locale}/services/tax`);
       expect(extHrefs).toContain("/property/eligibility");
       if (locale === "it") {
         const titleObj = mod.metadata?.title as { absolute?: string } | string | undefined;
         const titleText = typeof titleObj === "string" ? titleObj : titleObj?.absolute ?? "";
         expect(titleText).toContain("Consulente Visti");
-        expect(titleText.length).toBeLessThanOrEqual(65);
+        expect(titleText.length).toBeLessThanOrEqual(60);
       }
     },
   );

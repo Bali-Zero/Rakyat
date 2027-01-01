@@ -412,6 +412,21 @@ html[data-oracle-theme-bootstrap="dark"]
   border-radius: var(--radius-sm);
 }
 
+/* Disclosure titles outside the cards need the page theme's outline.
+   Keep the more specific rings on the entry and visit cards. */
+:where(.oracle-root) summary:focus-visible {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 2px;
+}
+
+@media screen {
+  .oracle-root :is(.oracle-outcome__legal, .oracle-handoff-answers) > summary {
+    min-height: 44px;
+    align-content: center;
+    cursor: pointer;
+  }
+}
+
 /* Screen-reader-only path description — non-visual tree equivalent. */
 .oracle-sr-only {
   position: absolute;
@@ -1312,7 +1327,7 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 
 @media (forced-colors: active) {
-  .oracle-root :is(button, a, input, select, textarea):focus-visible {
+  .oracle-root :is(button, a, input, select, textarea, summary):focus-visible {
     outline: 3px solid Highlight;
   }
   /* Forced colors can give both language buttons the same background. */
