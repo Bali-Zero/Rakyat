@@ -1,7 +1,6 @@
 """The dates of a client that the portal may tell: the end of the stay and the passport.
 
-One rule for the home, the visa card and the Visa page, and the same one that Kita and the
-reminders follow: `services/crm/stay_dates.py`. The expiry date of a matter
+One rule for the home, the visa card and the Visa page: `services/crm/stay_dates.py`. The expiry date of a matter
 (`practices.expiry_date`) is never told: it is not read off a document.
 """
 
@@ -106,13 +105,18 @@ async def fetch_client_dates(
     """
     documents, card, stay = await _read(conn, client_id, today)
     papers = [d for d in documents if not names_another(d, card["full_name"])]
+    if stay.document_id is not None:
+        papers = with_a_permit(papers, None)
+    elif stay.end:  # the card speaks: the papers that it overrules do not
+        papers = [d for d in papers if not classify_document(d) and d["document_type"] != "visa"]
+        papers.append({"document_type": "visit visa", "expiry_date": stay.end})
     end = stay.end.isoformat() if stay.end else None
     items = [
         item
         for item in build_client_attention(
             client={"passport_expiry": card["passport_expiry"]},
             family_members=[],
-            documents=with_a_permit(papers, card["visa_expiry_date"]),
+            documents=papers,
             company_links=[],
             lkpm_reports=[],
             today=today,

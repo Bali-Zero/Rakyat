@@ -128,3 +128,45 @@ def test_the_card_speaks_when_no_paper_can() -> None:
     running, ended = paper(1, "kitas", -360, 5), paper(1, "kitas", -400, -50)
     assert stay(running, card=370).end == day(5)
     assert stay(ended, card=315) == StayDate("known", day(315), "KITAS", None)
+
+
+@pytest.mark.parametrize(
+    "permit",
+    [paper(1, "visa", -5, 360, title="RE-ENTRY PERMIT"), paper(1, "re-entry visa", -5, 360)],
+)
+def test_a_re_entry_permit_says_nothing_of_the_stay(permit) -> None:
+    assert stay(permit, card=40) == StayDate("known", day(40))
+    assert stay(permit) == StayDate("unknown")
+    assert stay(permit, paper(2, "visa", -5, 50, title="MULTIPLE ENTRY")).document_id == 2
+
+
+@pytest.mark.parametrize(
+    ("completed", "closes", "state"),
+    [
+        (-1, False, "renewed"),
+        (-1, True, "closed"),
+        (-25, False, "known"),  # thirty days or more before the end: the case that gave this date
+        (-60, True, "known"),
+    ],
+)
+def test_a_completed_case_speaks_also_when_only_the_card_has_a_date(
+    completed, closes, state
+) -> None:
+    told = stay(card=5, cases=[done(completed, closes=closes)])
+    assert (told.state, told.end) == (state, day(5) if state == "known" else None)
+
+
+def test_three_permits_in_a_row_end_with_the_last_one_issued() -> None:
+    first, second = paper(1, "visit visa", -400, 330), paper(2, "kitas", -100, 265)
+    third = paper(3, "visit visa", -50, 300)
+    assert stay(first, second, third).document_id == 3
+    assert stay(first, second).document_id == 2
+
+
+@pytest.mark.parametrize("name", ["EPO - PERSON ONE.pdf", "20270101 TSP - PERSON ONE.pdf"])
+@pytest.mark.parametrize("title", [None, "Visit Visa", "Limited Stay Visa"])
+def test_a_file_named_as_an_exit_closes_the_stay_whatever_was_read(name, title) -> None:
+    leaving = paper(2, "visa", -1, 0, title=title, file_name=name)
+    assert stay(leaving, card=0).state == "closed"
+    assert stay(paper(1, "kitas", -300, 65), leaving).state == "closed"
+    assert stay(paper(2, "passport", -1, 400, file_name=name), card=40).end == day(40)

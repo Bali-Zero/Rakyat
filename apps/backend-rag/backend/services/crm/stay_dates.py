@@ -1,4 +1,4 @@
-"""The day a client's stay ends: one answer for Kita, the portal, the reminders and the renewals.
+"""The day a client's stay ends: one answer for whoever has to tell it.
 
 ``client_attention`` reads the papers. This module adds what the papers alone cannot say:
 
@@ -11,7 +11,7 @@
   the card is later, because a person wrote it after a renewal. It never repeats the last day to
   enter of an e-visa.
 
-Nothing is stored: every reader asks here, so a new paper changes the date everywhere at once.
+Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from backend.services.crm.client_attention import (
     VISIT,
     _as_date,
     _usable,
+    _visa_text,
     build_client_attention,
     classify_document,
     live_permit,
@@ -41,11 +42,14 @@ from backend.services.crm.client_attention import (
     today_wita,
 )
 from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX, CLIENT_DOCUMENT_DATE_MIN
+from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 
 State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
+#: No stay is given for less. A card that ends sooner after a completed case was written before it.
+_SHORTEST_STAY = timedelta(days=30)
 _CLOSING_CASES = ("other_epo", "other_erp")
 
 
@@ -88,8 +92,14 @@ def with_a_permit(
 
 
 def _is_unread_visa(document: Mapping[str, Any]) -> bool:
+    """Filed as a visa, with a text that kita cannot place. A re-entry permit is not one: it says
+    nothing of the stay."""
     kind = str(document.get("document_type") or "").lower()
-    return kind == "visa" and classify_document(document) is None
+    return (
+        kind == "visa"
+        and classify_document(document) is None
+        and FAMILY_MERP not in permit_families(f"{kind} {_visa_text(document) or ''}")
+    )
 
 
 def _name_words(name: Any) -> set[str]:
@@ -113,7 +123,7 @@ def _renewed_by(
     cases: Sequence[Case], paper: Mapping[str, Any] | None, end: date, *, limited_stay: bool
 ) -> Case | None:
     """The last completed case that is newer than the paper, or None."""
-    since = end
+    since = end - 2 * _SHORTEST_STAY  # the card does not say when it was written
     if paper:
         uploaded = paper.get("created_at")
         uploaded = uploaded.date() if isinstance(uploaded, datetime) else None

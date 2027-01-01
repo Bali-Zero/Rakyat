@@ -208,6 +208,9 @@ def classify_document(
     """``classify_immigration`` for a whole document: its file name and its two dates count too."""
     text = _visa_text(doc)
     cls = classify_immigration(doc.get("document_type"), text, catalogue)
+    filed_as_visa = str(doc.get("document_type") or "").lower() == "visa"
+    if (cls or filed_as_visa) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
+        return EPO, "EPO", None
     if cls is None:
         return None
     bucket, label, code = cls
@@ -215,8 +218,6 @@ def classify_document(
         bucket, label = STAY, "KITAS"  # filed as an e-visa, read as a limited stay
     if bucket == STAY:
         issue, expiry = _as_date(doc.get("issue_date")), _as_date(doc.get("expiry_date"))
-        if _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
-            return EPO, "EPO", None
         if issue and expiry and (expiry - issue).days in _ENTRY_DEADLINE_DAYS:
             return ENTRY, label, code
     return bucket, label, code
@@ -239,13 +240,14 @@ def live_permit(immigration: Sequence[_Imm]) -> _Imm | None:
     pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO, ENTRY)]
     if not pool:
         return None
-    last = max(pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
-    newer = [
+    live = max(pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
+    while newer := [
         i
         for i in pool
-        if i.bucket != last.bucket and last.issue and i.issue and i.issue > last.issue
-    ]
-    return max(newer, key=lambda i: (i.issue, i.expiry, i.uploaded)) if newer else last
+        if i.bucket != live.bucket and live.issue and i.issue and i.issue > live.issue
+    ]:
+        live = max(newer, key=lambda i: (i.issue, i.expiry, i.uploaded))
+    return live
 
 
 def _days(target: date, today: date) -> int:

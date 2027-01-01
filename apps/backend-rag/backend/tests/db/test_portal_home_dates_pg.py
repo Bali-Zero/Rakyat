@@ -165,7 +165,7 @@ async def test_the_documents_say_the_date_before_the_card(db_tx, card, documents
 @pytest.mark.asyncio
 async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
     client = await _client(db_tx)
-    await db_tx.execute("CREATE TEMP TABLE practices (LIKE public.practices)")
+    await db_tx.execute("CREATE TEMP TABLE practices (LIKE public.practices INCLUDING DEFAULTS)")
     await db_tx.execute(
         "INSERT INTO practices (id, client_id, client_visible) VALUES (1, $1, false)", client
     )
@@ -190,7 +190,9 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
     client = await _client(db_tx)
     await _document(db_tx, client, "kitas", 5, issue_date=-360)
     for table in ("practices", "practice_types"):
-        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table})")
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    # production keeps the moment with its time zone, the schema of the tests without
+    await db_tx.execute("ALTER TABLE practices ALTER completion_date TYPE timestamptz")
     await db_tx.execute(
         "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', $2)",
         code,
@@ -203,6 +205,17 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
         datetime.now(timezone.utc) + timedelta(days=completed),
     )
     assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "issued", "ends"),
+    [("kitas", -360, -1), ("kitas", -70, 20)],  # an ended permit, a last day to enter
+)
+async def test_the_home_tells_the_card_when_the_card_knows_more(db_tx, kind, issued, ends) -> None:
+    client = await _client(db_tx, visa=25)
+    await _document(db_tx, client, kind, ends, issue_date=issued)
+    assert await _told(db_tx, client) == [("Visa expiry", 25)]
 
 
 @pytest.mark.asyncio
