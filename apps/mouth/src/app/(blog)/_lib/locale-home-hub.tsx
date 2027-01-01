@@ -122,7 +122,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Pendirian PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/id/services/tax",
         icon: "tax",
         title: "Pajak, NPWP & CoreTax",
         summary:
@@ -276,7 +276,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Costituzione PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/it/services/tax",
         icon: "tax",
         title: "Fiscalità, NPWP & CoreTax",
         summary:
@@ -447,7 +447,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Due Diligence недвижимости",
       },
       {
-        href: "/kbli",
+        href: "/ru/kbli",
         icon: "kbli",
         title: "Навигатор KBLI 2025 (1 559 кодов)",
         summary:
@@ -603,7 +603,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit immobilier",
       },
       {
-        href: "/kbli",
+        href: "/fr/kbli",
         icon: "kbli",
         title: "Navigateur KBLI 2025 (1 559 codes)",
         summary:

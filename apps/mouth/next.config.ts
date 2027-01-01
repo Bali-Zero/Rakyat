@@ -55,6 +55,26 @@ const withBundleAnalyzer = bundleAnalyzer({
 });
 
 const nextConfig: NextConfig = {
+  // Next emits ?dpl= in local @font-face URLs. With a warm webpack cache,
+  // the default rule index can reuse the previous URL while the HTTP preload
+  // has the new ID. Version just this loader, keeping the shared cache warm.
+  webpack(config, { dev }) {
+    if (dev) return config;
+    const target = require.resolve("next/font/local/target.css");
+    for (const rule of config.module?.rules ?? []) {
+      for (const branch of rule?.oneOf ?? []) {
+        if (branch?.test !== target || !Array.isArray(branch.use)) continue;
+        for (const item of branch.use) {
+          if (item?.loader !== "next-font-loader" || item.ident != null)
+            continue;
+          const id = item.options?.deploymentId;
+          if (typeof id === "string" && id)
+            item.ident = `next-local-font-${id}`;
+        }
+      }
+    }
+    return config;
+  },
   // Note: "standalone" output removed — Vercel handles bundling natively.
   // Using standalone on Vercel caused serverless functions to exceed 300MB
   // (507MB for KBLI routes) by including all node_modules in each function.
