@@ -56,7 +56,7 @@ export function isR19Route(pathname: string): boolean {
     ((["id", "it"].includes(parts[0]) &&
       parts[1] === "services" &&
       ["company", "visa", "tax"].includes(parts[2])) ||
-      (["it", "fr"].includes(parts[0]) &&
+      (["id", "it", "fr", "ru"].includes(parts[0]) &&
         parts[1] === "services" &&
         parts[2] === "property"))
   )
