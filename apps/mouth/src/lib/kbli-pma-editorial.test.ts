@@ -144,8 +144,10 @@ describe("PMA editorial disclosure boundary", () => {
     // 2026-09-25: 50121's canonicalIntel de-certified — its pma_kondisi/
     // pma_nota cure moved the certified pmaFingerprint. 50121 stays located
     // (TERBATAS/49 unchanged): 722/837 unaffected, 36 -> 35 certified.
-    expect(located).toHaveLength(722);
-    expect(gaps).toHaveLength(837);
+    // 2027-01-02 (agy-pro Top-100 pass): 15 codes promoted (none in the
+    // 35-code certified editorial set): 722->737 located / 837->822 gaps.
+    expect(located).toHaveLength(737);
+    expect(gaps).toHaveLength(822);
     expect(located.filter((record) => record.intel_2026)).toHaveLength(35);
 
     for (const record of gaps) {

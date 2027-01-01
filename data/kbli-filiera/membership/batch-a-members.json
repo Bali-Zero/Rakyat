@@ -2,7 +2,7 @@
   "batch": "A",
   "plan": "research/operations/2026-07-18-kbli-batch-a-plan.md",
   "canonical_revision": "3e59550d48aae9408539c01513917a413ed6809b",
-  "canonical_sha256": "75d5b9f527f3dbb56ebe560725ae260bc2ba5f897090495aec5c4c16c2ca7580",
+  "canonical_sha256": "b0a83edc73a56f98e838927cd43a8a70f40d83d3f2f6f96d85b7a2402a036c30",
   "canonical_path": "data/source_documents/KBLI_2025_FINAL_CLEAN.json",
   "predicate_doc": {
     "A-serving/pp28": "per_skala non-empty AND pp28_sources non-empty AND no _l2_source",
