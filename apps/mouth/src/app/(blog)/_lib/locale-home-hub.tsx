@@ -130,7 +130,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Layanan Pajak",
       },
       {
-        href: "/services/property",
+        href: "/id/services/property",
         icon: "property",
         title: "Due Diligence Properti Bali",
         summary:
@@ -439,7 +439,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Налоговое сопровождение",
       },
       {
-        href: "/services/property",
+        href: "/ru/services/property",
         icon: "property",
         title: "Юридическая проверка недвижимости",
         summary:

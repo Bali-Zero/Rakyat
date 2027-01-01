@@ -29,6 +29,8 @@ export const PROPERTY_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/property`,
   it: `${ORIGIN}/it/services/property`,
   fr: `${ORIGIN}/fr/services/property`,
+  id: `${ORIGIN}/id/services/property`,
+  ru: `${ORIGIN}/ru/services/property`,
   "x-default": `${ORIGIN}/services/property`,
 } as const;
 
