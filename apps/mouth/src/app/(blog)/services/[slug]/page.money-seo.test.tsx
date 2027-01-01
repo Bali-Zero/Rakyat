@@ -70,17 +70,20 @@ describe("U2B: Money-page editorial dossiers (/services/[slug])", () => {
         expect(html).not.toContain("DGT-1");
         expect(html).toContain("Form DGT");
         expect(html).toContain("PMK 112/2025");
+        expect(html).toContain("SKD WPDN");
         expect(html).toContain('href="/taxes/183-day-calculator"');
         expect(html).toContain('href="/taxes/gap"');
       }
 
       if (slug === "property") {
         expect(html).toContain('href="/property/property-due-diligence-bali"');
+        expect(html).toContain('href="/property/due-diligence-checklist"');
       }
 
       // Every pillar guide link in SERVICE_DOSSIERS resolves to an indexable article or app route
       const dedicatedAppRoutes = new Set([
         "/business/pt-pma-cost-calculator",
+        "/property/due-diligence-checklist",
         "/property/eligibility",
         "/taxes/183-day-calculator",
         "/taxes/gap",
