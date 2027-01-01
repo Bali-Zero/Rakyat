@@ -59,6 +59,8 @@ describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/t
     expect(html).toContain("PER-23/PJ/2025");
     expect(html).toContain("PER-3/PJ/2026");
     expect(html).toContain("PMK 112/2025");
+    expect(html).toContain("SKD SPDN");
+    expect(html).toContain("SKD WPDN");
     expect(html).toContain(locale === "it" ? "(con KITAS)" : "(dengan KITAS)");
     expect(html).toContain(locale === "it" ? "3 mesi" : "3 bulan");
     expect(html).toContain(locale === "it" ? "4 mesi" : "4 bulan");

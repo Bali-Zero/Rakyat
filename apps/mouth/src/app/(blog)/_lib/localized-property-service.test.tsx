@@ -60,6 +60,10 @@ describe("localized Property Due Diligence money pages (/it/services/property & 
     expect(html).toContain("37(2)");
     expect(html).toContain("52(3)");
     expect(html).toContain("Perda Bali 4/2026");
+    if (locale === "it") {
+      expect(html).toContain("Legge Agraria UU 5/1960");
+      expect(html).not.toContain("regolamento fondiario");
+    }
     expect(html).not.toContain("GovernmentService");
     expect(html).not.toContain("droit des investissements indonésien");
     expect(html).not.toContain("vietato da Perda Bali 4/2026");
