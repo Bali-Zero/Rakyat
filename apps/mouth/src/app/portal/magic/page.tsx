@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
 import { SignInForm } from "@/components/portal/door/SignInForm";
 import { rememberDoorMethod } from "@/components/portal/door/remember-method";
+import { useStillHere } from "@/components/portal/door/use-still-here";
 
 function Verifying() {
   return (
@@ -27,6 +28,7 @@ function MagicVerify() {
   const [failed, setFailed] = useState(false);
   // StrictMode double-invoke must not consume a single-use token twice.
   const ran = useRef(false);
+  const stillHere = useStillHere();
 
   useEffect(() => {
     if (ran.current) return;
@@ -40,12 +42,12 @@ function MagicVerify() {
       try {
         await api.verifyMagicLink(token);
         rememberDoorMethod("link");
-        globalThis.location.replace("/portal");
+        if (stillHere.current) globalThis.location.replace("/portal");
       } catch {
         setFailed(true);
       }
     })();
-  }, [token]);
+  }, [token, stillHere]);
 
   return failed ? (
     <SignInForm

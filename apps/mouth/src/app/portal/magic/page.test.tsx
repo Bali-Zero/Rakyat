@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockVerify, mockSearchParams } = vi.hoisted(() => ({
@@ -51,6 +51,20 @@ describe("MagicVerifyPage", () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
     expect(mockVerify).toHaveBeenCalledWith("tok-1");
+  });
+
+  it("does not pull back a person who left while the link was checked", async () => {
+    let verified = () => {};
+    mockVerify.mockReturnValue(
+      new Promise<void>((resolve) => {
+        verified = resolve;
+      }),
+    );
+    const { unmount } = render(<MagicVerifyPage />);
+    unmount();
+    await act(async () => verified());
+
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it.each([

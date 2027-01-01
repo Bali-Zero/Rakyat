@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -97,6 +104,21 @@ describe("RegisterPage — the invitation opens the portal", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
     expect(mockEnter).toHaveBeenCalledTimes(1);
     expect(mockEnter).toHaveBeenCalledWith("tok-1");
+  });
+
+  it("does not pull back a person who left after the press", async () => {
+    let entered = () => {};
+    mockEnter.mockReturnValue(
+      new Promise<void>((resolve) => {
+        entered = resolve;
+      }),
+    );
+    await welcome();
+    press("Open my portal");
+    cleanup();
+    await act(async () => entered());
+
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("keeps the button and says so when enter fails", async () => {

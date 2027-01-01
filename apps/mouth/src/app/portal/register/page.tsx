@@ -20,6 +20,7 @@ import { CheckInbox } from "@/components/portal/door/CheckInbox";
 import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
 import { SignInForm } from "@/components/portal/door/SignInForm";
 import { rememberDoorMethod } from "@/components/portal/door/remember-method";
+import { useStillHere } from "@/components/portal/door/use-still-here";
 
 const REGISTRATION_FAILED =
   "We couldn’t set your PIN. Please try again or write to us.";
@@ -90,6 +91,7 @@ function RegisterContent() {
     message: string;
   } | null>(null);
   const inFlightRef = useRef(false);
+  const stillHere = useStillHere();
   const pinRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLInputElement>(null);
 
@@ -143,7 +145,7 @@ function RegisterContent() {
       try {
         await api.portal.enterWithInvite(token);
         rememberDoorMethod("link");
-        globalThis.location.replace("/portal");
+        if (stillHere.current) globalThis.location.replace("/portal");
       } catch (err) {
         if ((err as { statusCode?: number } | null)?.statusCode === 401) {
           setScreen({ name: "dead", reason: "refused" });
@@ -204,7 +206,7 @@ function RegisterContent() {
       rememberDoorMethod("pin");
       try {
         await api.login(client.email, pin);
-        globalThis.location.replace("/portal");
+        if (stillHere.current) globalThis.location.replace("/portal");
       } catch {
         // The PIN is saved; only the automatic sign-in failed.
         setScreen({ name: "pin_ready" });

@@ -15,6 +15,7 @@ import {
   rememberDoorMethod,
   type DoorMethod,
 } from "./remember-method";
+import { useStillHere } from "./use-still-here";
 
 // A staff account signing in on the PORTAL gate wants the portal, and only a
 // superuser can use it (every /api/portal call answers 422 to anyone else).
@@ -111,6 +112,7 @@ function SignInFormInner({
   const [error, setError] = useState<FieldError | null>(null);
   const [focusOn, setFocusOn] = useState<"email" | "pin" | null>(null);
   const inFlightRef = useRef(false);
+  const stillHere = useStillHere();
   const emailRef = useRef<HTMLInputElement>(null);
   const pinRef = useRef<HTMLInputElement>(null);
 
@@ -186,7 +188,7 @@ function SignInFormInner({
               : (requestedRedirect ?? "/portal")
             : await resolveStaffRedirect(requestedRedirect, backendRedirect);
 
-      router.replace(redirectTo);
+      if (stillHere.current) router.replace(redirectTo);
       return true;
     } catch (cause) {
       // Extract HTTP status from error shape (best-effort — covers both

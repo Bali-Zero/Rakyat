@@ -291,6 +291,24 @@ describe("UpgradedLoginPage (one door)", () => {
     },
   );
 
+  it("does not pull back a person who left while the PIN was checked", async () => {
+    let answered = (_: unknown) => {};
+    mockLogin.mockReturnValue(
+      new Promise((resolve) => {
+        answered = resolve;
+      }),
+    );
+    const { unmount } = render(<UpgradedLoginPage />);
+    fireEvent.submit(fillPinForm("client@example.com").closest("form")!);
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    unmount();
+    await act(async () =>
+      answered({ user: { role: "client" }, redirectTo: null }),
+    );
+
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+  });
+
   it("routes a partner to the dedicated portal and rejects a client-only redirect", async () => {
     window.history.replaceState(
       {},
