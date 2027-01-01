@@ -22,6 +22,7 @@ describe("/it/kbli native Italian KBLI 2025 hub", () => {
       id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
       ru: "https://balizero.com/ru/kbli",
+      fr: "https://balizero.com/fr/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
     expect(enIndexMetadata.alternates?.languages).toEqual({
@@ -29,6 +30,7 @@ describe("/it/kbli native Italian KBLI 2025 hub", () => {
       id: "https://balizero.com/id/kbli",
       it: "https://balizero.com/it/kbli",
       ru: "https://balizero.com/ru/kbli",
+      fr: "https://balizero.com/fr/kbli",
       "x-default": "https://balizero.com/kbli/foreign-ownership-index",
     });
   });
