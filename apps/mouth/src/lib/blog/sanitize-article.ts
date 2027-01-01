@@ -12,6 +12,8 @@ const EXA_MARKDOWN_LINK_RE = /\[Exa:\s*([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi;
 const BARE_EXA_LINE_RE = /^[ \t]*(?:>\s*)?Exa:\s*(https?:\/\/\S+|[^\n]+)$/gim;
 const BOLD_HEADING_BOTH_RE = /^(\s*)\*\*(\#{2,6}\s+[^\n]+?)\*\*\s*$/gm;
 const BOLD_HEADING_OPEN_RE = /^(\s*)\*\*(\#{2,6}\s+[^\n]+)$/gm;
+const LEADING_MARKDOWN_SECTION_RE =
+  /^\s*#{1,6}\s+(?:(?:The\s+)?Facts|I\s+fatti|Fakta(?:-Fakta)?|Les\s+faits|Факты|TL;DR)(?=\s|[:—–-]|$)\s*[:—–-]?\s*/i;
 
 export const BALI_ZERO_EDITORIAL_AUTHOR: Author = {
   id: "bali-zero-editorial",
@@ -77,12 +79,13 @@ export function sanitizeArticleMarkdown(markdown: string): string {
     .replace(BOLD_HEADING_OPEN_RE, "$1$2");
 }
 
-/** Strip internal `Exa:` prefixes from short summary/excerpt strings. */
+/** Strip internal `Exa:` prefixes and leaked leading section headings from summary/excerpt strings. */
 export function sanitizeArticleSummary(text: string): string {
   if (!text) return "";
   return text
     .replace(EXA_MARKDOWN_LINK_RE, "$1")
     .replace(/\bExa:\s*/gi, "")
-    .replace(/\s{2,}/g, " ")
+    .replace(LEADING_MARKDOWN_SECTION_RE, "")
+    .replace(/\s+/g, " ")
     .trim();
 }
