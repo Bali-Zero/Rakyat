@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 import backend.app.routers.auth as auth_module
+from backend.services.portal.magic_link_service import MAGIC_LINK_TTL_MINUTES
 
 LOOPBACK_SINK = "http://127.0.0.1:18181/api/notifications/send-email"
 LINK = "http://127.0.0.1:3101/portal/magic?token=synthetic-token"
@@ -67,6 +68,7 @@ async def test_a_plain_name_reads_as_before(monkeypatch: pytest.MonkeyPatch) -> 
     body = await _body_for("Synthetic Client", monkeypatch)
 
     assert "Hello Synthetic Client, press the button" in body
+    assert f"expires in {MAGIC_LINK_TTL_MINUTES} minutes" in body
 
 
 @pytest.mark.unit

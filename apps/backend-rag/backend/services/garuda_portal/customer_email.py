@@ -49,7 +49,7 @@ def render_notice(
 """
     closing = ""
     if footer:
-        closing = f"""<p style="margin:0;padding:18px 6% 0;font:13px/20px Arial,sans-serif;color:#505D66">{escape(footer)}</p>
+        closing = f"""<p style="max-width:600px;margin:0 auto;padding:18px 0 0;font:13px/20px Arial,sans-serif;color:#505D66">{escape(footer)}</p>
 """
 
     return f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
