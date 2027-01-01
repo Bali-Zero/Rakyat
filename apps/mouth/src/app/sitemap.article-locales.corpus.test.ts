@@ -71,12 +71,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/company`,
     it: `${BASE_URL}/it/services/company`,
     id: `${BASE_URL}/id/services/company`,
+    fr: `${BASE_URL}/fr/services/company`,
+    ru: `${BASE_URL}/ru/services/company`,
     "x-default": `${BASE_URL}/services/company`,
   };
   for (const url of [
     `${BASE_URL}/services/company`,
     `${BASE_URL}/it/services/company`,
     `${BASE_URL}/id/services/company`,
+    `${BASE_URL}/fr/services/company`,
+    `${BASE_URL}/ru/services/company`,
   ]) {
     expected.set(url, companyServiceLanguages);
   }
@@ -84,12 +88,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/kbli/foreign-ownership-index`,
     id: `${BASE_URL}/id/kbli`,
     it: `${BASE_URL}/it/kbli`,
+    ru: `${BASE_URL}/ru/kbli`,
+    fr: `${BASE_URL}/fr/kbli`,
     "x-default": `${BASE_URL}/kbli/foreign-ownership-index`,
   };
   for (const url of [
     `${BASE_URL}/kbli/foreign-ownership-index`,
     `${BASE_URL}/id/kbli`,
     `${BASE_URL}/it/kbli`,
+    `${BASE_URL}/ru/kbli`,
+    `${BASE_URL}/fr/kbli`,
   ]) {
     expected.set(url, kbliForeignLanguages);
   }
