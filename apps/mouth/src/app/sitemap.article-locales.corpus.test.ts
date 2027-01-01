@@ -71,12 +71,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/company`,
     it: `${BASE_URL}/it/services/company`,
     id: `${BASE_URL}/id/services/company`,
+    fr: `${BASE_URL}/fr/services/company`,
+    ru: `${BASE_URL}/ru/services/company`,
     "x-default": `${BASE_URL}/services/company`,
   };
   for (const url of [
     `${BASE_URL}/services/company`,
     `${BASE_URL}/it/services/company`,
     `${BASE_URL}/id/services/company`,
+    `${BASE_URL}/fr/services/company`,
+    `${BASE_URL}/ru/services/company`,
   ]) {
     expected.set(url, companyServiceLanguages);
   }
