@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import matter from "gray-matter";
 import { describe, expect, it } from "vitest";
 import {
   BALI_ZERO_EDITORIAL_AUTHOR,
@@ -81,5 +84,84 @@ describe("sanitizeArticleSummary", () => {
     expect(sanitizeArticleSummary("Exa: lokalfinds.com summary text")).toBe(
       "lokalfinds.com summary text",
     );
+  });
+
+  it("strips leaked leading markdown section headings from AI summaries across locales", () => {
+    expect(
+      sanitizeArticleSummary(
+        "## Facts  Indonesia's Working KITAS — the stay permit issued to foreign nationals.",
+      ),
+    ).toBe(
+      "Indonesia's Working KITAS — the stay permit issued to foreign nationals.",
+    );
+    expect(
+      sanitizeArticleSummary(
+        "## I fatti  Il Retirement KITAS dell'Indonesia è un permesso di soggiorno.",
+      ),
+    ).toBe("Il Retirement KITAS dell'Indonesia è un permesso di soggiorno.");
+    expect(
+      sanitizeArticleSummary(
+        "## Fakta  Retirement KITAS Indonesia adalah izin tinggal terbatas.",
+      ),
+    ).toBe("Retirement KITAS Indonesia adalah izin tinggal terbatas.");
+    expect(
+      sanitizeArticleSummary(
+        "## Fakta-Fakta  Kerangka imigrasi Indonesia menawarkan dua jalur utama.",
+      ),
+    ).toBe("Kerangka imigrasi Indonesia menawarkan dua jalur utama.");
+    expect(
+      sanitizeArticleSummary("## The Facts\n\nSummary body prose."),
+    ).toBe("Summary body prose.");
+    expect(
+      sanitizeArticleSummary("## TL;DR: Short answer here."),
+    ).toBe("Short answer here.");
+    expect(
+      sanitizeArticleSummary("## Les faits  Guide complet sur les visas."),
+    ).toBe("Guide complet sur les visas.");
+    expect(
+      sanitizeArticleSummary("## Факты  Подробное руководство по визам."),
+    ).toBe("Подробное руководство по визам.");
+  });
+
+  it("preserves ordinary prose and hash-numbered strings that are not markdown headings", () => {
+    expect(
+      sanitizeArticleSummary("#1 Bali visa agency for PT PMA and KITAS."),
+    ).toBe("#1 Bali visa agency for PT PMA and KITAS.");
+    expect(
+      sanitizeArticleSummary(
+        "Facts about Bali property ownership under UUPA 5/1960.",
+      ),
+    ).toBe("Facts about Bali property ownership under UUPA 5/1960.");
+  });
+
+  it("leaves zero leaked markdown heading prefixes in any article answerSnippet across the corpus", () => {
+    const articlesRoot = path.resolve(__dirname, "../../content/articles");
+    const leaked: string[] = [];
+
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.name.endsWith(".mdx")) {
+          const raw = fs.readFileSync(full, "utf-8");
+          if (!raw.includes("answerSnippet:")) continue;
+          const { data } = matter(raw);
+          const snippet = (
+            data.aiOptimization as { answerSnippet?: string } | undefined
+          )?.answerSnippet;
+          if (typeof snippet !== "string" || !snippet.trim()) continue;
+          const cleaned = sanitizeArticleSummary(snippet);
+          if (/^#{1,6}\s+/.test(cleaned)) {
+            leaked.push(
+              `${path.relative(articlesRoot, full)}: ${cleaned.slice(0, 60)}`,
+            );
+          }
+        }
+      }
+    };
+
+    walk(articlesRoot);
+    expect(leaked).toEqual([]);
   });
 });

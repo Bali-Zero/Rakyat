@@ -53,19 +53,12 @@ export function isR19Route(pathname: string): boolean {
   if (parts[0] === "services" && parts.length === 2) return true;
   if (
     parts.length === 3 &&
-    ((["id", "it"].includes(parts[0]) &&
+    ((["id", "it", "fr"].includes(parts[0]) &&
       parts[1] === "services" &&
-      ["company", "visa", "tax"].includes(parts[2])) ||
-      (["it", "fr"].includes(parts[0]) &&
+      parts[2] === "visa") ||
+      (["id", "it", "fr", "ru"].includes(parts[0]) &&
         parts[1] === "services" &&
-        parts[2] === "property"))
-  )
-    return true;
-  if (
-    parts.length === 3 &&
-    ["fr", "ru"].includes(parts[0]) &&
-    parts[1] === "services" &&
-    parts[2] === "company"
+        ["company", "property", "tax"].includes(parts[2])))
   )
     return true;
   if (parts[0] === "v" && parts.length === 2) return true;

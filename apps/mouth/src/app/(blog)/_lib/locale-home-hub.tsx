@@ -130,7 +130,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Layanan Pajak",
       },
       {
-        href: "/services/property",
+        href: "/id/services/property",
         icon: "property",
         title: "Due Diligence Properti Bali",
         summary:
@@ -431,7 +431,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Регистрация PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/ru/services/tax",
         icon: "tax",
         title: "Налоги, NPWP и CoreTax",
         summary:
@@ -439,7 +439,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Налоговое сопровождение",
       },
       {
-        href: "/services/property",
+        href: "/ru/services/property",
         icon: "property",
         title: "Юридическая проверка недвижимости",
         summary:
@@ -571,7 +571,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarifs publics transparents, vérification réglementaire en amont et suivi direct depuis notre bureau à Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/fr/services/visa",
         icon: "visa",
         title: "Visas & KITAS Indonésie",
         summary:
@@ -587,7 +587,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Créer une PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/fr/services/tax",
         icon: "tax",
         title: "Fiscalité, NPWP & CoreTax",
         summary:
