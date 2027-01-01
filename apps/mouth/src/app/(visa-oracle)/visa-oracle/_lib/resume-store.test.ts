@@ -79,6 +79,25 @@ describe("Visa Oracle resume store", () => {
     });
   });
 
+  it("refuses a saved indicator when the browser drops the write", () => {
+    const storage = { ...memoryStorage(), setItem: vi.fn() };
+    expect(saveInterviewResume({ facts: {} }, { storage, now: NOW })).toBe(
+      false,
+    );
+  });
+
+  it("reports a missing draft immediately instead of waiting for the timer", () => {
+    const storage = memoryStorage();
+    const onExpired = vi.fn();
+    const cancel = scheduleInterviewResumeCleanup(iso(1000), {
+      storage,
+      now: NOW,
+      onExpired,
+    });
+    cancel();
+    expect(onExpired).toHaveBeenCalledWith("interrupted");
+  });
+
   it("deletes the snapshot at its wall-clock expiry while the tab remains open", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
@@ -95,6 +114,7 @@ describe("Visa Oracle resume store", () => {
     vi.advanceTimersByTime(1);
     expect(storage.values.has(VISA_ORACLE_RESUME_KEY)).toBe(false);
     expect(onExpired).toHaveBeenCalledOnce();
+    expect(onExpired).toHaveBeenCalledWith("expired");
     cancel();
   });
 

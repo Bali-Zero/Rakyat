@@ -117,8 +117,10 @@ export function saveInterviewResume<TSnapshot>(
       expiresAtIso: new Date(end).toISOString(),
       snapshot,
     };
-    storage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(envelope));
-    return true;
+    // A write can be dropped, or leave the previous answer behind.
+    const expected = JSON.stringify(envelope);
+    storage.setItem(VISA_ORACLE_RESUME_KEY, expected);
+    return storage.getItem(VISA_ORACLE_RESUME_KEY) === expected;
   } catch {
     return false;
   }
@@ -172,7 +174,7 @@ export function loadInterviewResume<TSnapshot>(
 }
 
 export interface ResumeCleanupOptions extends ResumeStoreOptions {
-  onExpired?: () => void;
+  onExpired?: (reason: "expired" | "interrupted") => void;
 }
 
 /**
@@ -184,11 +186,12 @@ export function scheduleInterviewResumeCleanup(
   expiresAtIso: string,
   options: ResumeCleanupOptions = {},
 ): () => void {
-  let expiresAt = Date.parse(expiresAtIso);
+  const deadline = Date.parse(expiresAtIso);
+  let expiresAt = deadline;
   const now = options.now?.getTime() ?? Date.now();
-  const expire = () => {
+  const finish = (reason: "expired" | "interrupted") => {
     clearInterviewResume(options);
-    options.onExpired?.();
+    options.onExpired?.(reason);
   };
   // The caller schedules from its own save clock. The stored deadline can
   // be earlier when the snapshot was captured before that clock was read.
@@ -196,12 +199,10 @@ export function scheduleInterviewResumeCleanup(
     const raw = resolveStorage(options.storage)?.getItem(
       VISA_ORACLE_RESUME_KEY,
     );
-    if (raw != null) {
-      const envelope = parseEnvelope(JSON.parse(raw), now);
-      expiresAt = envelope
-        ? Math.min(expiresAt, Date.parse(envelope.expiresAtIso))
-        : NaN;
-    }
+    const envelope = raw == null ? null : parseEnvelope(JSON.parse(raw), now);
+    expiresAt = envelope
+      ? Math.min(deadline, Date.parse(envelope.expiresAtIso))
+      : NaN;
   } catch {
     expiresAt = NaN;
   }
@@ -211,11 +212,11 @@ export function scheduleInterviewResumeCleanup(
     expiresAt <= now ||
     expiresAt - now > VISA_ORACLE_RESUME_TTL_MS
   ) {
-    expire();
+    finish(now >= deadline ? "expired" : "interrupted");
     return () => undefined;
   }
 
-  const timer = setTimeout(expire, expiresAt - now);
+  const timer = setTimeout(() => finish("expired"), expiresAt - now);
   return () => clearTimeout(timer);
 }
 
