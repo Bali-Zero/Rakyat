@@ -174,25 +174,21 @@ describe("native French & Russian Visa & KITAS money pages (/fr/services/visa & 
         expect(block).toContain(art63Cite);
         expect(block).toContain(
           locale === "fr"
-            ? "E31D seul n'ouvre pas automatiquement"
-            : "статус E31D",
-        );
-        expect(block).toContain(
-          locale === "fr"
             ? "mariage légal WNA–WNI (E31C)"
             : "брака WNA–WNI (E31C)",
         );
       }
-      expect(tier2Text).toContain(
-        locale === "fr"
-          ? "autorisation de travail distincte"
-          : "отдельного разрешения на работу",
-      );
-      expect(faq3Text).toContain(
-        locale === "fr"
-          ? "autorisation de travail distincte"
-          : "отдельного разрешения на работу",
-      );
+      if (locale === "fr") {
+        expect(tier2Text).toContain("E31D seul n'ouvre pas automatiquement l'article 63");
+        expect(faq3Text).toContain("E31D seul n'ouvre pas automatiquement l'art. 63");
+        expect(tier2Text).toContain("autorisation de travail distincte");
+        expect(faq3Text).toContain("autorisation de travail distincte");
+      } else {
+        expect(tier2Text).toContain("статус E31D не даёт автоматического права на ст. 63");
+        expect(faq3Text).toContain("статус E31D автоматически ст. 63 не открывает");
+        expect(tier2Text).toContain("проверки правовых оснований или отдельного разрешения на работу");
+        expect(faq3Text).toContain("проверки оснований или отдельного разрешения на работу");
+      }
     },
   );
 
