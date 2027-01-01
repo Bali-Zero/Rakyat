@@ -2,14 +2,13 @@ import { GOOGLE_MAPS_URL } from "@/lib/trust-figures";
 
 // Existing public destinations; no duplicate routing or integration layer.
 export const destinations = {
-  // The four tool links keep the destinations of the pre-R19 home (byte-identical
-  // to FunnelFeature's FUNNEL_HREF; D10 - whether the subdomains give way to the
-  // in-app routes - is not resolved here).
-  // visa.balizero.com is a legacy 302 to /visa (a 308 to /visa-oracle);
-  // tax.balizero.com is a rewrite of /tax-calendar.
+  // Visa Oracle points directly to canonical same-origin /visa-oracle
+  // (eliminating the legacy visa.balizero.com redirect hop after Zero's
+  // 2027-01-01 ratification, Decision #5); tax.balizero.com is a rewrite
+  // of /tax-calendar.
   visaOracle: {
     label: "Visa Oracle",
-    href: "https://visa.balizero.com/",
+    href: "/visa-oracle",
   },
   kbliNavigator: {
     label: "KBLI Navigator",

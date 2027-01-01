@@ -20,10 +20,10 @@ const DESCRIPTION_LIMIT = 155;
 
 // Every key of metaOverrides in page.tsx, with the title it serves.
 const TITLES: Record<string, string> = {
-  visa: "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
-  company: "PT PMA & Company Setup in Bali 2026 | Bali Zero",
-  tax: "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
-  property: "Bali Property Due Diligence 2026 | Bali Zero",
+  visa: "Bali Visa Agency | KITAS & Work Visas | Bali Zero",
+  company: "PT PMA & Company Setup in Bali | Bali Zero",
+  tax: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
+  property: "Bali Property Due Diligence & Leasehold | Bali Zero",
 };
 
 const metadataFor = (slug: string) =>
@@ -34,7 +34,15 @@ describe("service metadata fits the search snippet", () => {
     "/services/%s title and description",
     async (slug, title) => {
       const meta = await metadataFor(slug);
-      expect(meta.title).toBe(title);
+      const resolvedTitle =
+        typeof meta.title === "object" &&
+        meta.title !== null &&
+        "absolute" in meta.title
+          ? meta.title.absolute
+          : meta.title;
+      expect(resolvedTitle).toBe(title);
+      expect(meta.title).toEqual({ absolute: title });
+      expect(title).not.toContain("2026");
       expect(title.length).toBeLessThanOrEqual(TITLE_LIMIT);
       expect(meta.openGraph?.title).toBe(title);
       expect(meta.twitter?.title).toBe(title);

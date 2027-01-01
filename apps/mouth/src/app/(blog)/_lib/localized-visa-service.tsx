@@ -46,6 +46,9 @@ interface LocalizedVisaCopy {
   tableHeading: string;
   tableCols: readonly [string, string, string, string];
   tableRows: ReadonlyArray<readonly [string, string, string, string]>;
+  e31Heading: string;
+  e31Intro: string;
+  e31Tiers: ReadonlyArray<{ code: string; title: string; rule: string }>;
   mistakesHeading: string;
   mistakes: readonly string[];
   leadsHeading: string;
@@ -62,7 +65,7 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
   it: {
     locale: "it",
     ogLocale: "it_IT",
-    metaTitle: "Visto Bali e KITAS 2026 | Agenzia Visti | Bali Zero",
+    metaTitle: "Visto Bali e KITAS | Agenzia Visti Indonesia | Bali Zero",
     metaDescription:
       "Visti Indonesia e KITAS a Bali con team indonesiano autorizzato: C1, D1/D2, Remote Worker E33G, Investor E28A, Working E23, Second Home E33 e KITAP.",
     eyebrow: "Bali Zero · Visti & Immigrazione Indonesia (Italiano)",
@@ -97,9 +100,30 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       ["C1 / C2 Visit Visa", "Turismo (C1) o riunioni/conferenze aziendali (C2), senza impiego locale", "Nessun garante locale per nazionalità standard (invito aziendale per C2); no RPTKA", "60 giorni (estendibile fino a 180 giorni)"],
       ["D1 / D2 Multiple Entry", "Viaggiatori frequenti turismo (D1) o business (D2)", "Nessun garante locale per nazionalità standard (invito per D2); no RPTKA", "1, 2 o 5 anni (60 giorni/soggiorno)"],
       ["E33G Remote Worker KITAS", "Lavoratori da remoto per datore estero (reddito annuo USD 60.000+)", "Nessun garante locale obbligatorio; no RPTKA", "1 anno (estendibile)"],
-      ["E28A Investor KITAS", "Soci PT PMA con partecipazione qualificata da 10 mld IDR", "PT PMA sponsor; esenzione RPTKA per direttore/commissario idoneo (PP 34/2021 art. 19)", "2 anni (estendibile)"],
-      ["E23 Working KITAS", "Dipendenti e specialisti stranieri assunti in Indonesia", "Datore di lavoro / PT PMA; RPTKA obbligatorio", "Fino a 1–2 anni (secondo RPTKA)"],
+      ["E28A Investor KITAS", "Soci PT PMA con partecipazione qualificata da 10 mld IDR", "PT PMA sponsor; soggiorno investitore distinto dall'impiego operativo subordinato verificato ai sensi della UU 27/2026 (RPTKA)", "2 anni (estendibile)"],
+      ["E23 Working KITAS", "Dipendenti e specialisti stranieri assunti in Indonesia", "Datore di lavoro / PT PMA; RPTKA obbligatorio (UU 27/2026)", "Fino a 1–2 anni (secondo RPTKA)"],
+      ["E31 Famiglia (E31A / E31C / E31D / E31B / E31E)", "Coniugi di cittadini indonesiani (E31A), figli legati a matrimonio misto (E31C/E31D) e altri familiari a carico (E31B/E31E)", "Tre regimi distinti (UU 6/2011 art. 52(f) & 61; UU 27/2026 art. 62(4) e 63)", "1–2 anni (estendibile)"],
       ["E33 / E33E / E33F Second Home & Senior", "Residenti a lungo termine e pensionati (età 55+ per E33E/E33F)", "Autonomo (E33/E33E) o sponsor (E33F); no RPTKA", "5 anni (E33/E33E) o 1 anno (E33F)"],
+    ],
+    e31Heading: "KITAS Famiglia (Serie E31): Soggiorno vs Autorizzazione al Lavoro",
+    e31Intro:
+      "Il diritto al soggiorno familiare e il diritto di lavorare in Indonesia seguono tre regimi di legge distinti da verificare separatamente prima di svolgere qualsiasi attività:",
+    e31Tiers: [
+      {
+        code: "E31A — Coniuge straniero di cittadino indonesiano (WNI)",
+        title: "Soggiorno e attività familiare (UU 6/2011 art. 61)",
+        rule: "Autorizza il soggiorno sotto responsabilità del coniuge indonesiano (Penanggung Jawab, UU 6/2011 art. 52(e)) e l'attività lavorativa o commerciale per il sostentamento della famiglia (UU 6/2011 art. 61). L'esenzione legale RPTKA si applica dopo 5 anni di matrimonio legalmente registrato (UU 27/2026 art. 62(4)).",
+      },
+      {
+        code: "E31C / E31D — Figlio di matrimonio misto legale (E31C) o figlio del coniuge straniero sposato con WNI (E31D)",
+        title: "Soggiorno (art. 52(f)) e attività familiare (art. 61 UU 6/2011); art. 63 UU 27/2026 riservato a E31C",
+        rule: "Il soggiorno si fonda sull'art. 52(f) della UU 6/2011 e l'attività per il sostentamento familiare sull'art. 61 sia per E31C sia per E31D. Il percorso dedicato di lavoro subordinato locale tramite piano speciale e approvazione (UU 27/2026 art. 63) riguarda invece specificamente i figli nati da matrimonio legale WNA–WNI (E31C): lo status E31D da solo non apre automaticamente l'art. 63 e richiede la verifica dei requisiti di legge o un'autorizzazione al lavoro distinta.",
+      },
+      {
+        code: "E31B / E31E & altri familiari a carico (dipendenti di titolare straniero di KITAS senza vincolo WNI, o genitori)",
+        title: "Solo soggiorno — nessuna autorizzazione al lavoro locale",
+        rule: "Conferisce esclusivamente il diritto di soggiorno familiare. Qualsiasi impiego o attività lavorativa locale richiede un visto di lavoro e un'autorizzazione separati (RPTKA / E23).",
+      },
     ],
     mistakesHeading: "Errori Comuni da Evitare con Visti e KITAS",
     mistakes: [
@@ -111,12 +135,12 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
     leadsHeading: "Desk Immigrazione Responsabile Bali Zero",
     leadsTeamLabel: "Bali Zero Immigration & Visa Desk",
     leadsRoleLabel: "Direzione & Corporate Compliance · Kerobokan, Bali",
-    leadsNote: "Verificato a dicembre 2026 · Fonti ufficiali: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 jo. 11/2024, PP 34/2021 art. 19, ngurahrai.imigrasi.go.id.",
+    leadsNote: "Verificato a gennaio 2027 · Fonti ufficiali: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), UU 6/2011 art. 52 & 61 (mod. UU 63/2024), Permenkumham 22/2023 jo. 11/2024, UU 27/2026 (RPTKA, art. 62–63), ngurahrai.imigrasi.go.id.",
     faqHeading: "Domande Frequenti su Visti e KITAS a Bali",
     faqs: [
       { q: "Quanto tempo richiede l'emissione di un visto o KITAS?", a: "Secondo le nostre stime operative a documentazione completa, la maggior parte dei visti e KITAS delle serie C, D ed E richiede circa 7-10 giorni lavorativi (la verifica ufficiale dell'e-Visa richiede in genere circa 5 giorni lavorativi dopo il deposito completo). Il Working KITAS (E23) e l'Impresariat richiedono in genere 4-6 settimane per l'approvazione RPTKA." },
       { q: "Qual è la differenza tra richiesta offshore e onshore?", a: "Offshore significa presentare domanda fuori dall'Indonesia prima dell'arrivo; onshore significa convertire lo status mentre si è già in Indonesia con un altro visto. Sono servizi distinti a listino con tariffe e tempistiche dedicate." },
-      { q: "Serve il permesso di lavoro (RPTKA) per tutti i KITAS?", a: "No. L'approvazione RPTKA è richiesta alla società che assume personale estero con Working KITAS (E23). Remote Worker (E33G), pensionamento (E33E/E33F) e famiglia (E31) seguono quadri diversi; per l'Investor KITAS (E28A) un direttore o commissario può essere esente con partecipazione qualificata (PP 34/2021 art. 19)." },
+      { q: "Serve il permesso di lavoro (RPTKA) per tutti i KITAS, inclusi Investor (E28A) e Famiglia (E31)?", a: "No, il quadro RPTKA (UU 27/2026) varia per permesso e attività. Il Working KITAS (E23) richiede sempre un RPTKA approvato; E33G Remote Worker ed E33/E33E/E33F non autorizzano impiego locale in Indonesia. Per l'Investor KITAS (E28A), il soggiorno investitore è distinto dall'impiego operativo subordinato soggetto a verifica RPTKA. Per la serie famiglia E31 vigono tre regimi: coniuge di cittadino indonesiano (E31A) con diritto di attività familiare (UU 6/2011 art. 61) ed esenzione RPTKA dopo 5 anni di matrimonio legale (UU 27/2026 art. 62(4)); figlio di matrimonio misto legale (E31C) o figlio del coniuge straniero sposato con WNI (E31D) coperto in soggiorno dall'art. 52(f) e in attività familiare dall'art. 61 UU 6/2011 — il percorso dedicato di lavoro locale tramite piano speciale e approvazione (UU 27/2026 art. 63) riguarda specificamente i figli nati da matrimonio legale WNA–WNI (E31C), mentre lo status E31D da solo non apre automaticamente l'art. 63 e richiede verifica dei requisiti o un'autorizzazione al lavoro distinta; altri familiari a carico (E31B/E31E o genitori) solo soggiorno, con obbligo di permesso di lavoro separato per ogni impiego locale." },
       { q: "Come si arriva alla residenza permanente (KITAP)?", a: "Non tutti i KITAS danno accesso al KITAP. Dopo almeno 3 anni consecutivi dal primo KITAS è aperto a dirigenti apicali, religiosi, investitori con quote di almeno 15 miliardi IDR e titolari Second Home. Il ricongiungimento familiare non richiede i 3 anni ma per il coniuge di cittadino indonesiano servono 2 anni di matrimonio. Sono richiesti la Dichiarazione di integrazione (Pernyataan Integrasi) e l'approvazione discrezionale dell'ufficio immigrazione (Permenkumham 22/2023 artt. 120, 173, 176 e 179, mod. 11/2024)." },
     ],
     guidesHeading: "Guide Approfondite su Visti e KITAS",
@@ -126,12 +150,14 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       { href: "/it/visas/e23-employee-kitas-guide", label: "Guida Working KITAS E23 per Dipendenti Stranieri" },
       { href: "/it/visas/kitas-extension-renewal-guide", label: "Rinnovo ed Estensione KITAS in Indonesia" },
       { href: "/visa/second-home/it", label: "Visto Second Home E33 (5 Anni) — Guida Dedicata" },
+      { href: "/it/services/company", label: "Costituzione Società PT PMA & Licenze KBLI 2025" },
+      { href: "/it/services/tax", label: "Consulenza Fiscale, NPWP & CoreTax in Indonesia" },
     ],
   },
   id: {
     locale: "id",
     ogLocale: "id_ID",
-    metaTitle: "Biaya Buat KITAS & Jasa Visa Bali 2026 | Resmi | Bali Zero",
+    metaTitle: "Biaya Buat KITAS & Jasa Visa Bali | Resmi | Bali Zero",
     metaDescription:
       "Jasa visa dan biaya buat KITAS di Bali oleh tim berlisensi: C1, D1/D2, Remote Worker E33G, Investor E28A, Kerja E23, Second Home E33 & KITAP.",
     eyebrow: "Bali Zero · Jasa Visa & Pengurusan KITAS Indonesia",
@@ -166,9 +192,30 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       ["C1 / C2 Visa Kunjungan", "Wisata (C1) atau pertemuan/konferensi bisnis (C2), tanpa kerja lokal", "Tanpa penjamin lokal untuk kewarganegaraan standar (undangan usaha untuk C2); tanpa RPTKA", "60 hari (perpanjang hingga 180 hari)"],
       ["D1 / D2 Multiple Entry", "Wisatawan (D1) atau pebisnis (D2) yang sering keluar-masuk", "Tanpa penjamin lokal untuk kewarganegaraan standar (undangan usaha untuk D2); tanpa RPTKA", "1, 2, atau 5 tahun (60 hari/kunjungan)"],
       ["E33G Remote Worker KITAS", "Pekerja jarak jauh perusahaan luar negeri (penghasilan USD 60.000+/tahun)", "Tanpa penjamin lokal wajib; tanpa RPTKA", "1 tahun (dapat diperpanjang)"],
-      ["E28A KITAS Investor", "Pemegang saham PT PMA dengan saham kualifikasi Rp 10 miliar", "PT PMA penjamin; pengecualian RPTKA direksi/komisaris (PP 34/2021 Pasal 19)", "2 tahun (dapat diperpanjang)"],
-      ["E23 KITAS Kerja", "Tenaga kerja asing & spesialis bekerja di perusahaan Indonesia", "Perusahaan / PT PMA pemberi kerja; wajib RPTKA", "Hingga 1–2 tahun (sesuai RPTKA)"],
+      ["E28A KITAS Investor", "Pemegang saham PT PMA dengan saham kualifikasi Rp 10 miliar", "PT PMA penjamin; izin tinggal investor terpisah dari pekerjaan operasional berupah yang diverifikasi berdasarkan UU 27/2026 (RPTKA)", "2 tahun (dapat diperpanjang)"],
+      ["E23 KITAS Kerja", "Tenaga kerja asing & spesialis bekerja di perusahaan Indonesia", "Perusahaan / PT PMA pemberi kerja; wajib RPTKA (UU 27/2026)", "Hingga 1–2 tahun (sesuai RPTKA)"],
+      ["E31 Keluarga (E31A / E31C / E31D / E31B / E31E)", "Pasangan WNI (E31A), anak terkait perkawinan campuran (E31C/E31D), dan tanggungan keluarga lain (E31B/E31E)", "Tiga rezim berbeda (UU 6/2011 Pasal 52 huruf f & Pasal 61; UU 27/2026 Pasal 62(4) & Pasal 63)", "1–2 tahun (dapat diperpanjang)"],
       ["E33 / E33E / E33F Second Home & Lansia", "Pemukim jangka panjang & pensiunan (usia 55+ untuk E33E/E33F)", "Mandiri (E33/E33E) atau penjamin (E33F); tanpa RPTKA", "5 tahun (E33/E33E) atau 1 tahun (E33F)"],
+    ],
+    e31Heading: "KITAS Keluarga (Seri E31): Izin Tinggal vs Izin Kerja",
+    e31Intro:
+      "Hak izin tinggal keluarga dan hak bekerja di Indonesia mengikuti tiga ketentuan hukum berbeda yang harus diverifikasi terpisah sebelum melakukan aktivitas kerja:",
+    e31Tiers: [
+      {
+        code: "E31A — Pasangan asing dari Warga Negara Indonesia (WNI)",
+        title: "Izin tinggal & hak beraktivitas untuk keluarga (UU 6/2011 Pasal 61)",
+        rule: "Memberikan izin tinggal dengan penanggung jawab pasangan WNI (UU 6/2011 Pasal 52 huruf e) serta hak bekerja atau berusaha untuk memenuhi kebutuhan hidup dan keluarga (UU 6/2011 Pasal 61). Pengecualian RPTKA berlaku setelah 5 tahun perkawinan yang sah (UU 27/2026 Pasal 62 ayat (4)).",
+      },
+      {
+        code: "E31C / E31D — Anak dari perkawinan sah WNA–WNI (E31C) atau anak dari pasangan asing yang menikah sah dengan WNI (E31D)",
+        title: "Izin tinggal (Pasal 52 huruf f) & aktivitas keluarga (Pasal 61 UU 6/2011); Pasal 63 UU 27/2026 khusus E31C",
+        rule: "Izin tinggal mengacu pada Pasal 52 huruf f UU 6/2011 dan aktivitas untuk kebutuhan keluarga pada Pasal 61 baik bagi E31C maupun E31D. Namun jalur khusus bekerja pada perusahaan lokal melalui rencana dan pengesahan tenaga kerja khusus (UU 27/2026 Pasal 63) ditujukan khusus bagi anak dari perkawinan sah WNA–WNI (E31C): status E31D semata tidak otomatis membuka Pasal 63 dan memerlukan verifikasi dasar hukum atau izin kerja terpisah.",
+      },
+      {
+        code: "E31B / E31E & tanggungan lain (keluarga pemegang KITAS asing tanpa ikatan WNI, atau orang tua)",
+        title: "Hanya izin tinggal — tanpa izin kerja lokal",
+        rule: "Hanya memberikan hak tinggal penyatuan keluarga. Setiap pekerjaan lokal tetap memerlukan visa kerja dan pengesahan tenaga kerja terpisah (RPTKA / E23).",
+      },
     ],
     mistakesHeading: "Kesalahan Umum dalam Pengurusan Visa & KITAS",
     mistakes: [
@@ -180,12 +227,12 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
     leadsHeading: "Tim Penanggung Jawab Imigrasi Bali Zero",
     leadsTeamLabel: "Tim Imigrasi & Visa Bali Zero",
     leadsRoleLabel: "Manajemen & Kepatuhan Korporat · Kerobokan, Bali",
-    leadsNote: "Diverifikasi Desember 2026 · Sumber resmi: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 jo. 11/2024, PP 34/2021 Pasal 19, ngurahrai.imigrasi.go.id.",
+    leadsNote: "Diverifikasi Januari 2027 · Sumber resmi: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), UU 6/2011 Pasal 52 & 61 (diubah UU 63/2024), Permenkumham 22/2023 jo. 11/2024, UU 27/2026 (RPTKA, Pasal 62–63), ngurahrai.imigrasi.go.id.",
     faqHeading: "Pertanyaan yang Sering Diajukan tentang Biaya & Proses KITAS",
     faqs: [
       { q: "Berapa lama proses pengurusan visa dan KITAS di Bali?", a: "Berdasarkan estimasi layanan kami dengan berkas lengkap, sebagian besar visa dan KITAS seri C, D, dan E memakan waktu sekitar 7-10 hari kerja (verifikasi resmi e-Visa umumnya sekitar 5 hari kerja setelah pengajuan lengkap). KITAS Kerja (E23) dan Impresariat umumnya membutuhkan 4-6 minggu karena tahapan pengesahan RPTKA." },
       { q: "Apa perbedaan pengajuan KITAS offshore dan onshore?", a: "Offshore berarti pengajuan dilakukan dari luar Indonesia sebelum kedatangan; onshore berarti alih status dari dalam Indonesia saat memegang izin tinggal lain. Keduanya merupakan layanan terpisah di katalog dengan tarif dan syarat masing-masing." },
-      { q: "Apakah semua KITAS memerlukan pengesahan RPTKA?", a: "Tidak. RPTKA diwajibkan bagi perusahaan yang mempekerjakan tenaga asing dengan KITAS Kerja (E23). Remote Worker (E33G), lansia (E33E/E33F), dan keluarga (E31) mengikuti ketentuan tersendiri; untuk KITAS Investor (E28A), direksi atau komisaris dengan kepemilikan saham sesuai ketentuan dapat dikecualikan dari RPTKA (PP 34/2021 Pasal 19)." },
+      { q: "Apakah semua KITAS memerlukan pengesahan RPTKA, termasuk Investor (E28A) dan Keluarga (E31)?", a: "Tidak, ketentuan RPTKA (UU 27/2026) berbeda menurut jenis izin dan aktivitas. KITAS Kerja (E23) selalu memerlukan pengesahan RPTKA; E33G Remote Worker dan E33/E33E/E33F tidak mengizinkan kerja lokal di Indonesia. Untuk KITAS Investor (E28A), hak tinggal investor terpisah dari pekerjaan operasional berupah yang diverifikasi berdasarkan ketentuan RPTKA. Untuk seri keluarga E31 berlaku tiga rezim: pasangan WNI (E31A) dengan hak beraktivitas untuk keluarga (UU 6/2011 Pasal 61) dan pengecualian RPTKA setelah 5 tahun perkawinan sah (UU 27/2026 Pasal 62 ayat (4)); anak dari perkawinan sah WNA–WNI (E31C) atau anak pasangan asing yang menikah sah dengan WNI (E31D) yang diatur izin tinggalnya pada Pasal 52 huruf f dan aktivitas keluarga pada Pasal 61 UU 6/2011 — jalur khusus bekerja pada perusahaan lokal melalui rencana dan pengesahan tenaga kerja khusus (UU 27/2026 Pasal 63) ditujukan khusus bagi anak dari perkawinan sah WNA–WNI (E31C), sedangkan status E31D semata tidak otomatis membuka Pasal 63 dan memerlukan verifikasi dasar hukum atau izin kerja terpisah; tanggungan lain (E31B/E31E atau orang tua) hanya izin tinggal, sehingga kerja lokal memerlukan izin kerja terpisah." },
       { q: "Bagaimana jalur dari KITAS menuju izin tinggal tetap (KITAP)?", a: "Tidak semua KITAS dapat dialihstatuskan ke KITAP. Setelah minimal 3 tahun berturut-turut sejak KITAS pertama, jalur ini terbuka bagi pimpinan tertinggi perusahaan, rohaniwan, investor dengan saham minimal Rp 15 miliar, dan pemegang Second Home. Penyatuan keluarga tidak mensyaratkan masa tunggu 3 tahun, namun pasangan WNI memerlukan usia perkawinan minimal 2 tahun. Pengajuan memerlukan Pernyataan Integrasi dan persetujuan kantor imigrasi (Permenkumham 22/2023 Pasal 120, 173, 176, dan 179 jo. 11/2024)." },
     ],
     guidesHeading: "Panduan Lengkap Visa & KITAS Indonesia",
@@ -195,6 +242,8 @@ const COPY: Record<VisaServiceLocale, LocalizedVisaCopy> = {
       { href: "/id/visas/e23-employee-kitas-guide", label: "Panduan KITAS Kerja E23 untuk Tenaga Kerja Asing" },
       { href: "/id/visas/kitas-extension-renewal-guide", label: "Panduan Perpanjangan & Pembaruan KITAS" },
       { href: "/visa/second-home/id", label: "Second Home Visa E33 (5 Tahun) — Panduan Resmi" },
+      { href: "/id/services/company", label: "Jasa Pendirian PT PMA & Lisensi KBLI 2025" },
+      { href: "/id/services/tax", label: "Konsultan Pajak WNA, NPWP & CoreTax Bali" },
     ],
   },
 };
@@ -293,6 +342,20 @@ export function LocalizedVisaServicePage({ locale }: { locale: VisaServiceLocale
               ))}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="e31-heading" className="space-y-3">
+        <h2 id="e31-heading" className="text-xl font-bold">{c.e31Heading}</h2>
+        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{c.e31Intro}</p>
+        <div className="space-y-3">
+          {c.e31Tiers.map((tier) => (
+            <div key={tier.code} className="rounded-xl border border-[var(--border-default)] p-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{tier.code}</p>
+              <h3 className="mt-1 text-base font-semibold">{tier.title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">{tier.rule}</p>
+            </div>
+          ))}
         </div>
       </section>
 

@@ -14,6 +14,9 @@ import {
   LOCALE_HOME_ALTERNATES,
   COMPANY_SERVICE_ALTERNATES,
   VISA_SERVICE_ALTERNATES,
+  PROPERTY_SERVICE_ALTERNATES,
+  TAX_SERVICE_ALTERNATES,
+  KBLI_HUB_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { getAllCodes, getSections } from "@/lib/kbli-data.server";
 import { getAllVideoShorts } from "@/lib/video-shorts";
@@ -74,6 +77,7 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
     "/book",
     "/team",
     "/contact",
+    "/property/due-diligence-checklist",
     "/property/eligibility",
     "/business/pt-pma-cost-calculator",
     "/taxes/183-day-calculator",
@@ -82,18 +86,32 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   ];
   routes.push(...staticPaths.map((p) => ({ url: `${SITEMAP_BASE_URL}${p}` })));
 
-  // 3. Service money pages (4 main services + localized PT PMA & Visa hubs)
+  // 3. Service money pages (4 main services + localized PT PMA, Visa, Tax & Property hubs)
   const companyAlternates = { languages: { ...COMPANY_SERVICE_ALTERNATES } };
   const visaAlternates = { languages: { ...VISA_SERVICE_ALTERNATES } };
+  const taxAlternates = { languages: { ...TAX_SERVICE_ALTERNATES } };
+  const propertyAlternates = { languages: { ...PROPERTY_SERVICE_ALTERNATES } };
   routes.push(
     { url: `${SITEMAP_BASE_URL}/services/visa`, alternates: visaAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/visa`, alternates: visaAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/visa`, alternates: visaAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/visa`, alternates: visaAlternates },
     { url: `${SITEMAP_BASE_URL}/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/it/services/company`, alternates: companyAlternates },
     { url: `${SITEMAP_BASE_URL}/id/services/company`, alternates: companyAlternates },
-    { url: `${SITEMAP_BASE_URL}/services/tax` },
-    { url: `${SITEMAP_BASE_URL}/services/property` },
+    { url: `${SITEMAP_BASE_URL}/fr/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/company`, alternates: companyAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/tax`, alternates: taxAlternates },
+    { url: `${SITEMAP_BASE_URL}/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/it/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/fr/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/id/services/property`, alternates: propertyAlternates },
+    { url: `${SITEMAP_BASE_URL}/ru/services/property`, alternates: propertyAlternates },
   );
 
   // 4. Category hubs (match actual routes: /{category})
@@ -108,9 +126,10 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   routes.push(...categories.map((c) => ({ url: `${SITEMAP_BASE_URL}/${c}` })));
 
   // 5. Public indexable visa funnel pages (retired /visa, /visa/match, dark
-  // /visa/voa, and SHADOW /visa-oracle stay deliberately unlisted)
+  // /visa/voa, and noindex /visa-oracle/{privacy,unlock} stay unlisted)
   const secondHomeAlternates = { languages: { ...SECOND_HOME_ALTERNATES } };
   routes.push(
+    { url: `${SITEMAP_BASE_URL}/visa-oracle` },
     { url: `${SITEMAP_BASE_URL}/visa/clock` },
     {
       url: `${SITEMAP_BASE_URL}/visa/second-home`,
@@ -165,12 +184,7 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       })),
     );
     const kbliForeignAlternates = {
-      languages: {
-        en: `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-        id: `${SITEMAP_BASE_URL}/id/kbli`,
-        it: `${SITEMAP_BASE_URL}/it/kbli`,
-        "x-default": `${SITEMAP_BASE_URL}/kbli/foreign-ownership-index`,
-      },
+      languages: { ...KBLI_HUB_ALTERNATES },
     };
     routes.push(
       {
@@ -185,6 +199,16 @@ export function buildKbliSitemapEntries(): MetadataRoute.Sitemap {
       },
       {
         url: `${SITEMAP_BASE_URL}/it/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/ru/kbli`,
+        lastModified: kbliLastModified,
+        alternates: kbliForeignAlternates,
+      },
+      {
+        url: `${SITEMAP_BASE_URL}/fr/kbli`,
         lastModified: kbliLastModified,
         alternates: kbliForeignAlternates,
       },

@@ -89,17 +89,15 @@ const INTENTIONALLY_UNLISTED: Record<string, string> = {
 };
 
 /**
- * Every static route under /visa-oracle is deliberately unlisted: the engine
- * is SHADOW (verdicts are not authoritative) and DPIA §8 is unsigned (#4591,
- * 2026-08-23) — the layout's `robots: { index: false, follow: false }` is
- * what keeps it out of search, and a sitemap entry would fight that directly.
- * Ratification conditions are recorded in apps/mouth/src/app/(visa-oracle)/
- * visa-oracle/layout.tsx; when they are met, both that noindex AND this
- * exclusion need to move together, not just one of them.
+ * Static routes under /visa-oracle that stay deliberately unlisted:
+ * `/visa-oracle` itself was ratified for public indexing on 2027-01-01
+ * (Zero, Decision #5) and is listed in the core sitemap; `/visa-oracle/privacy`
+ * (legal boilerplate, paralleling `/visa/privacy`) and `/visa-oracle/unlock`
+ * (internal team-only PIN gate) keep explicit `robots: { index: false,
+ * follow: false }` layouts and stay excluded from the sitemap.
  */
 const INTENTIONALLY_UNLISTED_VISA_ORACLE: Record<string, string> = {
-  "/visa-oracle": "SHADOW engine, DPIA §8 unsigned — see #4591",
-  "/visa-oracle/privacy": "policy for a SHADOW/unratified tool — see #4591",
+  "/visa-oracle/privacy": "legal boilerplate, no search intent to serve",
   "/visa-oracle/unlock":
     "internal team-only PIN gate, reached by URL, never linked publicly",
 };
@@ -479,7 +477,7 @@ export interface components {
   });
 });
 
-describe("sitemap — visa-oracle stays out of the sitemap while noindex (#4591)", () => {
+describe("sitemap — /visa-oracle is listed while privacy and unlock stay unlisted", () => {
   it("has a route tree to check (the probe can produce a positive)", () => {
     // Guard against the empty-set failure mode: a walk that finds nothing
     // would make every assertion below vacuously true.
@@ -490,6 +488,7 @@ describe("sitemap — visa-oracle stays out of the sitemap while noindex (#4591)
 
   it("lists every static visa-oracle route, or names it as deliberately unlisted", async () => {
     const urls = new Set((await sitemap()).map((e) => e.url));
+    expect(urls.has(`${BASE}/visa-oracle`)).toBe(true);
     const missing = staticVisaOracleRoutes().filter(
       (r) =>
         !urls.has(`${BASE}${r}`) && !(r in INTENTIONALLY_UNLISTED_VISA_ORACLE),
@@ -497,7 +496,7 @@ describe("sitemap — visa-oracle stays out of the sitemap while noindex (#4591)
     expect(missing).toEqual([]);
   });
 
-  it("does not list any visa-oracle route (innocence — a future accidental add fails here)", async () => {
+  it("does not list excluded visa-oracle sub-routes (innocence — a future accidental add fails here)", async () => {
     const urls = new Set((await sitemap()).map((e) => e.url));
     for (const excluded of Object.keys(INTENTIONALLY_UNLISTED_VISA_ORACLE)) {
       expect(urls.has(`${BASE}${excluded}`)).toBe(false);

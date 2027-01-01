@@ -21,6 +21,8 @@ import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
 import {
   COMPANY_SERVICE_ALTERNATES,
   VISA_SERVICE_ALTERNATES,
+  PROPERTY_SERVICE_ALTERNATES,
+  TAX_SERVICE_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
@@ -52,7 +54,7 @@ export async function generateMetadata({
     { title: string; description: string; keywords?: string[] }
   > = {
     visa: {
-      title: "Bali Visa Agency 2026 | KITAS & Work Visas | Bali Zero",
+      title: "Bali Visa Agency | KITAS & Work Visas | Bali Zero",
       description:
         "Bali visas and KITAS handled end to end by a licensed Indonesian team: visit visas, investor, working, family and retirement KITAS, documents, timelines.",
       keywords: [
@@ -68,7 +70,7 @@ export async function generateMetadata({
       ],
     },
     company: {
-      title: "PT PMA & Company Setup in Bali 2026 | Bali Zero",
+      title: "PT PMA & Company Setup in Bali | Bali Zero",
       description:
         "Set up a PT PMA in Bali with a licensed Indonesian team: capital rules, KBLI choice, OSS licensing, notary deed, NPWP and bank account.",
       keywords: [
@@ -82,7 +84,7 @@ export async function generateMetadata({
       ],
     },
     tax: {
-      title: "Indonesia Tax Compliance 2026 | NPWP & SPT | Bali Zero",
+      title: "Indonesia Tax Compliance | NPWP, CoreTax & SPT | Bali Zero",
       description:
         "Indonesia tax compliance for expats and companies in Bali: NPWP registration, monthly tax reporting, annual SPT filing and BPJS, by a licensed team.",
       keywords: [
@@ -94,7 +96,7 @@ export async function generateMetadata({
       ],
     },
     property: {
-      title: "Bali Property Due Diligence 2026 | Bali Zero",
+      title: "Bali Property Due Diligence & Leasehold | Bali Zero",
       description:
         "Bali property due diligence by a licensed Indonesian team: land certificate checks, foreign ownership structures and investment advice before you sign.",
       keywords: [
@@ -112,11 +114,11 @@ export async function generateMetadata({
   const canonicalUrl = `https://balizero.com/services/${slug}`;
   const resolvedTitle = override
     ? override.title
-    : `${service.name} Bali 2026 | Cost & Requirements | Bali Zero`;
+    : `${service.name} Bali | Cost & Requirements | Bali Zero`;
   const resolvedDescription = override ? override.description : service.tagline;
 
   return {
-    title: resolvedTitle,
+    title: { absolute: resolvedTitle },
     description: resolvedDescription,
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {
@@ -125,7 +127,11 @@ export async function generateMetadata({
         ? { languages: { ...COMPANY_SERVICE_ALTERNATES } }
         : slug === "visa"
           ? { languages: { ...VISA_SERVICE_ALTERNATES } }
-          : {}),
+          : slug === "property"
+            ? { languages: { ...PROPERTY_SERVICE_ALTERNATES } }
+            : slug === "tax"
+              ? { languages: { ...TAX_SERVICE_ALTERNATES } }
+            : {}),
     },
     openGraph: {
       type: "website",
