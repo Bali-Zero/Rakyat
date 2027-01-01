@@ -42,5 +42,6 @@ export const KBLI_HUB_ALTERNATES = {
   id: `${ORIGIN}/id/kbli`,
   it: `${ORIGIN}/it/kbli`,
   ru: `${ORIGIN}/ru/kbli`,
+  fr: `${ORIGIN}/fr/kbli`,
   "x-default": `${ORIGIN}/kbli/foreign-ownership-index`,
 } as const;
