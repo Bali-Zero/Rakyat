@@ -45,8 +45,12 @@ describe("/services/[slug] keyword headings", () => {
     const meta = await generateMetadata({
       params: Promise.resolve({ slug: "company" }),
     });
-    expect(meta.title).toBe("PT PMA & Company Setup in Bali 2026 | Bali Zero");
-    expect(String(meta.title).length).toBeLessThanOrEqual(60);
+    expect(meta.title).toEqual({
+      absolute: "PT PMA & Company Setup in Bali | Bali Zero",
+    });
+    expect(
+      (meta.title as { absolute: string }).absolute.length,
+    ).toBeLessThanOrEqual(60);
     expect(await headings("company", "h1")).toEqual([
       "PT PMA & Company Setup in Bali",
     ]);
