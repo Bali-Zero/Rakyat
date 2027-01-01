@@ -467,7 +467,7 @@ def served_ids(hits):
     return [h["metadata"]["document_id"] for h in hits]
 
 
-async def test_merge_weighs_the_dense_list_four_times_the_word_list(db, wired, monkeypatch, caplog):
+async def test_merge_counts_dense_ranks_four_times_word_ranks(db, wired, monkeypatch, caplog):
     two_lists(db)
     # RRF: D5 = 1/7 + 1/2 leads D0 = 1/2.
     assert served_ids(await search(limit=6)) == ["D5", "D0", "D1", "D2", "D3", "D4"]
