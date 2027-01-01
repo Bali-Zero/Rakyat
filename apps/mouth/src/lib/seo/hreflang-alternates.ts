@@ -22,3 +22,10 @@ export const VISA_SERVICE_ALTERNATES = {
   id: `${ORIGIN}/id/services/visa`,
   "x-default": `${ORIGIN}/services/visa`,
 } as const;
+
+export const PROPERTY_SERVICE_ALTERNATES = {
+  en: `${ORIGIN}/services/property`,
+  it: `${ORIGIN}/it/services/property`,
+  fr: `${ORIGIN}/fr/services/property`,
+  "x-default": `${ORIGIN}/services/property`,
+} as const;
