@@ -13,6 +13,8 @@ export const COMPANY_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/company`,
   it: `${ORIGIN}/it/services/company`,
   id: `${ORIGIN}/id/services/company`,
+  fr: `${ORIGIN}/fr/services/company`,
+  ru: `${ORIGIN}/ru/services/company`,
   "x-default": `${ORIGIN}/services/company`,
 } as const;
 
@@ -27,6 +29,8 @@ export const PROPERTY_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/property`,
   it: `${ORIGIN}/it/services/property`,
   fr: `${ORIGIN}/fr/services/property`,
+  id: `${ORIGIN}/id/services/property`,
+  ru: `${ORIGIN}/ru/services/property`,
   "x-default": `${ORIGIN}/services/property`,
 } as const;
 

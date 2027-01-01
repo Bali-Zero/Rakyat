@@ -71,12 +71,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/company`,
     it: `${BASE_URL}/it/services/company`,
     id: `${BASE_URL}/id/services/company`,
+    fr: `${BASE_URL}/fr/services/company`,
+    ru: `${BASE_URL}/ru/services/company`,
     "x-default": `${BASE_URL}/services/company`,
   };
   for (const url of [
     `${BASE_URL}/services/company`,
     `${BASE_URL}/it/services/company`,
     `${BASE_URL}/id/services/company`,
+    `${BASE_URL}/fr/services/company`,
+    `${BASE_URL}/ru/services/company`,
   ]) {
     expected.set(url, companyServiceLanguages);
   }
@@ -114,12 +118,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/services/property`,
     it: `${BASE_URL}/it/services/property`,
     fr: `${BASE_URL}/fr/services/property`,
+    id: `${BASE_URL}/id/services/property`,
+    ru: `${BASE_URL}/ru/services/property`,
     "x-default": `${BASE_URL}/services/property`,
   };
   for (const url of [
     `${BASE_URL}/services/property`,
     `${BASE_URL}/it/services/property`,
     `${BASE_URL}/fr/services/property`,
+    `${BASE_URL}/id/services/property`,
+    `${BASE_URL}/ru/services/property`,
   ]) {
     expected.set(url, propertyServiceLanguages);
   }
