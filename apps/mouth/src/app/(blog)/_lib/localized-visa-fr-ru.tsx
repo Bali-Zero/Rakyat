@@ -106,7 +106,7 @@ const COPY: Record<VisaFrRuLocale, LocalizedVisaFrRuCopy> = {
       "Oublier la déclaration de changement d'adresse/passeport ou l'Exit Permit Only (EPO) lors d'un changement de garant ou départ définitif.",
     ],
     leadsHeading: "Responsables du Desk Immigration Bali Zero",
-    leadsNote: "Vérifié en décembre 2026 · Sources officielles : evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 mod. 11/2024, PP 34/2021 art. 19, ngurahrai.imigrasi.go.id.",
+    leadsNote: "Vérifié en janvier 2027 · Sources officielles : evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 mod. 11/2024, PP 34/2021 art. 19, ngurahrai.imigrasi.go.id.",
     faqHeading: "Questions Fréquentes sur les Visas et KITAS à Bali",
     faqs: [
       { q: "Quel est le délai moyen pour obtenir un visa ou un KITAS ?", a: "À titre indicatif en agence, la plupart des visas et KITAS des séries C, D et E sont délivrés en 7 à 10 jours ouvrés après dépôt complet (les délais réels dépendent de la Direktorat Jenderal Imigrasi). Le Working KITAS (E23) et l'Impresariat demandent généralement 4 à 6 semaines en raison de l'approbation RPTKA." },
@@ -174,7 +174,7 @@ const COPY: Record<VisaFrRuLocale, LocalizedVisaFrRuCopy> = {
       "Забывать уведомить иммиграцию о смене адреса/паспорта или оформить Exit Permit Only (EPO) при смене спонсора либо окончательном выезде.",
     ],
     leadsHeading: "Ответственные специалисты иммиграционного отдела Bali Zero",
-    leadsNote: "Проверено в декабре 2026 · Официальные источники: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 ред. 11/2024, PP 34/2021 ст. 19, ngurahrai.imigrasi.go.id.",
+    leadsNote: "Проверено в январе 2027 · Официальные источники: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), Permenkumham 22/2023 ред. 11/2024, PP 34/2021 ст. 19, ngurahrai.imigrasi.go.id.",
     faqHeading: "Частые вопросы о визах и КИТАС на Бали",
     faqs: [
       { q: "Сколько времени занимает оформление визы или КИТАС?", a: "По ориентировочным срокам обработки через агентство большинство виз и КИТАС серий C, D и E выпускаются за 7–10 рабочих дней после подачи полного пакета документов (фактические сроки зависят от Direktorat Jenderal Imigrasi). Рабочий КИТАС (E23) и Impresariat обычно требуют 4–6 недель из-за согласования RPTKA." },
