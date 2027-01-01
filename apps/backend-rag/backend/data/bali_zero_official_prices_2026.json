@@ -10,7 +10,7 @@
       "location": "Kerobokan, Bali, Indonesia",
       "website": "balizero.com"
     },
-    "last_updated": "2026-12-25"
+    "last_updated": "2026-12-31"
   },
   "services": {
     "single_entry_visas": {
@@ -241,12 +241,12 @@
       },
       "D12 Extension": {
         "name": "D12 Business Investigation — Extension",
-        "price": "3.750.000 IDR",
+        "price": "3.500.000 IDR",
         "tier_range": null,
         "duration": "180 days",
         "validity": "Extension only",
         "notes": "",
-        "verified_on": "2026-11-23",
+        "verified_on": "2026-12-31",
         "description_en": "One extension of the D12 Business Investigation stay permit for a further 180 days.",
         "icon_id": "visa-extension"
       }
@@ -254,32 +254,34 @@
     "kitas_permits": {
       "Working KITAS (Altus/Onshore)": {
         "name": "Working KITAS (Altus/Onshore)",
-        "price": "36.500.000 IDR",
+        "price": "38.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "1 year",
         "notes": "",
-        "verified_on": "2026-11-18",
+        "verified_on": "2026-12-31",
         "description_en": "Standard work permit KITAS sponsored by an Indonesian employer. Onshore process via Altus, suited to candidates already in Indonesia.",
         "icon_id": "kitas-working"
       },
       "Working KITAS (Offshore)": {
         "name": "Working KITAS (Offshore)",
-        "price": "34.500.000 IDR",
+        "price": "36.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "1 year",
         "notes": "",
+        "verified_on": "2026-12-31",
         "description_en": "Standard work permit KITAS sponsored by an Indonesian employer. Offshore process for candidates outside Indonesia at time of application.",
         "icon_id": "kitas-working"
       },
       "Working KITAS (Extend)": {
         "name": "Working KITAS (Extend)",
-        "price": "31.500.000 IDR",
+        "price": "33.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "",
         "notes": "",
+        "verified_on": "2026-12-31",
         "description_en": "Onshore extension of an existing Working KITAS sponsored by an Indonesian employer.",
         "icon_id": "kitas-working"
       },
@@ -315,21 +317,23 @@
       },
       "Freelance E23 (Altus/Onshore)": {
         "name": "Freelance E23 (Altus/Onshore)",
-        "price": "27.500.000 IDR",
+        "price": "28.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "6 months",
         "notes": "Commercial name: Impresariat. Sponsor: Bali Zero as impresario company. One approved role; no third-party clients.",
+        "verified_on": "2026-12-31",
         "description_en": "Impresariat KITAS (E23 working KITAS, 180 days) for sports and artistic professionals (DJ, coach, dancer, performer) sponsored by Bali Zero as impresario company; one approved role, no third-party clients. Onshore via Altus.",
         "icon_id": "kitas-freelance"
       },
       "Freelance E23 (Offshore)": {
         "name": "Freelance E23 (Offshore)",
-        "price": "25.800.000 IDR",
+        "price": "26.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "6 months",
         "notes": "Commercial name: Impresariat. Sponsor: Bali Zero as impresario company. One approved role; no third-party clients.",
+        "verified_on": "2026-12-31",
         "description_en": "Impresariat KITAS (E23 working KITAS, 180 days) for sports and artistic professionals (DJ, coach, dancer, performer) sponsored by Bali Zero as impresario company; one approved role, no third-party clients. Offshore process for applicants outside Indonesia.",
         "icon_id": "kitas-freelance"
       },
@@ -1406,11 +1410,12 @@
       },
       "EPO (Exit Permit Only)": {
         "name": "EPO (Exit Permit Only)",
-        "price": "700.000 IDR",
+        "price": "800.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "",
         "notes": "",
+        "verified_on": "2026-12-31",
         "description_en": "Exit Permit Only (EPO) for KITAS or KITAP holders permanently leaving Indonesia and surrendering their stay permit (onshore — filed from within Indonesia).",
         "icon_id": "other-epo"
       },

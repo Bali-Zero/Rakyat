@@ -106,7 +106,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarif resmi transparan, daftar dokumen jelas, dan pendampingan langsung oleh konsultan kami di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/id/services/visa",
         icon: "visa",
         title: "Visa & KITAS Indonesia",
         summary:
@@ -114,7 +114,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail & Tarif Visa",
       },
       {
-        href: "/services/company",
+        href: "/id/services/company",
         icon: "company",
         title: "Pendirian PT PMA & Perizinan",
         summary:
@@ -138,12 +138,12 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Due Diligence",
       },
       {
-        href: "/kbli",
+        href: "/id/kbli",
         icon: "kbli",
-        title: "Navigator KBLI 2025 (1.559 Kode)",
+        title: "Cek KBLI 2025 & PMA (1.559 Kode)",
         summary:
-          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali.",
-        cta: "Buka Navigator KBLI",
+          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali dalam Bahasa Indonesia.",
+        cta: "Cek KBLI 2025",
       },
       {
         href: "/kbli/foreign-ownership-index",
@@ -260,7 +260,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Listino pubblico trasparente, verifica normativa prima di firmare contratti e supporto diretto dal nostro ufficio di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/it/services/visa",
         icon: "visa",
         title: "Visti & KITAS Indonesia",
         summary:
@@ -268,7 +268,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Visti & Listino Ufficiale",
       },
       {
-        href: "/services/company",
+        href: "/it/services/company",
         icon: "company",
         title: "Aprire una Società PT PMA",
         summary:
@@ -284,7 +284,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Consulenza Fiscale",
       },
       {
-        href: "/services/property",
+        href: "/it/services/property",
         icon: "property",
         title: "Due Diligence Immobiliare",
         summary:
@@ -292,7 +292,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit Immobiliare",
       },
       {
-        href: "/kbli",
+        href: "/it/kbli",
         icon: "kbli",
         title: "Navigatore KBLI 2025 (1.559 Codici)",
         summary:
@@ -595,7 +595,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Conformité fiscale",
       },
       {
-        href: "/services/property",
+        href: "/fr/services/property",
         icon: "property",
         title: "Due Diligence Immobilière",
         summary:
@@ -729,8 +729,8 @@ export function buildLocaleHubMetadata(locale: HubLocale): Metadata {
       images: [
         {
           url: "/static/og-image.jpg",
-          width: 1024,
-          height: 1024,
+          width: 1200,
+          height: 630,
           alt: hub.metaTitle,
         },
       ],

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (rel: string) =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
-const ROOT = read("./page.tsx");
+const ROOT = read("./(index)/page.tsx");
 const CODE = read("./[code]/page.tsx");
 
 describe("/kbli root emits BreadcrumbList JSON-LD", () => {

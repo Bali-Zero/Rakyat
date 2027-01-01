@@ -35,11 +35,19 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/static/og-image.jpg",
-        width: 1024,
-        height: 1024,
+        width: 1200,
+        height: 630,
         alt: "Bali Zero Services — Visa, PT PMA, Tax & Property in Bali",
       },
     ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Bali Visa, PT PMA, Tax & Property Services | Bali Zero",
+    description:
+      "Visa, KITAS, PT PMA company setup, tax compliance and property due diligence — handled in Bali by a licensed Indonesian team since 2020.",
   },
 };
 
