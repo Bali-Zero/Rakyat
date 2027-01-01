@@ -136,6 +136,34 @@ for (const lang of ["en", "id"] as const) {
         if (control === sources) await page.keyboard.press("Enter");
         await page.keyboard.press("Tab");
       }
+      // The result disclosures sit outside the always-dark visit card.
+      const root = page.locator(".oracle-root");
+      const theme = root.locator("button.oracle-toggle").first();
+      await theme.click();
+      await expect(root).toHaveAttribute("data-oracle-theme", "dark");
+      for (const selector of [
+        ".oracle-candidate__why",
+        ".oracle-outcome__legal",
+        ".oracle-atlas-alternatives",
+      ]) {
+        const heading = page.locator(selector + " > summary").first();
+        await expect(heading).toBeVisible();
+        await heading.focus();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveCSS("outline-style", "solid");
+        await expect(heading).toHaveCSS("outline-width", "2px");
+        await expect(heading).toHaveCSS("outline-offset", "2px");
+        await expect(heading).toHaveCSS("outline-color", "rgb(239, 232, 218)");
+        const details = heading.locator("..");
+        await heading.press("Enter");
+        await expect(details).toHaveAttribute("open", "");
+        await heading.press("Enter");
+        await expect(details).not.toHaveAttribute("open", "");
+      }
+      await theme.click();
+      await expect(root).toHaveAttribute("data-oracle-theme", "light");
       await map
         .getByRole("button", { name: id ? "Ubah durasi" : "Edit stay" })
         .click();
