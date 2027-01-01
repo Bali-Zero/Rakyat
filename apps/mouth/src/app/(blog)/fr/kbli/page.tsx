@@ -221,7 +221,7 @@ export default function FrenchKbliHubPage() {
             Calculateur Capital PT PMA
           </Link>
           <Link
-            href="/services/company"
+            href="/fr/services/company"
             className="text-sm font-medium underline underline-offset-4"
           >
             Service PT PMA
