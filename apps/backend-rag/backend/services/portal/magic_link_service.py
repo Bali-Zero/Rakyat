@@ -34,6 +34,10 @@ from typing import Any
 import asyncpg
 
 from backend.app.utils.logging_utils import get_logger
+from backend.services.portal.portal_profile_service import (
+    PLACEHOLDER_PIN_HASH,
+    upsert_portal_profile,
+)
 
 logger = get_logger(__name__)
 
@@ -52,6 +56,50 @@ _TOKEN_PART = re.compile(r"[A-Za-z0-9_-]+")
 _CLIENT_ID_TEXT = re.compile(r"[1-9][0-9]{0,9}")
 # team_members.linked_client_id is INTEGER.
 _MAX_CLIENT_ID = 2_147_483_647
+
+
+#: The one login an e-mail link may open. The client record is read too, as the PIN
+#: login reads it: an archived client keeps an active portal account row.
+_ELIGIBLE_LOGIN_SQL = """
+    SELECT tm.id, tm.email, tm.full_name, tm.role, tm.portal_access, tm.active,
+           tm.linked_client_id
+    FROM team_members tm
+    JOIN clients c ON c.id = tm.linked_client_id
+    WHERE LOWER(tm.email) = $1
+      AND tm.role = 'client'
+      AND tm.active = true
+      AND tm.portal_access = true
+      AND tm.linked_client_id IS NOT NULL
+      AND c.deleted_at IS NULL
+"""
+
+#: An invited client no login answers for: there is no login row, or it carries an earlier
+#: address of the same client. `$1` is the address on the client record, which the lock
+#: holds still until the login is written. A switched-off login is left alone, and an
+#: address that another login holds names nobody. No two live clients share an address
+#: (unique index on the client record). NO KEY: a login row being written elsewhere for
+#: the client takes a key lock on it, and a full lock would deadlock with that write.
+_INVITED_WITHOUT_LOGIN_SQL = """
+    SELECT c.id AS client_id, c.full_name, t.id AS login_id
+    FROM clients c
+    LEFT JOIN team_members t ON t.linked_client_id = c.id
+    WHERE LOWER(TRIM(c.email)) = $1
+      AND c.deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM client_invitations i WHERE i.client_id = c.id)
+      AND NOT EXISTS (SELECT 1 FROM team_members h WHERE LOWER(h.email) = $1)
+      AND (t.id IS NULL OR (t.role = 'client' AND t.active AND t.portal_access))
+    ORDER BY t.id
+    LIMIT 1
+    FOR NO KEY UPDATE OF c
+"""
+
+#: Only a login that never held a PIN follows the client record: a registered one keeps
+#: the address its owner signs in with.
+_MOVE_LOGIN_SQL = """
+    UPDATE team_members SET email = $1
+    WHERE id = $2 AND pin_hash = $3
+      AND NOT EXISTS (SELECT 1 FROM team_members h WHERE LOWER(h.email) = $1)
+"""
 
 
 def _hash_token(raw_token: str) -> str:
@@ -134,30 +182,16 @@ class MagicLinkService:
         if not normalized:
             return {"email": email, "token": None, "is_client": False}
 
-        async with self.pool.acquire() as conn:
-            # Only registered, active portal clients may receive a magic link.
-            # The client record is read too, as the PIN login reads it: an
-            # archived client keeps an active portal account row.
-            user = await conn.fetchrow(
-                """
-                SELECT tm.id, tm.email, tm.full_name, tm.role, tm.portal_access, tm.active,
-                       tm.linked_client_id
-                FROM team_members tm
-                JOIN clients c ON c.id = tm.linked_client_id
-                WHERE LOWER(tm.email) = $1
-                  AND tm.role = 'client'
-                  AND tm.active = true
-                  AND tm.portal_access = true
-                  AND tm.linked_client_id IS NOT NULL
-                  AND c.deleted_at IS NULL
-                """,
-                normalized,
-            )
-            if not user:
-                # Enumeration-safe: same external behaviour as the happy path.
-                logger.info("Magic-link requested for non-portal email (no-op)")
-                return {"email": email, "token": None, "is_client": False}
+        # Only active portal clients may receive a magic link.
+        user = await self._eligible_login(normalized)
+        if not user and await self._prepare_invited_login(normalized):
+            user = await self._eligible_login(normalized)
+        if not user:
+            # Enumeration-safe: same external behaviour as the happy path.
+            logger.info("Magic-link requested for non-portal email (no-op)")
+            return {"email": email, "token": None, "is_client": False}
 
+        async with self.pool.acquire() as conn:
             # Anti-flood: count live (unused, unexpired) tokens for this email.
             live = await conn.fetchval(
                 """
@@ -208,6 +242,30 @@ class MagicLinkService:
                 "name": user["full_name"],
                 "expires_at": expires_at.isoformat(),
             }
+
+    async def _eligible_login(self, normalized: str) -> asyncpg.Record | None:
+        async with self.pool.acquire() as conn:
+            return await conn.fetchrow(_ELIGIBLE_LOGIN_SQL, normalized)
+
+    async def _prepare_invited_login(self, normalized: str) -> bool:
+        """Give an invited client without a login the one their address on record needs.
+
+        Returns whether the login is worth reading again; it grants nothing, the caller
+        reads it under its usual rule.
+        """
+        async with self.pool.acquire() as conn, conn.transaction():
+            invited = await conn.fetchrow(_INVITED_WITHOUT_LOGIN_SQL, normalized)
+            if not invited:
+                return False
+            if invited["login_id"] is None:
+                await upsert_portal_profile(
+                    conn, invited["client_id"], normalized, invited["full_name"]
+                )
+            else:
+                await conn.execute(
+                    _MOVE_LOGIN_SQL, normalized, invited["login_id"], PLACEHOLDER_PIN_HASH
+                )
+        return True
 
     async def verify_magic_link(self, raw_token: str) -> dict[str, Any] | None:
         """

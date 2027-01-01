@@ -282,6 +282,58 @@ def test_lkpm_stays_on_calendar_quarters_for_non_calendar_fiscal_year(catalog):
     assert due_dates(catalog["lkpm_quarterly"], june_fy, date(2026, 1, 1), 365) == LKPM_2026
 
 
+def test_lkpm_q4_2026_is_due_on_the_announced_10_january(catalog):
+    """OSS notice of 14 December 2026: that period alone, every other one stays on the 15th."""
+    rule = catalog["lkpm_quarterly"]
+    assert due_dates(rule, PMA, date(2027, 1, 1), 365) == [
+        ("2026-Q4", date(2027, 1, 10)),
+        ("2027-Q1", date(2027, 4, 15)),
+        ("2027-Q2", date(2027, 7, 15)),
+        ("2027-Q3", date(2027, 10, 15)),
+    ]
+    assert due_date_for(rule, "2026-Q4") == date(2027, 1, 10)
+    assert due_date_for(rule, "2027-Q4") == date(2028, 1, 15)
+    # The window test uses the announced date: on the 11th the period is no longer ahead.
+    assert due_dates(rule, PMA, date(2027, 1, 11), 30) == []
+
+
+def test_an_announced_date_is_never_rolled(catalog):
+    rule = catalog["lkpm_quarterly"]
+    rolling = replace(rule, due=replace(rule.due, roll="next_business_day"))
+    assert date(2027, 1, 10).weekday() == 6  # a Sunday: a rolled date would be the 11th
+    assert due_date_for(rolling, "2026-Q4") == date(2027, 1, 10)
+
+
+@pytest.mark.parametrize(
+    "due",
+    [
+        "{frequency: monthly, day: 15, announced: {'2026-Q4': 2027-01-10}}",
+        "{frequency: quarterly, day: 15, announced: {'2026-Q4': 2027-01-10}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q5': 2027-01-10}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': '10 January'}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': 2026-01-10}}",
+        "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': 2026-12-31}}",
+        '{frequency: quarterly, basis: calendar, day: 15, announced: {"2026-Q4\\n": 2027-01-10}}',
+    ],
+)
+def test_a_malformed_announced_date_does_not_load(tmp_path, due):
+    good = "{frequency: quarterly, basis: calendar, day: 15, announced: {'2026-Q4': 2027-01-10}}"
+    path = tmp_path / "catalog.yaml"
+
+    def load(due_text):
+        path.write_text(
+            "version: 1\nrules:\n  - {id: a_rule, name: n, authority: a, legal_source: s, "
+            f"due: {due_text}}}\n",
+            encoding="utf-8",
+        )
+        return load_catalog(path)
+
+    assert load(good)[0].due.announced == (("2026-Q4", date(2027, 1, 10)),)
+    with pytest.raises(CatalogError, match="announced"):
+        load(due)
+
+
 def test_fiscal_quarters_follow_a_june_fiscal_year():
     june_fy = ClientProfile(company_type="PT_PMA", fiscal_year_end="06-30")
     assert due_dates(_synthetic("quarterly"), june_fy, date(2026, 7, 1), 365) == [

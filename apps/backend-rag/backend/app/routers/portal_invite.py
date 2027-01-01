@@ -3,21 +3,26 @@ ZANTARA Client Portal - Invitation Flow Router
 
 Handles client invitation and registration:
 1. Team sends invite → client receives email with link
-2. Client clicks link → validates token
-3. Client sets PIN → registration complete
+2. Client opens the link and presses one button → signed in (a PIN is optional)
+3. An old link → a fresh sign-in link to the address on record
 
 Created: 2025-12-30
 """
 
-from html import escape
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, EmailStr, field_validator
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.routers.auth import (
+    LoginResponse,
+    open_client_session,
+    refuse_sign_in_link,
+    send_sign_in_link,
+)
 from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_active_tax_department_member, verify_client_access
 from backend.app.utils.logging_utils import get_logger
@@ -28,6 +33,7 @@ from backend.services.portal.invite_service import (
     InvitationAddressNotOnRecord,
     comparable_address,
 )
+from backend.services.portal.portal_mail import invitation_email
 
 logger = get_logger(__name__)
 
@@ -75,6 +81,12 @@ class CompleteRegistrationRequest(BaseModel):
         return v
 
 
+class InvitationLinkRequest(BaseModel):
+    """The token of an invitation link, sent in the body so no access log holds it"""
+
+    token: str = Field(min_length=1, max_length=512)
+
+
 class RegistrationResponse(BaseModel):
     """Response from registration completion"""
 
@@ -94,100 +106,6 @@ def get_invite_service(db_pool: asyncpg.Pool = Depends(get_database_pool)) -> In
     return InviteService(db_pool)
 
 
-def build_invite_email_html(
-    client_name: str, invite_url: str, consultant_name: str | None = None
-) -> str:
-    """Build the brand-compliant HTML email for a client portal invitation.
-
-    Follows the `email-template` brand surface (600px table layout, HTML 4.01
-    Transitional doctype, inline CSS only, no `<style>` block, no web fonts,
-    no emoji) — see
-    `/Users/balizero/.agents/skills/bali-zero-brand/surfaces/email-template.md`
-    and section 11 of the 2026-09 portal launch kit spec.
-    """
-    safe_client_name = escape(client_name, quote=True) if client_name else ""
-    safe_invite_url = escape(invite_url, quote=True)
-    greeting = f"Hello {safe_client_name}," if safe_client_name else "Hello there,"
-
-    consultant_line = ""
-    if consultant_name:
-        safe_consultant_name = escape(consultant_name, quote=True)
-        consultant_line = f"""
-<p style="margin: 0 0 20px 0; font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A;">Your consultant: {safe_consultant_name}</p>"""
-
-    return f"""<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
-<html>
-<head>
-<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-<title>Welcome to Bali Zero Client Portal</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #FFFFFF;">
-<span style="display: none; visibility: hidden; mso-hide: all; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden;">One link, 72 hours, your documents in one place.</span>
-<table width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td align="center">
-<table width="600" cellpadding="0" cellspacing="0" border="0" style="max-width: 600px;">
-<tr>
-<td style="background-color: #363A3E; padding: 0 24px;" height="80">
-<table width="100%" cellpadding="0" cellspacing="0" border="0" height="80">
-<tr>
-<td width="48" valign="middle">
-<img src="https://balizero.com/assets/logo/balizero-logo-circle.png" alt="Bali Zero" width="40" height="40" style="display: block; border: 0;">
-</td>
-<td valign="middle" style="padding-left: 12px; font-family: Arial, Helvetica, sans-serif;">
-<span style="color: #FFFFFF; font-size: 18px; font-weight: 700;">Bali Zero</span><br>
-<span style="color: #9CA3AF; font-size: 12px;">Client Portal</span>
-</td>
-</tr>
-</table>
-</td>
-</tr>
-<tr>
-<td style="background-color: #FFFFFF; padding: 40px 32px;">
-<h1 style="margin: 0 0 24px 0; font-family: Arial, Helvetica, sans-serif; font-size: 28px; font-weight: 700; color: #1A1A1A; letter-spacing: 0.02em;">Your Bali Zero Portal Is Ready</h1>
-<p style="margin: 0 0 16px 0; font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A;">{greeting}</p>
-<p style="margin: 0 0 28px 0; font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A;">Your Bali Zero client portal holds your documents, case status and messages with your team in one place, so passport scans and contracts no longer travel on WhatsApp.</p>
-<h2 style="margin: 0 0 16px 0; font-family: Arial, Helvetica, sans-serif; font-size: 18px; font-weight: 700; color: #1A1A1A;">What Happens Next</h2>
-<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 28px 0;">
-<tr>
-<td style="font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A; padding: 0 0 12px 0;">1. Open the link below.</td>
-</tr>
-<tr>
-<td style="font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A; padding: 0 0 12px 0;">2. Choose a 4 to 6 digit PIN.</td>
-</tr>
-<tr>
-<td style="font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.5; color: #1A1A1A;">3. Sign in at my.balizero.com with your email and PIN, or use a magic link. No password to remember.</td>
-</tr>
-</table>
-<table cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 12px 0;">
-<tr>
-<td style="background-color: #F4C430; border-radius: 4px;" align="center">
-<a href="{safe_invite_url}" style="display: inline-block; padding: 14px 32px; font-family: Arial, Helvetica, sans-serif; font-size: 16px; font-weight: 700; color: #363A3E; text-decoration: none; border-radius: 4px;">Activate My Portal</a>
-</td>
-</tr>
-</table>
-<p style="margin: 0 0 28px 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.5; color: #6B7280;">Or copy this link into your browser: <a href="{safe_invite_url}" style="color: #6B7280;">{safe_invite_url}</a></p>{consultant_line}
-<table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #363A3E; border-left: 4px solid #F4C430;">
-<tr>
-<td style="padding: 16px 20px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.5; color: #FFFFFF;">This link is valid for 72 hours and can be used once. Nobody at Bali Zero will ever ask for your PIN. If you did not expect this email, ignore it.</td>
-</tr>
-</table>
-</td>
-</tr>
-<tr>
-<td style="background-color: #FFFFFF; padding: 24px 32px; border-top: 1px solid #E5E7EB;">
-<p style="margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.5; color: #6B7280;">Bali Zero &middot; Jl. Raya Anyar No. 2, Kerobokan Kelod, Kuta Utara, Badung, Bali 80361 &middot; zantara@balizero.com &middot; +62 821 3454 721 &middot; my.balizero.com</p>
-</td>
-</tr>
-</table>
-</td>
-</tr>
-</table>
-</body>
-</html>
-"""
-
-
 async def send_portal_invite_email(
     *,
     to: str,
@@ -201,11 +119,15 @@ async def send_portal_invite_email(
     """Send a client portal invite through the canonical Brevo adapter."""
     await send_internal_email(
         to=to,
-        subject="Set up your Visa on Arrival portal | Bali Zero" if garuda_voa else "Welcome to Bali Zero Client Portal",
-        body=portal_email(invite_url) if garuda_voa else build_invite_email_html(
-            client_name=client_name,
-            invite_url=invite_url,
-            consultant_name=consultant_name,
+        subject=(
+            "Open your Visa on Arrival portal | Bali Zero"
+            if garuda_voa
+            else "Your Bali Zero portal is ready"
+        ),
+        body=(
+            portal_email(invite_url)
+            if garuda_voa
+            else invitation_email(client_name, invite_url, consultant_name)
         ),
         log_context=f"portal invite client={client_id}",
         raise_on_failure=True,
@@ -585,3 +507,63 @@ async def complete_registration(
             status_code=500,
             detail="Registration failed. Please try again or contact support.",
         ) from e
+
+
+@router.post("/enter", response_model=LoginResponse)
+async def enter_portal(
+    body: InvitationLinkRequest,
+    background_tasks: BackgroundTasks,
+    req: Request,
+    response: Response,
+    invite_service: InviteService = Depends(get_invite_service),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> LoginResponse:
+    """
+    Sign in with an invitation link, no PIN to choose (public endpoint).
+
+    A POST, sent by the client's own press: mail scanners open links, and an
+    invitation opens one session only.
+    """
+    try:
+        login = await invite_service.enter(body.token)
+    except ValueError:
+        await refuse_sign_in_link(req, "Invitation not redeemable")
+
+    from backend.services.portal.challenge_events import publish_registration_goal
+
+    background_tasks.add_task(publish_registration_goal, invite_service.pool, login["client_id"])
+    user = {
+        "id": login["user_id"],
+        "email": login["email"],
+        "name": login["name"],
+        "role": "client",
+        "client_id": login["client_id"],
+        "portal_access": True,
+    }
+    return await open_client_session(user, req, response, db_pool)
+
+
+@router.post("/renew")
+async def renew_link(
+    body: InvitationLinkRequest,
+    req: Request,
+    invite_service: InviteService = Depends(get_invite_service),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """
+    Turn an old invitation link into a fresh sign-in link (public endpoint).
+
+    The link is mailed to the address on the client record and to nowhere else; the
+    answer is the same for every token and never names the address.
+    """
+    try:
+        address = await invite_service.address_on_record(body.token)
+    except Exception as e:
+        logger.error("Invitation renewal lookup failed: %s", type(e).__name__)
+        address = None
+    if address:
+        await send_sign_in_link(address, req, db_pool)
+    return {
+        "success": True,
+        "message": "If this invitation is yours, a new sign-in link is on its way.",
+    }

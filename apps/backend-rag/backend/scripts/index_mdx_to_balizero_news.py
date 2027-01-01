@@ -1,6 +1,8 @@
 """
 Index MDX editorial articles into balizero_news Qdrant collection.
 
+No search reads these points since 2027-01-01 (core/old_article_copy.py): nothing refreshes them, so their prices go stale.
+
 Reads all .mdx files from apps/mouth/src/content/articles/,
 parses frontmatter + body, chunks by section (## heading boundaries),
 embeds with text-embedding-3-small (1536 dims), and upserts to Qdrant.

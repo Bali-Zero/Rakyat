@@ -402,17 +402,18 @@ def test_lkpm_boundaries_q4() -> None:
         "upcoming",
         10,
         "2027-01-01",
-        "2027-01-15",
+        "2027-01-10",
     )
+    # OSS moved Q4 2026 to 1-10 January 2027.
     first = lkpm_state(date(2027, 1, 1))
-    assert (first["state"], first["days"]) == ("open", 14)
-    last = lkpm_state(date(2027, 1, 15))
-    assert (last["state"], last["days"], last["date"]) == ("open", 0, "2027-01-15")
-    over = lkpm_state(date(2027, 1, 16))
+    assert (first["state"], first["days"]) == ("open", 9)
+    last = lkpm_state(date(2027, 1, 10))
+    assert (last["state"], last["days"], last["date"]) == ("open", 0, "2027-01-10")
+    over = lkpm_state(date(2027, 1, 11))
     assert (over["state"], over["days"]) == ("overdue", -1)
     # Overdue is time-boxed: close + 30 days still shown, +31 nothing.
-    assert lkpm_state(date(2027, 2, 14))["state"] == "overdue"
-    assert lkpm_state(date(2027, 2, 15)) is None
+    assert lkpm_state(date(2027, 2, 9))["state"] == "overdue"
+    assert lkpm_state(date(2027, 2, 10)) is None
     assert lkpm_state(date(2027, 3, 21)) is None
     assert lkpm_state(date(2027, 3, 22))["label"] == "LKPM Q1 2027"
 
@@ -421,8 +422,7 @@ def test_lkpm_done_until_close_then_silent() -> None:
     reports = [rep("Q3", 2026, status="approved"), rep("Q4", 2026, oss_submitted=True)]
     kw = {"companies": CO, "lkpm": reports}
     assert of_kind(run(today=date(2027, 1, 10), **kw), "lkpm")[0]["state"] == "done"
-    assert of_kind(run(today=date(2027, 1, 15), **kw), "lkpm")[0]["state"] == "done"
-    assert of_kind(run(today=date(2027, 1, 16), **kw), "lkpm") == []
+    assert of_kind(run(today=date(2027, 1, 11), **kw), "lkpm") == []
 
 
 def test_lkpm_done_by_status_or_receipt() -> None:

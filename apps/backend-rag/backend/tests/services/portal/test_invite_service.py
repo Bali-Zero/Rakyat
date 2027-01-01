@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from backend.services.portal.invite_service import InviteService
+from backend.services.portal.invite_service import _SIBLING_REDEEMED_SQL, InviteService
 from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
 
 # A pin_hash that is NOT the placeholder: a client who really completed
@@ -852,7 +852,11 @@ async def test_an_invitation_is_valid_exactly_when_its_registration_would_succee
     # registration refuses an address not on record before it reads that state.
     if code != "address_changed":
         assert validate_conn.fetchrow_calls[1] == register_conn.fetchrow_calls[1]
-    assert validate_conn.fetchval_calls == register_conn.fetchval_calls == []
+    assert validate_conn.fetchval_calls == []
+    # Registration alone asks whether a sibling was redeemed while it waited for its
+    # locks: a sibling redeemed earlier is already retired, which both doors read.
+    asked = [query for query, _ in register_conn.fetchval_calls]
+    assert asked == ([_SIBLING_REDEEMED_SQL] if code is None else [])
 
 
 @pytest.mark.parametrize(("email", "linked", "holder", "code"), _REGISTRATION_CASES)

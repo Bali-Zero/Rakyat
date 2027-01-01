@@ -75,8 +75,16 @@ canonicalUrl: "https://balizero.com/business/ecommerce-indonesia"
 ogImage: "/static/insights/business/ecommerce-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "da59192e8ea66ecb0ad4d95a2a6e265ca7b403dcd127b9c6d2595089bf43d0ed"
+source_sha256: "ed5174485482d08d9691e99f3c463a4907684c2b4faaaab73e64d5dc3ce6e723"
 ---
+
+import {
+  DecisionTree,
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Guida Completa al Business di E-Commerce in Indonesia 2026
 
@@ -84,7 +92,7 @@ L'Indonesia è il più grande mercato di e-commerce dell'Asia del Sud-Est. Ecco 
 
 ## Panoramica del Mercato
 
-<InfoCard variant="note" title="E-Commerce Indonesia">
+<InfoCard variant="note" title="Indonesia E-Commerce">
 **Dimensioni del mercato (2026):**
 
 - ~80+ miliardi di dollari di mercato
@@ -103,49 +111,49 @@ Uno dei mercati di e-commerce più veloci al mondo.
 ## Modelli di Business
 
 <DecisionTree
-  title="Modello E-Commerce"
-  description="Scegli il tuo approccio"
+  title="E-Commerce Model"
+  description="Choose your approach"
   nodes={[
     {
       id: "start",
-      question: "Cosa vendi?",
+      question: "What are you selling?",
       options: [
-        { label: "Prodotti fisici", next: "physical" },
-        { label: "Prodotti digitali", next: "digital" },
-        { label: "Servizi", next: "services" },
+        { label: "Physical products", next: "physical" },
+        { label: "Digital products", next: "digital" },
+        { label: "Services", next: "services" },
       ],
     },
     {
       id: "physical",
-      question: "Possiedi l'inventario?",
+      question: "Own inventory?",
       options: [
-        { label: "Sì, ho scorte proprie", next: "own-stock" },
+        { label: "Yes, own stock", next: "own-stock" },
         { label: "No, dropshipping", next: "dropship" },
-        { label: "Venditore su marketplace", next: "marketplace" },
+        { label: "Marketplace seller", next: "marketplace" },
       ],
     },
     {
       id: "digital",
       result: {
-        title: "Prodotti Digitali",
+        title: "Digital Products",
         description:
-          "Software, corsi, contenuti digitali. Minore complessità logistica. Valuta opzioni di consegna internazionale. Potrebbe essere necessario un minor presenza locale.",
+          "Software, courses, digital content. Lower logistics complexity. Consider international delivery options. May need less local presence.",
       },
     },
     {
       id: "services",
       result: {
-        title: "Marketplace di Servizi",
+        title: "Service Marketplace",
         description:
-          "Collega fornitori di servizi con i clienti. Modello piattaforma. Potrebbe essere necessario PT PMA con codice KBLI per marketplace.",
+          "Connecting service providers with customers. Platform model. May need PT PMA with marketplace KBLI.",
       },
     },
     {
       id: "own-stock",
       result: {
-        title: "E-Commerce Tradizionale",
+        title: "Traditional E-Commerce",
         description:
-          "Acquista/fai scorte, immagazzina, vendi online, spedisci. Richiede magazzino e logistica. PT PMA per investimenti esteri.",
+          "Buy/make inventory, store, sell online, ship. Requires warehouse, logistics. PT PMA for foreign investment.",
       },
     },
     {
@@ -153,15 +161,15 @@ Uno dei mercati di e-commerce più veloci al mondo.
       result: {
         title: "Dropshipping",
         description:
-          "Vendi prodotti senza detenere scorte. Il fornitore spedisce direttamente. Capitale inferiore ma minor controllo.",
+          "Sell products without holding inventory. Supplier ships directly. Lower capital but less control.",
       },
     },
     {
       id: "marketplace",
       result: {
-        title: "Venditore su Marketplace",
+        title: "Marketplace Seller",
         description:
-          "Vendi su Tokopedia, Shopee, ecc. Sfrutta il traffico esistente. Si applicano commissioni. Ottimo punto di partenza.",
+          "Sell on Tokopedia, Shopee, etc. Leverage existing traffic. Commission fees apply. Good starting point.",
       },
     },
   ]}
@@ -172,58 +180,58 @@ Uno dei mercati di e-commerce più veloci al mondo.
 ## Piattaforme Principali
 
 <ComparisonTable
-  title="Piattaforme E-Commerce"
-  description="Dove gli indonesiani fanno acquisti online"
+  title="E-Commerce Platforms"
+  description="Where Indonesians shop online"
   items={[
     {
       name: "Tokopedia",
-      subtitle: "Piattaforma locale più grande",
+      subtitle: "Largest local platform",
       values: {
-        "Quota di mercato": "~35%",
-        "Commissioni venditore": "0-5%",
-        "Ideale per": "Prodotti generici",
-        "Venditori esteri": "Necessaria entità locale",
+        "Market share": "~35%",
+        "Seller fees": "0-5%",
+        "Best for": "General products",
+        "Foreign sellers": "Need local entity",
       },
       highlight: true,
     },
     {
       name: "Shopee",
-      subtitle: "Gigante regionale",
+      subtitle: "Regional giant",
       values: {
-        "Quota di mercato": "~35%",
-        "Commissioni venditore": "1-5%",
-        "Ideale per": "Moda, lifestyle",
-        "Venditori esteri": "Necessaria entità locale",
+        "Market share": "~35%",
+        "Seller fees": "1-5%",
+        "Best for": "Fashion, lifestyle",
+        "Foreign sellers": "Need local entity",
       },
     },
     {
       name: "Lazada",
-      subtitle: "Sostenuta da Alibaba",
+      subtitle: "Alibaba-backed",
       values: {
-        "Quota di mercato": "~15%",
-        "Commissioni venditore": "1-4%",
-        "Ideale per": "Elettronica, brand",
-        "Venditori esteri": "Opzione cross-border",
+        "Market share": "~15%",
+        "Seller fees": "1-4%",
+        "Best for": "Electronics, brands",
+        "Foreign sellers": "Cross-border option",
       },
     },
     {
       name: "Bukalapak",
-      subtitle: "Focus locale",
+      subtitle: "Local focus",
       values: {
-        "Quota di mercato": "~10%",
-        "Commissioni venditore": "0-2%",
-        "Ideale per": "PMI, retail tradizionale",
-        "Venditori esteri": "Necessaria entità locale",
+        "Market share": "~10%",
+        "Seller fees": "0-2%",
+        "Best for": "SME, traditional retail",
+        "Foreign sellers": "Need local entity",
       },
     },
     {
-      name: "Sito Proprio",
-      subtitle: "Negozio indipendente",
+      name: "Own Website",
+      subtitle: "Independent store",
       values: {
-        "Quota di mercato": "N/A",
-        "Commissioni venditore": "Solo gateway di pagamento",
-        "Ideale per": "Brand, DTC",
-        "Venditori esteri": "Flessibile",
+        "Market share": "N/A",
+        "Seller fees": "Payment gateway only",
+        "Best for": "Brands, DTC",
+        "Foreign sellers": "Flexible",
       },
     },
   ]}
@@ -235,7 +243,7 @@ Uno dei mercati di e-commerce più veloci al mondo.
 
 ### Per Investitori Esterni
 
-<InfoCard variant="warning" title="PT PMA Obbligatoria">
+<InfoCard variant="warning" title="PT PMA Required">
 **Investimento estero in e-commerce:**
 
 - PT PMA necessaria per operazioni significative
@@ -251,59 +259,59 @@ Non è possibile operare informalmente come straniero.
 ### Requisiti di Registrazione
 
 <Checklist
-  title="Setup Legale E-Commerce"
-  description="Cosa ti serve"
+  title="E-Commerce Legal Setup"
+  description="What you need"
   persistKey="ecommerce-legal-checklist"
   items={[
     {
       id: "ptpma",
-      label: "Costituzione PT PMA",
-      description: "Società di investimento estero",
+      label: "PT PMA establishment",
+      description: "Foreign investment company",
       required: true,
       category: "entity",
     },
     {
       id: "nib",
-      label: "NIB (ID Aziendale)",
-      description: "Attraverso il sistema OSS",
+      label: "NIB (Business ID)",
+      description: "Through OSS system",
       required: true,
       category: "licenses",
     },
     {
       id: "kbli",
-      label: "Codici KBLI corretti",
-      description: "Attività di e-commerce",
+      label: "Correct KBLI codes",
+      description: "E-commerce activities",
       required: true,
       category: "licenses",
     },
     {
       id: "ppmse",
-      label: "Registrazione PPMSE",
-      description: "Registrazione operatore e-commerce",
+      label: "PPMSE registration",
+      description: "E-commerce operator registration",
       required: true,
       category: "ecommerce",
     },
     {
       id: "pkp",
-      label: "Registrazione PKP (IVA)",
-      description: "Se il fatturato supera la soglia",
+      label: "PKP (VAT) registration",
+      description: "If turnover exceeds threshold",
       required: false,
       category: "tax",
     },
     {
       id: "consumer-protection",
-      label: "Conformità tutela consumatori",
-      description: "Politiche di reso, ecc.",
+      label: "Consumer protection compliance",
+      description: "Return policies, etc.",
       required: true,
       category: "compliance",
     },
   ]}
   categories={[
-    { id: "entity", label: "Entità", color: "blue" },
-    { id: "licenses", label: "Licenze", color: "green" },
+    { id: "entity", label: "Entity", color: "blue" },
+    { id: "licenses", label: "Licenses", color: "green" },
     { id: "ecommerce", label: "E-Commerce", color: "amber" },
-    { id: "tax", label: "Tasse", color: "purple" },
-    { id: "compliance", label: "Conformità", color: "red" },
+    { id: "tax", label: "Tax", color: "purple" },
+    { id: "compliance", label: "Compliance", color: "red" },
   ]}
   showProgress={true}
 />
@@ -331,13 +339,13 @@ Non è possibile operare informalmente come straniero.
 
 | Metodo                       | Utilizzo                     |
 | ---------------------------- | ------------------------- |
-bonifico bancario                | Molto comune               |
+| Bonifico bancario                | Molto comune               |
 | Portafogli digitali (OVO, GoPay, Dana) | In rapida crescita           |
 | Carte di credito                 | Penetrazione limitata       |
 | COD (Pagamento alla consegna)       | Ancora significativo         |
 | Rateizzazione                 | Popolare per acquisti grandi |
 
-<InfoCard variant="tip" title="Strategia di Pagamento">
+<InfoCard variant="tip" title="Payment Strategy">
 **Offri più opzioni:**
 
 - Bonifico bancario (essenziale)
@@ -386,7 +394,7 @@ Gli indonesiani preferiscono metodi di pagamento familiari.
 | Trattenuta         | Variabile      | Su pagamenti effettuati   |
 | Commissioni piattaforma    | Nessuna IVA    | Commissione alla piattaforma |
 
-<InfoCard variant="note" title="IVA sull'E-Commerce">
+<InfoCard variant="note" title="VAT on E-Commerce">
 **Considerazioni IVA:**
 
 - Soglia: 4,8 miliardi di Rupiahi di fatturato
@@ -439,7 +447,7 @@ Gli indonesiani preferiscono metodi di pagamento familiari.
 
 ## Consigli per il Successo
 
-<InfoCard variant="tip" title="Chiavi del Successo">
+<InfoCard variant="tip" title="Keys to Success">
 **Ciò che funziona in Indonesia:**
 
 1. **Lingua locale** - Bahasa Indonesia essenziale
@@ -463,8 +471,8 @@ Gli indonesiani preferiscono metodi di pagamento familiari.
 | Setup PT PMA      | 50-150 milioni di Rupiahi |
 | Inventario iniziale | Variabile      |
 | Sito web/piattaforma  | 10-50 milioni di Rupiahi  |
- Lancio marketing  | 20-100 milioni di Rupiahi |
- Setup logistica   | 10-30 milioni di Rupiahi  |
+| Lancio marketing  | 20-100 milioni di Rupiahi |
+| Setup logistica   | 10-30 milioni di Rupiahi  |
 
 ### Costi Ricorrenti
 
@@ -482,13 +490,13 @@ Gli indonesiani preferiscono metodi di pagamento familiari.
 ## Domande Frequenti
 
 <AskZantara
-  context="E-commerce Indonesia, business online, Tokopedia, Shopee, commerce digitale"
-  placeholder="Chiedi sull'e-commerce..."
+  context="E-commerce Indonesia, online business, Tokopedia, Shopee, digital commerce"
+  placeholder="Ask about e-commerce..."
   suggestedQuestions={[
-    "Gli stranieri possono vendere su Tokopedia?",
-    "Quali licenze mi servono per l'e-commerce?",
-    "Il dropshipping è legale in Indonesia?",
-    "Come gestisco l'IVA per le vendite online?",
+    "Can foreigners sell on Tokopedia?",
+    "What licenses do I need for e-commerce?",
+    "Is dropshipping legal in Indonesia?",
+    "How do I handle VAT for online sales?",
   ]}
 />
 
@@ -498,4 +506,4 @@ Gli indonesiani preferiscono metodi di pagamento familiari.
 
 - [Guida al Setup PT PMA](/business/foreign-company-incorporation-steps)
 - [Panoramica Licenze Aziendali](/insights/business/business-licenses-overview)
-- [Guida IVA (PPN)](/insights/tax-legal/vat-ppn-guide)
+- [Guida IVA (PPN)](/taxes/vat-ppn-guide)

@@ -18,7 +18,7 @@ import httpx
 
 from backend.app.utils.logging_utils import get_logger
 from backend.core.env_lists import owner_telegram_chat_id
-from backend.services.compliance.lkpm_service import QUARTER_DEADLINES
+from backend.services.compliance.lkpm_service import quarter_deadline
 from backend.services.notifications.email_audit import raise_if_not_delivered
 
 logger = get_logger(__name__)
@@ -92,30 +92,20 @@ def _compute_days_until_deadline(
 
     Returns None for unknown quarters.
     """
-    deadline_spec = QUARTER_DEADLINES.get(quarter)
-    if deadline_spec is None:
+    due = quarter_deadline(quarter, year)
+    if due is None:
         return None
-
-    month, day = deadline_spec
-    deadline_year = year + 1 if quarter == "Q4" else year
-    deadline_dt = datetime(deadline_year, month, day, tzinfo=timezone.utc)
 
     if now is None:
         now = datetime.now(timezone.utc)
 
-    delta = deadline_dt.date() - now.date()
-    return delta.days
+    return (due - now.date()).days
 
 
 def _format_deadline(quarter: str, year: int) -> str:
     """Return the deadline date as DD/MM/YYYY string, or '---' for unknown."""
-    deadline_spec = QUARTER_DEADLINES.get(quarter)
-    if deadline_spec is None:
-        return "\u2014"
-
-    month, day = deadline_spec
-    deadline_year = year + 1 if quarter == "Q4" else year
-    return f"{day:02d}/{month:02d}/{deadline_year}"
+    due = quarter_deadline(quarter, year)
+    return due.strftime("%d/%m/%Y") if due else "\u2014"
 
 
 def _first_name_from_email(email: str) -> str:

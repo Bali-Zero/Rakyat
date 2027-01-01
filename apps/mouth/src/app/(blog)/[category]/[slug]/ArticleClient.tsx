@@ -31,7 +31,6 @@ import {
   TableOfContents,
   FloatingToc,
   ReadingProgress,
-  ArticleCard,
   NewsletterSidebar,
   ArticleEngagement,
 } from "@/components/blog";
@@ -43,7 +42,7 @@ import {
   sanitizeArticleAuthor,
   sanitizeArticleMarkdown,
 } from "@/lib/blog/sanitize-article";
-import type { Article, ArticleListItem } from "@/lib/blog/types";
+import type { Article } from "@/lib/blog/types";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
 const Twitter = X;
@@ -79,6 +78,8 @@ interface ArticleClientProps {
   mdxBody?: React.ReactNode;
   fallbackLinks?: ArticleBodyLinks;
   languageLinks?: React.ReactNode;
+  /** Rendered on the server; absent when the article has nothing related. */
+  keepReading?: React.ReactNode;
 }
 
 // Strip JSX components from content for markdown fallback
@@ -134,6 +135,7 @@ export function ArticleClient({
   mdxBody,
   fallbackLinks,
   languageLinks,
+  keepReading,
 }: ArticleClientProps) {
   const [article, setArticle] = React.useState<ArticleWithMDX | null>(() => {
     if (!initialArticle) return null;
@@ -146,9 +148,6 @@ export function ArticleClient({
         : undefined,
     } as ArticleWithMDX;
   });
-  const [relatedArticles, setRelatedArticles] = React.useState<
-    ArticleListItem[]
-  >([]);
   const [loading, setLoading] = React.useState(!initialArticle);
   const [copied, setCopied] = React.useState(false);
 
@@ -180,11 +179,7 @@ export function ArticleClient({
     async function fetchArticle() {
       setLoading(true);
       try {
-        const data = await api.blog.getArticle<
-          ArticleWithMDX & { relatedArticles?: ArticleListItem[] }
-        >(category, slug);
-        setArticle(data);
-        setRelatedArticles(data.relatedArticles || []);
+        setArticle(await api.blog.getArticle<ArticleWithMDX>(category, slug));
       } catch (err) {
         logger.error(
           "Failed to fetch article:",
@@ -528,7 +523,9 @@ export function ArticleClient({
                       hr: () => <hr className="my-8 border-white/10" />,
                     }}
                   >
-                    {sanitizeArticleMarkdown(stripJsxComponents(article.content))}
+                    {sanitizeArticleMarkdown(
+                      stripJsxComponents(article.content),
+                    )}
                   </ReactMarkdown>
                 )}
               </div>
@@ -646,25 +643,11 @@ export function ArticleClient({
                 <NewsletterSidebar defaultCategories={[article.category]} />
               </div>
             </aside>
+
+            {keepReading && <div className="lg:col-span-8">{keepReading}</div>}
           </div>
         </div>
       </section>
-
-      {/* Related articles */}
-      {relatedArticles.length > 0 && (
-        <section className="py-12 md:py-16 bg-[var(--r19-surface)] border-t border-[var(--r19-line)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h2 className="font-serif text-2xl md:text-3xl font-medium text-[var(--r19-ink)] mb-8">
-              Related Articles
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
-              {relatedArticles.slice(0, 3).map((related, index) => (
-                <ArticleCard key={related.id} article={related} index={index} />
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
     </div>
   );
 }

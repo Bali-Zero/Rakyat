@@ -543,13 +543,12 @@ export function proxy(request: NextRequest) {
     return rewriteResponse;
   }
 
-  // === VISA DOMAIN (visa.balizero.com) — LEGACY, redirect to /visa ===
-  // The visa funnel was consolidated at balizero.com/visa (see spec
-  // 2026-04-21-visa-funnel-fusion.md). This block remaps legacy
-  // Oracle subdomain paths 1:1 to the canonical /visa paths with a
-  // temporary 302 so GSC can propagate the change of address. When
-  // traffic drops to < 1% of peak for 30 days, the DNS record for
-  // visa.balizero.com is removed entirely.
+  // === VISA DOMAIN (visa.balizero.com) — LEGACY, single-hop redirect to /visa-oracle ===
+  // Eliminates the previous 2-hop chain (`visa.balizero.com` → 302 `/visa` →
+  // 308 `/visa-oracle`) after Zero ratified `/visa-oracle` indexing on
+  // 2027-01-01 (Decision #5). `/privacy` and `/terms` stay mapped to their
+  // existing `/visa/{privacy,terms}` legal pages. When traffic drops to < 1%
+  // of peak for 30 days, the DNS record for visa.balizero.com is removed.
   if (isVisaDomain) {
     const target = new URL(request.url);
     target.hostname = "balizero.com";
@@ -558,14 +557,14 @@ export function proxy(request: NextRequest) {
 
     const legacy = pathname.replace(/\/+$/, "") || "/";
     const map: Record<string, string> = {
-      "/": "/visa",
-      "/quiz": "/visa/match",
-      "/result": "/visa/match",
-      "/chat": "/visa/match",
+      "/": "/visa-oracle",
+      "/quiz": "/visa-oracle",
+      "/result": "/visa-oracle",
+      "/chat": "/visa-oracle",
       "/privacy": "/visa/privacy",
       "/terms": "/visa/terms",
     };
-    target.pathname = map[legacy] ?? "/visa";
+    target.pathname = map[legacy] ?? "/visa-oracle";
 
     return NextResponse.redirect(target, 302);
   }

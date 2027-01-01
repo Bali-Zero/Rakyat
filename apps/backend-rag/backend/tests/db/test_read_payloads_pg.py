@@ -8,6 +8,9 @@ in a real checkout of that sha holding this file (CI never does)::
     READ_PAYLOAD_GOLDEN_OUT=<out>.json pytest backend/tests/db/test_read_payloads_pg.py -k duty_reads
     READ_PAYLOAD_GOLDEN_OUT=<out>.json pytest backend/tests/db/test_read_payloads_pg.py -k leads_to
 
+In the duty reads, the LKPM of 2026-Q4 was changed by hand on 2027-01-01: due 10 January 2027, and the review
+note names Semester II 2026 (OSS notice of 14 December 2026). That is a change of fact, not of the reads.
+
 This file imports nothing that is missing at either sha. Invented names and ``example.test`` mailboxes only.
 """
 

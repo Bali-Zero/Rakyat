@@ -43,7 +43,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from backend.services.compliance.lkpm_service import QUARTER_DEADLINES
+from backend.services.compliance.lkpm_service import quarter_deadline
 from backend.services.crm.documents import is_client_document_date
 from backend.services.crm.permit_label import (
     FAMILY_EVISA,
@@ -362,12 +362,8 @@ def _passport_item(
 
 
 def _quarter_window(quarter: str, year: int) -> tuple[date, date] | None:
-    spec = QUARTER_DEADLINES.get(quarter)
-    if not spec:
-        return None
-    month, day = spec
-    close_year = year + 1 if quarter == "Q4" else year
-    return date(close_year, month, 1), date(close_year, month, day)
+    close = quarter_deadline(quarter, year)
+    return (close.replace(day=1), close) if close else None
 
 
 def _lkpm_filed(r: Mapping[str, Any]) -> bool:

@@ -44,14 +44,15 @@ async function checkGuide(page: Page, language: "en" | "id") {
   await expect(
     page.locator('meta[property="og:locale:alternate"]'),
   ).toHaveAttribute("content", id ? "en_US" : "id_ID");
-  for (const dimension of ["width", "height"]) {
-    await expect(
-      page.locator(`meta[property="og:image:${dimension}"]`),
-    ).toHaveAttribute("content", "1024");
-  }
+  await expect(
+    page.locator('meta[property="og:image:width"]'),
+  ).toHaveAttribute("content", "1200");
+  await expect(
+    page.locator('meta[property="og:image:height"]'),
+  ).toHaveAttribute("content", "630");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
     "content",
-    /noindex.*nofollow/,
+    /\bindex\b.*\bfollow\b/,
   );
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
