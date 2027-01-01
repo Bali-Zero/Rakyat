@@ -19,12 +19,12 @@ import {
 import {
   makeVisaOracleResponse,
   TEST_SOURCE_ID,
-} from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
+} from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-public-test-fixture";
 
 import {
   resumeAndConfirm,
-  scenarioDate,
-  startVisaScenario,
+  publicScenarioDate as scenarioDate,
+  startPublicVisaScenario as startVisaScenario,
 } from "./visa-oracle-scenario";
 
 const RESUME_KEY = "visa-oracle:v2:resume:v1";
@@ -368,45 +368,65 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     expect(requests).toBe(1);
   });
 
-  test("a supported result expires on return without automatically submitting again", async ({
-    page,
-  }) => {
-    await seedVerdictResume(page);
-    await observeAssessment(page);
-    let requests = 0;
-    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
-      requests++;
-      await fulfillJson(route, makeVisaOracleResponse());
-    });
-    await resumeAndConfirm(page);
-    await expectEngineState(page, "SUPPORTED_CANDIDATES");
-    expect(await assessmentSeen(page)).toBe(true);
-    const deadline = scenarioDate().getTime() + 30 * 60_000;
-    await page.clock.setFixedTime(new Date(deadline - 1));
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(candidateCardHeading(page)).toBeVisible();
+  for (const transportMs of [0, 137]) {
+    test(`a supported result expires on return without automatically submitting again (clock drift ${transportMs} ms)`, async ({
+      page,
+    }) => {
+      await seedVerdictResume(page);
+      // Freeze the counter before the request. Keeping only Date fixed until
+      // after the response would spend a variable part of the display budget.
+      await page.addInitScript(() => {
+        Object.defineProperty(performance, "now", {
+          configurable: true,
+          value: () => 0,
+        });
+      });
+      await observeAssessment(page);
+      let requests = 0;
+      await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+        requests++;
+        if (transportMs) {
+          await page.evaluate((elapsed) => {
+            Object.defineProperty(performance, "now", {
+              configurable: true,
+              value: () => elapsed,
+            });
+          }, transportMs);
+        }
+        await fulfillJson(route, makeVisaOracleResponse());
+      });
+      await resumeAndConfirm(page);
+      await expectEngineState(page, "SUPPORTED_CANDIDATES");
+      expect(await assessmentSeen(page)).toBe(true);
+      // When wall time stalls, the counter can only shorten the UTC limit.
+      const deadline = scenarioDate().getTime() + 30 * 60_000 - transportMs;
+      expect(await page.evaluate(() => performance.now())).toBe(transportMs);
+      await page.clock.setFixedTime(new Date(deadline - 1));
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(candidateCardHeading(page)).toBeVisible();
 
-    await page.clock.setFixedTime(new Date(deadline));
-    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
-    await expect(
-      page.getByText(
-        "Your result expired. Check your answers and confirm again.",
-      ),
-    ).toBeVisible();
-    await expect(candidateCardText(page)).toHaveCount(0);
-    await expect(
-      page.getByRole("heading", {
-        name: translate("en", "confirmation.title"),
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", {
-        name: translate("en", "confirmation.cta"),
-        exact: true,
-      }),
-    ).toBeEnabled();
-    expect(requests).toBe(1);
-  });
+      await page.clock.setFixedTime(new Date(deadline));
+      await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+      await expect(
+        page.getByText(
+          "Your result expired. Check your answers and confirm again.",
+        ),
+      ).toBeVisible();
+      await expect(candidateCardText(page)).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", {
+          name: translate("en", "confirmation.cta"),
+          exact: true,
+        }),
+      ).toBeEnabled();
+      expect(requests).toBe(1);
+    });
+  }
 
   // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, N5): the `notices` channel
   // was wired to the wire and dark in the UI. Two notices — one code the
@@ -754,7 +774,12 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     const stayRow = page
       .locator(".oracle-confirmation__row")
       .filter({ hasText: /how many days do you plan to stay/i });
-    await stayRow.getByRole("button", { name: /^edit$/i }).click();
+    const editStay = stayRow.getByRole("button", {
+      name: "Edit your answer to: How many days do you plan to stay?",
+      exact: true,
+    });
+    await expect(editStay).toHaveText("Edit");
+    await editStay.press("Enter");
     await page.getByRole("textbox", { name: /./ }).fill("45");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
@@ -1330,22 +1355,24 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
   });
 });
 
-test.describe("Visa Oracle noindex — served <head>, not just the metadata object", () => {
-  // #4591 (2026-08-23): source-level analysis (next/dist/lib/metadata/
-  // resolve-metadata.js) proved Next.js resolves `robots` as a whole-field
-  // REPLACEMENT — never merged with the root layout's indexable `googleBot`
-  // — so the exported `metadata.robots` object is trustworthy evidence for
-  // what Next *computes*. It is not evidence for what actually ships in the
-  // response: a page-level `metadata` export added later, a route moved out
-  // from under this layout, a co-deletion of layout+unit-test in one
-  // rewrite, or a future Next upgrade that changes merge semantics would
-  // all be invisible to layout.test.tsx. Assert the SERVED <head> instead,
-  // for every route under the SHADOW-engine layout.
-  for (const routePath of [
-    "/visa-oracle",
-    "/visa-oracle/privacy",
-    "/visa-oracle/unlock",
-  ]) {
+test.describe("Visa Oracle robots — served <head>, not just the metadata object", () => {
+  // 2027-01-01 (Decision #5): `/visa-oracle` is ratified for public indexing
+  // (`index, follow`), while `/visa-oracle/privacy` (legal boilerplate) and
+  // `/visa-oracle/unlock` (internal team-only PIN gate) keep explicit
+  // `noindex, nofollow` layouts. Assert the SERVED <head> for all three routes
+  // so a Next metadata merge change or accidental override fails loud.
+  test("/visa-oracle serves an indexable robots meta tag", async ({ page }) => {
+    await page.goto("/visa-oracle");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+      "content",
+      /\bindex\b.*\bfollow\b/,
+    );
+    const robotsContent =
+      (await page.locator('meta[name="robots"]').getAttribute("content")) ?? "";
+    expect(robotsContent).not.toMatch(/noindex/);
+  });
+
+  for (const routePath of ["/visa-oracle/privacy", "/visa-oracle/unlock"]) {
     test(`${routePath} serves a noindex robots meta tag`, async ({ page }) => {
       await page.goto(routePath);
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute(

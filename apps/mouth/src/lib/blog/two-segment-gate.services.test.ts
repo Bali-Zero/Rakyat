@@ -11,9 +11,9 @@ import {
 } from "./two-segment-gate";
 
 /**
- * `/services/[slug]` renders from the static SERVICES_DATA table, and its
- * folder has a loading.tsx, so an unknown slug used to get an HTTP 200 head
- * before the page could call notFound(). The gate now knows the real slugs
+ * `/services/[slug]` renders from the static SERVICES_DATA table. A loading.tsx
+ * above it used to send an HTTP 200 head for an unknown slug before the page
+ * could call notFound(). The gate knows the real slugs
  * (read from SERVICES_DATA itself) and 404s the rest before rendering.
  */
 const realSlugs = Object.keys(SERVICES_DATA);

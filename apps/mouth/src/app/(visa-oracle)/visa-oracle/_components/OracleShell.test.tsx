@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import { markAttempt } from "../_lib/public-display";
 import { renderToString } from "react-dom/server";
 import {
   act,
@@ -32,12 +33,13 @@ import {
 import { VISA_ORACLE_IDENTITY_KEY } from "../_lib/evaluation-identity-store";
 import {
   VISA_ORACLE_RESUME_KEY,
+  VISA_ORACLE_RESUME_TTL_MS,
   saveInterviewResume,
 } from "../_lib/resume-store";
 import {
   makeVisaOracleResponse,
   TEST_NOW,
-} from "../_lib/visa-oracle-test-fixture";
+} from "../_lib/visa-oracle-public-test-fixture";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { OracleShell } from "./OracleShell";
 import * as outcomeSheet from "./OutcomeSheet";
@@ -209,12 +211,1096 @@ describe("OracleShell authoritative evaluate integration", () => {
     installVerdictResume();
   });
 
+  it.each([
+    ["en", "Saved until", "Clear saved interview"],
+    ["id", "Tersimpan hingga", "Hapus wawancara tersimpan"],
+  ] as const)(
+    "shows the exact shorter local expiry and removes it on clear (%s)",
+    async (language, label, clear) => {
+      const now = new Date();
+      const ttlMs = 57_000;
+      const end = new Date(now.getTime() + ttlMs);
+      expect(saveInterviewResume(verdictSnapshot(), { now, ttlMs })).toBe(true);
+      global.fetch = vi.fn<typeof fetch>();
+      render(
+        <StrictMode>
+          <OracleShell initialLanguage={language} />
+        </StrictMode>,
+      );
+      const time = await screen.findByText(
+        label + " " + end.toTimeString().slice(0, 8),
+      );
+      expect(time).toHaveAttribute("datetime", end.toISOString());
+      fireEvent.click(screen.getByRole("button", { name: clear }));
+      expect(time).not.toBeInTheDocument();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the minimum observed lifetime when focus returns before a delayed timer", async () => {
+    const start = Date.now();
+    const original = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!;
+    const shorter = new Date(start + 60_000).toISOString();
+    global.fetch = vi.fn<typeof fetch>();
+    render(<OracleShell />);
+    const time = await screen.findByText(/^Saved until /);
+    sessionStorage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({
+        ...JSON.parse(original),
+        expiresAtIso: shorter,
+      }),
+    );
+    fireEvent.focus(window);
+    expect(time).toHaveAttribute("datetime", shorter);
+    sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, original);
+    vi.setSystemTime(start + 59_999);
+    fireEvent(window, new Event("pageshow"));
+    expect(time).toHaveAttribute("datetime", shorter);
+    vi.setSystemTime(start + 60_000);
+    fireEvent(document, new Event("visibilitychange"));
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(time).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("shortens the displayed deadline when hashing detects a shorter stored lifetime", async () => {
+    let finish!: (digest: string) => void;
+    nonReversibleHash.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledOnce());
+    const time = await screen.findByText(/^Saved until /);
+    const shorter = new Date(Date.now() + 50_000).toISOString();
+    const value = JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!);
+    sessionStorage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({ ...value, expiresAtIso: shorter }),
+    );
+    await act(async () => finish("b".repeat(64)));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)!)
+        .expiresAtIso,
+    ).toBe(shorter);
+    expect(time).toHaveAttribute("datetime", shorter);
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso,
+    ).toBe(shorter);
+  });
+
+  it("only starts another two-hour lifetime with new consent after clear", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    const grant = async () => {
+      const consent = await screen.findByRole("checkbox", {
+        name: /save my interview/i,
+      });
+      expect(consent).not.toBeChecked();
+      fireEvent.click(consent);
+      fireEvent.click(await screen.findByRole("button", { name: /^start$/i }));
+      const time = await screen.findByText(/^Saved until /);
+      const end = new Date(Date.now() + 7_200_000).toISOString();
+      expect(time).toHaveAttribute("datetime", end);
+      expect(
+        JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!)
+          .expiresAtIso,
+      ).toBe(end);
+    };
+    await grant();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear saved interview" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("en", "back.button") }),
+    );
+    vi.setSystemTime(Date.now() + 10_000);
+    fireEvent.focus(window);
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    await grant();
+  });
+
+  it.each(["en", "id"] as const)(
+    "keeps the saved deadline after automatic expiry (%s)",
+    async (language) => {
+      let finish!: (response: Response) => void;
+      global.fetch = vi.fn<typeof fetch>(
+        () =>
+          new Promise<Response>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      render(<OracleShell initialLanguage={language} />);
+      await confirmReview(0, language);
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+      const expires = () =>
+        JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!)
+          .expiresAtIso;
+      const before = expires();
+      vi.setSystemTime(Date.parse(TEST_NOW) + 1_800_000);
+      await act(async () => finish(Response.json(makeVisaOracleResponse())));
+      expect(
+        await screen.findByRole("heading", {
+          name: translate(language, "confirmation.title"),
+        }),
+      ).toBeVisible();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      expect(expires()).toBe(before);
+    },
+  );
+
+  it.each(["{Enter}", " "])(
+    "returns focus to the interview after clear via %s",
+    async (key) => {
+      const user = userEvent.setup();
+      const { container } = render(<OracleShell />);
+      const clear = await screen.findByRole("button", {
+        name: "Clear saved interview",
+      });
+      clear.focus();
+      await user.keyboard(key);
+      expect(clear).not.toBeInTheDocument();
+      expect(container.querySelector(".oracle-main")).toHaveFocus();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    },
+  );
+
+  it("keeps the first opt-in deadline across a new answer and a language switch", async () => {
+    sessionStorage.clear();
+    const { container } = render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /save my interview/i }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^start$/i }));
+    const saved = await screen.findByText(/^Saved until /);
+    const end = saved.getAttribute("datetime");
+    expect(end).toBe(new Date(Date.now() + 7200000).toISOString());
+    vi.setSystemTime(Date.parse(TEST_NOW) + 44000);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /planning ahead/i }),
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).snapshot.facts
+        .in_indonesia,
+    ).toBe("no");
+    fireEvent.click(
+      container.querySelectorAll(
+        ".oracle-topbar .oracle-toggle-group button",
+      )[1],
+    );
+    expect(await screen.findByText(/^Tersimpan hingga /)).toHaveAttribute(
+      "datetime",
+      end,
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso,
+    ).toBe(end);
+  });
+
+  it("caps a previous attempt on resume without granting a longer interview", async () => {
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    const storage = sessionStorage;
+    const read = () => JSON.parse(storage.getItem(VISA_ORACLE_IDENTITY_KEY)!);
+    const previous = read();
+    expect(previous.entries).toBeTruthy();
+    first.unmount();
+    const short = new Date(Date.now() + 80000).toISOString();
+    const trim = (iso: string) =>
+      storage.setItem(
+        VISA_ORACLE_RESUME_KEY,
+        JSON.stringify({
+          ...JSON.parse(storage.getItem(VISA_ORACLE_RESUME_KEY)!),
+          expiresAtIso: iso,
+        }),
+      );
+    trim(short);
+    render(<OracleShell />);
+    expect(await screen.findByText(/^Saved until /)).toHaveAttribute(
+      "datetime",
+      short,
+    );
+    expect(read()).toEqual({ ...previous, expiresAtIso: short });
+    const shorter = new Date(Date.now() + 61000).toISOString();
+    trim(shorter);
+    fireEvent.focus(window);
+    expect(read()).toEqual({ ...previous, expiresAtIso: shorter });
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("expires at the shorter limit learned on focus without another event", async () => {
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    first.unmount();
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(TEST_NOW));
+    const original = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!;
+    render(<OracleShell />);
+    const consent = screen.getByText(/^Saved until /);
+    const shorter = new Date(Date.now() + 12_000).toISOString();
+    sessionStorage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({
+        ...JSON.parse(original),
+        expiresAtIso: shorter,
+      }),
+    );
+    fireEvent.focus(window);
+    expect(consent).toHaveAttribute("datetime", shorter);
+    // A longer value reappearing later must not extend consent.
+    sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, original);
+    act(() => {
+      vi.advanceTimersByTime(11_999);
+    });
+    expect(consent).toBeVisible();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(consent).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not grant a new deadline on an explicit confirmation", async () => {
+    const current = () =>
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso;
+    const initial = current();
+    vi.setSystemTime(Date.parse(TEST_NOW) + 20_000);
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)!)
+        .expiresAtIso,
+    ).toBe(initial);
+    expect(current()).toBe(initial);
+  });
+
+  it("does not change storage when hydration effects repeat", async () => {
+    const initial = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY);
+    expect(initial).not.toBeNull();
+    vi.setSystemTime(Date.parse(TEST_NOW) + 10_000);
+    global.fetch = vi.fn<typeof fetch>();
+    render(
+      <StrictMode>
+        <OracleShell />
+      </StrictMode>,
+    );
+    expect(
+      await screen.findByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBe(initial);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     global.fetch = originalFetch;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     sendReferralMetric.mockReset();
+  });
+
+  describe("public result lifetime", () => {
+    const baseTime = Date.parse("2026-12-29T22:28:22.000Z");
+    const at = (utc: number) => vi.setSystemTime(new Date(utc));
+    const reply = (state: FixtureState, when = baseTime, pack = 40) =>
+      makeVisaOracleResponse(state, new Date(when).toISOString(), pack);
+    const denial = "NO_SUPPORTED_PATH" as const;
+    const support = "SUPPORTED_CANDIDATES" as const;
+    let elapsed = 0;
+    beforeEach(() => {
+      elapsed = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => elapsed);
+      at(baseTime);
+      installVerdictResume();
+    });
+
+    async function start(
+      response: ReturnType<typeof reply>,
+      language: "en" | "id" = "en",
+      beforeReceipt?: () => void,
+    ) {
+      global.fetch = vi.fn<typeof fetch>(async () => {
+        beforeReceipt?.();
+        return Response.json(response);
+      });
+      render(<OracleShell initialLanguage={language} />);
+      await confirmReview(0, language);
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(
+          document.querySelector(".oracle-outcome, .oracle-question"),
+        ).not.toBeNull(),
+      );
+    }
+    async function closed(language: "en" | "id" = "en", count = 1) {
+      await act(async () => {});
+      expect(document.querySelector(".oracle-outcome")).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: /Your visit|Kunjungan Anda/ }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("heading", {
+          name: translate(language, "confirmation.title"),
+        }),
+      ).toBeVisible();
+      expect(global.fetch).toHaveBeenCalledTimes(count);
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    }
+
+    it.each(["en", "id"] as const)(
+      "does not renew the saved interview when a delayed reply expires (%s)",
+      async (language) => {
+        let finish!: (response: Response) => void;
+        global.fetch = vi.fn<typeof fetch>(
+          () =>
+            new Promise<Response>((resolve) => {
+              finish = resolve;
+            }),
+        );
+        const expires = () =>
+          JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!)
+            .expiresAtIso;
+        const view = render(<OracleShell initialLanguage={language} />);
+        await confirmReview(0, language);
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+        const initialExpiry = expires();
+        at(baseTime + 1_800_000);
+        await act(async () => finish(Response.json(reply(support))));
+        await closed(language);
+        expect(expires()).toBe(initialExpiry);
+        view.unmount();
+        render(<OracleShell initialLanguage={language} />);
+        expect(
+          await screen.findByRole("heading", {
+            name: translate(language, "confirmation.title"),
+          }),
+        ).toBeVisible();
+        expect(expires()).toBe(initialExpiry);
+        await confirmReview(1, language);
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+        expect(expires()).toBe(initialExpiry);
+      },
+    );
+
+    it("does not refresh the original expiry when hydration effects repeat", async () => {
+      const initial = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY);
+      expect(initial).not.toBeNull();
+      at(baseTime + 10_000);
+      global.fetch = vi.fn<typeof fetch>();
+      render(
+        <StrictMode>
+          <OracleShell />
+        </StrictMode>,
+      );
+      expect(
+        await screen.findByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeVisible();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBe(initial);
+    });
+
+    it.each(["clear", "before-send", "timer", "receipt"] as const)(
+      "does not revive a cleared identity or overrun the original clock (%s)",
+      async (path) => {
+        let finish!: (digest: string) => void;
+        nonReversibleHash.mockImplementationOnce(
+          () =>
+            new Promise<string>((resolve) => {
+              finish = resolve;
+            }),
+        );
+        let respond!: (r: Response) => void;
+        global.fetch = vi.fn<typeof fetch>(
+          () =>
+            new Promise<Response>((resolve) => {
+              respond = resolve;
+            }),
+        );
+        render(<OracleShell />);
+        await confirmReview();
+        await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledOnce());
+        if (path === "clear") {
+          const clear = document.querySelector(".oracle-clear-save");
+          if (!clear) throw Error("missing deletion control");
+          fireEvent.click(clear);
+          expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+        } else if (path === "receipt") {
+          elapsed = 100;
+          at(baseTime + 9_900);
+        } else {
+          elapsed = 1_800_000;
+          if (path === "timer") fireEvent(window, new Event("beforeprint"));
+        }
+        await act(async () => finish("e".repeat(64)));
+        if (path === "timer" || path === "before-send") {
+          await closed("en", 0);
+          return;
+        }
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+        if (path === "clear") {
+          expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+          expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+        }
+        const response = reply(support);
+        response.sources[0].legal_period_to = new Date(
+          baseTime + 10_000,
+        ).toISOString();
+        if (path === "receipt") elapsed = 199;
+        await act(async () => respond(Response.json(response)));
+        await expectStateHeading(support);
+        if (path === "receipt") {
+          elapsed = 200;
+          fireEvent(window, new Event("beforeprint"));
+          await closed();
+        }
+      },
+    );
+    it("withdraws just the live pack notice after reconfirming Undo", async () => {
+      await start(reply(support, baseTime, 39));
+      fireEvent.click(await screen.findByRole("button", { name: "Edit stay" }));
+      fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
+        target: { value: "45" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: /none of these apply/i }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
+      const calls = vi.mocked(global.fetch);
+      const next = reply(support, baseTime, 39);
+      next.sources[0].legal_period_to = new Date(baseTime + 1000).toISOString();
+      calls.mockImplementationOnce(async () => Response.json(next));
+      await confirmReview(1);
+      await expectStateHeading(support);
+      fireEvent.click(screen.getByRole("button", { name: "Undo stay change" }));
+      calls.mockImplementationOnce(async () => Response.json(reply(support)));
+      await confirmReview(2);
+      await expectStateHeading(support);
+      const [before, revised, restored] = capturedRequests(calls);
+      expect(restored.body.facts).toEqual(before.body.facts);
+      expect(restored.body.facts).not.toEqual(revised.body.facts);
+      expect(new Set([before.key, revised.key, restored.key]).size).toBe(3);
+      elapsed = 999;
+      fireEvent(window, new Event("beforeprint"));
+      expect(screen.getByText(/different rule packs/i)).toBeVisible();
+      expect(screen.queryByText(/rules changed/i)).toBeNull();
+      elapsed = 1000;
+      fireEvent(window, new Event("beforeprint"));
+      expect(screen.queryByText(/different rule packs/i)).toBeNull();
+      await expectStateHeading(support);
+      expect(calls).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([support, denial])(
+      "counts a delayed evaluation only once in the 30-minute limit for %s",
+      async (kind) => {
+        const delay = 6366;
+        await start(reply(kind, baseTime + delay), "en", () => {
+          at(baseTime + delay);
+          elapsed = delay;
+        });
+        await expectStateHeading(kind);
+        for (const ms of [1_800_000 - delay, 1_799_999]) {
+          at(baseTime + ms);
+          elapsed = ms;
+          fireEvent(window, new Event("beforeprint"));
+          await expectStateHeading(kind);
+        }
+        at(baseTime + 1_800_000);
+        elapsed = 1_800_000;
+        fireEvent(window, new Event("beforeprint"));
+        await closed();
+      },
+    );
+
+    it.each([support, denial])(
+      "keeps the transport allowance on an absolute source limit for %s",
+      async (kind) => {
+        const delay = 6366;
+        const through = Date.parse("2027-01-30T01:17:51.000Z");
+        const sent = through - 20_000;
+        at(sent);
+        installVerdictResume();
+        await start(reply(kind, sent + delay), "en", () => {
+          at(sent + delay);
+          elapsed = delay;
+        });
+        await expectStateHeading(kind);
+        at(through - delay - 1);
+        elapsed = 20_000 - delay - 1;
+        fireEvent(window, new Event("beforeprint"));
+        await expectStateHeading(kind);
+        at(through - delay);
+        elapsed = 20_000 - delay;
+        fireEvent(window, new Event("beforeprint"));
+        await closed();
+      },
+    );
+    it.each([
+      [support, 120],
+      [denial, 120],
+      [support, 20_000],
+      [denial, 20_000],
+    ] as const)(
+      "withdraws on the first frame after a blocked timer for %s at %i ms",
+      async (kind, lifetime) => {
+        const queue = new Map<number, FrameRequestCallback>();
+        let token = 0;
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation((fn) => {
+          queue.set(++token, fn);
+          return token;
+        });
+        vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+          queue.delete(id);
+        });
+        function frame(time: number) {
+          at(baseTime + time);
+          elapsed = time;
+          act(() => {
+            const ready = [...queue.values()];
+            queue.clear();
+            for (const fn of ready) fn(time);
+          });
+        }
+        const response = reply(kind);
+        response.sources[0].legal_period_to = new Date(
+          baseTime + lifetime,
+        ).toISOString();
+        await start(response);
+        await expectStateHeading(kind);
+        frame(lifetime - 1);
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        frame(lifetime + 53);
+        expect(document.querySelector(".oracle-outcome")).toBeNull();
+        await closed();
+      },
+    );
+    it.each(["freeze", "pageshow", "pagehide"] as const)(
+      "discards a suspended in-flight result at %s",
+      async (event) => {
+        let release!: (v: Response) => void;
+        global.fetch = vi.fn<typeof fetch>(
+          () =>
+            new Promise<Response>((resolve) => {
+              release = resolve;
+            }),
+        );
+        render(<OracleShell />);
+        await confirmReview();
+        await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+        if (event === "freeze") fireEvent(document, new Event(event));
+        else
+          fireEvent(
+            window,
+            new PageTransitionEvent(event, { persisted: true }),
+          );
+        await act(async () => release(Response.json(reply(support))));
+        await closed();
+      },
+    );
+    it("rechecks the original Bali day even if evaluation starts after midnight", async () => {
+      const midnight = Date.parse("2026-12-30T16:00:00.000Z");
+      at(midnight - 30);
+      installVerdictResume();
+      await start(reply(denial, midnight + 10), "en", () => {
+        elapsed = 40;
+        at(midnight + 10);
+      });
+      await closed();
+    });
+    it.each(["en", "id"] as const)(
+      "keeps the active guide link in place when a public result expires (%s)",
+      async (language) => {
+        await start(reply(support), language);
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        const link = document.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+        const root = document.documentElement;
+        const previous = root.scrollTop;
+        const blurred = vi.fn();
+        try {
+          link.focus();
+          expect(link).toHaveFocus();
+          link.addEventListener("blur", blurred);
+          root.scrollTop = 800;
+          elapsed = 1_800_000;
+          at(baseTime + elapsed);
+          fireEvent(document, new Event("visibilitychange"));
+          await closed(language);
+          expect(link).toHaveFocus();
+          expect(blurred).not.toHaveBeenCalled();
+          expect(root.scrollTop).toBe(800);
+        } finally {
+          link.removeEventListener("blur", blurred);
+          root.scrollTop = previous;
+        }
+      },
+    );
+
+    it("blocks consent activation at an expired assessment boundary", async () => {
+      vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
+      await start(reply(denial));
+      const consent = screen.getByRole("checkbox", {
+        name: /minimal Visa Oracle receipt/,
+      });
+      elapsed = 1_800_000;
+      fireEvent.click(consent);
+      await closed();
+      expect(screen.queryByRole("link", { name: /Open WhatsApp/ })).toBeNull();
+      expect(emitVisaOracleTelemetry).not.toHaveBeenCalledWith(
+        expect.objectContaining({ event: "visa_oracle_v2_consent_granted" }),
+      );
+    });
+    it("keeps a second lease intact if an obsolete timer runs", async () => {
+      const timers = vi.spyOn(window, "setTimeout");
+      await start(reply(support));
+      const timer = timers.mock.calls.find(([, d]) => d === 1_800_000)?.[0];
+      if (typeof timer !== "function") throw Error("missing lifetime timer");
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate("en", "verdict.edit_answers"),
+        }),
+      );
+      at(baseTime + 15_000);
+      elapsed = 15_000;
+      vi.mocked(global.fetch).mockImplementationOnce(async () =>
+        Response.json(reply(denial, baseTime + 15_000)),
+      );
+      await confirmReview(1);
+      await expectStateHeading(denial);
+      elapsed = 1_800_000;
+      await act(async () => timer());
+      await expectStateHeading(denial);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+    it.each(["earlier", "current", "unknown"] as const)(
+      "retires only the unsafe assessment, preserving answer undo (%s)",
+      async (which) => {
+        const first = reply(support);
+        const next = reply(support);
+        if (which === "unknown") next.decision.rule_pack!.sequence = 41;
+        else
+          (which === "earlier" ? first : next).sources[0].legal_period_to =
+            new Date(baseTime + 1000).toISOString();
+        await start(first);
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Edit stay" }),
+        );
+        fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
+          target: { value: "45" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+        fireEvent.click(
+          await screen.findByRole("checkbox", { name: /none of these apply/i }),
+        );
+        fireEvent.click(
+          screen.getByRole("button", { name: /see my options/i }),
+        );
+        const calls = vi.mocked(global.fetch);
+        calls.mockImplementationOnce(async () => Response.json(next));
+        await confirmReview(1);
+        if (which !== "unknown") await expectStateHeading(support);
+        else {
+          await act(async () => {});
+          expect(screen.getByText(/verify how long/)).toBeVisible();
+        }
+        elapsed = 1_000;
+        if (which === "earlier") {
+          const region = screen.getByRole("region", { name: "Your visit" });
+          expect(fireEvent.copy(region)).toBe(false);
+          expect(region).toBeVisible();
+          expect(fireEvent.copy(region)).toBe(true);
+        } else {
+          fireEvent(window, new Event("beforeprint"));
+          await closed("en", 2);
+        }
+        fireEvent.click(
+          screen.getByRole("button", { name: "Undo stay change" }),
+        );
+        expect(document.querySelector(".oracle-outcome")).toBeNull();
+        await confirmReview(2);
+        await expectStateHeading(support);
+        const [before, revised, restored] = capturedRequests(calls);
+        expect(restored.body.facts).toEqual(before.body.facts);
+        expect(restored.body.facts).not.toEqual(revised.body.facts);
+        expect(new Set([before.key, revised.key, restored.key]).size).toBe(3);
+      },
+    );
+
+    it.each(["2026-08-02T15:59:59.999Z", "2026-08-02T16:00:00.000Z"])(
+      "withholds the historical split-clock fixture (%s)",
+      async (instant) => {
+        at(Date.parse("2026-08-03T04:00:00Z"));
+        installVerdictResume(
+          ANSWERS.map(
+            ([key, value]) =>
+              [key, key === "birth_date" ? "2008-08-03" : value] as const,
+          ),
+        );
+        const { makeVisaOracleResponse: historical } =
+          await import("../_lib/visa-oracle-test-fixture");
+        const response = historical();
+        response.decision.effective_at = instant;
+        for (const source of response.sources) {
+          source.legal_period_from = "2026-08-01T00:00:00Z";
+          source.applicability.effective_at = instant;
+        }
+        await start(response);
+        await closed();
+        expect(
+          screen.queryByRole("checkbox", {
+            name: /minimal Visa Oracle receipt/,
+          }),
+        ).toBeNull();
+      },
+    );
+    for (const first of ["wall", "tick"]) {
+      it.each([support, denial])(
+        "withdraws after a second clock switch starting with " +
+          first +
+          " (%s)",
+        async (state) => {
+          await start(reply(state));
+          function observe(a: number, b: number) {
+            const [wall, tick] = first === "wall" ? [a, b] : [b, a];
+            at(baseTime + wall);
+            elapsed = tick;
+            fireEvent(window, new Event("focus"));
+          }
+          observe(900_000, 0);
+          observe(900_000, 899_000);
+          expect(document.querySelector(".oracle-outcome")).toBeVisible();
+          observe(900_999, 899_000);
+          expect(document.querySelector(".oracle-outcome")).toBeVisible();
+          observe(901_000, 899_000);
+          await closed();
+          expect(global.fetch).toHaveBeenCalledOnce();
+        },
+      );
+      it(
+        "charges two clock switches before a retry starting with " + first,
+        () => {
+          const attempt = markAttempt(new Date(baseTime));
+          function left(a: number, b: number) {
+            const [wall, tick] = first === "wall" ? [a, b] : [b, a];
+            at(baseTime + wall);
+            elapsed = tick;
+            return attempt.left();
+          }
+          expect(left(900_000, 0)).toBe(900_000);
+          expect(left(900_000, 899_000)).toBe(1000);
+          expect(left(900_999, 899_000)).toBe(1);
+          expect(left(901_000, 899_000)).toBe(0);
+          expect(left(900_000, 899_000)).toBe(0);
+        },
+      );
+    }
+    it.each([support, denial])(
+      "keeps a short remaining lifetime when the two clocks stop in turn (%s)",
+      async (state) => {
+        await start(reply(state));
+        at(baseTime + 1_799_500);
+        fireEvent(window, new Event("focus"));
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        elapsed = 499;
+        fireEvent(document, new Event("visibilitychange"));
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        elapsed = 500;
+        fireEvent(window, new Event("beforeprint"));
+        await closed();
+      },
+    );
+    it.each([support, denial])(
+      "keeps the monotonic high-water mark if the wall clock resumes (%s)",
+      async (state) => {
+        await start(reply(state));
+        elapsed = 1_799_500;
+        fireEvent(window, new Event("focus"));
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        at(baseTime + 499);
+        fireEvent(document, new Event("visibilitychange"));
+        expect(document.querySelector(".oracle-outcome")).toBeVisible();
+        at(baseTime + 500);
+        fireEvent(window, new Event("beforeprint"));
+        await closed();
+      },
+    );
+
+    for (const language of ["en", "id"] as const) {
+      it.each([denial, support])(
+        "consumes the original attempt time even when the clock is slow, %s in " +
+          language,
+        async (state) => {
+          const until = Date.parse("2027-01-30T01:17:51Z");
+          at(until - 43);
+          installVerdictResume();
+          await start(reply(state, until - 18), language, () => {
+            elapsed = 18;
+            at(until - 25);
+          });
+          await closed(language);
+          expect(sendReferralMetric).not.toHaveBeenCalled();
+        },
+      );
+      it(
+        "withholds an unfamiliar public pack and renews only on confirmation in " +
+          language,
+        async () => {
+          const response = reply(denial);
+          response.decision.rule_pack!.sequence = 41;
+          await start(response, language);
+          await closed(language);
+          expect(
+            screen.getByText(/verify how long|dapat dipastikan/),
+          ).toBeVisible();
+          expect(
+            screen.queryByText(/connection failed|kesalahan jaringan/i),
+          ).toBeNull();
+          const calls = vi.mocked(global.fetch);
+          calls.mockImplementationOnce(async () =>
+            Response.json(reply(support)),
+          );
+          await confirmReview(1, language);
+          await screen.findByText(
+            language === "en" ? "Visit Visa C1" : "Visa Kunjungan C1",
+          );
+          const [first, second] = capturedRequests(calls);
+          expect(first.body.facts).toEqual(second.body.facts);
+          expect(second.key).not.toBe(first.key);
+        },
+      );
+      it(
+        "removes a denial at its exclusive deadline even before printing in " +
+          language,
+        async () => {
+          await start(reply(denial), language);
+          expect(document.querySelector(".oracle-outcome")).not.toBeNull();
+          at(baseTime + 1_800_000);
+          act(() => {
+            window.dispatchEvent(new Event("beforeprint"));
+            expect(document.querySelector(".oracle-outcome")).toBeNull();
+          });
+          await closed(language);
+        },
+      );
+    }
+
+    it.each(["pageshow", "focus", "visibilitychange"])(
+      "rejects wall clock rollback on %s",
+      async (event) => {
+        await start(reply(support));
+        await expectStateHeading(support);
+        at(baseTime + 53);
+        fireEvent(window, new Event("focus"));
+        at(baseTime + 52);
+        fireEvent(
+          event === "visibilitychange" ? document : window,
+          new Event(event),
+        );
+        await closed();
+        at(baseTime + 54);
+        fireEvent(window, new Event("focus"));
+        await closed();
+      },
+    );
+    it("never revives a result after the high-water mark of either clock", async () => {
+      await start(reply(denial));
+      elapsed = 18;
+      fireEvent(window, new Event("focus"));
+      expect(document.querySelector(".oracle-outcome")).not.toBeNull();
+      elapsed = 17;
+      fireEvent(window, new Event("focus"));
+      await closed();
+    });
+    it("checks freshness during locale changes without resubmitting", async () => {
+      await start(reply(denial));
+      const button = screen.getByRole("button", {
+        name: translate("en", "language.option.id.aria"),
+      });
+      elapsed = 1_800_001;
+      fireEvent.click(button);
+      await closed("id");
+    });
+    it.each(["copy", "contextmenu", "dragstart", "click"])(
+      "withdraws the expired result during %s capture",
+      async (kind) => {
+        await start(reply(support));
+        await expectStateHeading(support);
+        const region = screen.getByRole("region", { name: "Your visit" });
+        const event = () =>
+          new Event(kind, { bubbles: true, cancelable: true });
+        elapsed = 1_799_999;
+        act(() => {
+          expect(region.dispatchEvent(event())).toBe(true);
+          expect(region.isConnected).toBe(true);
+        });
+        elapsed++;
+        act(() => {
+          expect(region.dispatchEvent(event())).toBe(false);
+          expect(document.querySelector(".oracle-outcome")).toBeNull();
+        });
+        await closed();
+      },
+    );
+    it.each(["print", "share", "copy"] as const)(
+      "blocks a stale %s action before its handler",
+      async (which) => {
+        const print = vi
+          .spyOn(window, "print")
+          .mockImplementation(() => undefined);
+        const share = vi.fn(async () => undefined);
+        const writeText = vi.fn(async () => undefined);
+        const old = navigator;
+        vi.stubGlobal(
+          "navigator",
+          Object.create(old, {
+            share: { value: share },
+            clipboard: { value: { writeText } },
+          }),
+        );
+        try {
+          await start(reply(support));
+          const button = screen.getByRole("button", {
+            name: translate("en", ("outcome." + which + "_cta") as I18nKey),
+          });
+          elapsed = 1_800_000;
+          await act(async () => {
+            fireEvent.click(button);
+          });
+          expect(print).not.toHaveBeenCalled();
+          expect(share).not.toHaveBeenCalled();
+          expect(writeText).not.toHaveBeenCalled();
+          await closed();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+    it("does not suppress a valid print", async () => {
+      const print = vi
+        .spyOn(window, "print")
+        .mockImplementation(() => undefined);
+      await start(reply(support));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate("en", "outcome.print_cta"),
+        }),
+      );
+      expect(print).toHaveBeenCalledOnce();
+      expect(global.fetch).toHaveBeenCalledOnce();
+    });
+    it("consumes transport retries inside one evaluation lease", async () => {
+      const response = reply(support);
+      let attempt = 0;
+      global.fetch = vi.fn<typeof fetch>(async () => {
+        if (++attempt === 1) {
+          elapsed = 1_799_999;
+          throw new TypeError("disconnected");
+        }
+        elapsed = 1_800_000;
+        return Response.json(response);
+      });
+      render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(
+          document.querySelector(".oracle-outcome, .oracle-question"),
+        ).not.toBeNull(),
+      );
+      await closed("en", 2);
+      const [x, y] = capturedRequests(vi.mocked(global.fetch));
+      expect(x).toEqual(y);
+    });
+    it("closes instead of replaying at the exact transport boundary", async () => {
+      global.fetch = vi.fn<typeof fetch>(async () => {
+        elapsed = 1_800_000;
+        throw new TypeError("disconnected at the boundary");
+      });
+      render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+      await screen.findByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      });
+      await closed();
+    });
+    it("accepts a source-free disclosed boundary only while fresh", async () => {
+      const response = reply(denial);
+      response.decision.no_path_reasons = [
+        {
+          code: "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
+          rule_ids: [],
+          source_refs: [],
+        },
+      ];
+      await start(response);
+      expect(document.querySelector(".oracle-outcome")).not.toBeNull();
+      at(baseTime + 1_800_000);
+      fireEvent(window, new Event("pageshow"));
+      await closed();
+    });
+    it("withdraws a denied path at a short evidence term", async () => {
+      const response = reply(denial);
+      response.sources[0].legal_period_to = new Date(
+        baseTime + 400,
+      ).toISOString();
+      await start(response);
+      at(baseTime + 399);
+      fireEvent(window, new Event("focus"));
+      expect(document.querySelector(".oracle-outcome")).not.toBeNull();
+      at(baseTime + 400);
+      fireEvent(window, new Event("focus"));
+      await closed();
+    });
+    it("withholds an uncertain time after a persisted page return", async () => {
+      await start(reply(support));
+      fireEvent(
+        window,
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+      await closed();
+    });
+    it("checks an expiry between delivery and commit", async () => {
+      const original = outcomeSheet.OutcomeSheet;
+      vi.spyOn(outcomeSheet, "OutcomeSheet").mockImplementation((props) => {
+        elapsed = 1_800_000;
+        return <OriginalOutcome {...props} />;
+      });
+      const OriginalOutcome = original;
+      await start(reply(denial));
+      await closed();
+      expect(sendReferralMetric).not.toHaveBeenCalled();
+    });
   });
 
   describe("visit limit correction", () => {
@@ -548,9 +1634,12 @@ describe("OracleShell authoritative evaluate integration", () => {
     const requests: string[] = [];
     global.fetch = vi.fn<typeof fetch>(async (_url, init) => {
       requests.push(new Headers(init?.headers).get("Idempotency-Key")!);
-      const response = makeVisaOracleResponse(requests.length === 1 ? "NO_SUPPORTED_PATH" : "SUPPORTED_CANDIDATES");
+      const response = makeVisaOracleResponse(
+        requests.length === 1 ? "NO_SUPPORTED_PATH" : "SUPPORTED_CANDIDATES",
+      );
       if (requests.length === 1) {
-        response.decision.no_path_reasons[0].code = "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH";
+        response.decision.no_path_reasons[0].code =
+          "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH";
       }
       return Response.json(response);
     });
@@ -560,50 +1649,97 @@ describe("OracleShell authoritative evaluate integration", () => {
     await expectStateHeading("NO_SUPPORTED_PATH");
     const origin = { reason: "filing_channel", referralKey: requests[0] };
     expect(requests[0]).toBeTruthy();
-    await waitFor(() => expect(sendReferralMetric.mock.calls).toEqual([[{ event: "displayed", ...origin }]]));
-    fireEvent.click(screen.getByRole("button", { name: /review.*application channel/i }));
+    await waitFor(() =>
+      expect(sendReferralMetric.mock.calls).toEqual([
+        [{ event: "displayed", ...origin }],
+      ]),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /review.*application channel/i }),
+    );
     expect(sendReferralMetric).toHaveBeenCalledTimes(1);
-    fireEvent.click(await screen.findByRole("button", { name: translate("en", "q.application_channel.opt.STATUS_BRIDGING") }));
-    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "channel_corrected", ...origin });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: translate("en", "q.application_channel.opt.STATUS_BRIDGING"),
+      }),
+    );
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({
+      event: "channel_corrected",
+      ...origin,
+    });
 
-    fireEvent.change(await screen.findByRole("combobox"), { target: { value: "IT" } });
+    fireEvent.change(await screen.findByRole("combobox"), {
+      target: { value: "IT" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /^add country$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
-    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="date"]')!, { target: { value: "1990-01-01" } });
+    fireEvent.change(
+      document.querySelector<HTMLInputElement>('input[type="date"]')!,
+      { target: { value: "1990-01-01" } },
+    );
     fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
     for (const name of [
-      /volunteering or another activity/i, /one main purpose/i,
-      /stay in Indonesia while a new stay permit/i, /^E23 — Working Visa$/i, /^yes$/i,
-    ]) fireEvent.click(await screen.findByRole("button", { name }));
+      /volunteering or another activity/i,
+      /one main purpose/i,
+      /stay in Indonesia while a new stay permit/i,
+      /^E23 — Working Visa$/i,
+      /^yes$/i,
+    ])
+      fireEvent.click(await screen.findByRole("button", { name }));
     fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
       target: { value: "60" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: /none of these apply/i }));
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /none of these apply/i }),
+    );
     fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
-    fireEvent.click(await screen.findByRole("button", { name: translate("en", "confirmation.cta") }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: translate("en", "confirmation.cta"),
+      }),
+    );
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(requests[1]).toBeTruthy();
     expect(requests[1]).not.toBe(requests[0]);
     await waitFor(() =>
-      expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "supported", ...origin, outcomeKey: requests[1] }),
+      expect(sendReferralMetric).toHaveBeenLastCalledWith({
+        event: "supported",
+        ...origin,
+        outcomeKey: requests[1],
+      }),
     );
-    fireEvent.click(screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }));
-    fireEvent.click(screen.getByRole("img", { name: /QR code for the consented WhatsApp/i }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }),
+    );
+    fireEvent.click(
+      screen.getByRole("img", { name: /QR code for the consented WhatsApp/i }),
+    );
     expect(sendReferralMetric).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole("link", { name: "Open WhatsApp" }));
     expect(sendReferralMetric).toHaveBeenCalledTimes(4);
-    expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "whatsapp_opened", ...origin });
+    expect(sendReferralMetric).toHaveBeenLastCalledWith({
+      event: "whatsapp_opened",
+      ...origin,
+    });
 
     // A 204 can also mean that an old supported verdict was rejected.
     // A subsequent distinct result still has to reach the server for validation.
     fireEvent.click(screen.getByRole("button", { name: "Edit answers" }));
-    fireEvent.click(await screen.findByRole("button", { name: translate("en", "confirmation.cta") }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: translate("en", "confirmation.cta"),
+      }),
+    );
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(requests).toHaveLength(3);
     expect(requests[2]).not.toBe(requests[1]);
     await waitFor(() =>
-      expect(sendReferralMetric).toHaveBeenLastCalledWith({ event: "supported", ...origin, outcomeKey: requests[2] }),
+      expect(sendReferralMetric).toHaveBeenLastCalledWith({
+        event: "supported",
+        ...origin,
+        outcomeKey: requests[2],
+      }),
     );
   });
 
@@ -624,11 +1760,15 @@ describe("OracleShell authoritative evaluate integration", () => {
     global.fetch = engineFetch("SUPPORTED_CANDIDATES");
     await completeFreshInterview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
-    fireEvent.click(screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /minimal Visa Oracle receipt/i }),
+    );
     fireEvent.click(screen.getByRole("link", { name: "Open WhatsApp" }));
-    await waitFor(() => expect(emitVisaOracleTelemetry).toHaveBeenCalledWith(
-      expect.objectContaining({ event: "visa_oracle_v2_handoff_opened" }),
-    ));
+    await waitFor(() =>
+      expect(emitVisaOracleTelemetry).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "visa_oracle_v2_handoff_opened" }),
+      ),
+    );
     expect(sendReferralMetric).toHaveBeenCalledTimes(1);
   });
 
@@ -1140,6 +2280,277 @@ describe("OracleShell authoritative evaluate integration", () => {
     },
   );
 
+  it("accepts a new save after a synchronous cleanup on the previous opt-in", async () => {
+    sessionStorage.clear();
+    render(<OracleShell />);
+    const consent = () =>
+      screen.findByRole("checkbox", { name: /save my interview/i });
+    fireEvent.click(await consent());
+    const get = Storage.prototype.getItem;
+    let failed = false;
+    const spy = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(function (this: Storage, key: string) {
+        if (!failed && key === VISA_ORACLE_RESUME_KEY && get.call(this, key)) {
+          failed = true;
+          throw new Error("Read failed");
+        }
+        return get.call(this, key);
+      });
+    fireEvent.click(await screen.findByRole("button", { name: /^start$/i }));
+    await screen.findByRole("button", { name: /planning ahead/i });
+    spy.mockRestore();
+    expect(failed).toBe(true);
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("en", "back.button") }),
+    );
+    expect(await consent()).not.toBeChecked();
+    fireEvent.click(await consent());
+    fireEvent.click(await screen.findByRole("button", { name: /^start$/i }));
+    await screen.findByRole("button", { name: /planning ahead/i });
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+  });
+
+  it.each(["clear", "expire", "keep"])(
+    "checks the saved interview again during date renewal (%s)",
+    async (path) => {
+      vi.setSystemTime(new Date("2026-12-29T15:59:59Z"));
+      installVerdictResume();
+      const request = engineFetch("TEMPORARILY_UNAVAILABLE");
+      global.fetch = request;
+      const shell = render(<OracleShell />);
+      await confirmReview();
+      await expectStateHeading("TEMPORARILY_UNAVAILABLE");
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+      shell.unmount();
+      vi.setSystemTime(new Date("2026-12-29T16:00:00Z"));
+      let finish!: (hash: string) => void;
+      nonReversibleHash
+        .mockClear()
+        .mockResolvedValueOnce("e".repeat(64))
+        .mockImplementationOnce(
+          () =>
+            new Promise<string>((resolve) => {
+              finish = resolve;
+            }),
+        );
+      render(<OracleShell />);
+      await confirmReview(1);
+      await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledTimes(2));
+      expect(request).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      if (path === "clear") {
+        const clear = document.querySelector(".oracle-clear-save");
+        if (!clear) throw Error("missing deletion control");
+        fireEvent.click(clear);
+      } else if (path === "expire") {
+        const saved = JSON.parse(
+          sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!,
+        );
+        saved.expiresAtIso = new Date(Date.now() + 100).toISOString();
+        sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(saved));
+        vi.setSystemTime(Date.parse(saved.expiresAtIso));
+      }
+      await act(async () => finish("e".repeat(64)));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      for (const key of [VISA_ORACLE_IDENTITY_KEY, VISA_ORACLE_RESUME_KEY]) {
+        expect(sessionStorage.getItem(key) !== null).toBe(path === "keep");
+      }
+      const [old, fresh] = capturedRequests(request);
+      expect(fresh.body.assessment_id).not.toBe(old.body.assessment_id);
+      expect(fresh.key).not.toBe(old.key);
+      expect(fresh.body.collected_at).toBe("2026-12-29T16:00:00.000Z");
+    },
+  );
+
+  it.each(["denied", "reconfirm"])(
+    "does not reuse storage from an interrupted hash (%s)",
+    async (path) => {
+      let finish!: (digest: string) => void;
+      nonReversibleHash.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      const request = vi.fn<typeof fetch>(
+        () => new Promise<Response>(() => {}),
+      );
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledOnce());
+      const get = Storage.prototype.getItem;
+      const spy = vi
+        .spyOn(Storage.prototype, "getItem")
+        .mockImplementation(function (this: Storage, key: string) {
+          if (path === "denied" && key === VISA_ORACLE_RESUME_KEY)
+            throw new Error("Read access revoked");
+          return get.call(this, key);
+        });
+      if (path === "reconfirm") {
+        fireEvent.click(screen.getByRole("button", { name: "Your route" }));
+        const change = document.querySelector(
+          ".oracle-atlas-route__ledger li:last-child button",
+        );
+        if (!change) throw new Error("Missing declaration edit");
+        fireEvent.click(change);
+        const none = await screen.findByRole("checkbox", {
+          name: /none of these apply/i,
+        });
+        if (!none.matches(":checked, [aria-checked=true]"))
+          fireEvent.click(none);
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: translate("en", "confirmation.cta"),
+          }),
+        );
+        await confirmReview();
+        await waitFor(() => expect(request).toHaveBeenCalledOnce());
+        expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+      }
+      const previous = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => finish("d".repeat(64)));
+      spy.mockRestore();
+      expect(request).toHaveBeenCalledOnce();
+      expect(writes).not.toHaveBeenCalledWith(
+        VISA_ORACLE_IDENTITY_KEY,
+        expect.anything(),
+      );
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBe(previous);
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY) !== null).toBe(
+        path === "reconfirm",
+      );
+    },
+  );
+
+  it.each(["clear", "expired", "removed", "unmount", "replace", "keep"])(
+    "checks the saved interview again after hashing (%s)",
+    async (path) => {
+      let finish!: (digest: string) => void;
+      nonReversibleHash.mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      // Observe the write before a terminal response clears both keys.
+      const request = vi.fn<typeof fetch>(
+        () => new Promise<Response>(() => {}),
+      );
+      global.fetch = request;
+      const shell = render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledOnce());
+      expect(request).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+
+      if (path === "clear") {
+        const clear = document.querySelector(".oracle-clear-save");
+        if (!clear) throw Error("missing deletion control");
+        fireEvent.click(clear);
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      } else if (path === "expired") {
+        // Simulate a throttled tab. The cleanup timer has not run yet.
+        const saved = JSON.parse(
+          sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!,
+        );
+        saved.expiresAtIso = new Date(Date.parse(TEST_NOW) + 100).toISOString();
+        sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(saved));
+        vi.setSystemTime(Date.parse(saved.expiresAtIso));
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+      } else if (path === "removed") {
+        sessionStorage.clear();
+      } else if (path === "unmount" || path === "replace") {
+        shell.unmount();
+        if (path === "replace") {
+          render(<OracleShell initialLanguage="id" />);
+          await confirmReview(0, "id");
+          await waitFor(() => expect(request).toHaveBeenCalledOnce());
+          expect(
+            sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
+          ).not.toBeNull();
+        }
+      }
+
+      const previous = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => finish("d".repeat(64)));
+      expect(request).toHaveBeenCalledTimes(path === "unmount" ? 0 : 1);
+      const identity = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+      if (path === "keep") {
+        expect(identity).toContain("d".repeat(64));
+      } else {
+        expect(writes).not.toHaveBeenCalledWith(
+          VISA_ORACLE_IDENTITY_KEY,
+          expect.anything(),
+        );
+        expect(identity).toBe(previous);
+      }
+      if (path === "clear" || path === "expired" || path === "removed") {
+        expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      }
+    },
+  );
+
+  it("uses the current opted-in draft until a terminal reply arrives", async () => {
+    sessionStorage.clear();
+    let finish!: (response: Response) => void;
+    const request = vi.fn<typeof fetch>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    global.fetch = request;
+    render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: /save my interview on this device for 2 hours/i,
+      }),
+    );
+    await completeFreshInterview();
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+    await act(async () => finish(Response.json(makeVisaOracleResponse())));
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+  });
+
+  it.each(["expired", "removed"])(
+    "does not save over the %s interview on a late return to review",
+    async (path) => {
+      let finish!: (response: Response) => void;
+      const request = vi.fn<typeof fetch>(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await waitFor(() => expect(request).toHaveBeenCalledOnce());
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+      if (path === "removed") sessionStorage.clear();
+      vi.setSystemTime(Date.parse(TEST_NOW) + VISA_ORACLE_RESUME_TTL_MS);
+      const writes = vi.spyOn(Storage.prototype, "setItem");
+      await act(async () => finish(Response.json(makeVisaOracleResponse())));
+      expect(await screen.findByText(/your result expired/i)).toBeVisible();
+      expect(writes).not.toHaveBeenCalledWith(
+        VISA_ORACLE_RESUME_KEY,
+        expect.anything(),
+      );
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      expect(document.querySelector(".oracle-clear-save")).toBeNull();
+    },
+  );
+
   it("keeps resume-off retry identity in memory and never writes its fact hash to sessionStorage", async () => {
     window.sessionStorage.clear();
     const identityValuesSeenByFetch: Array<string | null> = [];
@@ -1454,8 +2865,30 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(request).toHaveBeenCalledOnce();
   });
 
-  it("does not replace the first accepted click's clock at midnight", async () => {
+  it("does not replace the first accepted click's clock one millisecond before midnight", async () => {
+    const before = "2026-12-29T15:59:59.998Z";
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.setSystemTime(new Date(before));
+    installVerdictResume();
+    const request = engineFetch("HUMAN_REVIEW_REQUIRED");
+    global.fetch = request;
+    render(<OracleShell />);
+    await screen.findByRole("heading", {
+      name: translate("en", "confirmation.title"),
+    });
+    const button = seeOptions();
+    act(() => {
+      button.click();
+      vi.setSystemTime(new Date("2026-12-29T15:59:59.999Z"));
+      button.click();
+    });
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(capturedRequests(request)[0].body.collected_at).toBe(before);
+  });
+
+  it("does not dispatch either click across Bali midnight", async () => {
     const before = "2026-12-29T15:59:59.999Z";
+    vi.spyOn(performance, "now").mockReturnValue(0);
     vi.setSystemTime(new Date(before));
     installVerdictResume();
     const request = engineFetch("HUMAN_REVIEW_REQUIRED");
@@ -1470,8 +2903,12 @@ describe("OracleShell authoritative evaluate integration", () => {
       vi.setSystemTime(new Date("2026-12-29T16:00:00.000Z"));
       button.click();
     });
-    await waitFor(() => expect(request).toHaveBeenCalledOnce());
-    expect(capturedRequests(request)[0].body.collected_at).toBe(before);
+    await act(async () => {});
+    await screen.findByRole("heading", {
+      name: translate("en", "confirmation.title"),
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
   });
 
   it("cancels a delayed view transition on Back", async () => {
@@ -1982,6 +3419,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     },
   );
   it("checks an Indonesian result on its scheduled callback", async () => {
+    vi.spyOn(performance, "now").mockReturnValue(0);
     const timers = vi.spyOn(window, "setTimeout");
     global.fetch = engineFetch();
     render(<OracleShell initialLanguage="id" />);
@@ -2082,34 +3520,32 @@ describe("OracleShell persistent consultant contact", () => {
   });
 
   it.each([
-    ["2026-08-02T15:59:59.999Z", true],
-    ["2026-08-02T16:00:00.000Z", false],
+    ["2026-12-28T15:59:59.999Z", true],
+    ["2026-12-28T16:00:00.000Z", false],
   ] as const)(
     "uses the decision's effective Bali day for guardian consent at %s",
     async (instant, minor) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
-        // At receipt the visitor is already 18. The assessment can be earlier.
-        vi.setSystemTime(new Date("2026-08-03T04:00:00Z"));
-        const answers = ANSWERS.map(
-          ([key, value]) =>
-            [key, key === "birth_date" ? "2008-08-03" : value] as const,
-        );
+        vi.spyOn(performance, "now").mockReturnValue(0);
+        vi.setSystemTime(new Date(instant));
+        const answers: [string, string][] = ANSWERS.map(([key, value]) => [
+          key,
+          key === "birth_date" ? "2008-12-29" : value,
+        ]);
+        if (minor) answers.splice(4, 0, ["guardian_consent", "yes"]);
         installVerdictResume(answers);
-        const response = makeVisaOracleResponse();
-        response.decision.effective_at = instant;
-        for (const source of response.sources) {
-          source.legal_period_from = "2026-08-01T00:00:00Z";
-          source.applicability.effective_at = instant;
-        }
+        const response = makeVisaOracleResponse(
+          "SUPPORTED_CANDIDATES",
+          instant,
+        );
         global.fetch = vi.fn<typeof fetch>(async () => Response.json(response));
         render(<OracleShell />);
         await confirmReview();
         await expectStateHeading("SUPPORTED_CANDIDATES");
-        expect(screen.getByRole("button", { name: consultant })).toHaveAttribute(
-          "aria-expanded",
-          "true",
-        );
+        expect(
+          screen.getByRole("button", { name: consultant }),
+        ).toHaveAttribute("aria-expanded", "true");
         const consent = screen.getByRole("checkbox", {
           name: /minimal Visa Oracle receipt/,
         });
@@ -2132,11 +3568,268 @@ describe("OracleShell persistent consultant contact", () => {
     },
   );
 
+  it.each(["en", "id"] as const)(
+    "restores the first screen position on Back even if the guide still has focus in %s",
+    async (language) => {
+      const root = document.documentElement;
+      const previous = root.scrollTop;
+      try {
+        const { container } = render(
+          <OracleShell initialLanguage={language} />,
+        );
+        const start = () =>
+          screen.getByRole("button", {
+            name: translate(language, "framing.cta"),
+          });
+        await waitFor(() => expect(start()).toBeInTheDocument());
+        fireEvent.click(start());
+        const back = screen.getByRole("button", {
+          name: translate(language, "back.button"),
+        });
+        const link = container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+        link.focus();
+        expect(link).toHaveFocus();
+        root.scrollTop = 800;
+        // A button activation need not transfer keyboard focus.
+        fireEvent.click(back);
+        expect(start()).toBeInTheDocument();
+        expect(root.scrollTop).toBe(0);
+      } finally {
+        root.scrollTop = previous;
+      }
+    },
+  );
+
+  it.each([
+    "lost",
+    "top clipped",
+    "no paint",
+    "back",
+    "visible",
+    "keydown",
+    "wheel",
+    "pointerdown",
+    "touchstart",
+    "blur",
+    "pagehide",
+    "persisted",
+    "unmount",
+    "complete",
+    "new intent",
+  ] as const)(
+    "reconciles delayed browser restoration once and respects %s",
+    async (scenario) => {
+      vi.spyOn(document, "readyState", "get").mockReturnValue(
+        scenario === "complete" ? "complete" : "interactive",
+      );
+      resumeBeforeVerdict([]);
+      const container = document.body.appendChild(
+        document.createElement("div"),
+      );
+      const shell = (
+        <StrictMode>
+          <OracleShell />
+        </StrictMode>
+      );
+      const referral = () =>
+        container.querySelector<HTMLAnchorElement>(
+          '.oracle-guide a[href="/services/tax"]',
+        )!;
+      container.innerHTML = renderToString(shell);
+      referral().focus();
+      const mounted = render(shell, { container, hydrate: true });
+      await act(async () => {});
+      const link = referral();
+      expect(link).toHaveFocus();
+      const scroll = vi.fn();
+      link.scrollIntoView = scroll;
+      const focus = vi.spyOn(link, "focus");
+      vi.spyOn(link, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(
+          10,
+          scenario === "visible"
+            ? 50
+            : scenario === "top clipped"
+              ? -8
+              : window.innerHeight + 50,
+          100,
+          24,
+        ),
+      );
+      if (scenario === "blur") {
+        link.blur();
+        link.focus();
+        focus.mockClear();
+      }
+      if (
+        ["wheel", "keydown", "pointerdown", "touchstart", "pagehide"].includes(
+          scenario,
+        )
+      ) {
+        window.dispatchEvent(new Event(scenario));
+      }
+      // In an offscreen WebKit view the next paint may be suspended.
+      if (scenario === "no paint") {
+        vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+      }
+      const settle = async () => {
+        await new Promise<void>((done) => window.setTimeout(done, 0));
+        if (scenario !== "no paint") {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => done()),
+          );
+        }
+      };
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", {
+          persisted: scenario === "persisted",
+        }),
+      );
+      if (scenario === "new intent") window.dispatchEvent(new Event("wheel"));
+      if (scenario === "unmount") mounted.unmount();
+      if (scenario === "back") {
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: translate("en", "back.button"),
+          }),
+        );
+        expect(screen.getAllByRole("radio")).toHaveLength(3);
+        expect(link).not.toHaveFocus();
+      }
+      await settle();
+      expect(scroll).toHaveBeenCalledTimes(
+        ["lost", "top clipped", "no paint"].includes(scenario) ? 1 : 0,
+      );
+      expect(focus).not.toHaveBeenCalled();
+      scroll.mockClear();
+      window.dispatchEvent(new PageTransitionEvent("pageshow"));
+      await settle();
+      expect(scroll).not.toHaveBeenCalled();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  for (const language of ["en", "id"] as const) {
+    it.each(["new", "question", "review", "expired"] as const)(
+      `keeps focus on the guide referral in ${language} on %s`,
+      async (kind) => {
+        if (kind === "question") resumeBeforeVerdict([]);
+        if (kind === "review" || kind === "expired") installVerdictResume();
+        if (kind === "expired")
+          vi.setSystemTime(Date.now() + VISA_ORACLE_RESUME_TTL_MS);
+        const box = document.body.appendChild(document.createElement("div"));
+        const shell = (
+          <StrictMode>
+            <OracleShell initialLanguage={language} />
+          </StrictMode>
+        );
+        box.innerHTML = renderToString(shell);
+        const referral = () =>
+          box.querySelector<HTMLAnchorElement>(
+            '.oracle-guide a[href="/services/tax"]',
+          )!;
+        referral().focus();
+        expect(referral()).toHaveFocus();
+        const root = document.documentElement;
+        const previous = root.scrollTop;
+        try {
+          root.scrollTop = 800;
+          render(shell, { container: box, hydrate: true });
+          await act(async () => {});
+          expect(box.querySelector(".oracle-loading")).toBeNull();
+          if (kind === "review") {
+            expect(
+              screen.getByRole("heading", {
+                name: translate(language, "confirmation.title"),
+              }),
+            ).toBeVisible();
+          } else if (kind === "question") {
+            expect(
+              screen.getByRole("button", {
+                name: translate(language, "back.button"),
+              }),
+            ).toBeVisible();
+          } else {
+            expect(screen.getAllByRole("radio")).toHaveLength(3);
+            if (kind === "expired")
+              expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+          }
+          expect(referral()).toHaveFocus();
+          expect(root.scrollTop).toBe(800);
+          expect(global.fetch).not.toHaveBeenCalled();
+        } finally {
+          root.scrollTop = previous;
+        }
+      },
+    );
+
+    it.each(["new", "question", "review"] as const)(
+      `respects the recovery handoff and resumed headings in ${language} on %s`,
+      async (kind) => {
+        if (kind === "question") resumeBeforeVerdict([]);
+        if (kind === "review") installVerdictResume();
+        const box = document.body.appendChild(document.createElement("div"));
+        const shell = <OracleShell initialLanguage={language} />;
+        box.innerHTML = renderToString(shell);
+        box
+          .querySelector<HTMLAnchorElement>(".oracle-opening-actions a")!
+          .focus();
+        render(shell, { container: box, hydrate: true });
+        await act(async () => {});
+        expect(
+          box.querySelector(kind === "new" ? "main" : 'main h1[tabindex="-1"]'),
+        ).toHaveFocus();
+        expect(global.fetch).not.toHaveBeenCalled();
+      },
+    );
+  }
+
+  it.each(["en", "id"] as const)(
+    "offers the first question and recovery before scripts load in %s",
+    (language) => {
+      const box = document.createElement("div");
+      box.innerHTML = renderToString(
+        <OracleShell initialLanguage={language} />,
+      );
+      const opening = box.querySelector(".oracle-loading")!;
+      const other = language === "en" ? "id" : "en";
+      expect(opening.querySelector("h2")?.textContent).toBe(
+        translate(language, "q.in_indonesia"),
+      );
+      expect(opening.textContent).toContain(
+        translate(language, "why.in_indonesia"),
+      );
+      expect(opening.querySelector("[role=status]")?.textContent).toContain(
+        language === "en" ? "saved session" : "sesi tersimpan",
+      );
+      const links = Array.from(opening.querySelectorAll("a"));
+      expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+        [
+          [
+            language === "en" ? "Reload interview" : "Muat ulang wawancara",
+            language === "en" ? "/visa-oracle" : "/visa-oracle?lang=id",
+          ],
+          [
+            other === "id" ? "Bahasa Indonesia" : "English",
+            other === "id" ? "/visa-oracle?lang=id" : "/visa-oracle",
+          ],
+        ],
+      );
+      expect(links[1].lang).toBe(other);
+      expect(
+        box.querySelector("form, input, button, select, textarea"),
+      ).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("withholds consultant consent until browser session hydration completes", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToString(<OracleShell />);
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Restoring your private browser session",
+      "Loading the interview. We’ll check for a saved session in this tab.",
     );
     expect(container.querySelector("#oracle-consultant-toggle")).toBeNull();
     expect(container.querySelector("#oracle-consultant-panel")).toBeNull();

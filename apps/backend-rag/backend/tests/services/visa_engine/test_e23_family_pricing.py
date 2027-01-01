@@ -9,7 +9,7 @@ signature, protected header and trust chain through ``verify_rule_pack`` under t
 production key -- never read by file name; a tampered copy is refused (guilt twin below).
 
 * E23 prices from the ``Working KITAS (Offshore)`` row of ``bali_zero_official_prices_2026.json``
-  and the quote is AVAILABLE at IDR 34,500,000 -- one all-inclusive amount;
+  and the quote is AVAILABLE at IDR 36,500,000 -- one all-inclusive amount;
 * E23U and E23V carry NO ``pricing_key`` (the catalogue has no row for a diplomatic-household or
   trade-office worker) and resolve to CONTACT_REQUIRED / ``PRICING_KEY_NOT_CONFIGURED`` with no
   amount, so the page says an advisor confirms the price instead of inventing one;
@@ -74,7 +74,7 @@ _WALK_OFFSHORE_WORK = _HERE / "gold_coverage/fixtures/walks/offshore_work.json"
 _E23_KEY = PricingKey(category="kitas_permits", item_key="Working KITAS (Offshore)")
 #: The ONE all-inclusive E23 price. Typed here on purpose: the pin must not be derived from the
 #: very row it guards.
-_E23_AMOUNT_IDR = 34_500_000
+_E23_AMOUNT_IDR = 36_500_000
 _UNPRICED = ("E23U", "E23V")
 _SIGNED_RE = re.compile(r"^rulepack-prod-(\d{3})\.signed\.json$")
 _NEIGHBOURS = (

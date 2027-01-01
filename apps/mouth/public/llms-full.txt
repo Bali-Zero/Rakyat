@@ -4482,7 +4482,7 @@ Le permis investisseur s’apprécie par personne, et non par société. Pour la
 | Tarif Bali Zero par personne | Offshore | Onshore | Prolongation |
 | --- | ---: | ---: | ---: |
 | KITAS Investisseur E28A | IDR 17M | IDR 19M | IDR 18M |
-| KITAS de travail E23 | IDR 34,5M | IDR 36,5M | IDR 31,5M |
+| KITAS de travail E23 | IDR 36,5M | IDR 38,5M | IDR 33,5M |
 
 L’emploi sponsorisé dépend du poste, et non de la détention d’actions. Vérifiez la fonction et l’[approbation du plan d’emploi de main-d’œuvre étrangère (RPTKA)](https://jdih.kemnaker.go.id/peraturan/detail/1835/peraturan-menteri-nomor-8-tahun-2021). La [redevance compensatoire DKP-TKA](https://jdih.kemnaker.go.id/asset/data_puu/2022PMNaker015.pdf#page=4) s’élève à USD 100 par poste et par mois, payables d’avance. Vérifiez si votre titre de séjour actuel autorise une conversion onshore.
 
@@ -4491,8 +4491,8 @@ L’emploi sponsorisé dépend du poste, et non de la détention d’actions. V�
 | Scénario | Année 1 | Année 2 | Deux ans |
 | --- | ---: | ---: | ---: |
 | Conseil avec un E28A de deux ans | IDR 68,6M | IDR 25,6M | IDR 94,2M |
-| Conseil avec un E23 annuel | IDR 86,1M | IDR 57,1M | IDR 143,2M |
-| Restaurant avec un E23 annuel | IDR 98,6M | IDR 57,1M | IDR 155,7M |
+| Conseil avec un E23 annuel | IDR 88,1M | IDR 59,1M | IDR 147,2M |
+| Restaurant avec un E23 annuel | IDR 100,6M | IDR 59,1M | IDR 159,7M |
 
 Les totaux E23 intègrent une prolongation en année 2 et excluent la redevance compensatoire : ajoutez USD 1,200 par an, soit USD 2,400 sur deux ans. L’exemple E28A couvre la durée initiale de deux ans ; ajoutez IDR 18 millions si vous réglez le renouvellement au cours de l’année 2. L’E28A coûte moins cher, mais ses conditions d’accès sont nettement plus exigeantes.
 
@@ -5078,7 +5078,7 @@ The investor permit is tested per person, not per company. For the two-year [E28
 | Bali Zero fee per person | Offshore | Onshore | Extension |
 | --- | ---: | ---: | ---: |
 | Investor KITAS E28A | IDR 17M | IDR 19M | IDR 18M |
-| Working KITAS E23 | IDR 34.5M | IDR 36.5M | IDR 31.5M |
+| Working KITAS E23 | IDR 36.5M | IDR 38.5M | IDR 33.5M |
 
 Sponsored employment turns on the job, not the shareholding. Confirm the role and the [foreign worker plan approval (RPTKA)](https://jdih.kemnaker.go.id/peraturan/detail/1835/peraturan-menteri-nomor-8-tahun-2021). The standard [DKP-TKA levy](https://jdih.kemnaker.go.id/asset/data_puu/2022PMNaker015.pdf#page=4) costs USD 100 per position per month, payable in advance. Check whether your current stay permit allows an onshore application.
 
@@ -5087,8 +5087,8 @@ Sponsored employment turns on the job, not the shareholding. Confirm the role an
 | Scenario | Year 1 | Year 2 | Two years |
 | --- | ---: | ---: | ---: |
 | Consulting with one two-year E28A | IDR 68.6M | IDR 25.6M | IDR 94.2M |
-| Consulting with one annual E23 | IDR 86.1M | IDR 57.1M | IDR 143.2M |
-| Restaurant with one annual E23 | IDR 98.6M | IDR 57.1M | IDR 155.7M |
+| Consulting with one annual E23 | IDR 88.1M | IDR 59.1M | IDR 147.2M |
+| Restaurant with one annual E23 | IDR 100.6M | IDR 59.1M | IDR 159.7M |
 
 The E23 totals include one Year 2 extension and exclude the levy: add USD 1,200 per year, or USD 2,400 over two years. The E28A example covers the initial term. Add IDR 18 million if you pay for renewal during Year 2. The E28A is the cheaper permit and the harder one to qualify for.
 
@@ -5378,7 +5378,7 @@ PT PMA — это индонезийское общество с огранич�
 | Тариф Bali Zero на одного заявителя | Из-за рубежа | Внутри страны | Продление |
 | --- | ---: | ---: | ---: |
 | KITAS инвестора E28A | IDR 17M | IDR 19M | IDR 18M |
-| Рабочий KITAS E23 | IDR 34,5M | IDR 36,5M | IDR 31,5M |
+| Рабочий KITAS E23 | IDR 36,5M | IDR 38,5M | IDR 33,5M |
 
 Спонсируемая занятость опирается на должность, а не на долю в капитале. Подтвердите вакансию и [одобрение плана найма иностранного персонала (RPTKA)](https://jdih.kemnaker.go.id/peraturan/detail/1835/peraturan-menteri-nomor-8-tahun-2021). Стандартный [компенсационный сбор DKP-TKA](https://jdih.kemnaker.go.id/asset/data_puu/2022PMNaker015.pdf#page=4) составляет USD 100 за должность в месяц и уплачивается авансом. Уточните, допускает ли ваш текущий статус пребывания подачу внутри страны.
 
@@ -5387,8 +5387,8 @@ PT PMA — это индонезийское общество с огранич�
 | Сценарий | 1-й год | 2-й год | За два года |
 | --- | ---: | ---: | ---: |
 | Консалтинг с одним двухлетним E28A | IDR 68,6M | IDR 25,6M | IDR 94,2M |
-| Консалтинг с одним годовым E23 | IDR 86,1M | IDR 57,1M | IDR 143,2M |
-| Ресторан с одним годовым E23 | IDR 98,6M | IDR 57,1M | IDR 155,7M |
+| Консалтинг с одним годовым E23 | IDR 88,1M | IDR 59,1M | IDR 147,2M |
+| Ресторан с одним годовым E23 | IDR 100,6M | IDR 59,1M | IDR 159,7M |
 
 Итоги по E23 включают одно продление на 2-й год и не включают сбор DKP-TKA: добавьте USD 1,200 в год, или USD 2,400 за два года. Пример по E28A покрывает первоначальный срок; добавьте IDR 18 млн, если оплатите продление в течение 2-го года. E28A дешевле, но пройти по капиталу для него сложнее.
 
@@ -7416,10 +7416,10 @@ Les visas indonésiens se définissent par l’activité, non par la durée du s
       subtitle:"Employeur indonésien",
       values:{"Télétravail":"Uniquement dans le cadre du poste sponsorisé approuvé",
         "Revenu ou capital":"Les exigences liées à l’employeur et au poste s’appliquent",
-        "Séjour":"1 an pour l’E23 standard (E23 Impresariat de 180 jours tarifé séparément, à partir de IDR 25.8M/27.5M)",
-        "Offshore":"34,500,000",
-        "Conversion onshore":"36,500,000",
-        "Prolongation":"31,500,000",
+        "Séjour":"1 an pour l’E23 standard (E23 Impresariat de 180 jours tarifé séparément, à partir de IDR 26.5M/28.5M)",
+        "Offshore":"36,500,000",
+        "Conversion onshore":"38,500,000",
+        "Prolongation":"33,500,000",
         "RPTKA / DKP-TKA":"Généralement requis, USD 100 par mois",
         "Exposition fiscale":"Retenue à la source sur la paie indonésienne et résidence"}
     }
@@ -7841,10 +7841,10 @@ I visti indonesiani sono definiti dall’attività, non dalla durata del soggior
       subtitle:"Datore di lavoro indonesiano",
       values:{"Lavoro da remoto":"Solo nell’ambito del ruolo sponsorizzato e approvato",
         "Reddito o capitale":"Si applicano i requisiti del datore di lavoro e della posizione",
-        "Soggiorno":"1 anno per l’E23 standard (l’E23 Impresariat da 180 giorni ha un prezzo separato, da IDR 25.8M/27.5M)",
-        "Offshore":"34,500,000",
-        "Conversione onshore":"36,500,000",
-        "Proroga":"31,500,000",
+        "Soggiorno":"1 anno per l’E23 standard (l’E23 Impresariat da 180 giorni ha un prezzo separato, da IDR 26.5M/28.5M)",
+        "Offshore":"36,500,000",
+        "Conversione onshore":"38,500,000",
+        "Proroga":"33,500,000",
         "RPTKA / DKP-TKA":"Generalmente richiesti, USD 100 al mese",
         "Esposizione fiscale":"Ritenute payroll indonesiane e residenza"}
     }
@@ -8266,10 +8266,10 @@ Indonesian visas are defined by activity, not by length of stay. Choose by what 
       subtitle:"Indonesian employer",
       values:{"Remote work":"Only within the approved sponsored role",
         "Income or capital":"Employer and position requirements apply",
-        "Stay":"1 year for standard E23 (180-day Impresariat E23 priced separately from IDR 25.8M/27.5M)",
-        "Offshore":"34,500,000",
-        "Onshore conversion":"36,500,000",
-        "Extension":"31,500,000",
+        "Stay":"1 year for standard E23 (180-day Impresariat E23 priced separately from IDR 26.5M/28.5M)",
+        "Offshore":"36,500,000",
+        "Onshore conversion":"38,500,000",
+        "Extension":"33,500,000",
         "RPTKA / DKP-TKA":"Generally required, USD 100 per month",
         "Tax exposure":"Indonesian payroll withholding and residency"}
     }
@@ -8691,10 +8691,10 @@ E33G открыта для иностранных граждан, которые
       subtitle:"Индонезийский работодатель",
       values:{"Remote work":"Только в рамках одобренной спонсируемой должности",
         "Income or capital":"Действуют требования к работодателю и должности",
-        "Stay":"1 год для стандартной E23 (180-дневная E23 Impresariat оплачивается отдельно, от IDR 25.8M/27.5M)",
-        "Offshore":"34,500,000",
-        "Onshore conversion":"36,500,000",
-        "Extension":"31,500,000",
+        "Stay":"1 год для стандартной E23 (180-дневная E23 Impresariat оплачивается отдельно, от IDR 26.5M/28.5M)",
+        "Offshore":"36,500,000",
+        "Onshore conversion":"38,500,000",
+        "Extension":"33,500,000",
         "RPTKA / DKP-TKA":"Как правило, обязательны, USD 100 в месяц",
         "Tax exposure":"Индонезийский налог у источника с зарплаты и резидентство"}
     }
@@ -9053,7 +9053,7 @@ Les ressortissants éligibles peuvent aussi entrer avec l'exemption de visa A1 :
 | **D12 Business Investigation** | IDR 7 500 000 | IDR 10 000 000 | absent de la grille tarifaire |
 
 - Validité : 1, 2 ou 5 ans pour le D1 et le D2 (multiple entry)
-- Validité : 1 ou 2 ans pour le D12, destiné aux investisseurs et représentants d'entreprise qui explorent des opportunités ; une prolongation du permis de séjour de 180 jours supplémentaires coûte IDR 3 750 000
+- Validité : 1 ou 2 ans pour le D12, destiné aux investisseurs et représentants d'entreprise qui explorent des opportunités ; une prolongation du permis de séjour de 180 jours supplémentaires coûte IDR 3 500 000
 
 Un visa pour plusieurs voyages est délivré la première fois pour 60 jours, 180 jours, 1, 2 ou 5 ans ; celui de 10 ans est en principe réservé à l'étranger entré en Indonésie avec un visa pour plusieurs voyages de 5 ans au cours des 3 dernières années (Permenkumham 22/2023, Pasal 16, tel que modifié par le Permenkumham 11/2024). Parmi les motifs admis : le tourisme, la famille, les affaires, les réunions, l'achat de marchandises, les soins médicaux, le pré-investissement, le tournage de films, les audits et inspections, les arts et la culture et le sport non commercial (Pasal 15(1), tel que modifié).
 
@@ -9143,7 +9143,7 @@ I cittadini dei paesi ammessi possono entrare anche con l'esenzione dal visto A1
 | **D12 Business Investigation** | IDR 7.500.000 | IDR 10.000.000 | non presente nel listino |
 
 - Validità: 1, 2 o 5 anni per D1 e D2 (multiple entry)
-- Validità: 1 o 2 anni per D12, destinato a investitori e rappresentanti d'impresa che esplorano opportunità; una proroga del permesso di soggiorno di altri 180 giorni costa IDR 3.750.000
+- Validità: 1 o 2 anni per D12, destinato a investitori e rappresentanti d'impresa che esplorano opportunità; una proroga del permesso di soggiorno di altri 180 giorni costa IDR 3.500.000
 
 Un visto per più viaggi è rilasciato la prima volta per 60 giorni, 180 giorni, 1, 2 o 5 anni; quello di 10 anni spetta di regola solo a chi è entrato in Indonesia con un visto per più viaggi di 5 anni negli ultimi 3 anni (Permenkumham 22/2023, Pasal 16, come modificato dal Permenkumham 11/2024). Tra gli scopi ammessi: turismo, famiglia, affari, riunioni, acquisto di merci, cure mediche, pre-investimento, riprese cinematografiche, audit e ispezioni, arte e cultura e sport non commerciale (Pasal 15(1), come modificato).
 
@@ -9233,7 +9233,7 @@ Eligible nationalities can also enter with the A1 visa-free facility: IDR 0, sin
 | **D12 Business Investigation** | IDR 7,500,000 | IDR 10,000,000 | not on the price list |
 
 - Validity: 1, 2 or 5 years for D1 and D2 (multiple entry)
-- Validity: 1 or 2 years for D12, which is for investors and business representatives exploring opportunities; one extension of the stay permit for a further 180 days costs IDR 3,750,000
+- Validity: 1 or 2 years for D12, which is for investors and business representatives exploring opportunities; one extension of the stay permit for a further 180 days costs IDR 3,500,000
 
 A multiple-trip visa is first issued for 60 days, 180 days, 1, 2 or 5 years; a 10-year one is, as a rule, only for a foreigner who entered Indonesia on a 5-year multiple-trip visa in the last 3 years (Permenkumham 22/2023, Pasal 16, as amended by Permenkumham 11/2024). The permitted purposes include tourism, family visits, business, meetings, buying goods, medical treatment, pre-investment, film-making, audits and inspections, arts and culture, and non-commercial sport (Pasal 15(1), as amended).
 
@@ -9323,7 +9323,7 @@ CONTENT:
 | **D12 Business Investigation** | IDR 7 500 000 | IDR 10 000 000 | нет в прайс-листе |
 
 - Срок действия: 1, 2 или 5 лет для D1 и D2 (multiple entry)
-- Срок действия: 1 или 2 года для D12, предназначенной для инвесторов и представителей бизнеса, изучающих возможности; одно продление разрешения на пребывание еще на 180 дней стоит IDR 3 750 000
+- Срок действия: 1 или 2 года для D12, предназначенной для инвесторов и представителей бизнеса, изучающих возможности; одно продление разрешения на пребывание еще на 180 дней стоит IDR 3 500 000
 
 Виза на несколько поездок впервые выдается на 60 дней, 180 дней, 1, 2 или 5 лет; 10-летняя виза, как правило, доступна только иностранцу, который за последние 3 года въезжал в Индонезию по 5-летней визе на несколько поездок (Permenkumham 22/2023, Pasal 16, в редакции Permenkumham 11/2024). Среди допустимых целей: туризм, семья, бизнес, встречи, закупка товаров, лечение, предынвестиционная деятельность, съемка фильмов, аудит и инспекции, искусство и культура, некоммерческий спорт (Pasal 15(1), в измененной редакции).
 
@@ -202904,7 +202904,7 @@ L’alignement de votre KBLI et de votre KITAS exige une gestion professionnelle
 | ---------------------------------- | ----------- | -------------------------------------------------------------- |
 | **Création de PT PMA**                   | 25,000,000  | Création d’entreprise, NIB, enregistrement KBLI, conformité OSS      |
 | **KITAS Investisseur E28A** (Offshore) | 17,000,000  | Traitement complet E28A, préparation des documents, dépôt auprès de l’immigration |
-| **KITAS de travail E25B** (Offshore)  | 34,500,000  | Préparation RPTKA, traitement E25B, examen de l’alignement KBLI-fonction |
+| **KITAS de travail E25B** (Offshore)  | 36,500,000  | Préparation RPTKA, traitement E25B, examen de l’alignement KBLI-fonction |
 | **Travailleur à distance E33G** (Offshore)  | 13,000,000  | Traitement E33G, organisation du sponsor, documentation            |
 
 Tous les tarifs incluent la vérification de l’alignement KBLI-KITAS — nous recoupons les codes enregistrés de votre entreprise avec le type de visa avant le dépôt afin d’éliminer le risque d’incohérence.
@@ -203120,7 +203120,7 @@ Allineare il tuo KBLI e il tuo KITAS richiede una gestione professionale. Bali Z
 | ---------------------------------- | ----------- | ------------------------------------------------------------------------ |
 | **Costituzione PT PMA**             | 25.000.000  | Costituzione aziendale, NIB, registrazione KBLI, conformità OSS           |
 | **KITAS Investitore E28A** (Offshore) | 17.000.000  | Elaborazione completa E28A, preparazione documenti, presentazione immigrazione |
-| **KITAS Lavoratore E25B** (Offshore)  | 34.500.000  | Preparazione RPTKA, elaborazione E25B, revisione allineamento KBLI-ruolo |
+| **KITAS Lavoratore E25B** (Offshore)  | 36.500.000  | Preparazione RPTKA, elaborazione E25B, revisione allineamento KBLI-ruolo |
 | **Lavoratore Remoto E33G** (Offshore) | 13.000.000  | Elaborazione E33G, organizzazione sponsor, documentazione                 |
 
 Tutti i prezzi includono la verifica di allineamento KBLI-KITAS — incrociamo i codici registrati della tua azienda contro il tipo di visto prima della presentazione per eliminare il rischio di incoerenza.
@@ -203336,7 +203336,7 @@ Aligning your KBLI and KITAS requires professional handling. Bali Zero provides 
 | ---------------------------------- | ----------- | -------------------------------------------------------------- |
 | **PT PMA Setup**                   | 25,000,000  | Company formation, NIB, KBLI registration, OSS compliance      |
 | **Investor KITAS E28A** (Offshore) | 17,000,000  | Full E28A processing, document preparation, immigration filing |
-| **Working KITAS E25B** (Offshore)  | 34,500,000  | RPTKA preparation, E25B processing, KBLI-role alignment review |
+| **Working KITAS E25B** (Offshore)  | 36,500,000  | RPTKA preparation, E25B processing, KBLI-role alignment review |
 | **Remote Worker E33G** (Offshore)  | 13,000,000  | E33G processing, sponsor arrangement, documentation            |
 
 All pricing includes KBLI-KITAS alignment verification — we cross-check your company's registered codes against the visa type before filing to eliminate mismatch risk.
@@ -209403,7 +209403,7 @@ Bali Zero gère l'enregistrement et la gestion de BPJS Kesehatan pour les entrep
 - **Enregistrement BPJS de l'entreprise** dans le cadre de la création de nouvelle entreprise (25 000 000 IDR)
 - **Inscription des employés** et délivrance des cartes
 - **Gestion des contributions mensuelles** par l'intermédiaire de nos partenaires comptables
-- **Traitement des KITAS** avec inscription automatique à BPJS (KITAS de travail à partir de 34 500 000 IDR)
+- **Traitement des KITAS** avec inscription automatique à BPJS (KITAS de travail à partir de 36 500 000 IDR)
 - **Suivi de la conformité** pour assurer une inscription continue
 
 Contactez-nous à **info@balizero.com** ou WhatsApp **+62 821 3454 721** pour obtenir de l'aide concernant l'inscription à BPJS.
@@ -209710,7 +209710,7 @@ Bali Zero gestisce la registrazione e l'amministrazione di BPJS Kesehatan per le
 - **Registrazione BPJS della società** come parte della costituzione di una nuova società (IDR 25,000,000)
 - **Iscrizione dei dipendenti** ed emissione delle tessere
 - **Gestione mensile dei contributi** tramite i nostri partner contabili
-- **Elaborazione KITAS** con iscrizione automatica a BPJS (Working KITAS da IDR 34,500,000)
+- **Elaborazione KITAS** con iscrizione automatica a BPJS (Working KITAS da IDR 36,500,000)
 - **Monitoraggio della conformità** per garantire l'iscrizione continua
 
 Contattaci a **info@balizero.com** o su WhatsApp **+62 821 3454 721** per assistenza nell'iscrizione a BPJS.
@@ -210017,7 +210017,7 @@ Bali Zero handles BPJS Kesehatan registration and management for PT PMA companie
 - **Company BPJS registration** as part of new company setup (IDR 25,000,000)
 - **Employee enrollment** and card issuance
 - **Monthly contribution management** through our accounting partners
-- **KITAS processing** with automatic BPJS enrollment (Working KITAS from IDR 34,500,000)
+- **KITAS processing** with automatic BPJS enrollment (Working KITAS from IDR 36,500,000)
 - **Compliance monitoring** to ensure continuous enrollment
 
 Contact us at **info@balizero.com** or WhatsApp **+62 821 3454 721** for BPJS enrollment support.
@@ -210323,7 +210323,7 @@ Bali Zero занимается регистрацией и управление�
 - **Регистрация компании в BPJS** как часть создания новой компании (IDR 25 000 000)
 - **Регистрация сотрудников** и выдача карт
 - **Ежемесячное управление взносами** через наших бухгалтерских партнеров
-- **Обработка KITAS** с автоматической регистрацией в BPJS (Working KITAS от IDR 34 500 000)
+- **Обработка KITAS** с автоматической регистрацией в BPJS (Working KITAS от IDR 36 500 000)
 - **Мониторинг соответствия** для обеспечения непрерывной регистрации
 
 Свяжитесь с нами по адресу **info@balizero.com** или WhatsApp **+62 821 3454 721** для получения поддержки по регистрации в BPJS.
@@ -210640,7 +210640,7 @@ Bali Zero gère l'inscription et l'administration de BPJS Ketenagakerjaan pour l
 - **Enregistrement de l'entreprise** avec la classification de risque correcte
 - **Inscription des employés** pour les quatre programmes
 - **Gestion des cotisations mensuelles** et intégration de la paie
-- **Traitement du KITAS** (à partir de IDR 34 500 000) avec inscription automatique à BPJS
+- **Traitement du KITAS** (à partir de IDR 36 500 000) avec inscription automatique à BPJS
 - **Assistance au retrait JHT** pour les travailleurs étrangers en partance
 - **Création de nouvelle PT PMA** (IDR 25 000 000) avec enregistrement BPJS complet
 
@@ -210958,7 +210958,7 @@ Bali Zero gestisce l'iscrizione e l'amministrazione BPJS Ketenagakerjaan per le 
 - **Registrazione della società** con corretta classificazione del rischio
 - **Iscrizione dei dipendenti** a tutti e quattro i programmi
 - **Gestione mensile dei contributi** e integrazione con le buste paga
-- **Elaborazione KITAS** (da IDR 34,500,000) con iscrizione automatica a BPJS
+- **Elaborazione KITAS** (da IDR 36,500,000) con iscrizione automatica a BPJS
 - **Assistenza al prelievo JHT** per i lavoratori stranieri in partenza
 - **Costituzione di nuova PT PMA** (IDR 25,000,000) con registrazione BPJS completa
 
@@ -211276,7 +211276,7 @@ Bali Zero manages BPJS Ketenagakerjaan enrollment and administration for PT PMA 
 - **Company registration** with correct risk classification
 - **Employee enrollment** for all four programs
 - **Monthly contribution management** and payroll integration
-- **KITAS processing** (from IDR 34,500,000) with automatic BPJS enrollment
+- **KITAS processing** (from IDR 36,500,000) with automatic BPJS enrollment
 - **JHT withdrawal assistance** for departing foreign workers
 - **New PT PMA setup** (IDR 25,000,000) with complete BPJS registration
 
@@ -244167,7 +244167,7 @@ Si la conformité a été maintenue pendant la dormance :
 
 1. Mettre à jour le LKPM avec de nouveaux plans d'investissement/opérationnels
 2. Réembaucher des employés et les enregistrer auprès du BPJS
-3. Demander de nouveaux KITAS pour les directeurs étrangers (IDR 34 500 000 - 36 000 000 via Bali Zero)
+3. Demander de nouveaux KITAS pour les directeurs étrangers (IDR 36 500 000 - 38 500 000 via Bali Zero)
 4. Réactiver ou demander des licences spécifiques au secteur
 5. Reprendre les déclarations fiscales normales (non-nihil)
 
@@ -244187,7 +244187,7 @@ Si la conformité a été interrompue pendant la dormance :
 |---|---|
 | Pénalités fiscales impayées (2 ans) | IDR 5-25M |
 | Dépôt rétroactif des LKPM | IDR 2-5M |
-| Nouveau Working KITAS (offshore) | IDR 34 500 000 |
+| Nouveau Working KITAS (offshore) | IDR 36 500 000 |
 | Réenregistrement BPJS | Pas de frais (mais des contributions rétroactives peuvent s'appliquer) |
 | Révision de l'acte de société (si nécessaire) | Contacter Bali Zero pour un devis |
 | Honoraires juridiques/de consultation | IDR 5-15M |
@@ -244405,7 +244405,7 @@ Se la conformità è stata mantenuta durante la dormancy:
 
 1. Aggiornare il LKPM con nuovi piani di investimento/operativi
 2. Re-ingaggiare i dipendenti e registrarsi per il BPJS
-3. Richiedere nuovo KITAS per i direttori esteri (IDR 34.500.000 - 36.000.000 via Bali Zero)
+3. Richiedere nuovo KITAS per i direttori esteri (IDR 36.500.000 - 38.500.000 via Bali Zero)
 4. Reactivare o richiedere licenze settoriali specifiche
 5. Riprendere le normali dichiarazioni fiscali (non nihil)
 
@@ -244425,7 +244425,7 @@ Se la conformità è scaduta durante la dormancy:
 |---|---|
 | Sanzioni fiscali pendenti (2 anni) | IDR 5-25M |
 | Retro-presentazione LKPM | IDR 2-5M |
-| Nuovo Working KITAS (offshore) | IDR 34.500.000 |
+| Nuovo Working KITAS (offshore) | IDR 36.500.000 |
 | Re-registrazione BPJS | Nessuna tassa (ma possono applicarsi contributi retroattivi) |
 | Revisione atto costitutivo (se necessario) | Contattare Bali Zero per quotazione |
 | Onorari legali/consulenza | IDR 5-15M |
@@ -244643,7 +244643,7 @@ If compliance was maintained during dormancy:
 
 1. Update LKPM with new investment/operational plans
 2. Re-hire employees and register for BPJS
-3. Apply for new KITAS for foreign directors (IDR 34,500,000 - 36,000,000 via Bali Zero)
+3. Apply for new KITAS for foreign directors (IDR 36,500,000 - 38,500,000 via Bali Zero)
 4. Reactivate or apply for sector-specific licenses
 5. Resume normal tax filing (non-nihil)
 
@@ -244663,7 +244663,7 @@ If compliance lapsed during dormancy:
 |---|---|
 | Outstanding tax penalties (2 years) | IDR 5-25M |
 | Back-filing LKPM | IDR 2-5M |
-| New Working KITAS (offshore) | IDR 34,500,000 |
+| New Working KITAS (offshore) | IDR 36,500,000 |
 | BPJS re-registration | No fee (but back-contributions may apply) |
 | Company deed revision (if needed) | Contact Bali Zero for quote |
 | Legal/consulting fees | IDR 5-15M |
@@ -244881,7 +244881,7 @@ DJP может отмечать компании, которые подают "n
 
 1. Обновите LKPM новыми инвестиционными/операционными планами
 2. Повторно наймите сотрудников и зарегистрируйтесь в BPJS
-3. Подайте заявку на новый KITAS для иностранных директоров (34 500 000 - 36 000 000 IDR через Bali Zero)
+3. Подайте заявку на новый KITAS для иностранных директоров (36 500 000 - 38 500 000 IDR через Bali Zero)
 4. Повторно активируйте или подайте заявку на отраслевые лицензии
 5. Возобновите обычную налоговую отчетность (не "nihil")
 
@@ -244901,7 +244901,7 @@ DJP может отмечать компании, которые подают "n
 | :---| :---|
 | Непогашенные налоговые штрафы (2 года) | 5-25 млн IDR |
 | Подача пропущенных LKPM | 2-5 млн IDR |
-| Новый Working KITAS (за пределами страны) | 34 500 000 IDR |
+| Новый Working KITAS (за пределами страны) | 36 500 000 IDR |
 | Повторная регистрация BPJS | Без комиссии (но могут быть применены задолженности) |
 | Пересмотр учредительного акта (при необходимости) | Свяжитесь с Bali Zero для получения расценки |
 | Юридические/консультационные услуги | 5-15 млн IDR |
@@ -302997,7 +302997,7 @@ La frontière entre « visite d’affaires » et « travail » en Indonésie est
 - Objet : emploi ou gestion active d’une entreprise
 - Autorisé : autorisation légale de travailler en Indonésie
 - Exigences : RPTKA (permis de travail), parrainage par une société
-- Coût : IDR 31.5-36M selon le type (directeur, employé, etc.)
+- Coût : IDR 33.5-38.5M selon le type (directeur, employé, etc.)
 
 **La distinction :** si vous êtes rémunéré par une entité indonésienne OU exercez des fonctions professionnelles continues en Indonésie, vous avez besoin d’un KITAS. Si vous venez pour des réunions ou des activités professionnelles de courte durée, le B211 suffit.
 
@@ -303131,11 +303131,11 @@ Vous avez besoin d’un KITAS si l’une de ces situations s’applique :
 
 | Votre situation | KITAS requis | Coût (Bali Zero) | Durée |
 | ---------------------------------------------------------- | ----------------------------------- | --------------------------------------------- | --------------------- |
-| **Director/propriétaire d’une PT PMA (gestion active)** | E25B Director KITAS | IDR 34.5-36M | 1-2 ans |
-| **Employé d’une société indonésienne** | E23 Employee KITAS | IDR 31.5-33M | 1-2 ans |
+| **Director/propriétaire d’une PT PMA (gestion active)** | E25B Director KITAS | IDR 36.5-38.5M | 1-2 ans |
+| **Employé d’une société indonésienne** | E23 Employee KITAS | IDR 36.5-38.5M | 1-2 ans |
 | **Travailleur à distance (employeur étranger, sans revenus indonésiens)** | E33G Remote Worker | IDR 13,000,000 (Bali Zero offshore) | 1 an, prolongeable jusqu’à 6 ans au total (Permenkumham 22/2023, Pasal 113(1)) |
 | **Investisseur (passif, sans gestion active)** | E28A Investor KITAS | IDR 17,000,000-19,000,000 | 1-2 ans |
-| **Freelance/consultant travaillant pour des clients indonésiens** | E23 Employee KITAS + PT PMA/parrain | IDR 31.5-33M | 1-2 ans |
+| **Freelance/consultant travaillant pour des clients indonésiens** | E23 Employee KITAS + PT PMA/parrain | IDR 36.5-38.5M | 1-2 ans |
 
 **Remarque :** les types de KITAS de travail parrainés par l’employeur exigent l’approbation du **RPTKA** (permis de travail) avant la demande de visa. Le délai maximal officiel de Kemnaker est de 2 jours ouvrables pour chaque étape de l’approbation RPTKA (résultat de l’évaluation de faisabilité ; délivrance de l’approbation après vérification des données du travailleur et paiement du DKPTKA).
 
@@ -303156,7 +303156,7 @@ Voici une comparaison détaillée des trois types de visas les plus courants pou
 | **Peut effectuer un travail continu** | ❌ Non | ✅ Oui | ✅ Oui |
 | **Peut signer des contrats** | ✅ Oui | ✅ Oui | ✅ Oui |
 | **Délai de traitement** | 3-5 jours | 4 à 6 semaines (estimation Bali Zero, y compris RPTKA) | 4 à 6 semaines (estimation Bali Zero, y compris RPTKA) |
-| **Coût (Bali Zero)** | IDR 3.6M | IDR 34.5-36M | IDR 31.5-33M |
+| **Coût (Bali Zero)** | IDR 3.6M | IDR 36.5-38.5M | IDR 36.5-38.5M |
 | **Sanction en cas de mauvaise utilisation** | Expulsion, liste noire | S/O | S/O |
 | **Voie vers le KITAP** | ❌ Non | ✅ Oui (après 3 années consécutives) | ✅ Oui (après 3 années consécutives) |
 | **Parrainage familial** | ❌ Non | ✅ Oui (E31B/E31E) | ✅ Oui (E31B/E31E) |
@@ -303202,7 +303202,7 @@ Le KITAP exige aussi la Déclaration d’intégration ; l’approbation reste à
 
 **Délai de traitement :** 4 à 6 semaines (estimation Bali Zero, y compris RPTKA)  
 **Validité :** 1-2 ans  
-**Coût :** IDR 31.5-36M selon le type
+**Coût :** IDR 33.5-38.5M selon le type
 
 **Procédure générale :**
 
@@ -303535,7 +303535,7 @@ Bali Zero propose un traitement simplifié des visas de visite d’affaires B211
 - Forfaits KITAS complets disponibles
 - Traitement RPTKA inclus
 - Accompagnement de bout en bout
-- Coût : IDR 31.5-36M selon le type
+- Coût : IDR 33.5-38.5M selon le type
 
 ## Articles associés
 
@@ -303580,7 +303580,7 @@ La linea di confine tra una “visita d'affari” e il “lavorare” in Indones
 - Finalità: impiego o gestione aziendale attiva
 - Cosa è consentito: autorizzazione legale al lavoro in Indonesia
 - Requisiti: RPTKA (permesso di lavoro), sponsorizzazione aziendale
-- Costo: IDR 31.5-36M a seconda della tipologia (director, dipendente, ecc.)
+- Costo: IDR 33.5-38.5M a seconda della tipologia (director, dipendente, ecc.)
 
 **La distinzione:** se venite pagati da un'entità indonesiana O svolgete mansioni lavorative continuative in Indonesia, avete bisogno di KITAS. Se visitate il Paese per riunioni o attività commerciali di breve durata, è sufficiente B211.
 
@@ -303714,11 +303714,11 @@ Avete bisogno di KITAS se si applica una delle seguenti condizioni:
 
 | La vostra situazione                                      | KITAS richiesto                     | Costo (Bali Zero)                              | Durata               |
 | --------------------------------------------------------- | ----------------------------------- | --------------------------------------------- | -------------------- |
-| **Director/proprietario di PT PMA (gestione attiva)**     | E25B Director KITAS                 | IDR 34.5-36M                                  | 1-2 anni             |
-| **Dipendente di società indonesiana**                     | E23 Employee KITAS                  | IDR 31.5-33M                                  | 1-2 anni             |
+| **Director/proprietario di PT PMA (gestione attiva)**     | E25B Director KITAS                 | IDR 36.5-38.5M                                  | 1-2 anni             |
+| **Dipendente di società indonesiana**                     | E23 Employee KITAS                  | IDR 36.5-38.5M                                  | 1-2 anni             |
 | **Lavoratore remoto (datore estero, nessun reddito indonesiano)** | E33G Remote Worker           | IDR 13,000,000 (Bali Zero offshore) | 1 anno, prorogabile fino a 6 anni in totale (Permenkumham 22/2023, Pasal 113(1)) |
 | **Investitore (passivo, nessuna gestione attiva)**        | E28A Investor KITAS                 | IDR 17,000,000-19,000,000                     | 1-2 anni             |
-| **Freelancer/consulente al servizio di clienti indonesiani** | E23 Employee KITAS + PT PMA/sponsor | IDR 31.5-33M                               | 1-2 anni             |
+| **Freelancer/consulente al servizio di clienti indonesiani** | E23 Employee KITAS + PT PMA/sponsor | IDR 36.5-38.5M                               | 1-2 anni             |
 
 **Nota:** le tipologie di KITAS di lavoro sponsorizzate dal datore di lavoro richiedono l'approvazione di **RPTKA** (permesso di lavoro) prima della domanda di visto. Il termine massimo ufficiale di Kemnaker è di 2 giorni lavorativi per ogni fase di approvazione RPTKA (esito della valutazione di fattibilità; rilascio dell’approvazione dopo la verifica dei dati del lavoratore e il pagamento DKPTKA).
 
@@ -303739,7 +303739,7 @@ Ecco un confronto completo affiancato tra le tre tipologie di visto più comuni 
 | **Può svolgere lavoro continuativo** | ❌ No                    | ✅ Sì                        | ✅ Sì                        |
 | **Può firmare contratti**       | ✅ Sì                         | ✅ Sì                        | ✅ Sì                        |
 | **Tempo di elaborazione**       | 3-5 giorni                    | 4-6 settimane (stima Bali Zero, incluso RPTKA) | 4-6 settimane (stima Bali Zero, incluso RPTKA) |
-| **Costo (Bali Zero)**           | IDR 3.6M                      | IDR 34.5-36M                 | IDR 31.5-33M                 |
+| **Costo (Bali Zero)**           | IDR 3.6M                      | IDR 36.5-38.5M                 | IDR 36.5-38.5M                 |
 | **Sanzione per uso improprio**  | Espulsione, lista nera        | N/A                          | N/A                          |
 | **Percorso verso KITAP**        | ❌ No                         | ✅ Sì (dopo 3 anni consecutivi) | ✅ Sì (dopo 3 anni consecutivi) |
 | **Sponsorizzazione familiare**  | ❌ No                         | ✅ Sì (E31B/E31E)            | ✅ Sì (E31B/E31E)            |
@@ -303785,7 +303785,7 @@ Il KITAP richiede anche la Dichiarazione di integrazione; l'approvazione resta a
 
 **Tempo di elaborazione:** 4-6 settimane (stima Bali Zero, incluso RPTKA)
 **Validità:** 1-2 anni
-**Costo:** IDR 31.5-36M a seconda della tipologia
+**Costo:** IDR 33.5-38.5M a seconda della tipologia
 
 **Procedura ad alto livello:**
 
@@ -304118,7 +304118,7 @@ Bali Zero offre una procedura semplificata per B211 Business Visit Visa, con sup
 - Pacchetti KITAS completi disponibili
 - Elaborazione RPTKA inclusa
 - Supporto end-to-end
-- Costo: IDR 31.5-36M a seconda della tipologia
+- Costo: IDR 33.5-38.5M a seconda della tipologia
 
 <InfoCard variant="tip" title="Meetings only, or actual work?">
 
@@ -304169,7 +304169,7 @@ The line between "business visit" and "working" in Indonesia is often misunderst
 - Purpose: Employment or active business management
 - What's allowed: Legal work authorization in Indonesia
 - Requirements: RPTKA (work permit), company sponsorship
-- Cost: IDR 31.5-36M depending on type (director, employee, etc.)
+- Cost: IDR 33.5-38.5M depending on type (director, employee, etc.)
 
 **The distinction:** If you're getting paid by an Indonesian entity OR performing ongoing work duties in Indonesia, you need KITAS. If you're visiting for meetings or short-term business activities, B211 suffices.
 
@@ -304303,11 +304303,11 @@ You need KITAS if any of these apply:
 
 | Your Situation                                             | Required KITAS                      | Cost (Bali Zero)                    | Duration                                                                       |
 | ---------------------------------------------------------- | ----------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
-| **Director/owner of PT PMA (active management)**           | E25B Director KITAS                 | IDR 34.5-36M                        | 1-2 years                                                                      |
-| **Employee of Indonesian company**                         | E23 Employee KITAS                  | IDR 31.5-33M                        | 1-2 years                                                                      |
+| **Director/owner of PT PMA (active management)**           | E25B Director KITAS                 | IDR 36.5-38.5M                        | 1-2 years                                                                      |
+| **Employee of Indonesian company**                         | E23 Employee KITAS                  | IDR 36.5-38.5M                        | 1-2 years                                                                      |
 | **Remote worker (foreign employer, no Indonesian income)** | E33G Remote Worker                  | IDR 13,000,000 (Bali Zero offshore) | 1 year, extendable up to 6 years in total (Permenkumham 22/2023, Pasal 113(1)) |
 | **Investor (passive, no active management)**               | E28A Investor KITAS                 | IDR 17,000,000-19,000,000           | 1-2 years                                                                      |
-| **Freelancer/consultant serving Indonesian clients**       | E23 Employee KITAS + PT PMA/sponsor | IDR 31.5-33M                        | 1-2 years                                                                      |
+| **Freelancer/consultant serving Indonesian clients**       | E23 Employee KITAS + PT PMA/sponsor | IDR 36.5-38.5M                        | 1-2 years                                                                      |
 
 **Note:** Employer-sponsored work KITAS types require **RPTKA** (work permit) approval before visa application. Kemnaker’s official ceiling is 2 working days per RPTKA approval step (feasibility result; approval issuance after worker-data verification and DKPTKA payment).
 
@@ -304328,7 +304328,7 @@ Here's a comprehensive side-by-side comparison of the three most common visa typ
 | **Can perform ongoing work**   | ❌ No                         | ✅ Yes                       | ✅ Yes                       |
 | **Can sign contracts**         | ✅ Yes                        | ✅ Yes                       | ✅ Yes                       |
 | **Processing time**            | 3-5 days                      | 4-6 weeks (Bali Zero estimate, including RPTKA) | 4-6 weeks (Bali Zero estimate, including RPTKA) |
-| **Cost (Bali Zero)**           | IDR 3.6M                      | IDR 34.5-36M                 | IDR 31.5-33M                 |
+| **Cost (Bali Zero)**           | IDR 3.6M                      | IDR 36.5-38.5M                 | IDR 36.5-38.5M                 |
 | **Penalty for misuse**         | Deportation, blacklist        | N/A                          | N/A                          |
 | **Pathway to KITAP**           | ❌ No                         | ✅ Yes (after 3 consecutive years) | ✅ Yes (after 3 consecutive years) |
 | **Family sponsorship**         | ❌ No                         | ✅ Yes (E31B/E31E)           | ✅ Yes (E31B/E31E)           |
@@ -304374,7 +304374,7 @@ KITAP also requires an Integration Statement; approval is at immigration's discr
 
 **Processing time:** 4-6 weeks (Bali Zero estimate, including RPTKA)
 **Validity:** 1-2 years
-**Cost:** IDR 31.5-36M depending on type
+**Cost:** IDR 33.5-38.5M depending on type
 
 **High-level process:**
 
@@ -304707,7 +304707,7 @@ Bali Zero offers streamlined B211 Business Visit Visa processing with comprehens
 - Full KITAS packages available
 - RPTKA processing included
 - End-to-end support
-- Cost: IDR 31.5-36M depending on type
+- Cost: IDR 33.5-38.5M depending on type
 
 <InfoCard variant="tip" title="Meetings only, or actual work?">
 
@@ -304758,7 +304758,7 @@ CONTENT:
 - Цель: трудоустройство или активное управление бизнесом
 - Что разрешено: законное разрешение на работу в Индонезии
 - Требования: RPTKA (разрешение на работу), спонсорство компании
-- Стоимость: IDR 31.5-36M в зависимости от типа (директор, сотрудник и т. д.)
+- Стоимость: IDR 33.5-38.5M в зависимости от типа (директор, сотрудник и т. д.)
 
 **Различие:** Если вам платит индонезийское юридическое лицо ИЛИ вы выполняете постоянные рабочие обязанности в Индонезии, вам нужен KITAS. Если вы приезжаете на встречи или для краткосрочной деловой деятельности, достаточно B211.
 
@@ -304892,11 +304892,11 @@ CONTENT:
 
 | Ваша ситуация                                              | Требуемый KITAS                      | Стоимость (Bali Zero)                         | Срок действия         |
 | ---------------------------------------------------------- | ------------------------------------ | --------------------------------------------- | --------------------- |
-| **Директор/владелец PT PMA (активное управление)**         | E25B Director KITAS                  | IDR 34.5-36M                                  | 1–2 года              |
-| **Сотрудник индонезийской компании**                       | E23 Employee KITAS                   | IDR 31.5-33M                                  | 1–2 года              |
+| **Директор/владелец PT PMA (активное управление)**         | E25B Director KITAS                  | IDR 36.5-38.5M                                  | 1–2 года              |
+| **Сотрудник индонезийской компании**                       | E23 Employee KITAS                   | IDR 36.5-38.5M                                  | 1–2 года              |
 | **Удалённый работник (иностранный работодатель, без индонезийского дохода)** | E33G Remote Worker       | IDR 13,000,000 (Bali Zero offshore) | 1 год, с возможностью продления до 6 лет в общей сложности (Permenkumham 22/2023, Pasal 113(1)) |
 | **Инвестор (пассивный, без активного управления)**         | E28A Investor KITAS                  | IDR 17,000,000-19,000,000                     | 1–2 года              |
-| **Фрилансер/консультант, обслуживающий индонезийских клиентов** | E23 Employee KITAS + PT PMA/спонсор | IDR 31.5-33M                                  | 1–2 года              |
+| **Фрилансер/консультант, обслуживающий индонезийских клиентов** | E23 Employee KITAS + PT PMA/спонсор | IDR 36.5-38.5M                                  | 1–2 года              |
 
 **Примечание:** Типы рабочих KITAS, спонсируемые работодателем, требуют одобрения **RPTKA** (разрешения на работу) до подачи заявления на визу. Официальный предел Kemnaker — 2 рабочих дня на каждый этап одобрения RPTKA (результат оценки соответствия; выдача одобрения после проверки данных работника и оплаты DKPTKA).
 
@@ -304917,7 +304917,7 @@ CONTENT:
 | **Можно выполнять постоянную работу** | ❌ Нет                    | ✅ Да                         | ✅ Да                         |
 | **Можно подписывать договоры** | ✅ Да                          | ✅ Да                         | ✅ Да                         |
 | **Срок обработки**             | 3–5 дней                      | 4–6 недель (оценка Bali Zero, включая RPTKA) | 4–6 недель (оценка Bali Zero, включая RPTKA) |
-| **Стоимость (Bali Zero)**      | IDR 3.6M                      | IDR 34.5-36M                  | IDR 31.5-33M                 |
+| **Стоимость (Bali Zero)**      | IDR 3.6M                      | IDR 36.5-38.5M                  | IDR 36.5-38.5M                 |
 | **Штраф за неправомерное использование** | Депортация, чёрный список | Н/П                        | Н/П                          |
 | **Путь к KITAP**               | ❌ Нет                         | ✅ Да (после 3 лет подряд)     | ✅ Да (после 3 лет подряд)     |
 | **Спонсорство семьи**          | ❌ Нет                         | ✅ Да (E31B/E31E)             | ✅ Да (E31B/E31E)             |
@@ -304963,7 +304963,7 @@ CONTENT:
 
 **Срок обработки:** 4–6 недель (оценка Bali Zero, включая RPTKA)
 **Срок действия:** 1–2 года
-**Стоимость:** IDR 31.5-36M в зависимости от типа
+**Стоимость:** IDR 33.5-38.5M в зависимости от типа
 
 **Процесс высокого уровня:**
 
@@ -305296,7 +305296,7 @@ Bali Zero предлагает оптимизированное оформлен
 - Доступны полные пакеты KITAS
 - Обработка RPTKA включена
 - Комплексная поддержка
-- Стоимость: IDR 31.5-36M в зависимости от типа
+- Стоимость: IDR 33.5-38.5M в зависимости от типа
 
 ## Связанные статьи
 
@@ -307320,7 +307320,7 @@ URL: https://balizero.com/visas/e23-employee-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 25.8-36.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
+E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 26.5-38.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
 
 CONTENT:
 # E23 Employee KITAS 2026 : Visa de travail pour les employés étrangers en Indonésie
@@ -307369,7 +307369,7 @@ Les ressortissants étrangers travaillant en Indonésie confondent souvent ces t
 | **Rôle** | Employé sous contrat de travail | Directeur d'entreprise (nommé dans l'acte) |
 | **Autorité** | Travaille sous la direction de l'entreprise | Détient l'autorité juridique pour les décisions de l'entreprise |
 | **RPTKA** | Obligatoire (poste d'employé) | Obligatoire (poste de directeur) |
-| **Coût** | IDR 25.8-36.5M | IDR 34.5-36.5M (similaire) |
+| **Coût** | IDR 26.5-38.5M | IDR 36.5-38.5M (similaire) |
 | **Responsabilité** | Limitée aux fonctions d'emploi | Responsabilité juridique et financière en tant que directeur |
 | **Flexibilité** | Peut changer d'employeur (avec un nouveau RPTKA) | Lié à une fonction de direction dans une entreprise spécifique |
 
@@ -307502,9 +307502,9 @@ Bali Zero propose trois options de traitement E23 avec des tarifs tout compris :
 
 | Service | Coût (IDR) | Délai de traitement | Validité |
 | ----------------- | ---------- | --------------- | --------- |
-| **E23 Offshore** | 34,500,000 | 4 à 6 semaines (estimation Bali Zero) | 1 à 2 ans |
-| **E23 Onshore** | 36,500,000 | 4 à 6 semaines (estimation Bali Zero) | 1 à 2 ans |
-| **E23 Extension** | 31,500,000 | 3 à 4 semaines | 1 à 2 ans |
+| **E23 Offshore** | 36,500,000 | 4 à 6 semaines (estimation Bali Zero) | 1 à 2 ans |
+| **E23 Onshore** | 38,500,000 | 4 à 6 semaines (estimation Bali Zero) | 1 à 2 ans |
+| **E23 Extension** | 33,500,000 | 3 à 4 semaines | 1 à 2 ans |
 
 **Offshore vs Onshore :**
 
@@ -307534,8 +307534,8 @@ Pour les freelances et les contractuels de courte durée, Bali Zero propose une 
 
 | Service | Coût (IDR) | Délai de traitement | Validité |
 | -------------------------- | ---------- | --------------- | -------- |
-| **Freelance E23 Offshore** | 25,800,000 | 4 à 6 semaines (estimation Bali Zero) | 6 mois |
-| **Freelance E23 Onshore** | 27,500,000 | 4 à 6 semaines (estimation Bali Zero) | 6 mois |
+| **Freelance E23 Offshore** | 26,500,000 | 4 à 6 semaines (estimation Bali Zero) | 6 mois |
+| **Freelance E23 Onshore** | 28,500,000 | 4 à 6 semaines (estimation Bali Zero) | 6 mois |
 
 **Comment cela fonctionne :**
 
@@ -307701,7 +307701,7 @@ Votre E23 KITAS est valable 1 à 2 ans (selon la durée du contrat) et peut êtr
 
 - Renouvellement du RPTKA (s'il a expiré ou changé)
 - Soumettre la demande d'extension à l'immigration
-- Payer les frais d'extension (IDR 31,500,000 via Bali Zero)
+- Payer les frais d'extension (IDR 33,500,000 via Bali Zero)
 - Retirer la nouvelle carte KITAS (2 à 3 semaines)
 
 **Un nouveau RPTKA est requis si :**
@@ -307751,7 +307751,7 @@ Le **E33G Remote Worker Visa** (introduit ces dernières années) est souvent co
 | **Lieu de travail** | Indonésie | Indonésie (travail à distance pour un employeur étranger) |
 | **RPTKA** | Obligatoire | Non requis |
 | **Obligation fiscale** | Impôt indonésien sur le revenu | Impôt étranger (pas d'impôt indonésien sans revenu local) |
-| **Coût** | IDR 25.8-36.5M | Variable (généralement inférieur) |
+| **Coût** | IDR 26.5-38.5M | Variable (généralement inférieur) |
 | **Validité** | 1 à 2 ans | 1 an (renouvelable) |
 | **Voie vers le KITAP** | Oui (après 3 années consécutives) | Limitée (non conçu pour une résidence de longue durée) |
 
@@ -307859,7 +307859,7 @@ Le **E23Y** est une nouvelle variante E23 introduite pour soutenir les ambitions
 
 **Délai :** 4 à 6 semaines (estimation Bali Zero), comme une nouvelle demande
 
-**Coût :** Frais complets de traitement E23 onshore (IDR 36.5M via Bali Zero)
+**Coût :** Frais complets de traitement E23 onshore (IDR 38.5M via Bali Zero)
 
 **Délai de grâce :** Si vous démissionnez, vous disposez généralement de 60 jours pour trouver un nouveau sponsor avant l'annulation du KITAS et votre obligation de quitter l'Indonésie.
 
@@ -307953,7 +307953,7 @@ Les entreprises doivent maintenir un ratio minimum de travailleurs indonésiens 
 
 ### Puis-je travailler en freelance avec un E23 KITAS ?
 
-Bali Zero propose une option Freelance E23 à IDR 25.8M (offshore) pour 6 mois. Elle est destinée aux freelances parrainés par une entreprise agente. Le E23 standard est valable 1 à 2 ans avec un employeur direct.
+Bali Zero propose une option Freelance E23 à IDR 26.5M (offshore) pour 6 mois. Elle est destinée aux freelances parrainés par une entreprise agente. Le E23 standard est valable 1 à 2 ans avec un employeur direct.
 
 ### Qu'est-ce que le visa E23Y Digital Talent ?
 
@@ -307965,7 +307965,7 @@ Le E23Y est une nouvelle variante E23 pour les experts numériques et les talent
 
 ### Puis-je demander un E23 alors que je suis en Indonésie avec un visa touristique ?
 
-Oui, cela s'appelle le « traitement onshore » et coûte IDR 36.5M via Bali Zero. Vous n'avez pas besoin de quitter l'Indonésie. Toutefois, vous ne pouvez pas travailler avant que le KITAS et l'IMTA ne soient délivrés.
+Oui, cela s'appelle le « traitement onshore » et coûte IDR 38.5M via Bali Zero. Vous n'avez pas besoin de quitter l'Indonésie. Toutefois, vous ne pouvez pas travailler avant que le KITAS et l'IMTA ne soient délivrés.
 
 ### Que se passe-t-il si ma demande E23 est rejetée ?
 
@@ -308012,7 +308012,7 @@ Oui, sous certaines conditions. Les titulaires de E23 KITAS peuvent posséder un
 7. Demandez le visa E23 (offshore ou onshore)
 8. Recevez le KITAS et l'IMTA, puis commencez à travailler légalement en Indonésie
 
-**Coût :** IDR 25.8-36.5M (tout compris via Bali Zero)  
+**Coût :** IDR 26.5-38.5M (tout compris via Bali Zero)  
 **Délai :** 4 à 6 semaines (estimation Bali Zero)  
 **Validité :** 1 à 2 ans (renouvelable)  
 **Taux d'approbation :** Plus de 98 % avec une assistance professionnelle
@@ -308037,7 +308037,7 @@ URL: https://balizero.com/visas/e23-employee-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-L'E23 Employee KITAS è per lavoratori stranieri assunti da aziende indonesiane. Costa IDR 25,8-36,5 milioni, richiede sponsor RPTKA e ha limiti specifici sul rapporto TKA per settore.
+L'E23 Employee KITAS è per lavoratori stranieri assunti da aziende indonesiane. Costa IDR 26,5-38,5 milioni, richiede sponsor RPTKA e ha limiti specifici sul rapporto TKA per settore.
 
 CONTENT:
 # E23 Employee KITAS 2026: Visto di lavoro per dipendenti stranieri in Indonesia
@@ -308086,7 +308086,7 @@ I cittadini stranieri che lavorano in Indonesia spesso confondono questi tre tip
 | **Ruolo**        | Dipendente con contratto di lavoro    | Direttore aziendale (nominato nell'atto)    |
 | **Autorità**   | Opera sotto la direzione dell'azienda | Ha autorità legale per le decisioni aziendali |
 | **RPTKA**       | Richiesto (posizione da dipendente)   | Richiesto (posizione da direttore)          |
-| **Costo**        | IDR 25.8-36.5M                          | IDR 34.5-36.5M (simile)                       |
+| **Costo**        | IDR 26.5-38.5M                          | IDR 36.5-38.5M (simile)                       |
 | **Responsabilità**   | Limitata alle mansioni lavorative | Responsabilità legale e finanziaria in qualità di direttore |
 | **Flessibilità** | Può cambiare datore di lavoro (con nuovo RPTKA) | Vincolato a uno specifico incarico di direttore aziendale |
 
@@ -308219,9 +308219,9 @@ Bali Zero offre tre opzioni di elaborazione E23 con prezzi all-inclusive:
 
 | Servizio           | Costo (IDR) | Tempo di elaborazione | Validità  |
 | ----------------- | ---------- | --------------- | --------- |
-| **E23 Offshore**  | 34,500,000 | 4-6 settimane (stima Bali Zero) | 1-2 anni |
-| **E23 Onshore**   | 36,500,000 | 4-6 settimane (stima Bali Zero) | 1-2 anni |
-| **Estensione E23** | 31,500,000 | 3-4 settimane       | 1-2 anni |
+| **E23 Offshore**  | 36,500,000 | 4-6 settimane (stima Bali Zero) | 1-2 anni |
+| **E23 Onshore**   | 38,500,000 | 4-6 settimane (stima Bali Zero) | 1-2 anni |
+| **Estensione E23** | 33,500,000 | 3-4 settimane       | 1-2 anni |
 
 **Offshore vs Onshore:**
 
@@ -308251,8 +308251,8 @@ Per freelance e collaboratori a breve termine, Bali Zero offre una soluzione E23
 
 | Servizio                    | Costo (IDR) | Tempo di elaborazione | Validità |
 | -------------------------- | ---------- | --------------- | -------- |
-| **Freelance E23 Offshore** | 25,800,000 | 4-6 settimane (stima Bali Zero) | 6 mesi |
-| **Freelance E23 Onshore**  | 27,500,000 | 4-6 settimane (stima Bali Zero) | 6 mesi |
+| **Freelance E23 Offshore** | 26,500,000 | 4-6 settimane (stima Bali Zero) | 6 mesi |
+| **Freelance E23 Onshore**  | 28,500,000 | 4-6 settimane (stima Bali Zero) | 6 mesi |
 
 **Come funziona:**
 
@@ -308418,7 +308418,7 @@ Il tuo E23 KITAS è valido per 1-2 anni, a seconda della durata del contratto, e
 
 - Rinnovo RPTKA, se scaduto o modificato
 - Presentazione della domanda di estensione all'immigrazione
-- Pagamento della tariffa di estensione (IDR 31,500,000 tramite Bali Zero)
+- Pagamento della tariffa di estensione (IDR 33,500,000 tramite Bali Zero)
 - Ritiro della nuova tessera KITAS (2-3 settimane)
 
 **Nuovo RPTKA richiesto se:**
@@ -308468,7 +308468,7 @@ L'**E33G Remote Worker Visa**, introdotto negli ultimi anni, viene spesso confus
 | **Luogo di lavoro** | Indonesia             | Indonesia (lavoro da remoto per datore di lavoro straniero)       |
 | **RPTKA**         | Richiesto              | Non richiesto                                       |
 | **Obbligo fiscale** | Imposta sul reddito indonesiana | Tassazione estera (nessuna imposta indonesiana se non vi è reddito locale) |
-| **Costo**          | IDR 25.8-36.5M          | Variabile (tipicamente inferiore)                           |
+| **Costo**          | IDR 26.5-38.5M          | Variabile (tipicamente inferiore)                           |
 | **Validità**      | 1-2 anni             | 1 anno (rinnovabile)                                 |
 | **Percorso verso KITAP** | Sì (dopo 3 anni consecutivi) | Limitato (non progettato per la residenza a lungo termine)     |
 
@@ -308576,7 +308576,7 @@ L'**E23Y** è una nuova variante E23 introdotta per sostenere le ambizioni dell'
 
 **Tempistiche:** 4-6 settimane (stima Bali Zero), come una nuova domanda
 
-**Costo:** Tariffa completa di elaborazione E23 onshore (IDR 36.5M tramite Bali Zero)
+**Costo:** Tariffa completa di elaborazione E23 onshore (IDR 38.5M tramite Bali Zero)
 
 **Periodo di grazia:** Se ti dimetti, in genere hai 60 giorni per trovare un nuovo sponsor prima che il KITAS venga annullato e tu debba lasciare l'Indonesia.
 
@@ -308670,7 +308670,7 @@ Le aziende devono mantenere un rapporto minimo tra lavoratori indonesiani e stra
 
 ### Posso lavorare come freelance con un E23 KITAS?
 
-Bali Zero offre un'opzione Freelance E23 a IDR 25.8M, offshore, per 6 mesi. È destinata a freelance sponsorizzati da un'azienda agente. L'E23 standard dura 1-2 anni con un datore di lavoro diretto.
+Bali Zero offre un'opzione Freelance E23 a IDR 26.5M, offshore, per 6 mesi. È destinata a freelance sponsorizzati da un'azienda agente. L'E23 standard dura 1-2 anni con un datore di lavoro diretto.
 
 ### Cos'è il visto E23Y Digital Talent?
 
@@ -308682,7 +308682,7 @@ E23Y è una nuova variante E23 per esperti digitali e talenti tech. Ha requisiti
 
 ### Posso richiedere E23 mentre sono in Indonesia con un visto turistico?
 
-Sì, si chiama “elaborazione onshore” e costa IDR 36.5M tramite Bali Zero. Non devi lasciare l'Indonesia. Tuttavia, non puoi lavorare finché KITAS e IMTA non vengono rilasciati.
+Sì, si chiama “elaborazione onshore” e costa IDR 38.5M tramite Bali Zero. Non devi lasciare l'Indonesia. Tuttavia, non puoi lavorare finché KITAS e IMTA non vengono rilasciati.
 
 ### Cosa succede se la mia domanda E23 viene respinta?
 
@@ -308729,7 +308729,7 @@ Sì, a determinate condizioni. I titolari di E23 KITAS possono possedere proprie
 7. Richiedi il visto E23, offshore o onshore
 8. Ricevi KITAS e IMTA e inizia a lavorare legalmente in Indonesia
 
-**Costo:** IDR 25.8-36.5M (all-inclusive tramite Bali Zero)  
+**Costo:** IDR 26.5-38.5M (all-inclusive tramite Bali Zero)  
 **Tempistiche:** 4-6 settimane (stima Bali Zero)  
 **Validità:** 1-2 anni (rinnovabile)  
 **Tasso di approvazione:** 98%+ con supporto professionale
@@ -308754,7 +308754,7 @@ URL: https://balizero.com/visas/e23-employee-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 25.8-36.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
+E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 26.5-38.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
 
 CONTENT:
 # E23 Employee KITAS 2026: Work Visa for Foreign Employees in Indonesia
@@ -308803,7 +308803,7 @@ Foreign nationals working in Indonesia often confuse these three visa types. Her
 | **Role**        | Employee under employment contract    | Company director (appointed in deed)        |
 | **Authority**   | Works under company direction         | Holds legal authority for company decisions |
 | **RPTKA**       | Required (employee position)          | Required (director position)                |
-| **Cost**        | IDR 25.8-36.5M                          | IDR 34.5-36.5M (similar)                      |
+| **Cost**        | IDR 26.5-38.5M                          | IDR 36.5-38.5M (similar)                      |
 | **Liability**   | Limited to employment duties          | Legal and financial liability as director   |
 | **Flexibility** | Can change employers (with new RPTKA) | Tied to specific company directorship       |
 
@@ -308936,9 +308936,9 @@ Bali Zero offers three E23 processing options with all-inclusive pricing:
 
 | Service           | Cost (IDR) | Processing Time | Validity  |
 | ----------------- | ---------- | --------------- | --------- |
-| **E23 Offshore**  | 34,500,000 | 4-6 weeks (Bali Zero estimate) | 1-2 years |
-| **E23 Onshore**   | 36,500,000 | 4-6 weeks (Bali Zero estimate) | 1-2 years |
-| **E23 Extension** | 31,500,000 | 3-4 weeks       | 1-2 years |
+| **E23 Offshore**  | 36,500,000 | 4-6 weeks (Bali Zero estimate) | 1-2 years |
+| **E23 Onshore**   | 38,500,000 | 4-6 weeks (Bali Zero estimate) | 1-2 years |
+| **E23 Extension** | 33,500,000 | 3-4 weeks       | 1-2 years |
 
 **Offshore vs Onshore:**
 
@@ -308968,8 +308968,8 @@ For freelancers and short-term contractors, Bali Zero offers a specialized E23 s
 
 | Service                    | Cost (IDR) | Processing Time | Validity |
 | -------------------------- | ---------- | --------------- | -------- |
-| **Freelance E23 Offshore** | 25,800,000 | 4-6 weeks (Bali Zero estimate) | 6 months |
-| **Freelance E23 Onshore**  | 27,500,000 | 4-6 weeks (Bali Zero estimate) | 6 months |
+| **Freelance E23 Offshore** | 26,500,000 | 4-6 weeks (Bali Zero estimate) | 6 months |
+| **Freelance E23 Onshore**  | 28,500,000 | 4-6 weeks (Bali Zero estimate) | 6 months |
 
 **How it works:**
 
@@ -309135,7 +309135,7 @@ Your E23 KITAS is valid for 1-2 years (depends on contract duration) and can be 
 
 - RPTKA renewal (if expired or changed)
 - Submit extension application to immigration
-- Pay extension fee (IDR 31,500,000 via Bali Zero)
+- Pay extension fee (IDR 33,500,000 via Bali Zero)
 - Collect new KITAS card (2-3 weeks)
 
 **New RPTKA required if:**
@@ -309185,7 +309185,7 @@ The **E33G Remote Worker Visa** (introduced in recent years) is often confused w
 | **Work location** | Indonesia             | Indonesia (remote work for foreign employer)       |
 | **RPTKA**         | Required              | Not required                                       |
 | **Tax liability** | Indonesian income tax | Foreign tax (no Indonesian tax if no local income) |
-| **Cost**          | IDR 25.8-36.5M          | Varies (typically lower)                           |
+| **Cost**          | IDR 26.5-38.5M          | Varies (typically lower)                           |
 | **Validity**      | 1-2 years             | 1 year (renewable)                                 |
 | **Path to KITAP** | Yes (after 3 consecutive years) | Limited (not designed for long-term residence)     |
 
@@ -309293,7 +309293,7 @@ The **E33G Remote Worker Visa** (introduced in recent years) is often confused w
 
 **Timeline:** 4-6 weeks (Bali Zero estimate), same as a new application
 
-**Cost:** Full E23 onshore processing fee (IDR 36.5M via Bali Zero)
+**Cost:** Full E23 onshore processing fee (IDR 38.5M via Bali Zero)
 
 **Grace period:** If you resign, you typically have 60 days to find new sponsor before KITAS is canceled and you must leave Indonesia.
 
@@ -309387,7 +309387,7 @@ Companies must maintain a minimum ratio of Indonesian to foreign workers. The ra
 
 ### Can I freelance on an E23 KITAS?
 
-Bali Zero offers a Freelance E23 option at IDR 25.8M (offshore) for 6 months. This is for freelancers sponsored by an agent company. Standard E23 is 1-2 years with a direct employer.
+Bali Zero offers a Freelance E23 option at IDR 26.5M (offshore) for 6 months. This is for freelancers sponsored by an agent company. Standard E23 is 1-2 years with a direct employer.
 
 ### What is E23Y Digital Talent visa?
 
@@ -309399,7 +309399,7 @@ E23Y is a new E23 variant for digital experts and tech talent. It has potentiall
 
 ### Can I apply for E23 while in Indonesia on a tourist visa?
 
-Yes, this is called "onshore processing" and costs IDR 36.5M via Bali Zero. You don't need to leave Indonesia. However, you cannot work until KITAS and IMTA are issued.
+Yes, this is called "onshore processing" and costs IDR 38.5M via Bali Zero. You don't need to leave Indonesia. However, you cannot work until KITAS and IMTA are issued.
 
 ### What happens if my E23 application is rejected?
 
@@ -309446,7 +309446,7 @@ Yes, under certain conditions. E23 KITAS holders can own property under **Hak Pa
 7. Apply for E23 visa (offshore or onshore)
 8. Receive KITAS and IMTA, start working legally in Indonesia
 
-**Cost:** IDR 25.8-36.5M (all-inclusive via Bali Zero)
+**Cost:** IDR 26.5-38.5M (all-inclusive via Bali Zero)
 **Timeline:** 4-6 weeks (Bali Zero estimate)
 **Validity:** 1-2 years (renewable)
 **Approval rate:** 98%+ with professional support
@@ -309471,7 +309471,7 @@ URL: https://balizero.com/visas/e23-employee-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 25.8-36.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
+E23 Employee KITAS is for foreign workers hired by Indonesian companies. Costs IDR 26.5-38.5M, requires RPTKA sponsorship, and has sector-specific TKA ratio limits.
 
 CONTENT:
 # E23 Employee KITAS 2026: Рабочая виза для иностранных сотрудников в Индонезии
@@ -309520,7 +309520,7 @@ CONTENT:
 | **Роль**        | Сотрудник по трудовому договору    | Директор компании (назначенный в учредительном акте)        |
 | **Полномочия**   | Работает под руководством компании         | Имеет юридические полномочия для принятия решений компании |
 | **RPTKA**       | Требуется (должность сотрудника)          | Требуется (должность директора)                |
-| **Стоимость**        | IDR 25.8-36.5M                          | IDR 34.5-36.5M (сопоставимо)                      |
+| **Стоимость**        | IDR 26.5-38.5M                          | IDR 36.5-38.5M (сопоставимо)                      |
 | **Ответственность**   | Ограничена трудовыми обязанностями          | Юридическая и финансовая ответственность директора   |
 | **Гибкость** | Может менять работодателей (с новым RPTKA) | Привязана к конкретной должности директора в компании       |
 
@@ -309653,9 +309653,9 @@ Bali Zero предлагает три варианта оформления E23 
 
 | Услуга           | Стоимость (IDR) | Срок оформления | Срок действия  |
 | ----------------- | ---------- | --------------- | --------- |
-| **E23 Offshore**  | 34,500,000 | 4–6 недель (оценка Bali Zero) | 1–2 года |
-| **E23 Onshore**   | 36,500,000 | 4–6 недель (оценка Bali Zero) | 1–2 года |
-| **Продление E23** | 31,500,000 | 3–4 недели       | 1–2 года |
+| **E23 Offshore**  | 36,500,000 | 4–6 недель (оценка Bali Zero) | 1–2 года |
+| **E23 Onshore**   | 38,500,000 | 4–6 недель (оценка Bali Zero) | 1–2 года |
+| **Продление E23** | 33,500,000 | 3–4 недели       | 1–2 года |
 
 **Offshore против Onshore:**
 
@@ -309685,8 +309685,8 @@ Bali Zero предлагает три варианта оформления E23 
 
 | Услуга                    | Стоимость (IDR) | Срок оформления | Срок действия |
 | -------------------------- | ---------- | --------------- | -------- |
-| **Freelance E23 Offshore** | 25,800,000 | 4–6 недель (оценка Bali Zero) | 6 месяцев |
-| **Freelance E23 Onshore**  | 27,500,000 | 4–6 недель (оценка Bali Zero) | 6 месяцев |
+| **Freelance E23 Offshore** | 26,500,000 | 4–6 недель (оценка Bali Zero) | 6 месяцев |
+| **Freelance E23 Onshore**  | 28,500,000 | 4–6 недель (оценка Bali Zero) | 6 месяцев |
 
 **Как это работает:**
 
@@ -309852,7 +309852,7 @@ Bali Zero предлагает три варианта оформления E23 
 
 - Продление RPTKA (если срок истёк или условия изменились)
 - Подача заявления на продление в иммиграционную службу
-- Оплата сбора за продление (IDR 31,500,000 через Bali Zero)
+- Оплата сбора за продление (IDR 33,500,000 через Bali Zero)
 - Получение новой карты KITAS (2–3 недели)
 
 **Новый RPTKA требуется, если:**
@@ -309902,7 +309902,7 @@ KITAP может быть предоставлен после не менее ч
 | **Место работы** | Индонезия             | Индонезия (удалённая работа на иностранного работодателя)       |
 | **RPTKA**         | Требуется              | Не требуется                                       |
 | **Налоговые обязательства** | Индонезийский подоходный налог | Иностранный налог (нет индонезийского налога при отсутствии местного дохода) |
-| **Стоимость**          | IDR 25.8-36.5M          | Различается (обычно ниже)                           |
+| **Стоимость**          | IDR 26.5-38.5M          | Различается (обычно ниже)                           |
 | **Срок действия**      | 1–2 года             | 1 год (с возможностью продления)                                 |
 | **Путь к KITAP** | Да (после 3 лет подряд) | Ограниченный (не предназначена для долгосрочного проживания)     |
 
@@ -310010,7 +310010,7 @@ KITAP может быть предоставлен после не менее ч
 
 **Срок:** 4–6 недель (оценка Bali Zero), такой же, как для нового заявления
 
-**Стоимость:** полная стоимость оформления E23 onshore (IDR 36.5M через Bali Zero)
+**Стоимость:** полная стоимость оформления E23 onshore (IDR 38.5M через Bali Zero)
 
 **Льготный период:** если вы увольняетесь, обычно у вас есть 60 дней для поиска нового спонсора, прежде чем KITAS будет аннулирован и вам придётся покинуть Индонезию.
 
@@ -310104,7 +310104,7 @@ E23 предназначен для сотрудников, нанятых ко�
 
 ### Могу ли я работать фрилансером по E23 KITAS?
 
-Bali Zero предлагает вариант Freelance E23 за IDR 25.8M (offshore) на 6 месяцев. Он предназначен для фрилансеров, спонсируемых агентской компанией. Стандартный E23 действует 1–2 года при наличии прямого работодателя.
+Bali Zero предлагает вариант Freelance E23 за IDR 26.5M (offshore) на 6 месяцев. Он предназначен для фрилансеров, спонсируемых агентской компанией. Стандартный E23 действует 1–2 года при наличии прямого работодателя.
 
 ### Что такое виза E23Y Digital Talent?
 
@@ -310116,7 +310116,7 @@ E23Y — новый вариант E23 для цифровых эксперто�
 
 ### Могу ли я подать на E23, находясь в Индонезии по туристической визе?
 
-Да, это называется «onshore processing» и стоит IDR 36.5M через Bali Zero. Вам не нужно покидать Индонезию. Однако вы не можете работать, пока не будут выданы KITAS и IMTA.
+Да, это называется «onshore processing» и стоит IDR 38.5M через Bali Zero. Вам не нужно покидать Индонезию. Однако вы не можете работать, пока не будут выданы KITAS и IMTA.
 
 ### Что произойдёт, если моё заявление E23 будет отклонено?
 
@@ -310163,7 +310163,7 @@ E23Y — новый вариант E23 для цифровых эксперто�
 7. Подайте на визу E23 (offshore или onshore)
 8. Получите KITAS и IMTA и начните легально работать в Индонезии
 
-**Стоимость:** IDR 25.8-36.5M (всё включено через Bali Zero)
+**Стоимость:** IDR 26.5-38.5M (всё включено через Bali Zero)
 **Срок:** 4–6 недель (оценка Bali Zero)
 **Срок действия:** 1–2 года (с возможностью продления)
 **Уровень одобрения:** более 98% при профессиональной поддержке
@@ -310188,7 +310188,7 @@ URL: https://balizero.com/visas/e25b-director-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 34.5-36.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
+E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 36.5-38.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
 
 CONTENT:
 # KITAS Directeur E25B 2026 : Guide complet du principal visa de travail indonésien pour les chefs d’entreprise
@@ -310237,7 +310237,7 @@ De nombreux chefs d’entreprise étrangers hésitent entre ces deux options :
 | **Investissement minimal** | IDR 10B (total de la société) | IDR 10B (participation personnelle)             |
 | **Capital libéré**        | IDR 2.5B (par société)  | Investissement minimum de IDR 10B                      |
 | **Frais DKP-TKA**         | USD 100/mois            | Non applicable                                         |
-| **Coût (Bali Zero)**      | IDR 34.5-36.5M            | IDR 17,000,000 (offshore) à IDR 19,000,000 (onshore) |
+| **Coût (Bali Zero)**      | IDR 36.5-38.5M            | IDR 17,000,000 (offshore) à IDR 19,000,000 (onshore) |
 | **Idéal pour**            | Gestionnaires actifs    | Investisseurs passifs                                  |
 
 **Guide de décision :** Choisissez E25B si vous prévoyez de gérer activement les opérations, assister à des réunions, signer des contrats ou participer aux activités quotidiennes. Choisissez E28A si vous êtes un investisseur non impliqué dans la gestion, disposant de capitaux suffisants.
@@ -310369,7 +310369,7 @@ Le **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) est obligatoire avant de de
 
 - Procédure différente : demande ITAS directe (aucun VITAS requis)
 - Vous devez disposer d’un titre de séjour valide pour changer de statut
-- Coût plus élevé (IDR 36.5M contre IDR 34.5M offshore)
+- Coût plus élevé (IDR 38.5M contre IDR 36.5M offshore)
 
 ### Phase 3 : obtention de l’ITAS (KITAS)
 
@@ -310411,9 +310411,9 @@ Le **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) est obligatoire avant de de
 
 | Service                     | Coût (IDR) | Notes                                   |
 | --------------------------- | ---------- | --------------------------------------- |
-| **KITAS de travail Offshore** | 34,500,000 | Nouvelle demande depuis l’extérieur de l’Indonésie |
-| **KITAS de travail Onshore**  | 36,500,000 | Changement de sponsor (méthode Altus) |
-| **Prolongation du KITAS de travail** | 31,500,000 | Renouvellement annuel             |
+| **KITAS de travail Offshore** | 36,500,000 | Nouvelle demande depuis l’extérieur de l’Indonésie |
+| **KITAS de travail Onshore**  | 38,500,000 | Changement de sponsor (méthode Altus) |
+| **Prolongation du KITAS de travail** | 33,500,000 | Renouvellement annuel             |
 
 **Ce qui est inclus :**
 
@@ -310437,19 +310437,19 @@ Le **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) est obligatoire avant de de
 
 **Scénario : demande offshore**
 
-- Demande KITAS : IDR 34,500,000
+- Demande KITAS : IDR 36,500,000
 - DKP-TKA (12 mois) : USD 1,200 (~IDR 19,200,000 au taux de 16,000)
 - Permis de réentrée : Sur demande
 - Frais accessoires : IDR 500,000
-- **Total : ~IDR 54,200,000 (USD 3,388), plus permis de réentrée sur demande (service SKTT non inclus)**
+- **Total : ~IDR 56,200,000 (USD 3,513), plus permis de réentrée sur demande (service SKTT non inclus)**
 
 **Scénario : demande onshore**
 
-- Demande KITAS : IDR 36,500,000
+- Demande KITAS : IDR 38,500,000
 - DKP-TKA (12 mois) : IDR 19,200,000
 - Permis de réentrée : Sur demande
 - Frais accessoires : IDR 500,000
-- **Total : ~IDR 56,200,000 (USD 3,513), plus permis de réentrée sur demande (service SKTT non inclus)**
+- **Total : ~IDR 58,200,000 (USD 3,638), plus permis de réentrée sur demande (service SKTT non inclus)**
 
 ## Calendrier : à quoi s’attendre
 
@@ -310509,7 +310509,7 @@ Le KITAS E25B peut être renouvelé chaque année pendant la durée du RPTKA (ju
 4. Nouvelle vignette ITAS délivrée (valable 1 an)
 5. Poursuivre les paiements DKP-TKA
 
-**Coût :** IDR 31,500,000 (via Bali Zero)
+**Coût :** IDR 33,500,000 (via Bali Zero)
 
 ### Après 2 ans : nouveau cycle RPTKA
 
@@ -310523,7 +310523,7 @@ Lorsque votre RPTKA expire (maximum 2 ans), vous devez :
 2. **Nouveau cycle KITAS**
    - Essentiellement une nouvelle demande
    - Peut généralement être effectué onshore si vous maintenez votre statut
-   - Coût : frais de demande complets (IDR 36.5M onshore)
+   - Coût : frais de demande complets (IDR 38.5M onshore)
 
 **Note stratégique :** Certaines entreprises programment le RPTKA pour sa durée maximale (2 ans) afin de réduire les cycles de renouvellement.
 
@@ -310751,7 +310751,7 @@ Les demandes E25B impliquent :
 
 **Avantages de Bali Zero :**
 
-- ✅ **Tarification fixe :** Aucun coût caché (IDR 34.5-36.5M tout compris)
+- ✅ **Tarification fixe :** Aucun coût caché (IDR 36.5-38.5M tout compris)
 - ✅ **Traitement rapide :** 5 à 7 jours ouvrables après l’approbation du RPTKA
 - ✅ **Expertise RPTKA :** Taux d’approbation élevé
 - ✅ **Assistance en anglais :** Communication claire tout au long de la procédure
@@ -310796,7 +310796,7 @@ Les demandes E25B impliquent :
 
 ## Conclusion : E25B comme fondation de votre activité en Indonésie
 
-Le KITAS Directeur E25B est plus qu’un simple visa : c’est votre fondation juridique pour créer et gérer une entreprise en Indonésie. Bien que le processus exige un investissement important (IDR 34.5-36.5M au départ, plus les renouvellements annuels), les avantages sont considérables :
+Le KITAS Directeur E25B est plus qu’un simple visa : c’est votre fondation juridique pour créer et gérer une entreprise en Indonésie. Bien que le processus exige un investissement important (IDR 36.5-38.5M au départ, plus les renouvellements annuels), les avantages sont considérables :
 
 ✅ **Autorisation légale de travailler** dans votre propre entreprise  
 ✅ **Validité de 1 à 2 ans** avec des renouvellements simples  
@@ -310836,7 +310836,7 @@ URL: https://balizero.com/visas/e25b-director-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-L'E25B Director KITAS è il visto di lavoro principale per proprietari di affari stranieri in Indonesia. Costa IDR 34,5-36,5 milioni tramite Bali Zero, richiede RPTKA e può portare alla residenza permanente dopo 3 anni consecutivi.
+L'E25B Director KITAS è il visto di lavoro principale per proprietari di affari stranieri in Indonesia. Costa IDR 36,5-38,5 milioni tramite Bali Zero, richiede RPTKA e può portare alla residenza permanente dopo 3 anni consecutivi.
 
 CONTENT:
 # E25B Director KITAS 2026: Guida completa al principale visto di lavoro indonesiano per titolari d’impresa
@@ -310885,7 +310885,7 @@ Molti titolari stranieri di imprese fanno confusione tra queste due opzioni:
 | **Investimento minimo**   | IDR 10B (totale società) | IDR 10B (partecipazione personale)                   |
 | **Capitale versato**      | IDR 2.5B (per società)   | IDR 10B investimento minimo                          |
 | **Tariffa DKP-TKA**       | USD 100/mese             | Non applicabile                                      |
-| **Costo (Bali Zero)**     | IDR 34.5-36.5M             | IDR 17,000,000 (offshore) fino a IDR 19,000,000 (onshore) |
+| **Costo (Bali Zero)**     | IDR 36.5-38.5M             | IDR 17,000,000 (offshore) fino a IDR 19,000,000 (onshore) |
 | **Ideale per**            | Manager attivi           | Investitori passivi                                  |
 
 **Guida decisionale:** Scegli E25B se prevedi di gestire attivamente le operazioni, partecipare a riunioni, firmare contratti o occuparti dell’attività quotidiana. Scegli E28A se sei un investitore non operativo con capitale sufficiente.
@@ -311023,7 +311023,7 @@ Il **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) è obbligatorio prima di pr
 
 - Procedura diversa: domanda ITAS diretta (VITAS non richiesto)
 - Devi avere un permesso di soggiorno valido per cambiare status
-- Costo maggiore (IDR 36.5M contro IDR 34.5M offshore)
+- Costo maggiore (IDR 38.5M contro IDR 36.5M offshore)
 
 ### Fase 3: ritiro ITAS (KITAS)
 
@@ -311065,9 +311065,9 @@ Il **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) è obbligatorio prima di pr
 
 | Servizio                    | Costo (IDR) | Note                                   |
 | --------------------------- | ----------- | -------------------------------------- |
-| **Working KITAS Offshore**  | 34,500,000  | Nuova domanda dall’esterno dell’Indonesia |
-| **Working KITAS Onshore**   | 36,500,000  | Cambio di sponsor (metodo Altus)       |
-| **Working KITAS Extension** | 31,500,000  | Rinnovo annuale                        |
+| **Working KITAS Offshore**  | 36,500,000  | Nuova domanda dall’esterno dell’Indonesia |
+| **Working KITAS Onshore**   | 38,500,000  | Cambio di sponsor (metodo Altus)       |
+| **Working KITAS Extension** | 33,500,000  | Rinnovo annuale                        |
 
 **Cosa è incluso:**
 
@@ -311091,19 +311091,19 @@ Il **RPTKA** (Rencana Penggunaan Tenaga Kerja Asing) è obbligatorio prima di pr
 
 **Scenario: domanda offshore**
 
-- Domanda KITAS: IDR 34,500,000
+- Domanda KITAS: IDR 36,500,000
 - DKP-TKA (12 mesi): USD 1,200 (~IDR 19,200,000 al tasso di 16,000)
 - Permesso di rientro: Su richiesta
 - Spese accessorie: IDR 500,000
-- **Totale: ~IDR 54,200,000 (USD 3,388), più permesso di rientro su richiesta (servizio SKTT escluso)**
+- **Totale: ~IDR 56,200,000 (USD 3,513), più permesso di rientro su richiesta (servizio SKTT escluso)**
 
 **Scenario: domanda onshore**
 
-- Domanda KITAS: IDR 36,500,000
+- Domanda KITAS: IDR 38,500,000
 - DKP-TKA (12 mesi): IDR 19,200,000
 - Permesso di rientro: Su richiesta
 - Spese accessorie: IDR 500,000
-- **Totale: ~IDR 56,200,000 (USD 3,513), più permesso di rientro su richiesta (servizio SKTT escluso)**
+- **Totale: ~IDR 58,200,000 (USD 3,638), più permesso di rientro su richiesta (servizio SKTT escluso)**
 
 ## Tempistiche: cosa aspettarsi
 
@@ -311163,7 +311163,7 @@ E25B KITAS può essere rinnovato annualmente per la durata del RPTKA (fino a 2 a
 4. Viene emesso un nuovo visto adesivo ITAS (valido 1 anno)
 5. Continua i pagamenti DKP-TKA
 
-**Costo:** IDR 31,500,000 (tramite Bali Zero)
+**Costo:** IDR 33,500,000 (tramite Bali Zero)
 
 ### Dopo 2 anni: nuovo ciclo RPTKA
 
@@ -311177,7 +311177,7 @@ Quando il tuo RPTKA scade (massimo 2 anni), devi:
 2. **Nuovo ciclo KITAS**
    - Essenzialmente una nuova domanda
    - Di solito può essere svolta onshore se mantieni lo status
-   - Costo: tariffa di domanda completa (IDR 36.5M onshore)
+   - Costo: tariffa di domanda completa (IDR 38.5M onshore)
 
 **Nota strategica:** Alcune società programmano RPTKA per la durata massima (2 anni) per ridurre i cicli di rinnovo.
 
@@ -311411,7 +311411,7 @@ Le domande E25B coinvolgono:
 
 **Vantaggi Bali Zero:**
 
-- ✅ **Prezzi fissi:** Nessun costo nascosto (IDR 34.5-36.5M tutto incluso)
+- ✅ **Prezzi fissi:** Nessun costo nascosto (IDR 36.5-38.5M tutto incluso)
 - ✅ **Elaborazione rapida:** 5-7 giorni lavorativi dopo l’approvazione RPTKA
 - ✅ **Competenza RPTKA:** Alto tasso di approvazione
 - ✅ **Supporto in inglese:** Comunicazione chiara dall’inizio alla fine
@@ -311456,7 +311456,7 @@ Le domande E25B coinvolgono:
 
 ## Conclusione: E25B come fondamento della tua attività indonesiana
 
-L’E25B Director KITAS è più di un semplice visto: è il tuo fondamento legale per creare e gestire un’impresa in Indonesia. Sebbene il processo richieda un investimento significativo (IDR 34.5-36.5M iniziali, oltre ai rinnovi annuali), i vantaggi sono rilevanti:
+L’E25B Director KITAS è più di un semplice visto: è il tuo fondamento legale per creare e gestire un’impresa in Indonesia. Sebbene il processo richieda un investimento significativo (IDR 36.5-38.5M iniziali, oltre ai rinnovi annuali), i vantaggi sono rilevanti:
 
 ✅ **Autorizzazione legale al lavoro** nella tua società  
 ✅ **Validità di 1-2 anni** con rinnovi semplici  
@@ -311496,7 +311496,7 @@ URL: https://balizero.com/visas/e25b-director-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 34.5-36.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
+E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 36.5-38.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
 
 CONTENT:
 # E25B Director KITAS 2026: Complete Guide to Indonesia's Primary Work Visa for Business Owners
@@ -311545,7 +311545,7 @@ Many foreign business owners face confusion between these two options:
 | **Minimum investment** | IDR 10B (company total) | IDR 10B (personal shareholding)                       |
 | **Paid-up capital**    | IDR 2.5B (per company)  | IDR 10B minimum investment                            |
 | **DKP-TKA fee**        | USD 100/month           | Not applicable                                        |
-| **Cost (Bali Zero)**   | IDR 34.5-36.5M            | IDR 17,000,000 (offshore) to IDR 19,000,000 (onshore) |
+| **Cost (Bali Zero)**   | IDR 36.5-38.5M            | IDR 17,000,000 (offshore) to IDR 19,000,000 (onshore) |
 | **Best for**           | Active managers         | Passive investors                                     |
 
 **Decision guide:** Choose E25B if you plan to actively manage operations, attend meetings, sign contracts, or engage in day-to-day business. Choose E28A if you're a hands-off investor with sufficient capital.
@@ -311683,7 +311683,7 @@ The E25B needs a sponsoring company that meets the criteria above. [See how Bali
 
 - Different procedure: direct ITAS application (no VITAS required)
 - Must have valid stay permit to change status
-- Higher cost (IDR 36.5M vs IDR 34.5M offshore)
+- Higher cost (IDR 38.5M vs IDR 36.5M offshore)
 
 ### Phase 3: ITAS (KITAS) Collection
 
@@ -311725,9 +311725,9 @@ The E25B needs a sponsoring company that meets the criteria above. [See how Bali
 
 | Service                     | Cost (IDR) | Notes                                  |
 | --------------------------- | ---------- | -------------------------------------- |
-| **Working KITAS Offshore**  | 34,500,000 | New application from outside Indonesia |
-| **Working KITAS Onshore**   | 36,500,000 | Change of sponsor (Altus method)       |
-| **Working KITAS Extension** | 31,500,000 | Annual renewal                         |
+| **Working KITAS Offshore**  | 36,500,000 | New application from outside Indonesia |
+| **Working KITAS Onshore**   | 38,500,000 | Change of sponsor (Altus method)       |
+| **Working KITAS Extension** | 33,500,000 | Annual renewal                         |
 
 **What's included:**
 
@@ -311751,19 +311751,19 @@ The E25B needs a sponsoring company that meets the criteria above. [See how Bali
 
 **Scenario: Offshore application**
 
-- KITAS application: IDR 34,500,000
+- KITAS application: IDR 36,500,000
 - DKP-TKA (12 months): USD 1,200 (~IDR 19,200,000 at 16,000 rate)
 - Re-entry permit: On request
 - Incidentals: IDR 500,000
-- **Total: ~IDR 54,200,000 (USD 3,388), plus re-entry permit on request (SKTT service not included)**
+- **Total: ~IDR 56,200,000 (USD 3,513), plus re-entry permit on request (SKTT service not included)**
 
 **Scenario: Onshore application**
 
-- KITAS application: IDR 36,500,000
+- KITAS application: IDR 38,500,000
 - DKP-TKA (12 months): IDR 19,200,000
 - Re-entry permit: On request
 - Incidentals: IDR 500,000
-- **Total: ~IDR 56,200,000 (USD 3,513), plus re-entry permit on request (SKTT service not included)**
+- **Total: ~IDR 58,200,000 (USD 3,638), plus re-entry permit on request (SKTT service not included)**
 
 ## Timeline: What to Expect
 
@@ -311823,7 +311823,7 @@ E25B KITAS can be renewed annually for the duration of the RPTKA (up to 2 years 
 4. New ITAS sticker issued (valid 1 year)
 5. Continue DKP-TKA payments
 
-**Cost:** IDR 31,500,000 (via Bali Zero)
+**Cost:** IDR 33,500,000 (via Bali Zero)
 
 ### After 2 Years: New RPTKA Cycle
 
@@ -311837,7 +311837,7 @@ When your RPTKA expires (maximum 2 years), you must:
 2. **New KITAS cycle**
    - Essentially a fresh application
    - Can usually be done onshore if you maintain status
-   - Cost: Full application fee (IDR 36.5M onshore)
+   - Cost: Full application fee (IDR 38.5M onshore)
 
 **Strategic note:** Some companies time RPTKA for maximum duration (2 years) to reduce renewal cycles.
 
@@ -312071,7 +312071,7 @@ E25B applications involve:
 
 **Bali Zero advantages:**
 
-- ✅ **Fixed pricing:** No hidden costs (IDR 34.5-36.5M all-inclusive)
+- ✅ **Fixed pricing:** No hidden costs (IDR 36.5-38.5M all-inclusive)
 - ✅ **Fast processing:** 5-7 working days after RPTKA approval
 - ✅ **RPTKA expertise:** High approval rate
 - ✅ **English support:** Clear communication throughout
@@ -312116,7 +312116,7 @@ E25B applications involve:
 
 ## Conclusion: E25B as Your Indonesian Business Foundation
 
-The E25B Director KITAS is more than just a visa - it's your legal foundation for building and managing a business in Indonesia. While the process requires significant investment (IDR 34.5-36.5M initial, plus annual renewals), the benefits are substantial:
+The E25B Director KITAS is more than just a visa - it's your legal foundation for building and managing a business in Indonesia. While the process requires significant investment (IDR 36.5-38.5M initial, plus annual renewals), the benefits are substantial:
 
 ✅ **Legal work authorization** in your own company
 ✅ **1-2 year validity** with straightforward renewals
@@ -312156,7 +312156,7 @@ URL: https://balizero.com/visas/e25b-director-kitas-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 34.5-36.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
+E25B Director KITAS is the primary work visa for foreign business owners in Indonesia. Costs IDR 36.5-38.5M through Bali Zero, requires RPTKA, and can lead to permanent residence after 3 consecutive years.
 
 CONTENT:
 # E25B Director KITAS 2026: Полное руководство по основной рабочей визе Индонезии для владельцев бизнеса
@@ -312205,7 +312205,7 @@ CONTENT:
 | **Минимальная инвестиция** | IDR 10B (всего для компании)  | IDR 10B (личная доля участия)                       |
 | **Оплаченный капитал**    | IDR 2.5B (на компанию)   | Минимальная инвестиция IDR 10B                            |
 | **Сбор DKP-TKA**        | USD 100/месяц            | Не применяется                                        |
-| **Стоимость (Bali Zero)**   | IDR 34.5-36.5M             | IDR 17,000,000 (offshore) до IDR 19,000,000 (onshore) |
+| **Стоимость (Bali Zero)**   | IDR 36.5-38.5M             | IDR 17,000,000 (offshore) до IDR 19,000,000 (onshore) |
 | **Лучший выбор для**           | Активных управляющих          | Пассивных инвесторов                                     |
 
 **Руководство по выбору:** Выберите E25B, если планируете активно управлять операционной деятельностью, посещать встречи, подписывать договоры или участвовать в ежедневной работе бизнеса. Выберите E28A, если вы пассивный инвестор с достаточным капиталом.
@@ -312337,7 +312337,7 @@ CONTENT:
 
 - Другая процедура: прямое заявление на ITAS (VITAS не требуется)
 - Для смены статуса необходимо иметь действующее разрешение на пребывание
-- Более высокая стоимость (IDR 36.5M против IDR 34.5M при offshore-подаче)
+- Более высокая стоимость (IDR 38.5M против IDR 36.5M при offshore-подаче)
 
 ### Этап 3: Получение ITAS (KITAS)
 
@@ -312379,9 +312379,9 @@ CONTENT:
 
 | Услуга                     | Стоимость (IDR) | Примечания                                  |
 | --------------------------- | ---------- | -------------------------------------- |
-| **Рабочий KITAS Offshore**  | 34,500,000 | Новое заявление из-за пределов Индонезии |
-| **Рабочий KITAS Onshore**   | 36,500,000 | Смена спонсора (метод Altus)       |
-| **Продление рабочего KITAS** | 31,500,000 | Ежегодное продление                         |
+| **Рабочий KITAS Offshore**  | 36,500,000 | Новое заявление из-за пределов Индонезии |
+| **Рабочий KITAS Onshore**   | 38,500,000 | Смена спонсора (метод Altus)       |
+| **Продление рабочего KITAS** | 33,500,000 | Ежегодное продление                         |
 
 **Что включено:**
 
@@ -312405,19 +312405,19 @@ CONTENT:
 
 **Сценарий: заявление offshore**
 
-- Заявление на KITAS: IDR 34,500,000
+- Заявление на KITAS: IDR 36,500,000
 - DKP-TKA (12 месяцев): USD 1,200 (~IDR 19,200,000 по курсу 16,000)
 - Разрешение на повторный въезд: по запросу
 - Непредвиденные расходы: IDR 500,000
-- **Итого: ~IDR 54,200,000 (USD 3,388), плюс разрешение на повторный въезд по запросу (без услуги SKTT)**
+- **Итого: ~IDR 56,200,000 (USD 3,513), плюс разрешение на повторный въезд по запросу (без услуги SKTT)**
 
 **Сценарий: заявление onshore**
 
-- Заявление на KITAS: IDR 36,500,000
+- Заявление на KITAS: IDR 38,500,000
 - DKP-TKA (12 месяцев): IDR 19,200,000
 - Разрешение на повторный въезд: по запросу
 - Непредвиденные расходы: IDR 500,000
-- **Итого: ~IDR 56,200,000 (USD 3,513), плюс разрешение на повторный въезд по запросу (без услуги SKTT)**
+- **Итого: ~IDR 58,200,000 (USD 3,638), плюс разрешение на повторный въезд по запросу (без услуги SKTT)**
 
 ## Сроки: чего ожидать
 
@@ -312477,7 +312477,7 @@ E25B KITAS может ежегодно продлеваться на перио�
 4. Выдаётся новая наклейка ITAS (действительна 1 год)
 5. Продолжайте платежи DKP-TKA
 
-**Стоимость:** IDR 31,500,000 (через Bali Zero)
+**Стоимость:** IDR 33,500,000 (через Bali Zero)
 
 ### После 2 лет: новый цикл RPTKA
 
@@ -312491,7 +312491,7 @@ E25B KITAS может ежегодно продлеваться на перио�
 2. **Новый цикл KITAS**
    - По сути, новое заявление
    - Обычно можно оформить onshore, если вы сохраняете статус
-   - Стоимость: полный сбор за заявление (IDR 36.5M onshore)
+   - Стоимость: полный сбор за заявление (IDR 38.5M onshore)
 
 **Стратегическое примечание:** Некоторые компании оформляют RPTKA на максимальный срок (2 года), чтобы сократить число циклов продления.
 
@@ -312719,7 +312719,7 @@ KITAP может быть предоставлен после не менее ч
 
 **Преимущества Bali Zero:**
 
-- ✅ **Фиксированная цена:** без скрытых расходов (IDR 34.5–36.5M, всё включено)
+- ✅ **Фиксированная цена:** без скрытых расходов (IDR 36.5–38.5M, всё включено)
 - ✅ **Быстрое оформление:** 5–7 рабочих дней после одобрения RPTKA
 - ✅ **Экспертиза RPTKA:** высокий процент одобрения
 - ✅ **Поддержка на английском:** понятная коммуникация на всём протяжении процесса
@@ -312764,7 +312764,7 @@ KITAP может быть предоставлен после не менее ч
 
 ## Заключение: E25B как основа вашего бизнеса в Индонезии
 
-E25B Director KITAS — это больше, чем просто виза: это ваша правовая основа для создания и управления бизнесом в Индонезии. Хотя процесс требует значительных инвестиций (первоначально IDR 34.5–36.5M плюс ежегодные продления), преимущества существенны:
+E25B Director KITAS — это больше, чем просто виза: это ваша правовая основа для создания и управления бизнесом в Индонезии. Хотя процесс требует значительных инвестиций (первоначально IDR 36.5–38.5M плюс ежегодные продления), преимущества существенны:
 
 ✅ **Законное разрешение на работу** в собственной компании  
 ✅ **Срок действия 1–2 года** с простым продлением  
@@ -314094,7 +314094,7 @@ Si votre conjoint souhaite travailler en Indonésie, il doit :
 1. Trouver un employeur indonésien prêt à parrainer
 2. L'employeur demande un RPTKA (plan de travailleur étranger)
 3. Demander un **KITAS d'Employé E23** (remplaçant l'E31B)
-4. Coût : IDR 34 500 000-36 500 000 (KITAS de travail complet)
+4. Coût : IDR 36 500 000-38 500 000 (KITAS de travail complet)
 5. Délai : 4 à 6 semaines (estimation Bali Zero)
 
 **Option 2 : Créer une Entreprise (KITAS de Directeur)**
@@ -314102,7 +314102,7 @@ Si votre conjoint souhaite travailler en Indonésie, il doit :
 1. Établir une entreprise PT PMA (plan d'investissement minimum de IDR 10 milliards)
 2. Devenir directeur désigné dans l'acte de l'entreprise
 3. Demander un **KITAS de Directeur E25B** (remplaçant l'E31B)
-4. Coût : IDR 34 500 000-36 500 000
+4. Coût : IDR 36 500 000-38 500 000
 5. Délai : 8-12 semaines
 
 **Option 3 : Visa de Travailleur à Distance**
@@ -315225,7 +315225,7 @@ Se il tuo coniuge desidera lavorare in Indonesia, deve:
 1. Trovare un datore di lavoro indonesiano disposto a sponsorizzare
 2. Il datore di lavoro richiede RPTKA (piano per lavoratori stranieri)
 3. Richiedere il **KITAS per dipendente E23** (in sostituzione di E31B)
-4. Costo: IDR 34,500,000-36,500,000 (KITAS di lavoro completo)
+4. Costo: IDR 36,500,000-38,500,000 (KITAS di lavoro completo)
 5. Tempistiche: 4-6 settimane (stima Bali Zero)
 
 **Opzione 2: Avviare un'attività (KITAS Director)**
@@ -315233,7 +315233,7 @@ Se il tuo coniuge desidera lavorare in Indonesia, deve:
 1. Costituire una società PT PMA (piano di investimento minimo IDR 10B)
 2. Essere nominato Director nell'atto societario
 3. Richiedere il **KITAS Director E25B** (in sostituzione di E31B)
-4. Costo: IDR 34,500,000-36,500,000
+4. Costo: IDR 36,500,000-38,500,000
 5. Tempistiche: 8-12 settimane
 
 **Opzione 3: Visto per lavoratore remoto**
@@ -316356,7 +316356,7 @@ If your spouse wants to work in Indonesia, they must:
 1. Find Indonesian employer willing to sponsor
 2. Employer applies for RPTKA (foreign worker plan)
 3. Apply for **E23 Employee KITAS** (replacing E31B)
-4. Cost: IDR 34,500,000-36,500,000 (full work KITAS)
+4. Cost: IDR 36,500,000-38,500,000 (full work KITAS)
 5. Timeline: 4-6 weeks (Bali Zero estimate)
 
 **Option 2: Start Business (Director KITAS)**
@@ -316364,7 +316364,7 @@ If your spouse wants to work in Indonesia, they must:
 1. Establish PT PMA company (minimum IDR 10B investment plan)
 2. Become appointed director in company deed
 3. Apply for **E25B Director KITAS** (replacing E31B)
-4. Cost: IDR 34,500,000-36,500,000
+4. Cost: IDR 36,500,000-38,500,000
 5. Timeline: 8-12 weeks
 
 **Option 3: Remote Worker Visa**
@@ -317481,7 +317481,7 @@ Bali Zero предлагает прозрачные, всеобъемлющие 
 1. Найти индонезийского работодателя, готового спонсировать
 2. Работодатель подает заявление на RPTKA (план для иностранных работников)
 3. Подать заявление на **KITAS работника E23** (заменяет E31B)
-4. Стоимость: IDR 34,500,000-36,500,000 (полная рабочая KITAS)
+4. Стоимость: IDR 36,500,000-38,500,000 (полная рабочая KITAS)
 5. Сроки: 4–6 недель (оценка Bali Zero)
 
 **Вариант 2: Открыть бизнес (KITAS директора)**
@@ -317489,7 +317489,7 @@ Bali Zero предлагает прозрачные, всеобъемлющие 
 1. Учредить компанию PT PMA (минимальный инвестиционный план IDR 10B)
 2. Быть назначенным директором в учредительном договоре компании
 3. Подать заявление на **KITAS директора E25B** (заменяет E31B)
-4. Стоимость: IDR 34,500,000-36,500,000
+4. Стоимость: IDR 36,500,000-38,500,000
 5. Сроки: 8-12 недель
 
 **Вариант 3: Виза удаленного работника**
@@ -318797,7 +318797,7 @@ Si votre KITAS a une validité de 2 ans, le KITAS de dépendance de l'enfant peu
 - Demander un KITAS employé (E23) ou un KITAS directeur (E25B)
 - Nécessite: RPTKA, contrat de travail, entreprise de parrainage
 - Validité: 1-2 ans
-- Coût: IDR 34.5-36.5 millions (E25B), ~IDR 32-34 millions (E23)
+- Coût: IDR 36.5-38.5 millions (E25B ou E23)
 
 **Idéal pour:** Les enfants qui commencent une carrière en Indonésie
 
@@ -319783,7 +319783,7 @@ Se il tuo KITAS ha validità di 2 anni, anche il KITAS a carico del figlio può 
 - Richiedi un KITAS per dipendente (E23) o un KITAS per direttore (E25B)
 - Richiede: RPTKA, contratto di lavoro, società sponsor
 - Validità: 1-2 anni
-- Costo: IDR 34.5-36.5 milioni (E25B), ~IDR 32-34 milioni (E23)
+- Costo: IDR 36.5-38.5 milioni (E25B o E23)
 
 **Ideale per:** Figli che iniziano una carriera in Indonesia
 
@@ -320769,7 +320769,7 @@ If your KITAS has 2-year validity, child's dependent KITAS can also be issued fo
 - Apply for employee KITAS (E23) or director KITAS (E25B)
 - Requires: RPTKA, employment contract, sponsoring company
 - Validity: 1-2 years
-- Cost: IDR 34.5-36.5 million (E25B), ~IDR 32-34 million (E23)
+- Cost: IDR 36.5-38.5 million (E25B or E23)
 
 **Best for:** Children starting careers in Indonesia
 
@@ -321749,7 +321749,7 @@ KITAS для ребенка-иждивенца может продлеватьс
 - Подайте заявление на KITAS сотрудника (E23) или KITAS директора (E25B)
 - Требуется: RPTKA, трудовой договор, спонсирующая компания
 - Срок действия: 1-2 года
-- Стоимость: IDR 34.5-36.5 миллиона (E25B), ~IDR 32-34 миллиона (E23)
+- Стоимость: IDR 36.5-38.5 миллиона (E25B или E23)
 
 **Лучше всего для:** Детей, начинающих карьеру в Индонезии
 
@@ -327793,7 +327793,7 @@ Préparez ces documents pour toute la famille afin d’éviter les retards :
 
 | Membre de la famille  | Type de visa | Coût estimé (frais d’agent inclus) |
 | -------------- | --------- | --------------------------------- |
-| Titulaire principal | E25B/E23  | 34 à 50 millions IDR                 |
+| Titulaire principal | E25B/E23  | 36,5 à 50 millions IDR                 |
 | Conjoint         | E31B      | 8 à 15 millions IDR                  |
 | Enfant (chacun)   | E31E      | 8 à 12 millions IDR                  |
 | Parent (chacun)  | E33E/E33F     | E33F 14 à 16 millions IDR (1 an) ou E33E 45 millions IDR (5 ans) |
@@ -327802,7 +327802,7 @@ Préparez ces documents pour toute la famille afin d’éviter les retards :
 
 | Élément                       | Montant            | Fréquence |
 | -------------------------- | ----------------- | --------- |
-| Renouvellement du KITAS (principal)    | 31 à 36 millions IDR | Annuel    |
+| Renouvellement du KITAS (principal)    | 33,5 à 38,5 millions IDR | Annuel    |
 | Renouvellement E31B               | 5 à 10 millions IDR  | Annuel    |
 | Renouvellement E31E (par enfant)   | 5 à 8 millions IDR   | Annuel    |
 | Renouvellement E33F (par parent ; E33E est accordé pour 5 ans) | 10 millions IDR | Annuel (E33F) |
@@ -328051,7 +328051,7 @@ Preparate questi documenti per l'intera famiglia al fine di evitare ritardi:
 
 | Familiare  | Tipo di visto | Costo stimato (incluse le commissioni dell'agente) |
 | -------------- | --------- | --------------------------------- |
-| Titolare principale | E25B/E23  | IDR 34-50 milioni                 |
+| Titolare principale | E25B/E23  | IDR 36,5-50 milioni                 |
 | Coniuge         | E31B      | IDR 8-15 milioni                  |
 | Figlio (ciascuno)   | E31E      | IDR 8-12 milioni                  |
 | Genitore (ciascuno)  | E33E/E33F     | E33F IDR 14-16 milioni (1 anno) o E33E IDR 45 milioni (5 anni) |
@@ -328060,7 +328060,7 @@ Preparate questi documenti per l'intera famiglia al fine di evitare ritardi:
 
 | Voce                       | Importo            | Frequenza |
 | -------------------------- | ----------------- | --------- |
-| Rinnovo KITAS (principale)    | IDR 31-36 milioni | Annuale    |
+| Rinnovo KITAS (principale)    | IDR 33,5-38,5 milioni | Annuale    |
 | Rinnovo E31B               | IDR 5-10 milioni  | Annuale    |
 | Rinnovo E31E (per figlio)   | IDR 5-8 milioni   | Annuale    |
 | Rinnovo E33F (per genitore; E33E viene concesso per 5 anni) | IDR 10 milioni | Annuale (E33F) |
@@ -328315,7 +328315,7 @@ Prepare these documents for the entire family to avoid delays:
 
 | Family Member  | Visa Type | Estimated Cost (incl. agent fees) |
 | -------------- | --------- | --------------------------------- |
-| Primary holder | E25B/E23  | IDR 34-50 million                 |
+| Primary holder | E25B/E23  | IDR 36.5-50 million                 |
 | Spouse         | E31B      | IDR 8-15 million                  |
 | Child (each)   | E31E      | IDR 8-12 million                  |
 | Parent (each)  | E33E/E33F     | E33F IDR 14-16 million (1 year) or E33E IDR 45 million (5 years) |
@@ -328324,7 +328324,7 @@ Prepare these documents for the entire family to avoid delays:
 
 | Item                       | Amount            | Frequency |
 | -------------------------- | ----------------- | --------- |
-| KITAS renewal (primary)    | IDR 31-36 million | Annual    |
+| KITAS renewal (primary)    | IDR 33.5-38.5 million | Annual    |
 | E31B renewal               | IDR 5-10 million  | Annual    |
 | E31E renewal (per child)   | IDR 5-8 million   | Annual    |
 | E33F renewal (per parent; E33E is granted for 5 years) | IDR 10 million | Annual (E33F) |
@@ -328579,7 +328579,7 @@ import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 
 | Член семьи  | Тип визы | Оценочная стоимость (включая агентские услуги) |
 | -------------- | --------- | --------------------------------- |
-| Основной держатель | E25B/E23  | IDR 34–50 миллионов                 |
+| Основной держатель | E25B/E23  | IDR 36,5–50 миллионов                 |
 | Супруг/супруга         | E31B      | IDR 8–15 миллионов                  |
 | Ребенок (каждый)   | E31E      | IDR 8–12 миллионов                  |
 | Родитель (каждый)  | E33E/E33F     | E33F IDR 14–16 миллионов (1 год) или E33E IDR 45 миллионов (5 лет) |
@@ -328588,7 +328588,7 @@ import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
 
 | Статья                       | Сумма            | Периодичность |
 | -------------------------- | ----------------- | --------- |
-| Продление KITAS (основной)    | IDR 31–36 миллионов | Ежегодно    |
+| Продление KITAS (основной)    | IDR 33,5–38,5 миллионов | Ежегодно    |
 | Продление E31B               | IDR 5–10 миллионов  | Ежегодно    |
 | Продление E31E (на каждого ребенка)   | IDR 5–8 миллионов   | Ежегодно    |
 | Продление E33F (на каждого родителя; E33E выдается на 5 лет) | IDR 10 миллионов | Ежегодно (E33F) |
@@ -350061,14 +350061,14 @@ URL: https://balizero.com/visas/kitas-extension-renewal-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-KITAS extension costs vary by type: Working IDR 31.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
+KITAS extension costs vary by type: Working IDR 33.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
 
 CONTENT:
 Votre KITAS (Kartu Izin Tinggal Terbatas) est sur le point d'expirer. Que se passe-t-il ensuite ? Pouvez-vous le prolonger ? Combien cela coûtera-t-il ? De quels documents avez-vous besoin ?
 
 C'est l'une des questions les plus courantes que nous recevons chez Bali Zero, et pour une bonne raison : manquer la date limite de prolongation de votre KITAS peut entraîner des pénalités de dépassement de séjour quotidien de 1 000 000 IDR et, au-delà de 60 jours, une déportation et une interdiction d'entrée.
 
-**La réponse courte :** Oui, la plupart des types de KITAS peuvent être prolongés plusieurs fois. Le processus prend généralement 5 à 7 jours ouvrables, les coûts varient selon le type de visa (9 à 31,5 millions IDR), et vous devez faire la demande 30 à 60 jours avant l'expiration.
+**La réponse courte :** Oui, la plupart des types de KITAS peuvent être prolongés plusieurs fois. Le processus prend généralement 5 à 7 jours ouvrables, les coûts varient selon le type de visa (9 à 33,5 millions IDR), et vous devez faire la demande 30 à 60 jours avant l'expiration.
 
 Dans ce guide complet, nous couvrirons tout ce que vous devez savoir sur la prolongation de votre KITAS en 2026, y compris les coûts, le calendrier, les documents et les erreurs courantes qui peuvent faire échouer votre demande.
 
@@ -350102,7 +350102,7 @@ Les coûts de prolongation varient considérablement selon le type de visa. Voic
 
 | Type de KITAS                            | Coût de prolongation | Période de prolongation |
 | ---------------------------------------- | -------------------- | ----------------------- |
-| **E25B/E23 KITAS de travail**            | 31 500 000 IDR       | 1-2 ans                 |
+| **E25B/E23 KITAS de travail**            | 33 500 000 IDR       | 1-2 ans                 |
 | **E28A KITAS d'investisseur**            | 18 000 000 IDR       | 1-2 ans                 |
 | **E33G KITAS de travailleur à distance** | 10 000 000 IDR       | 1 an (6 max)            |
 | **E31B KITAS de conjoint (1 an)**         | 9 000 000 IDR        | 1 an                    |
@@ -350135,7 +350135,7 @@ Les visas de travail E25B et E23 ont les coûts de prolongation les plus élevé
 3. La vérification de la conformité à l'**assurance maladie et emploi BPJS**
 4. Des **frais gouvernementaux supplémentaires** par rapport aux visas non liés au travail
 
-Si vous avez un KITAS de travail, prévoyez au moins 40 à 45 millions IDR au total, en incluant les coûts de renouvellement RPTKA.
+Si vous avez un KITAS de travail, prévoyez au moins 42 à 47 millions IDR au total, en incluant les coûts de renouvellement RPTKA.
 
 ## Délai critique : Quand faire la demande
 
@@ -350654,7 +350654,7 @@ Pas habituellement pour les prolongations. Les examens médicaux ne sont génér
 
 La prolongation du KITAS est un processus de routine mais critique pour toute personne vivant en Indonésie avec un permis de séjour. La clé est simple : **commencez tôt, rassemblez les documents avec soin et ne laissez jamais votre KITAS expirer**.
 
-Avec des coûts allant de 9 millions IDR à 31,5 millions IDR selon votre type de visa, et un traitement prenant 5 à 7 jours ouvrables, une planification appropriée garantit que vous maintenez un statut légal sans interruption.
+Avec des coûts allant de 9 millions IDR à 33,5 millions IDR selon votre type de visa, et un traitement prenant 5 à 7 jours ouvrables, une planification appropriée garantit que vous maintenez un statut légal sans interruption.
 
 Manquer la date limite peut entraîner des pénalités quotidiennes de 1 million IDR et, au-delà de 60 jours, une déportation et une interdiction d'entrée – des conséquences qui dépassent de loin le coût et l'effort d'une prolongation en temps opportun.
 
@@ -350684,14 +350684,14 @@ URL: https://balizero.com/visas/kitas-extension-renewal-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-I costi per l'estensione del KITAS variano: Lavoro 31,5M IDR, Investitori 18M IDR, Lavoratori Remoti 10M IDR, Coniuge/Familiari 9-15M IDR. Richiedi 30-60 giorni prima della scadenza per evitare sanzioni per overstay.
+I costi per l'estensione del KITAS variano: Lavoro 33,5M IDR, Investitori 18M IDR, Lavoratori Remoti 10M IDR, Coniuge/Familiari 9-15M IDR. Richiedi 30-60 giorni prima della scadenza per evitare sanzioni per overstay.
 
 CONTENT:
 Il tuo KITAS (Kartu Izin Tinggal Terbatas) sta per scadere. Cosa succede ora? Puoi estenderlo? Quanto costerà? Quali documenti ti servono?
 
 Questa è una delle domande più comuni che riceviamo presso Bali Zero, e a ragione: non rispettare la scadenza per l'estensione del KITAS può comportare sanzioni giornaliere per overstay di IDR 1.000.000 e, oltre i 60 giorni, deportazione e divieto di ingresso.
 
-**La risposta breve:** Sì, la maggior parte dei tipi di KITAS può essere estesa più volte. La procedura richiede generalmente 5-7 giorni lavorativi, i costi variano in base al tipo di visto (IDR 9-31,5M) e devi presentare la domanda 30-60 giorni prima della scadenza.
+**La risposta breve:** Sì, la maggior parte dei tipi di KITAS può essere estesa più volte. La procedura richiede generalmente 5-7 giorni lavorativi, i costi variano in base al tipo di visto (IDR 9-33,5M) e devi presentare la domanda 30-60 giorni prima della scadenza.
 
 In questa guida completa, tratteremo tutto ciò che devi sapere per estendere il tuo KITAS nel 2026, inclusi costi, tempistiche, documenti ed errori comuni che possono compromettere la tua domanda.
 
@@ -350725,7 +350725,7 @@ I costi dell'estensione variano significativamente in base al tipo di visto. Ecc
 
 | Tipo di KITAS                     | Costo dell'estensione | Periodo di estensione |
 | ------------------------------ | -------------- | ---------------- |
-| **E25B/E23 KITAS lavorativo**     | IDR 31.500.000 | 1-2 anni        |
+| **E25B/E23 KITAS lavorativo**     | IDR 33.500.000 | 1-2 anni        |
 | **E28A KITAS per investitori**        | IDR 18.000.000 | 1-2 anni        |
 | **E33G KITAS per lavoratori da remoto**   | IDR 10.000.000 | 1 anno (max 6)   |
 | **E31B KITAS per coniuge (1 anno)**  | IDR 9.000.000  | 1 anno           |
@@ -350758,7 +350758,7 @@ I visti lavorativi E25B ed E23 hanno i costi di estensione più elevati perché 
 3. La verifica della conformità con l'**assicurazione sanitaria e del lavoro BPJS**
 4. **Tasse governative aggiuntive** rispetto ai visti non lavorativi
 
-Se hai un KITAS lavorativo, prevedi un budget totale di almeno IDR 40-45M includendo i costi di rinnovo del RPTKA.
+Se hai un KITAS lavorativo, prevedi un budget totale di almeno IDR 42-47M includendo i costi di rinnovo del RPTKA.
 
 ## Tempistiche critiche: quando presentare la domanda
 
@@ -351283,7 +351283,7 @@ Di solito non per le estensioni. I controlli sanitari sono generalmente richiest
 
 L'estensione del KITAS è una procedura ordinaria ma fondamentale per chiunque viva in Indonesia con un permesso di soggiorno. La chiave è semplice: **inizia presto, raccogli attentamente i documenti e non lasciare mai scadere il tuo KITAS**.
 
-Con costi compresi tra IDR 9M e IDR 31,5M a seconda del tipo di visto e un'elaborazione che richiede 5-7 giorni lavorativi, una corretta pianificazione garantisce il mantenimento dello status legale senza interruzioni.
+Con costi compresi tra IDR 9M e IDR 33,5M a seconda del tipo di visto e un'elaborazione che richiede 5-7 giorni lavorativi, una corretta pianificazione garantisce il mantenimento dello status legale senza interruzioni.
 
 Mancare la scadenza può comportare sanzioni giornaliere di IDR 1M e, oltre i 60 giorni, deportazione e divieto di ingresso, conseguenze che superano di gran lunga il costo e l'impegno di un'estensione tempestiva.
 
@@ -351313,14 +351313,14 @@ URL: https://balizero.com/visas/kitas-extension-renewal-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-KITAS extension costs vary by type: Working IDR 31.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
+KITAS extension costs vary by type: Working IDR 33.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
 
 CONTENT:
 Your KITAS (Kartu Izin Tinggal Terbatas) is about to expire. What happens next? Can you extend it? How much will it cost? What documents do you need?
 
 This is one of the most common questions we receive at Bali Zero, and for good reason: missing your KITAS extension deadline can result in daily overstay penalties of IDR 1,000,000 and, beyond 60 days, deportation and an entry ban.
 
-**The short answer:** Yes, most KITAS types can be extended multiple times. The process typically takes 5-7 working days, costs vary by visa type (IDR 9-31.5M), and you must apply 30-60 days before expiry.
+**The short answer:** Yes, most KITAS types can be extended multiple times. The process typically takes 5-7 working days, costs vary by visa type (IDR 9-33.5M), and you must apply 30-60 days before expiry.
 
 In this comprehensive guide, we'll cover everything you need to know about extending your KITAS in 2026, including costs, timeline, documents, and common mistakes that can derail your application.
 
@@ -351354,7 +351354,7 @@ Extension costs vary significantly by visa type. Here are the current Bali Zero 
 
 | KITAS Type                     | Extension Cost | Extension Period |
 | ------------------------------ | -------------- | ---------------- |
-| **E25B/E23 Working KITAS**     | IDR 31,500,000 | 1-2 years        |
+| **E25B/E23 Working KITAS**     | IDR 33,500,000 | 1-2 years        |
 | **E28A Investor KITAS**        | IDR 18,000,000 | 1-2 years        |
 | **E33G Remote Worker KITAS**   | IDR 10,000,000 | 1 year (6 max)   |
 | **E31B Spouse KITAS (1 year)**  | IDR 9,000,000  | 1 year           |
@@ -351387,7 +351387,7 @@ E25B and E23 working visas have the highest extension costs because they require
 3. **BPJS health and employment insurance** compliance verification
 4. **Additional government fees** compared to non-working visas
 
-If you're on a working KITAS, budget at least IDR 40-45M total when including RPTKA renewal costs.
+If you're on a working KITAS, budget at least IDR 42-47M total when including RPTKA renewal costs.
 
 ## Critical Timing: When to Apply
 
@@ -351912,7 +351912,7 @@ Not usually for extensions. Health checks are typically only required for initia
 
 KITAS extension is a routine but critical process for anyone living in Indonesia on a residence permit. The key is simple: **start early, gather documents carefully, and never let your KITAS expire**.
 
-With costs ranging from IDR 9M to IDR 31.5M depending on your visa type, and processing taking 5-7 working days, proper planning ensures you maintain legal status without interruption.
+With costs ranging from IDR 9M to IDR 33.5M depending on your visa type, and processing taking 5-7 working days, proper planning ensures you maintain legal status without interruption.
 
 Missing the deadline can result in daily penalties of IDR 1M and, beyond 60 days, deportation and an entry ban—consequences that far exceed the cost and effort of timely extension.
 
@@ -351942,14 +351942,14 @@ URL: https://balizero.com/visas/kitas-extension-renewal-guide
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-KITAS extension costs vary by type: Working IDR 31.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
+KITAS extension costs vary by type: Working IDR 33.5M, Investor IDR 18M, Remote Worker IDR 10M, Spouse/Dependent IDR 9-15M. Apply 30-60 days before expiry to avoid overstay penalties.
 
 CONTENT:
 Срок действия вашего KITAS (Kartu Izin Tinggal Terbatas) скоро истекает. Что дальше? Можете ли вы его продлить? Сколько это будет стоить? Какие документы вам нужны?
 
 Это один из самых частых вопросов, которые мы получаем в Bali Zero, и не зря: пропуск срока продления KITAS может привести к ежедневным штрафам за просрочку в размере 1 000 000 индонезийских рупий, а после 60 дней - к депортации и запрету на въезд.
 
-**Краткий ответ:** Да, большинство типов KITAS могут быть продлены несколько раз. Процесс обычно занимает 5-7 рабочих дней, стоимость варьируется в зависимости от типа визы (от 9 до 31,5 млн индонезийских рупий), и вы должны подать заявку за 30-60 дней до истечения срока действия.
+**Краткий ответ:** Да, большинство типов KITAS могут быть продлены несколько раз. Процесс обычно занимает 5-7 рабочих дней, стоимость варьируется в зависимости от типа визы (от 9 до 33,5 млн индонезийских рупий), и вы должны подать заявку за 30-60 дней до истечения срока действия.
 
 В этом подробном руководстве мы расскажем все, что вам нужно знать о продлении вашего KITAS в 2026 году, включая стоимость, сроки, документы и распространенные ошибки, которые могут сорвать вашу заявку.
 
@@ -351983,7 +351983,7 @@ CONTENT:
 
 | Тип KITAS                      | Стоимость продления | Срок продления |
 | ------------------------------ | ------------------- | -------------- |
-| **E25B/E23 Working KITAS**     | IDR 31,500,000      | 1-2 года       |
+| **E25B/E23 Working KITAS**     | IDR 33,500,000      | 1-2 года       |
 | **E28A Investor KITAS**        | IDR 18,000,000      | 1-2 года       |
 | **E33G Remote Worker KITAS**   | IDR 10,000,000      | 1 год (макс. 6)|
 | **E31B Spouse KITAS (1 year)**  | IDR 9,000,000       | 1 год          |
@@ -352016,7 +352016,7 @@ CONTENT:
 3. **Проверка соблюдения требований BPJS** по медицинскому и трудовому страхованию
 4. **Дополнительные государственные пошлины** по сравнению с нерабочими визами
 
-Если у вас рабочий KITAS, заложите в бюджет не менее 40-45 млн индонезийских рупий с учетом стоимости продления RPTKA.
+Если у вас рабочий KITAS, заложите в бюджет не менее 42-47 млн индонезийских рупий с учетом стоимости продления RPTKA.
 
 ## Критическое время: когда подавать заявление
 
@@ -352535,7 +352535,7 @@ KITAP может быть предоставлен после не менее ч
 
 Продление KITAS — это рутинный, но критически важный процесс для любого, кто проживает в Индонезии по виду на жительство. Главное просто: **начинайте рано, тщательно собирайте документы и никогда не позволяйте своему KITAS истечь**.
 
-При стоимости от 9 млн до 31,5 млн индонезийских рупий в зависимости от типа вашей визы и обработке, занимающей 5-7 рабочих дней, правильное планирование гарантирует, что вы сохраните легальный статус без перерывов.
+При стоимости от 9 млн до 33,5 млн индонезийских рупий в зависимости от типа вашей визы и обработке, занимающей 5-7 рабочих дней, правильное планирование гарантирует, что вы сохраните легальный статус без перерывов.
 
 Пропуск срока может привести к ежедневным штрафам в размере 1 млн индонезийских рупий, а после 60 дней - к депортации и запрету на въезд — последствия, которые намного превышают стоимость и усилия по своевременному продлению.
 
@@ -358129,14 +358129,14 @@ URL: https://balizero.com/visas/kitas-transfer-change-sponsor
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 36.5M (stay in Indonesia) vs IDR 34.5M offshore (exit and re-enter). Total time is confirmed in the quote.
+Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 38.5M (stay in Indonesia) vs IDR 36.5M offshore (exit and re-enter). Total time is confirmed in the quote.
 
 CONTENT:
 # Transfert KITAS 2026 : Comment changer votre entreprise sponsor en Indonésie
 
 Changer d'emploi en Indonésie lorsque vous détenez un KITAS n'est pas aussi simple que de mettre à jour votre contrat de travail. Votre KITAS est légalement lié à votre sponsor – l'entreprise ou l'individu qui a demandé votre permis de travail en votre nom. Lorsque vous changez d'employeur, vous changez de sponsor, ce qui signifie que vous avez besoin d'un tout nouveau KITAS.
 
-La bonne nouvelle : **vous n'avez pas à quitter l'Indonésie**. Le processus de transfert onshore (appelé traitement "Altus") vous permet de rester dans le pays pendant que votre ancien KITAS est annulé et que le nouveau est traité. La mauvaise nouvelle : c'est cher (36,5 millions IDR pour le onshore contre 34,5 millions IDR pour le offshore) et bureaucratiquement complexe ; le délai total est confirmé dans le devis.
+La bonne nouvelle : **vous n'avez pas à quitter l'Indonésie**. Le processus de transfert onshore (appelé traitement "Altus") vous permet de rester dans le pays pendant que votre ancien KITAS est annulé et que le nouveau est traité. La mauvaise nouvelle : c'est cher (38,5 millions IDR pour le onshore contre 36,5 millions IDR pour le offshore) et bureaucratiquement complexe ; le délai total est confirmé dans le devis.
 
 Ce guide vous accompagne à travers chaque étape du processus de transfert KITAS en 2026, de la notification à votre ancien employeur jusqu'à la collecte de votre nouvelle vignette KITAS auprès de l'immigration.
 
@@ -358187,7 +358187,7 @@ Vous avez deux options pour le traitement de votre nouveau KITAS :
 
 **Inconvénients :**
 
-- Cher : **36 500 000 IDR** (KITAS de travail Onshore via Bali Zero)
+- Cher : **38 500 000 IDR** (KITAS de travail Onshore via Bali Zero)
 - Techniquement dans une situation juridique incertaine pendant le traitement (ancien KITAS annulé, nouveau en attente)
 - Impossible de voyager à l'international pendant la période de transition
 
@@ -358201,7 +358201,7 @@ Vous avez deux options pour le traitement de votre nouveau KITAS :
 
 **Avantages :**
 
-- Légèrement moins cher : **34 500 000 IDR** (KITAS de travail Offshore via Bali Zero)
+- Légèrement moins cher : **36 500 000 IDR** (KITAS de travail Offshore via Bali Zero)
 - Rupture légale nette (vous sortez avec l'ancien visa, entrez avec le nouveau)
 - Peut être combiné avec des vacances ou une visite à la maison
 
@@ -358219,7 +358219,7 @@ Vous avez deux options pour le traitement de votre nouveau KITAS :
 
 | Article                                 | Onshore (Altus)    | Offshore (Sortie/Ré-entrée)     |
 | --------------------------------------- | ------------------ | ------------------------------- |
-| **Traitement du KITAS de travail**      | 36 500 000 IDR     | 34 500 000 IDR                  |
+| **Traitement du KITAS de travail**      | 38 500 000 IDR     | 36 500 000 IDR                  |
 | **Annulation (RPTKA/IMTA/Wajib Lapor)** | Sur demande | Sur demande |
 | **Coûts de vol**                        | 0 IDR              | 3 000 000 - 8 000 000 IDR       |
 | **Coût total estimé**                   | Sur demande | Sur demande |
@@ -358497,7 +358497,7 @@ Si vous détenez un KITAS de travail (E25B ou E23) et que votre conjoint/vos enf
 
 ### 4. Ne pas prévoir tous les coûts
 
-**Erreur :** Ne budgétiser que le traitement du nouveau KITAS (34,5-36,5 millions IDR) et oublier l'annulation, le KITAS de dépendance (11-13,5 millions IDR chacun), les vols et les frais divers.
+**Erreur :** Ne budgétiser que le traitement du nouveau KITAS (36,5-38,5 millions IDR) et oublier l'annulation, le KITAS de dépendance (11-13,5 millions IDR chacun), les vols et les frais divers.
 
 **Résultat :** Problèmes de trésorerie en cours de processus ; retards si vous ne pouvez pas payer les frais d'agent à temps.
 
@@ -358574,9 +358574,9 @@ Après expiration, vous prolongez (ne transférez pas) à moins de changer à no
 
 Le transfert de KITAS entre sponsors en Indonésie est bureaucratiquement complexe mais tout à fait gérable avec une planification adéquate. La clé est le timing : coordonnez-vous avec vos anciens et nouveaux employeurs pour minimiser la période de transition entre l'annulation et l'approbation.
 
-Le **traitement onshore** (36,5 millions IDR) est préférable si vous ne pouvez pas quitter l'Indonésie ; le **traitement offshore** (34,5 millions IDR + vols) est mieux si vous souhaitez une rupture légale nette et pouvez vous permettre de voyager.
+Le **traitement onshore** (38,5 millions IDR) est préférable si vous ne pouvez pas quitter l'Indonésie ; le **traitement offshore** (36,5 millions IDR + vols) est mieux si vous souhaitez une rupture légale nette et pouvez vous permettre de voyager.
 
-Le délai est **confirmé dans le devis** ; prévoyez **40 à 50 millions IDR au total** (y compris l'annulation, les frais d'agent et les coûts divers). Utilisez un agent réputé pour naviguer dans la bureaucratie de l'immigration et assurez-vous que votre ancien employeur coopère pleinement à l'annulation.
+Le délai est **confirmé dans le devis** ; prévoyez **42 à 52 millions IDR au total** (y compris l'annulation, les frais d'agent et les coûts divers). Utilisez un agent réputé pour naviguer dans la bureaucratie de l'immigration et assurez-vous que votre ancien employeur coopère pleinement à l'annulation.
 
 Si vous prévoyez un transfert de KITAS à Bali ou ailleurs en Indonésie, [contactez Bali Zero](https://balizero.com) pour des conseils d'experts et une tarification transparente. Nous gérons l'ensemble du processus – de l'annulation de l'ancien sponsor à la collecte du nouveau KITAS – afin que vous puissiez vous concentrer sur votre nouvel emploi.
 
@@ -358593,14 +358593,14 @@ URL: https://balizero.com/visas/kitas-transfer-change-sponsor
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Cambiare lavoro in Indonesia significa cambiare lo sponsor del KITAS. Il trasferimento onshore costa IDR 36,5 milioni (restando in Indonesia) vs IDR 34,5 milioni offshore (uscita e rientro). Il tempo totale è confermato in preventivo.
+Cambiare lavoro in Indonesia significa cambiare lo sponsor del KITAS. Il trasferimento onshore costa IDR 38,5 milioni (restando in Indonesia) vs IDR 36,5 milioni offshore (uscita e rientro). Il tempo totale è confermato in preventivo.
 
 CONTENT:
 # Trasferimento KITAS 2026: Come Cambiare Azienda Sponsor in Indonesia
 
 Cambiare lavoro in Indonesia quando si possiede un KITAS non è semplice come aggiornare il contratto di lavoro. Il tuo KITAS è legalmente legato al tuo sponsor, ovvero l'azienda o la persona che ha richiesto il tuo permesso di lavoro per tuo conto. Quando cambi datore di lavoro, cambi sponsor, il che significa che hai bisogno di un KITAS completamente nuovo.
 
-La buona notizia: **non devi lasciare Indonesia**. Il processo di trasferimento onshore (denominato procedura "Altus") ti permette di rimanere nel Paese mentre il tuo vecchio KITAS viene annullato e quello nuovo viene elaborato. La cattiva notizia: è costoso (IDR 36,5 milioni onshore contro IDR 34,5 milioni offshore) e burocraticamente complesso; il tempo totale è confermato in preventivo.
+La buona notizia: **non devi lasciare Indonesia**. Il processo di trasferimento onshore (denominato procedura "Altus") ti permette di rimanere nel Paese mentre il tuo vecchio KITAS viene annullato e quello nuovo viene elaborato. La cattiva notizia: è costoso (IDR 38,5 milioni onshore contro IDR 36,5 milioni offshore) e burocraticamente complesso; il tempo totale è confermato in preventivo.
 
 Questa guida ti accompagna in ogni fase del processo di trasferimento del KITAS nel 2026, dalla comunicazione al vecchio datore di lavoro al ritiro del nuovo adesivo KITAS presso l'ufficio immigrazione.
 
@@ -358651,7 +358651,7 @@ Hai due opzioni per elaborare il tuo nuovo KITAS:
 
 **Svantaggi:**
 
-- Costoso: **IDR 36.500.000** (KITAS di lavoro Onshore tramite Bali Zero)
+- Costoso: **IDR 38.500.000** (KITAS di lavoro Onshore tramite Bali Zero)
 - Tecnicamente in un limbo legale durante l'elaborazione (vecchio KITAS annullato, nuovo in attesa)
 - Non puoi viaggiare internazionalmente durante il periodo di transizione
 
@@ -358665,7 +358665,7 @@ Hai due opzioni per elaborare il tuo nuovo KITAS:
 
 **Vantaggi:**
 
-- Leggermente più economico: **IDR 34.500.000** (KITAS di lavoro Offshore tramite Bali Zero)
+- Leggermente più economico: **IDR 36.500.000** (KITAS di lavoro Offshore tramite Bali Zero)
 - Separazione giuridica netta (esci con il vecchio visto, entri con quello nuovo)
 - Puoi combinarlo con una vacanza o una visita a casa
 
@@ -358683,7 +358683,7 @@ Hai due opzioni per elaborare il tuo nuovo KITAS:
 
 | Voce                                      | Onshore (Altus)    | Offshore (Uscita/Rientro)        |
 | ----------------------------------------- | ------------------ | -------------------------------- |
-| **Elaborazione KITAS di lavoro**          | IDR 36.500.000     | IDR 34.500.000                   |
+| **Elaborazione KITAS di lavoro**          | IDR 38.500.000     | IDR 36.500.000                   |
 | **Annullamento (RPTKA/IMTA/Wajib Lapor)** | Su richiesta | Su richiesta |
 | **Costi dei voli**                        | IDR 0              | IDR 3.000.000 - 8.000.000        |
 | **Costo totale stimato**                  | Su richiesta | Su richiesta |
@@ -358961,7 +358961,7 @@ Se possiedi un KITAS di lavoro (E25B o E23) e il tuo coniuge/i tuoi figli possie
 
 ### 4. Non Prevedere in Budget i Costi Completi
 
-**Errore:** Prevedere in budget solo l'elaborazione del nuovo KITAS (IDR 34,5-36,5M) e dimenticare annullamento, KITAS per familiari a carico (IDR 11-13,5M ciascuno), voli e costi vari.
+**Errore:** Prevedere in budget solo l'elaborazione del nuovo KITAS (IDR 36,5-38,5M) e dimenticare annullamento, KITAS per familiari a carico (IDR 11-13,5M ciascuno), voli e costi vari.
 
 **Risultato:** Problemi di liquidità a metà processo; ritardi se non riesci a pagare le tariffe dell'agente in tempo.
 
@@ -359044,9 +359044,9 @@ Chiudere correttamente la vecchia sponsorizzazione e trasferire il tuo permesso 
 
 Trasferire il KITAS tra sponsor in Indonesia è burocraticamente complesso, ma del tutto gestibile con una pianificazione adeguata. La chiave sono le tempistiche: coordinati con il vecchio e il nuovo datore di lavoro per ridurre al minimo il periodo di transizione tra annullamento e approvazione.
 
-L'**elaborazione onshore** (IDR 36,5M) è la scelta migliore se non puoi lasciare Indonesia; l'**elaborazione offshore** (IDR 34,5M + voli) è preferibile se desideri una netta separazione giuridica e puoi permetterti di viaggiare.
+L'**elaborazione onshore** (IDR 38,5M) è la scelta migliore se non puoi lasciare Indonesia; l'**elaborazione offshore** (IDR 36,5M + voli) è preferibile se desideri una netta separazione giuridica e puoi permetterti di viaggiare.
 
-Il tempo è **confermato in preventivo**; prevedi **IDR 40-50 milioni in totale** (inclusi annullamento, tariffe dell'agente e costi vari). Affidati a un agente affidabile per affrontare la burocrazia dell'immigrazione e assicurati che il vecchio datore di lavoro collabori pienamente all'annullamento.
+Il tempo è **confermato in preventivo**; prevedi **IDR 42-52 milioni in totale** (inclusi annullamento, tariffe dell'agente e costi vari). Affidati a un agente affidabile per affrontare la burocrazia dell'immigrazione e assicurati che il vecchio datore di lavoro collabori pienamente all'annullamento.
 
 Se stai pianificando un trasferimento KITAS a Bali o altrove in Indonesia, [contatta Bali Zero](https://balizero.com) per una consulenza esperta e prezzi trasparenti. Gestiamo l'intero processo, dall'annullamento del vecchio sponsor al ritiro del nuovo KITAS, così puoi concentrarti sul tuo nuovo lavoro.
 
@@ -359063,14 +359063,14 @@ URL: https://balizero.com/visas/kitas-transfer-change-sponsor
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 36.5M (stay in Indonesia) vs IDR 34.5M offshore (exit and re-enter). Total time is confirmed in the quote.
+Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 38.5M (stay in Indonesia) vs IDR 36.5M offshore (exit and re-enter). Total time is confirmed in the quote.
 
 CONTENT:
 # KITAS Transfer 2026: How to Change Your Sponsor Company in Indonesia
 
 Changing jobs in Indonesia when you hold a KITAS isn't as simple as updating your employment contract. Your KITAS is legally tied to your sponsor—the company or individual that applied for your work permit on your behalf. When you switch employers, you're changing sponsors, which means you need a completely new KITAS.
 
-The good news: **you don't have to leave Indonesia**. The onshore transfer process (called "Altus" processing) allows you to stay in-country while your old KITAS is cancelled and your new one is processed. The bad news: it's expensive (IDR 36.5 million for onshore vs IDR 34.5 million for offshore) and bureaucratically complex; the total time is confirmed in the quote.
+The good news: **you don't have to leave Indonesia**. The onshore transfer process (called "Altus" processing) allows you to stay in-country while your old KITAS is cancelled and your new one is processed. The bad news: it's expensive (IDR 38.5 million for onshore vs IDR 36.5 million for offshore) and bureaucratically complex; the total time is confirmed in the quote.
 
 This guide walks you through every step of the KITAS transfer process in 2026, from notifying your old employer to collecting your new KITAS sticker from immigration.
 
@@ -359121,7 +359121,7 @@ You have two options for processing your new KITAS:
 
 **Cons:**
 
-- Expensive: **IDR 36,500,000** (Working KITAS Onshore via Bali Zero)
+- Expensive: **IDR 38,500,000** (Working KITAS Onshore via Bali Zero)
 - Technically in legal limbo during processing (old KITAS cancelled, new one pending)
 - Cannot travel internationally during the gap period
 
@@ -359135,7 +359135,7 @@ You have two options for processing your new KITAS:
 
 **Pros:**
 
-- Slightly cheaper: **IDR 34,500,000** (Working KITAS Offshore via Bali Zero)
+- Slightly cheaper: **IDR 36,500,000** (Working KITAS Offshore via Bali Zero)
 - Clean legal break (you exit on old visa, enter on new one)
 - Can combine with holiday or visit home
 
@@ -359153,7 +359153,7 @@ You have two options for processing your new KITAS:
 
 | Item                                      | Onshore (Altus)    | Offshore (Exit/Re-Entry)        |
 | ----------------------------------------- | ------------------ | ------------------------------- |
-| **Working KITAS Processing**              | IDR 36,500,000     | IDR 34,500,000                  |
+| **Working KITAS Processing**              | IDR 38,500,000     | IDR 36,500,000                  |
 | **Cancellation (RPTKA/IMTA/Wajib Lapor)** | On request | On request |
 | **Flight Costs**                          | IDR 0              | IDR 3,000,000 - 8,000,000       |
 | **Total Estimated Cost**                  | On request | On request |
@@ -359431,7 +359431,7 @@ If you hold a working KITAS (E25B or E23) and your spouse/children have dependen
 
 ### 4. Not Budgeting for Full Costs
 
-**Mistake:** Only budgeting for new KITAS processing (IDR 34.5-36.5M) and forgetting cancellation, dependent KITAS (IDR 11-13.5M each), flights, and miscellaneous fees.
+**Mistake:** Only budgeting for new KITAS processing (IDR 36.5-38.5M) and forgetting cancellation, dependent KITAS (IDR 11-13.5M each), flights, and miscellaneous fees.
 
 **Result:** Cash flow problems mid-process; delays if you can't pay agent fees on time.
 
@@ -359514,9 +359514,9 @@ Ending the old sponsorship cleanly and moving your stay permit to the new employ
 
 Transferring KITAS between sponsors in Indonesia is bureaucratically complex but entirely manageable with proper planning. The key is timing: coordinate with both your old and new employers to minimize the gap period between cancellation and approval.
 
-**Onshore processing** (IDR 36.5M) is best if you cannot leave Indonesia; **offshore processing** (IDR 34.5M + flights) is better if you want a clean legal break and can afford to travel.
+**Onshore processing** (IDR 38.5M) is best if you cannot leave Indonesia; **offshore processing** (IDR 36.5M + flights) is better if you want a clean legal break and can afford to travel.
 
-Timing is **confirmed in the quote**; budget **IDR 40-50 million total** (including cancellation, agent fees, and miscellaneous costs). Use a reputable agent to navigate immigration bureaucracy, and ensure your old employer cooperates fully with cancellation.
+Timing is **confirmed in the quote**; budget **IDR 42-52 million total** (including cancellation, agent fees, and miscellaneous costs). Use a reputable agent to navigate immigration bureaucracy, and ensure your old employer cooperates fully with cancellation.
 
 If you're planning a KITAS transfer in Bali or elsewhere in Indonesia, [contact Bali Zero](https://balizero.com) for expert guidance and transparent pricing. We handle the entire process—from old sponsor cancellation to new KITAS collection—so you can focus on your new job.
 
@@ -359533,14 +359533,14 @@ URL: https://balizero.com/visas/kitas-transfer-change-sponsor
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 36.5M (stay in Indonesia) vs IDR 34.5M offshore (exit and re-enter). Total time is confirmed in the quote.
+Changing jobs in Indonesia means changing your KITAS sponsor. Onshore transfer costs IDR 38.5M (stay in Indonesia) vs IDR 36.5M offshore (exit and re-enter). Total time is confirmed in the quote.
 
 CONTENT:
 # Передача KITAS 2026: Как сменить компанию-спонсора в Индонезии
 
 Смена работы в Индонезии, когда у вас есть KITAS, не так проста, как обновление трудового договора. Ваш KITAS юридически привязан к вашему спонсору — компании или частному лицу, которое подавало заявление на ваше разрешение на работу от вашего имени. Когда вы меняете работодателя, вы меняете спонсора, что означает, что вам нужен совершенно новый KITAS.
 
-Хорошие новости: **вам не нужно покидать Индонезию**. Процесс передачи на суше (называемый обработкой «Altus») позволяет вам оставаться в стране, пока ваш старый KITAS аннулируется, а новый обрабатывается. Плохие новости: это дорого (36,5 миллиона IDR для наземного против 34,5 миллионов IDR для оффшорного) и бюрократически сложно; общий срок уточняется в коммерческом предложении.
+Хорошие новости: **вам не нужно покидать Индонезию**. Процесс передачи на суше (называемый обработкой «Altus») позволяет вам оставаться в стране, пока ваш старый KITAS аннулируется, а новый обрабатывается. Плохие новости: это дорого (38,5 миллиона IDR для наземного против 36,5 миллионов IDR для оффшорного) и бюрократически сложно; общий срок уточняется в коммерческом предложении.
 
 Это руководство проведет вас через каждый шаг процесса передачи KITAS в 2026 году, от уведомления вашего старого работодателя до получения новой наклейки KITAS в иммиграционной службе.
 
@@ -359591,7 +359591,7 @@ CONTENT:
 
 **Минусы:**
 
-- Дорого: **36 500 000 IDR** (рабочий KITAS на суше через Bali Zero)
+- Дорого: **38 500 000 IDR** (рабочий KITAS на суше через Bali Zero)
 - Технически в юридическом подвешенном состоянии во время обработки (старый KITAS аннулирован, новый находится в стадии рассмотрения)
 - Нельзя путешествовать за границу в течение этого периода
 
@@ -359605,7 +359605,7 @@ CONTENT:
 
 **Плюсы:**
 
-- Немного дешевле: **34 500 000 IDR** (рабочий KITAS оффшор через Bali Zero)
+- Немного дешевле: **36 500 000 IDR** (рабочий KITAS оффшор через Bali Zero)
 - Чистое юридическое разделение (вы выезжаете по старой визе, въезжаете по новой)
 - Можно совместить с отпуском или посещением дома
 
@@ -359623,7 +359623,7 @@ CONTENT:
 
 | Пункт                                      | Наземная (Altus)   | Оффшорная (выезд/повторный въезд) |
 | :----------------------------------------- | :----------------- | :-------------------------------- |
-| **Оформление рабочего KITAS**              | 36 500 000 IDR     | 34 500 000 IDR                    |
+| **Оформление рабочего KITAS**              | 38 500 000 IDR     | 36 500 000 IDR                    |
 | **Аннулирование (RPTKA/IMTA/Wajib Lapor)** | По запросу | По запросу |
 | **Стоимость перелета**                     | 0 IDR              | 3 000 000 - 8 000 000 IDR         |
 | **Общая ориентировочная стоимость**        | По запросу | По запросу |
@@ -359901,7 +359901,7 @@ _Цены через Bali Zero (тарифы 2026 года). Оффшорные 
 
 ### 4. Неправильное планирование бюджета для полной стоимости
 
-**Ошибка:** Планирование бюджета только на оформление нового KITAS (34,5-36,5 млн IDR) и забывание об аннулировании, зависимом KITAS (11-13,5 млн IDR каждый), перелетах и прочих сборах.
+**Ошибка:** Планирование бюджета только на оформление нового KITAS (36,5-38,5 млн IDR) и забывание об аннулировании, зависимом KITAS (11-13,5 млн IDR каждый), перелетах и прочих сборах.
 
 **Результат:** Проблемы с денежными потоками в середине процесса; задержки, если вы не можете вовремя оплатить услуги агента.
 
@@ -359978,9 +359978,9 @@ _Цены через Bali Zero (тарифы 2026 года). Оффшорные 
 
 Передача KITAS между спонсорами в Индонезии бюрократически сложна, но вполне управляема при правильном планировании. Ключевым моментом является время: скоординируйте действия как со старым, так и с новым работодателем, чтобы минимизировать период между аннулированием и одобрением.
 
-**Наземная обработка** (36,5 млн IDR) лучше всего, если вы не можете покинуть Индонезию; **оффшорная обработка** (34,5 млн IDR + перелеты) лучше, если вы хотите чистого юридического разделения и можете позволить себе путешествовать.
+**Наземная обработка** (38,5 млн IDR) лучше всего, если вы не можете покинуть Индонезию; **оффшорная обработка** (36,5 млн IDR + перелеты) лучше, если вы хотите чистого юридического разделения и можете позволить себе путешествовать.
 
-Срок **уточняется в коммерческом предложении**; предусмотрите **40-50 миллионов IDR всего** (включая аннулирование, гонорары агентов и прочие расходы). Используйте авторитетного агента для навигации по иммиграционной бюрократии и убедитесь, что ваш старый работодатель полностью сотрудничает с аннулированием.
+Срок **уточняется в коммерческом предложении**; предусмотрите **42-52 миллионов IDR всего** (включая аннулирование, гонорары агентов и прочие расходы). Используйте авторитетного агента для навигации по иммиграционной бюрократии и убедитесь, что ваш старый работодатель полностью сотрудничает с аннулированием.
 
 Если вы планируете передачу KITAS на Бали или в другом месте Индонезии, [свяжитесь с Bali Zero](https://balizero.com) для получения экспертного руководства и прозрачных цен. Мы обрабатываем весь процесс — от аннулирования старого спонсора до получения нового KITAS — чтобы вы могли сосредоточиться на своей новой работе.
 
@@ -359997,7 +359997,7 @@ URL: https://balizero.com/visas/kitas-upgrade-downgrade-conversion
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 36.5M. Some conversions reset your KITAP eligibility clock.
+Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 38.5M. Some conversions reset your KITAP eligibility clock.
 
 CONTENT:
 # Mise à niveau et déclassement KITAS 2026 : Convertir entre les types de visa en Indonésie
@@ -360036,11 +360036,11 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 
 | De → À               | Sur place ? | Hors du pays ? | Complexité | Délai estimé | Coût estimé         |
 | :------------------- | :---------- | :------------- | :--------- | :----------- | :------------------ |
-| **E23 → E25B**       | ✅ Oui      | ✅ Oui         | Moyenne    | Confirmé dans le devis | IDR 36.5M           |
-| **E25B → E23**       | ✅ Oui      | ✅ Oui         | Moyenne    | Confirmé dans le devis | IDR 36.5M           |
+| **E23 → E25B**       | ✅ Oui      | ✅ Oui         | Moyenne    | Confirmé dans le devis | IDR 38.5M           |
+| **E25B → E23**       | ✅ Oui      | ✅ Oui         | Moyenne    | Confirmé dans le devis | IDR 38.5M           |
 | **E25B → E28A**      | ✅ Oui      | ✅ Oui         | Moyenne    | 2-3 semaines | IDR 17-19M          |
-| **E28A → E25B**      | ✅ Oui      | ✅ Oui         | Élevée     | Confirmé dans le devis | IDR 36.5M + RPTKA   |
-| **E33G → E25B**      | ✅ Oui      | ✅ Oui         | Élevée     | création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus RPTKA et KITAS ; total confirmé dans le devis | IDR 61M+ (incl. PT) |
+| **E28A → E25B**      | ✅ Oui      | ✅ Oui         | Élevée     | Confirmé dans le devis | IDR 38.5M + RPTKA   |
+| **E33G → E25B**      | ✅ Oui      | ✅ Oui         | Élevée     | création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus RPTKA et KITAS ; total confirmé dans le devis | IDR 63M+ (incl. PT) |
 | **E33G → E28A**      | ✅ Oui      | ✅ Oui         | Élevée     | création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus KITAS ; total confirmé dans le devis | IDR 42M+ (incl. PT) |
 | **E23/E25B → E33G**  | ⚠️ Rarement | ✅ Oui         | Faible     | 1-2 semaines | IDR 13-14M          |
 | **Touriste → KITAS** | ⚠️ Dépend   | ✅ Oui         | Élevée     | 3-6 semaines | Varie               |
@@ -360079,8 +360079,8 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 
 - Modification de l'acte de société : IDR 5-8M
 - Nouveau RPTKA : IDR 1,5M
-- KITAS E25B (sur place) : IDR 36.5M
-- **Total** : ~IDR 43M
+- KITAS E25B (sur place) : IDR 38.5M
+- **Total** : ~IDR 45M
 
 **Impact sur le KITAP** : Peut préserver la continuité si les deux E23 et E25B étaient sous la même entreprise et ininterrompus.
 
@@ -360110,8 +360110,8 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 
 - Modification de l'acte de société : IDR 5-8M
 - RPTKA d'employé : IDR 1,5M
-- KITAS E23 : IDR 36.5M (sur place)
-- **Total** : ~IDR 43M
+- KITAS E23 : IDR 38.5M (sur place)
+- **Total** : ~IDR 45M
 
 **Impact sur le KITAP** : Préserve probablement la continuité (les deux KITAS de travail sous le même sponsor).
 
@@ -360173,8 +360173,8 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 
 - Modification de l'acte de société : IDR 5-8M
 - RPTKA : IDR 1,5M
-- KITAS E25B : IDR 36.5M
-- **Total** : ~IDR 43M
+- KITAS E25B : IDR 38.5M
+- **Total** : ~IDR 45M
 
 **Impact sur le KITAP** : Réinitialise probablement l'horloge (changement de catégorie).
 
@@ -360205,8 +360205,8 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 - Constitution de PT PMA : IDR 25M
 - Bureau virtuel (si nécessaire) : IDR 3-6M/an
 - RPTKA : IDR 1,5M
-- KITAS E25B : IDR 34,5-36,5M
-- **Total** : ~IDR 61-63M
+- KITAS E25B : IDR 36,5-38,5M
+- **Total** : ~IDR 63-65M
 
 **Impact sur le KITAP** : **Réinitialise l'horloge** (passage du nomade numérique au visa de travail).
 
@@ -360277,11 +360277,11 @@ Il n'y a pas de "réduction de conversion" ou de processus simplifié – vous r
 
 | Chemin de conversion | Coût approximatif | Notes                                    |
 | :------------------- | :---------------- | :--------------------------------------- |
-| E23 → E25B           | IDR 43M           | Inclut la modification de l'acte + KITAS |
-| E25B → E23           | IDR 43M           | Idem ci-dessus                           |
+| E23 → E25B           | IDR 45M           | Inclut la modification de l'acte + KITAS |
+| E25B → E23           | IDR 45M           | Idem ci-dessus                           |
 | E25B → E28A          | IDR 25M           | Moins cher (pas de RPTKA nécessaire)     |
-| E28A → E25B          | IDR 43M           | Nouveau RPTKA requis                     |
-| E33G → E25B          | IDR 61-63M        | Inclut la création de PT PMA             |
+| E28A → E25B          | IDR 45M           | Nouveau RPTKA requis                     |
+| E33G → E25B          | IDR 63-65M        | Inclut la création de PT PMA             |
 | E33G → E28A          | IDR 25-30M        | Plus l'investissement de IDR 10B         |
 | E25B → E33G          | IDR 13-14M        | Moins cher (pas d'entreprise requise)    |
 | Touriste → KITAS     | Varie             | Dépend du type de visa cible             |
@@ -360516,7 +360516,7 @@ Le **MERP est annulé** lorsque vous remettez votre KITAS. Après avoir reçu un
 
 La conversion entre les types de KITAS n'est **pas une simple "mise à niveau"** – il s'agit essentiellement d'annuler votre permis actuel et d'en demander un nouveau. Points clés à retenir :
 
-1. **Coût** : Attendez-vous à payer le prix plein du type de KITAS cible (IDR 13-36.5M selon le visa)
+1. **Coût** : Attendez-vous à payer le prix plein du type de KITAS cible (IDR 13-38.5M selon le visa)
 2. **Délai** : Pour les conversions complexes, création de la société 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS), plus RPTKA et KITAS ; total confirmé dans le devis
 3. **KITAP** : Soyez conscient que le changement de catégorie peut réinitialiser votre horloge de résidence permanente
 4. **Impôt** : Les KITAS de travail et d'investissement ont des obligations fiscales très différentes
@@ -360524,9 +360524,9 @@ La conversion entre les types de KITAS n'est **pas une simple "mise à niveau"**
 
 **Conversions les plus courantes** :
 
-- E23 → E25B (promotion) : IDR 43M ; délai total confirmé dans le devis
+- E23 → E25B (promotion) : IDR 45M ; délai total confirmé dans le devis
 - E25B → E28A (rôle passif) : IDR 25M, 4-6 semaines
-- E33G → E25B (entreprise locale) : IDR 61M
+- E33G → E25B (entreprise locale) : IDR 63M
 
 Si vous envisagez une conversion KITAS, consultez un agent d'immigration et un conseiller fiscal pour comprendre toutes les implications pour votre situation.
 
@@ -360548,7 +360548,7 @@ URL: https://balizero.com/visas/kitas-upgrade-downgrade-conversion
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-La conversione tra tipi di KITAS (E23→E25B, E25B→E28A, E33G→E25B) richiede la cancellazione e una nuova domanda. La conversione onshore costa 36,5 milioni di IDR. Alcune conversioni azzerano il conteggio per il KITAP.
+La conversione tra tipi di KITAS (E23→E25B, E25B→E28A, E33G→E25B) richiede la cancellazione e una nuova domanda. La conversione onshore costa 38,5 milioni di IDR. Alcune conversioni azzerano il conteggio per il KITAP.
 
 CONTENT:
 # Upgrade e Downgrade del KITAS 2026: conversione tra tipi di visto in Indonesia
@@ -360587,11 +360587,11 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 
 | Da → A              | In Indonesia? | Dall'estero? | Complessità | Tempistica stimata | Costo stimato        |
 | ------------------- | ------------ | ----------- | ----------- | ------------------ | -------------------- |
-| **E23 → E25B**      | ✅ Sì         | ✅ Sì        | Media       | Confermato in preventivo | IDR 36.5M            |
-| **E25B → E23**      | ✅ Sì         | ✅ Sì        | Media       | Confermato in preventivo | IDR 36.5M            |
+| **E23 → E25B**      | ✅ Sì         | ✅ Sì        | Media       | Confermato in preventivo | IDR 38.5M            |
+| **E25B → E23**      | ✅ Sì         | ✅ Sì        | Media       | Confermato in preventivo | IDR 38.5M            |
 | **E25B → E28A**     | ✅ Sì         | ✅ Sì        | Media       | 2-3 settimane      | IDR 17-19M           |
-| **E28A → E25B**     | ✅ Sì         | ✅ Sì        | Alta        | Confermato in preventivo | IDR 36.5M + RPTKA    |
-| **E33G → E25B**     | ✅ Sì         | ✅ Sì        | Alta        | costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più RPTKA e KITAS; totale confermato in preventivo      | IDR 61M+ (incl. PT)  |
+| **E28A → E25B**     | ✅ Sì         | ✅ Sì        | Alta        | Confermato in preventivo | IDR 38.5M + RPTKA    |
+| **E33G → E25B**     | ✅ Sì         | ✅ Sì        | Alta        | costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più RPTKA e KITAS; totale confermato in preventivo      | IDR 63M+ (incl. PT)  |
 | **E33G → E28A**     | ✅ Sì         | ✅ Sì        | Alta        | costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più KITAS; totale confermato in preventivo      | IDR 42M+ (incl. PT)  |
 | **E23/E25B → E33G** | ⚠️ Raramente | ✅ Sì        | Bassa       | 1-2 settimane      | IDR 13-14M           |
 | **Turista → KITAS** | ⚠️ Dipende   | ✅ Sì        | Alta        | 3-6 settimane      | Variabile            |
@@ -360630,8 +360630,8 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 
 - Modifica dell'atto societario: IDR 5-8M
 - Nuovo RPTKA: IDR 1.5M
-- KITAS E25B (in Indonesia): IDR 36.5M
-- **Totale**: ~IDR 43M
+- KITAS E25B (in Indonesia): IDR 38.5M
+- **Totale**: ~IDR 45M
 
 **Impatto sul KITAP**: Può preservare la continuità se sia E23 sia E25B sono sotto la stessa società e senza interruzioni.
 
@@ -360661,8 +360661,8 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 
 - Modifica dell'atto: IDR 5-8M
 - RPTKA per dipendente: IDR 1.5M
-- KITAS E23: IDR 36.5M (in Indonesia)
-- **Totale**: ~IDR 43M
+- KITAS E23: IDR 38.5M (in Indonesia)
+- **Totale**: ~IDR 45M
 
 **Impatto sul KITAP**: Probabilmente preserva la continuità (entrambi sono KITAS di lavoro sotto lo stesso sponsor).
 
@@ -360724,8 +360724,8 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 
 - Modifica dell'atto: IDR 5-8M
 - RPTKA: IDR 1.5M
-- KITAS E25B: IDR 36.5M
-- **Totale**: ~IDR 43M
+- KITAS E25B: IDR 38.5M
+- **Totale**: ~IDR 45M
 
 **Impatto sul KITAP**: Probabilmente azzera il conteggio (cambio di categoria).
 
@@ -360756,8 +360756,8 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 - Costituzione PT PMA: IDR 25M
 - Ufficio virtuale (se necessario): IDR 3-6M/anno
 - RPTKA: IDR 1.5M
-- KITAS E25B: IDR 34.5-36.5M
-- **Totale**: ~IDR 61-63M
+- KITAS E25B: IDR 36.5-38.5M
+- **Totale**: ~IDR 63-65M
 
 **Impatto sul KITAP**: **Azzera il conteggio** (passaggio da visto per nomade digitale a visto di lavoro).
 
@@ -360828,11 +360828,11 @@ Non esistono "sconti per conversione" né una procedura semplificata: in sostanz
 
 | Percorso di conversione | Costo approssimativo | Note                                  |
 | ----------------------- | -------------------- | ------------------------------------- |
-| E23 → E25B              | IDR 43M              | Include modifica dell'atto + KITAS    |
-| E25B → E23              | IDR 43M              | Come sopra                            |
+| E23 → E25B              | IDR 45M              | Include modifica dell'atto + KITAS    |
+| E25B → E23              | IDR 45M              | Come sopra                            |
 | E25B → E28A             | IDR 25M              | Più economico (non richiede RPTKA)    |
-| E28A → E25B             | IDR 43M              | Nuovo RPTKA richiesto                 |
-| E33G → E25B             | IDR 61-63M           | Include costituzione PT PMA            |
+| E28A → E25B             | IDR 45M              | Nuovo RPTKA richiesto                 |
+| E33G → E25B             | IDR 63-65M           | Include costituzione PT PMA            |
 | E33G → E28A             | IDR 25-30M           | Più investimento di IDR 10B           |
 | E25B → E33G             | IDR 13-14M           | Più economico (società non richiesta) |
 | Turista → KITAS         | Variabile            | Dipende dal tipo di visto desiderato  |
@@ -361073,7 +361073,7 @@ Scegliere il tipo di permesso corretto e gestire il passaggio con l'immigrazione
 
 La conversione tra tipi di KITAS **non è un semplice "upgrade"**—equivale essenzialmente a cancellare il permesso attuale e richiederne uno nuovo. Punti chiave:
 
-1. **Costo**: Prevedi di pagare il prezzo completo del tipo di KITAS desiderato (IDR 13-36.5M a seconda del visto)
+1. **Costo**: Prevedi di pagare il prezzo completo del tipo di KITAS desiderato (IDR 13-38.5M a seconda del visto)
 2. **Tempistica**: Per conversioni complesse, costituzione della società 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS), più RPTKA e KITAS; totale confermato in preventivo
 3. **KITAP**: Tieni presente che il cambio di categoria può azzerare il conteggio per la residenza permanente
 4. **Fisco**: KITAS di lavoro e di investimento comportano obblighi fiscali molto diversi
@@ -361081,9 +361081,9 @@ La conversione tra tipi di KITAS **non è un semplice "upgrade"**—equivale ess
 
 **Conversioni più comuni**:
 
-- E23 → E25B (promozione): IDR 43M; tempo totale confermato in preventivo
+- E23 → E25B (promozione): IDR 45M; tempo totale confermato in preventivo
 - E25B → E28A (ruolo passivo): IDR 25M, 4-6 settimane
-- E33G → E25B (società locale): IDR 61M
+- E33G → E25B (società locale): IDR 63M
 
 Se stai valutando una conversione del KITAS, consulta sia un agente per l'immigrazione sia un consulente fiscale per comprendere tutte le implicazioni della tua situazione.
 
@@ -361105,7 +361105,7 @@ URL: https://balizero.com/visas/kitas-upgrade-downgrade-conversion
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 36.5M. Some conversions reset your KITAP eligibility clock.
+Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 38.5M. Some conversions reset your KITAP eligibility clock.
 
 CONTENT:
 # KITAS Upgrade and Downgrade 2026: Converting Between Visa Types in Indonesia
@@ -361144,11 +361144,11 @@ There is no "conversion discount" or simplified process—you essentially start 
 
 | From → To           | Onshore?   | Offshore? | Complexity | Est. Timeline | Est. Cost           |
 | ------------------- | ---------- | --------- | ---------- | ------------- | ------------------- |
-| **E23 → E25B**      | ✅ Yes     | ✅ Yes    | Medium     | Confirmed in the quote | IDR 36.5M           |
-| **E25B → E23**      | ✅ Yes     | ✅ Yes    | Medium     | Confirmed in the quote | IDR 36.5M           |
+| **E23 → E25B**      | ✅ Yes     | ✅ Yes    | Medium     | Confirmed in the quote | IDR 38.5M           |
+| **E25B → E23**      | ✅ Yes     | ✅ Yes    | Medium     | Confirmed in the quote | IDR 38.5M           |
 | **E25B → E28A**     | ✅ Yes     | ✅ Yes    | Medium     | 2-3 weeks     | IDR 17-19M          |
-| **E28A → E25B**     | ✅ Yes     | ✅ Yes    | High       | Confirmed in the quote | IDR 36.5M + RPTKA   |
-| **E33G → E25B**     | ✅ Yes     | ✅ Yes    | High       | company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus RPTKA and KITAS; total confirmed in the quote     | IDR 61M+ (incl. PT) |
+| **E28A → E25B**     | ✅ Yes     | ✅ Yes    | High       | Confirmed in the quote | IDR 38.5M + RPTKA   |
+| **E33G → E25B**     | ✅ Yes     | ✅ Yes    | High       | company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus RPTKA and KITAS; total confirmed in the quote     | IDR 63M+ (incl. PT) |
 | **E33G → E28A**     | ✅ Yes     | ✅ Yes    | High       | company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus KITAS; total confirmed in the quote     | IDR 42M+ (incl. PT) |
 | **E23/E25B → E33G** | ⚠️ Rarely  | ✅ Yes    | Low        | 1-2 weeks     | IDR 13-14M          |
 | **Tourist → KITAS** | ⚠️ Depends | ✅ Yes    | High       | 3-6 weeks     | Varies              |
@@ -361187,8 +361187,8 @@ There is no "conversion discount" or simplified process—you essentially start 
 
 - Company deed amendment: IDR 5-8M
 - New RPTKA: IDR 1.5M
-- E25B KITAS (onshore): IDR 36.5M
-- **Total**: ~IDR 43M
+- E25B KITAS (onshore): IDR 38.5M
+- **Total**: ~IDR 45M
 
 **KITAP impact**: May preserve continuity if both E23 and E25B were under same company and uninterrupted.
 
@@ -361218,8 +361218,8 @@ There is no "conversion discount" or simplified process—you essentially start 
 
 - Deed amendment: IDR 5-8M
 - Employee RPTKA: IDR 1.5M
-- E23 KITAS: IDR 36.5M (onshore)
-- **Total**: ~IDR 43M
+- E23 KITAS: IDR 38.5M (onshore)
+- **Total**: ~IDR 45M
 
 **KITAP impact**: Likely preserves continuity (both work KITAS under same sponsor).
 
@@ -361281,8 +361281,8 @@ There is no "conversion discount" or simplified process—you essentially start 
 
 - Deed amendment: IDR 5-8M
 - RPTKA: IDR 1.5M
-- E25B KITAS: IDR 36.5M
-- **Total**: ~IDR 43M
+- E25B KITAS: IDR 38.5M
+- **Total**: ~IDR 45M
 
 **KITAP impact**: Likely resets clock (switching category).
 
@@ -361313,8 +361313,8 @@ There is no "conversion discount" or simplified process—you essentially start 
 - PT PMA formation: IDR 25M
 - Virtual office (if needed): IDR 3-6M/year
 - RPTKA: IDR 1.5M
-- E25B KITAS: IDR 34.5-36.5M
-- **Total**: ~IDR 61-63M
+- E25B KITAS: IDR 36.5-38.5M
+- **Total**: ~IDR 63-65M
 
 **KITAP impact**: **Resets clock** (switching from digital nomad to work visa).
 
@@ -361385,11 +361385,11 @@ There is no "conversion discount" or simplified process—you essentially start 
 
 | Conversion Path | Approx. Cost | Notes                           |
 | --------------- | ------------ | ------------------------------- |
-| E23 → E25B      | IDR 43M      | Includes deed amendment + KITAS |
-| E25B → E23      | IDR 43M      | Same as above                   |
+| E23 → E25B      | IDR 45M      | Includes deed amendment + KITAS |
+| E25B → E23      | IDR 45M      | Same as above                   |
 | E25B → E28A     | IDR 25M      | Cheaper (no RPTKA needed)       |
-| E28A → E25B     | IDR 43M      | New RPTKA required              |
-| E33G → E25B     | IDR 61-63M   | Includes PT PMA setup           |
+| E28A → E25B     | IDR 45M      | New RPTKA required              |
+| E33G → E25B     | IDR 63-65M   | Includes PT PMA setup           |
 | E33G → E28A     | IDR 25-30M   | Plus IDR 10B investment         |
 | E25B → E33G     | IDR 13-14M   | Cheaper (no company required)   |
 | Tourist → KITAS | Varies       | Depends on target visa type     |
@@ -361630,7 +361630,7 @@ Choosing the right permit type and handling the switch with immigration are part
 
 Converting between KITAS types is **not a simple "upgrade"**—it's essentially cancelling your current permit and applying for a new one. Key takeaways:
 
-1. **Cost**: Expect to pay the full price of target KITAS type (IDR 13-36.5M depending on visa)
+1. **Cost**: Expect to pay the full price of target KITAS type (IDR 13-38.5M depending on visa)
 2. **Timeline**: For complex conversions, company setup 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS), plus RPTKA and KITAS; total confirmed in the quote
 3. **KITAP**: Be aware that changing categories may reset your permanent residence clock
 4. **Tax**: Work vs. investment KITAS have very different tax obligations
@@ -361638,9 +361638,9 @@ Converting between KITAS types is **not a simple "upgrade"**—it's essentially 
 
 **Most common conversions**:
 
-- E23 → E25B (promotion): IDR 43M; total time confirmed in the quote
+- E23 → E25B (promotion): IDR 45M; total time confirmed in the quote
 - E25B → E28A (passive role): IDR 25M, 4-6 weeks
-- E33G → E25B (local company): IDR 61M
+- E33G → E25B (local company): IDR 63M
 
 If you're considering KITAS conversion, consult with both an immigration agent and tax advisor to understand the full implications for your situation.
 
@@ -361662,7 +361662,7 @@ URL: https://balizero.com/visas/kitas-upgrade-downgrade-conversion
 PUBLISHED: 2026-02-17
 
 ### ZANTARA AI SUMMARY
-Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 36.5M. Some conversions reset your KITAP eligibility clock.
+Converting between KITAS types (E23→E25B, E25B→E28A, E33G→E25B) requires cancellation and reapplication. Onshore conversion costs IDR 38.5M. Some conversions reset your KITAP eligibility clock.
 
 CONTENT:
 # KITAS Upgrade and Downgrade 2026: Преобразование между типами виз в Индонезии
@@ -361701,11 +361701,11 @@ CONTENT:
 
 | От → До             | В стране?  | За границей? | Сложность | Прибл. сроки | Прибл. стоимость   |
 | :------------------ | :--------- | :----------- | :-------- | :----------- | :----------------- |
-| **E23 → E25B**      | ✅ Да      | ✅ Да        | Средняя   | Уточняется в коммерческом предложении | IDR 36.5M          |
-| **E25B → E23**      | ✅ Да      | ✅ Да        | Средняя   | Уточняется в коммерческом предложении | IDR 36.5M          |
+| **E23 → E25B**      | ✅ Да      | ✅ Да        | Средняя   | Уточняется в коммерческом предложении | IDR 38.5M          |
+| **E25B → E23**      | ✅ Да      | ✅ Да        | Средняя   | Уточняется в коммерческом предложении | IDR 38.5M          |
 | **E25B → E28A**     | ✅ Да      | ✅ Да        | Средняя   | 2-3 недели   | IDR 17-19M         |
-| **E28A → E25B**     | ✅ Да      | ✅ Да        | Высокая   | Уточняется в коммерческом предложении | IDR 36.5M + RPTKA  |
-| **E33G → E25B**     | ✅ Да      | ✅ Да        | Высокая   | создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс RPTKA и KITAS; общий срок подтверждается в коммерческом предложении   | IDR 61M+ (вкл. PT) |
+| **E28A → E25B**     | ✅ Да      | ✅ Да        | Высокая   | Уточняется в коммерческом предложении | IDR 38.5M + RPTKA  |
+| **E33G → E25B**     | ✅ Да      | ✅ Да        | Высокая   | создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс RPTKA и KITAS; общий срок подтверждается в коммерческом предложении   | IDR 63M+ (вкл. PT) |
 | **E33G → E28A**     | ✅ Да      | ✅ Да        | Высокая   | создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс KITAS; общий срок подтверждается в коммерческом предложении   | IDR 42M+ (вкл. PT) |
 | **E23/E25B → E33G** | ⚠️ Редко   | ✅ Да        | Низкая    | 1-2 недели   | IDR 13-14M         |
 | **Турист → KITAS**  | ⚠️ Зависит | ✅ Да        | Высокая   | 3-6 недель   | Варьируется        |
@@ -361744,8 +361744,8 @@ CONTENT:
 
 - Изменение учредительного акта компании: IDR 5-8M
 - Новый RPTKA: IDR 1.5M
-- E25B KITAS (в стране): IDR 36.5M
-- **Итого**: ~IDR 43M
+- E25B KITAS (в стране): IDR 38.5M
+- **Итого**: ~IDR 45M
 
 **Влияние на KITAP**: Может сохранить непрерывность, если E23 и E25B были в одной компании и без перерывов.
 
@@ -361775,8 +361775,8 @@ CONTENT:
 
 - Изменение учредительного акта: IDR 5-8M
 - RPTKA сотрудника: IDR 1.5M
-- E23 KITAS: IDR 36.5M (в стране)
-- **Итого**: ~IDR 43M
+- E23 KITAS: IDR 38.5M (в стране)
+- **Итого**: ~IDR 45M
 
 **Влияние на KITAP**: Вероятно, сохраняет непрерывность (оба рабочих KITAS под одним спонсором).
 
@@ -361838,8 +361838,8 @@ CONTENT:
 
 - Изменение учредительного акта: IDR 5-8M
 - RPTKA: IDR 1.5M
-- E25B KITAS: IDR 36.5M
-- **Итого**: ~IDR 43M
+- E25B KITAS: IDR 38.5M
+- **Итого**: ~IDR 45M
 
 **Влияние на KITAP**: Вероятно, сбрасывает отсчет (смена категории).
 
@@ -361870,8 +361870,8 @@ CONTENT:
 - Формирование PT PMA: IDR 25M
 - Виртуальный офис (при необходимости): IDR 3-6M/год
 - RPTKA: IDR 1.5M
-- E25B KITAS: IDR 34.5-36.5M
-- **Итого**: ~IDR 61-63M
+- E25B KITAS: IDR 36.5-38.5M
+- **Итого**: ~IDR 63-65M
 
 **Влияние на KITAP**: **Сбрасывает отсчет** (переход с визы цифрового кочевника на рабочую визу).
 
@@ -361942,11 +361942,11 @@ CONTENT:
 
 | Путь преобразования | Прибл. стоимость | Примечания                                     |
 | :------------------ | :--------------- | :--------------------------------------------- |
-| E23 → E25B          | IDR 43M          | Включает изменение учредительного акта + KITAS |
-| E25B → E23          | IDR 43M          | То же, что и выше                              |
+| E23 → E25B          | IDR 45M          | Включает изменение учредительного акта + KITAS |
+| E25B → E23          | IDR 45M          | То же, что и выше                              |
 | E25B → E28A         | IDR 25M          | Дешевле (не требуется RPTKA)                   |
-| E28A → E25B         | IDR 43M          | Требуется новый RPTKA                          |
-| E33G → E25B         | IDR 61-63M       | Включает создание PT PMA                       |
+| E28A → E25B         | IDR 45M          | Требуется новый RPTKA                          |
+| E33G → E25B         | IDR 63-65M       | Включает создание PT PMA                       |
 | E33G → E28A         | IDR 25-30M       | Плюс инвестиции IDR 10B                        |
 | E25B → E33G         | IDR 13-14M       | Дешевле (не требуется компания)                |
 | Турист → KITAS      | Варьируется      | Зависит от целевого типа визы                  |
@@ -362181,7 +362181,7 @@ KITAP (Kartu Izin Tinggal Tetap) — это **постоянное прожив�
 
 Преобразование между типами KITAS — **не простое "обновление"** — это, по сути, отмена вашего текущего разрешения и подача заявления на новое. Ключевые выводы:
 
-1.  **Стоимость**: Ожидайте оплату полной стоимости целевого типа KITAS (IDR 13-36.5M в зависимости от визы)
+1.  **Стоимость**: Ожидайте оплату полной стоимости целевого типа KITAS (IDR 13-38.5M в зависимости от визы)
 2.  **Сроки**: Для сложных преобразований: создание компании 4-8 недель (оценка Bali Zero, без банковского счёта и KITAS), плюс RPTKA и KITAS; общий срок подтверждается в коммерческом предложении
 3.  **KITAP**: Помните, что изменение категорий может сбросить отсчет вашего постоянного проживания
 4.  **Налоги**: Рабочий KITAS и инвестиционный KITAS имеют очень разные налоговые обязательства
@@ -362189,9 +362189,9 @@ KITAP (Kartu Izin Tinggal Tetap) — это **постоянное прожив�
 
 **Наиболее распространенные преобразования**:
 
-- E23 → E25B (повышение): IDR 43M; общий срок уточняется в коммерческом предложении
+- E23 → E25B (повышение): IDR 45M; общий срок уточняется в коммерческом предложении
 - E25B → E28A (пассивная роль): IDR 25M, 4-6 недель
-- E33G → E25B (местная компания): IDR 61M
+- E33G → E25B (местная компания): IDR 63M
 
 Если вы рассматриваете преобразование KITAS, проконсультируйтесь как с иммиграционным агентом, так и с налоговым консультантом, чтобы понять все последствия для вашей ситуации.
 
@@ -380453,7 +380453,7 @@ PT PMA de conseil :
 <InfoCard variant="tip" title="Coûts d'établissement d'une entreprise de conseil Bali Zero">
 - **Nouvelle entreprise (PT PMA) :** 25 000 000 IDR
 - **Bureau virtuel** (domicile de l'entreprise) : 5 000 000 IDR
-- **KITAS de travail (E25B Directeur) :** 34 500 000 IDR (Offshore), 36 500 000 IDR (Onshore), 31 500 000 IDR (Extension)
+- **KITAS de travail (E25B Directeur) :** 36 500 000 IDR (Offshore), 38 500 000 IDR (Onshore), 33 500 000 IDR (Extension)
 
 Ce sont les frais de service de Bali Zero, distincts des exigences de capital statutaires mentionnées ci-dessus.
 
@@ -380545,7 +380545,7 @@ Ce sont les frais de service de Bali Zero, distincts des exigences de capital st
       id: "kitas",
       label: "Demander un KITAS de directeur (E25B)",
       description:
-        "RPTKA + DKP-TKA + visa E25B. KITAS de travail Bali Zero à partir de 31,5 millions IDR",
+        "RPTKA + DKP-TKA + visa E25B. KITAS de travail Bali Zero à partir de 36,5 millions IDR",
       required: true,
       category: "immigration",
     },
@@ -380626,9 +380626,9 @@ Vous avez besoin d'un **KITAS de directeur (E25B - Visa Kerja Direktur Perusahaa
 
 <InfoCard variant="tip" title="KITAS de travail Bali Zero (E25B)">
 
-- **Offshore** (demande depuis l'étranger) : 34 500 000 IDR - **Onshore**
-  (demande depuis l'Indonésie) : 36 500 000 IDR - **Extension** (renouvellement)
-  : 31 500 000 IDR
+- **Offshore** (demande depuis l'étranger) : 36 500 000 IDR - **Onshore**
+  (demande depuis l'Indonésie) : 38 500 000 IDR - **Extension** (renouvellement)
+  : 33 500 000 IDR
 
 </InfoCard>
 
@@ -380864,7 +380864,7 @@ PT PMA per la consulenza:
 <InfoCard variant="tip" title="Costi di Istituzione Zero per la Consulenza a Bali">
 - **Nuova Società (PT PMA):** IDR 25.000.000
 - **Ufficio Virtuale** (sede sociale): IDR 5.000.000
-- **KITAS Lavorativo (Direttore E25B):** IDR 34.500.000 (Offshore), IDR 36.500.000 (Onshore), IDR 31.500.000 (Estensione)
+- **KITAS Lavorativo (Direttore E25B):** IDR 36.500.000 (Offshore), IDR 38.500.000 (Onshore), IDR 33.500.000 (Estensione)
 
 Questi sono i costi di servizio Bali Zero, separati dai requisiti statuti di capitale sopra elencati.
 
@@ -380956,7 +380956,7 @@ Questi sono i costi di servizio Bali Zero, separati dai requisiti statuti di cap
       id: "kitas",
       label: "Richiedi KITAS per Direttore (E25B)",
       description:
-        "RPTKA + DKP-TKA + Visto E25B. KITAS Lavorativo Bali Zero da IDR 31,5M",
+        "RPTKA + DKP-TKA + Visto E25B. KITAS Lavorativo Bali Zero da IDR 36,5M",
       required: true,
       category: "immigration",
     },
@@ -381035,8 +381035,8 @@ Hai bisogno di un **KITAS per Direttore (E25B - Visto di Lavoro per Direttore Az
 
 <InfoCard variant="tip" title="KITAS Lavorativo Bali Zero (E25B)">
 
-- **Offshore** (richiesta dall'estero): IDR 34.500.000 - **Onshore** (richiesta in
-  Indonesia): IDR 36.500.000 - **Estensione** (rinovazione): IDR 31.500.000
+- **Offshore** (richiesta dall'estero): IDR 36.500.000 - **Onshore** (richiesta in
+  Indonesia): IDR 38.500.000 - **Estensione** (rinovazione): IDR 33.500.000
 
 </InfoCard>
 
@@ -381279,7 +381279,7 @@ Consulting PT PMA:
 <InfoCard variant="tip" title="Bali Zero Consulting Setup Costs">
 - **New Company (PT PMA):** IDR 25.000.000
 - **Virtual Office** (company domicile): IDR 5.000.000
-- **Working KITAS (E25B Director):** IDR 34.500.000 (Offshore), IDR 36.500.000 (Onshore), IDR 31.500.000 (Extend)
+- **Working KITAS (E25B Director):** IDR 36.500.000 (Offshore), IDR 38.500.000 (Onshore), IDR 33.500.000 (Extend)
 
 These are Bali Zero service fees, separate from the statutory capital requirements above.
 
@@ -381371,7 +381371,7 @@ These are Bali Zero service fees, separate from the statutory capital requiremen
       id: "kitas",
       label: "Apply for Director KITAS (E25B)",
       description:
-        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 31.5M",
+        "RPTKA + DKP-TKA + E25B visa. Bali Zero Working KITAS from IDR 36.5M",
       required: true,
       category: "immigration",
     },
@@ -381451,8 +381451,8 @@ You need a **Director KITAS (E25B - Visa Kerja Direktur Perusahaan)**:
 
 <InfoCard variant="tip" title="Bali Zero Working KITAS (E25B)">
 
-- **Offshore** (apply from abroad): IDR 34.500.000 - **Onshore** (apply from
-  Indonesia): IDR 36.500.000 - **Extend** (renewal): IDR 31.500.000
+- **Offshore** (apply from abroad): IDR 36.500.000 - **Onshore** (apply from
+  Indonesia): IDR 38.500.000 - **Extend** (renewal): IDR 33.500.000
 
 </InfoCard>
 
@@ -381686,7 +381686,7 @@ CONTENT:
 <InfoCard variant="tip" title="Bali Zero Стоимость создания консалтинговой компании">
 - **Новая компания (PT PMA):** 25.000.000 IDR
 - **Виртуальный офис** (юридический адрес компании): 5.000.000 IDR
-- **Рабочий KITAS (E25B Director):** 34.500.000 IDR (Offshore), 36.500.000 IDR (Onshore), 31.500.000 IDR (Extend)
+- **Рабочий KITAS (E25B Director):** 36.500.000 IDR (Offshore), 38.500.000 IDR (Onshore), 33.500.000 IDR (Extend)
 
 Это плата за услуги Bali Zero, отдельная от вышеуказанных уставных требований к капиталу.
 
@@ -381778,7 +381778,7 @@ CONTENT:
       id: "kitas",
       label: "Подайте заявку на Director KITAS (E25B)",
       description:
-        "RPTKA + DKP-TKA + виза E25B. Bali Zero Рабочий KITAS от 31,5 млн IDR",
+        "RPTKA + DKP-TKA + виза E25B. Bali Zero Рабочий KITAS от 36,5 млн IDR",
       required: true,
       category: "immigration",
     },
@@ -381856,9 +381856,9 @@ CONTENT:
 
 <InfoCard variant="tip" title="Bali Zero Рабочий KITAS (E25B)">
 
-- **Offshore** (подача заявки из-за границы): 34.500.000 IDR - **Onshore**
-  (подача заявки из Индонезии): 36.500.000 IDR - **Extend** (продление):
-  31.500.000 IDR
+- **Offshore** (подача заявки из-за границы): 36.500.000 IDR - **Onshore**
+  (подача заявки из Индонезии): 38.500.000 IDR - **Extend** (продление):
+  33.500.000 IDR
 
 </InfoCard>
 

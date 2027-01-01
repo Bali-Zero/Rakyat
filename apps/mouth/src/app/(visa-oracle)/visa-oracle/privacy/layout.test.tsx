@@ -1,8 +1,7 @@
 /**
  * The privacy layout is set explicitly (not left to inherit from
- * ../layout.tsx) so it stays correct on its own — see the comment in
- * layout.tsx for why a public privacy policy stays noindex while the tool
- * it describes is SHADOW/unratified.
+ * ../layout.tsx) so it stays `noindex, nofollow` as legal boilerplate with no
+ * search intent even though `/visa-oracle` itself is publicly indexed.
  */
 import { describe, expect, it } from "vitest";
 

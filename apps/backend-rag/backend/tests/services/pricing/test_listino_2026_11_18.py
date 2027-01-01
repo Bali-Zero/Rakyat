@@ -34,7 +34,7 @@ _LLMS = _BACKEND.parents[1] / "mouth" / "public" / "llms.txt"
 #: the onshore row's price and verified_on (its other fields stay inside the
 #: digest), and the new row, which is pinned whole by _DISSOLVING_ROW instead.
 _BASE_DIGEST = (
-    "b689849e1afc1bcc37cc52bbb8b0dec9a5c9aebbd0a0143708af7536f1c4467d"  # pragma: allowlist secret
+    "6a205e5d5d742620b3f2c6335660987f0f799aa4ee86c4295f3244857e87f829"  # pragma: allowlist secret
 )
 
 _DISSOLVING_ROW = {
@@ -74,6 +74,16 @@ def _digest(doc: dict) -> str:
     doc["services"]["company_services"].pop("SLS — Hotel & Resort", None)
     # Added on 2026-11-28; pinned whole by test_tax_catalogue_2026_11_28.py.
     doc["services"]["tax_accounting"].pop("standalone_services", None)
+    # The 2027 price list moved these rows (the digest reads their old price); pinned by test_work_permit_prices_512_pg.py.
+    for key, old in (
+        ("Working KITAS (Offshore)", "34.500.000 IDR"),
+        ("Working KITAS (Extend)", "31.500.000 IDR"),
+        ("Freelance E23 (Offshore)", "25.800.000 IDR"),
+        ("Freelance E23 (Altus/Onshore)", "27.500.000 IDR"),
+    ):
+        row = doc["services"]["kitas_permits"][key]
+        row["price"] = old
+        row.pop("verified_on", None)
     # The NPWP row names its KITAS case since 2026-11-28 (the digest reads its old name and text); pinned by test_tax_catalogue_2026_11_28.py.
     npwp = doc["services"]["consultant_services"]["NPWP Personal + Coretax Activation"]
     npwp["name"] = "NPWP Personal + Coretax Activation"
@@ -97,11 +107,11 @@ def test_changed_rows_carry_the_ruled_price_and_attestation() -> None:
     doc = _load()
     onshore = doc["services"]["kitas_permits"][_ONSHORE]
     dissolving = doc["services"]["company_services"][_DISSOLVING]
-    assert onshore["price"] == "36.500.000 IDR"
+    assert onshore["price"] == "38.500.000 IDR"
     assert dissolving["price"] == "13.000.000 IDR"
-    assert onshore["verified_on"] == "2026-11-18"
+    assert onshore["verified_on"] == "2026-12-31"
     assert dissolving["verified_on"] == "2026-11-18"
-    assert doc["metadata"]["last_updated"] == "2026-12-25"
+    assert doc["metadata"]["last_updated"] == "2026-12-31"
 
 
 def test_the_new_row_is_exactly_the_ruled_row() -> None:

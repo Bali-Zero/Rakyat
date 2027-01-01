@@ -148,7 +148,7 @@ describe("UpgradedLoginPage (one door)", () => {
         body: JSON.stringify({ email: "client@example.com" }),
         credentials: "include",
       });
-      const title = screen.getByRole("heading", { name: "Check your inbox" });
+      const title = screen.getByRole("heading", { name: "Check your inbox." });
       expect(title).toHaveFocus();
       expect(document.body.textContent).toContain(
         "If client@example.com is registered with Bali Zero",
@@ -192,7 +192,7 @@ describe("UpgradedLoginPage (one door)", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
     expect(emailBox()).toHaveAttribute("aria-invalid", "true");
-    expect(screen.queryByText("Check your inbox")).toBeNull();
+    expect(screen.queryByText("Check your inbox.")).toBeNull();
   });
 
   it("validates the address before anything is sent", () => {
@@ -242,7 +242,7 @@ describe("UpgradedLoginPage (one door)", () => {
       askForLink("client@example.com");
 
       expect(
-        await screen.findByRole("heading", { name: "Check your inbox" }),
+        await screen.findByRole("heading", { name: "Check your inbox." }),
       ).toBeInTheDocument();
     } finally {
       getSpy.mockRestore();

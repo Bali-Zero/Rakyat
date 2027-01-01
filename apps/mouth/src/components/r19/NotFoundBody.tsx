@@ -1,9 +1,7 @@
+import type { ReactNode, Ref } from "react";
 import Link from "next/link";
 
-// One 404 body for the whole R19 surface: `(blog)/not-found.tsx` and the
-// root `app/not-found.tsx` both render this inside a (possibly `force`d)
-// R19Presentation, so a broken link always lands on the same paper-and-copper
-// page instead of the two dark, pre-R19 designs it replaces.
+// The ways out of a page that has nothing to show, shared with the error page.
 const LINKS = [
   { href: "/", label: "Home" },
   { href: "/services", label: "Services" },
@@ -11,7 +9,25 @@ const LINKS = [
   { href: "/contact", label: "Contact" },
 ];
 
-export function NotFoundBody() {
+/** Eyebrow, heading, one sentence, an optional action, then the site links. */
+export function MessageBody({
+  eyebrow,
+  title,
+  text,
+  action,
+  headingRef,
+  fullPageLinks,
+}: {
+  eyebrow: string;
+  title: string;
+  text: string;
+  action?: ReactNode;
+  /** Set to move the focus to the heading. */
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** Links load a new document instead of going through the router. */
+  fullPageLinks?: boolean;
+}) {
+  const Anchor = fullPageLinks ? "a" : Link;
   return (
     <div
       className="max-w-3xl mx-auto px-6 md:px-10"
@@ -24,17 +40,19 @@ export function NotFoundBody() {
         className="text-[11px] font-semibold uppercase tracking-[0.28em] mb-4"
         style={{ color: "var(--r19-copper)" }}
       >
-        404
+        {eyebrow}
       </div>
       <h1
-        className="tracking-tight mb-4"
+        ref={headingRef}
+        tabIndex={headingRef ? -1 : undefined}
+        className="tracking-tight mb-4 outline-none"
         style={{
           fontSize: "clamp(30px, 4.5vw, 52px)",
           lineHeight: 1.08,
           color: "var(--text-primary)",
         }}
       >
-        This page doesn&apos;t exist
+        {title}
       </h1>
       <p
         className="mb-10"
@@ -45,8 +63,9 @@ export function NotFoundBody() {
           maxWidth: "60ch",
         }}
       >
-        The link may be broken, or the page may have moved.
+        {text}
       </p>
+      {action && <div className="mb-10">{action}</div>}
       <div
         style={{
           borderTop: "1px solid var(--r19-line)",
@@ -59,17 +78,31 @@ export function NotFoundBody() {
         >
           {LINKS.map((link) => (
             <li key={link.href}>
-              <Link
+              <Anchor
                 href={link.href}
-                className="underline"
+                className="inline-flex min-h-11 min-w-11 items-center underline"
                 style={{ color: "var(--r19-copper)" }}
               >
                 {link.label}
-              </Link>
+              </Anchor>
             </li>
           ))}
         </ul>
       </div>
     </div>
+  );
+}
+
+// One 404 body for the whole R19 surface: `(blog)/not-found.tsx` and the
+// root `app/not-found.tsx` both render this inside a (possibly `force`d)
+// R19Presentation, so a broken link always lands on the same paper-and-copper
+// page instead of the two dark, pre-R19 designs it replaces.
+export function NotFoundBody() {
+  return (
+    <MessageBody
+      eyebrow="404"
+      title="This page doesn't exist"
+      text="The link may be broken, or the page may have moved."
+    />
   );
 }

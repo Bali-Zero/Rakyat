@@ -412,6 +412,21 @@ html[data-oracle-theme-bootstrap="dark"]
   border-radius: var(--radius-sm);
 }
 
+/* Disclosure titles outside the cards need the page theme's outline.
+   Keep the more specific rings on the entry and visit cards. */
+:where(.oracle-root) summary:focus-visible {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 2px;
+}
+
+@media screen {
+  .oracle-root :is(.oracle-outcome__legal, .oracle-handoff-answers) > summary {
+    min-height: 44px;
+    align-content: center;
+    cursor: pointer;
+  }
+}
+
 /* Screen-reader-only path description — non-visual tree equivalent. */
 .oracle-sr-only {
   position: absolute;
@@ -1312,7 +1327,7 @@ html[data-oracle-theme-bootstrap="dark"]
 }
 
 @media (forced-colors: active) {
-  .oracle-root :is(button, a, input, select, textarea):focus-visible {
+  .oracle-root :is(button, a, input, select, textarea, summary):focus-visible {
     outline: 3px solid Highlight;
   }
   /* Forced colors can give both language buttons the same background. */
@@ -1617,9 +1632,20 @@ html[data-oracle-theme-bootstrap="dark"]
     white-space: nowrap;
   }
 }
+.oracle-saved-interview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 44rem) {
-  .oracle-atlas-header .oracle-clear-save {
+  .oracle-saved-interview {
     flex-basis: 100%;
+  }
+  .oracle-atlas-header .oracle-clear-save {
     font-size: var(--text-sm);
   }
 }
@@ -3417,6 +3443,47 @@ html[data-oracle-theme-bootstrap="dark"]
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
+/* Server-rendered while we wait for the local draft check. No active answers. */
+.oracle-root .oracle-loading {
+  max-width: var(--oracle-reading-width);
+  margin-inline: auto;
+  padding: 0 var(--oracle-gutter) 1.5rem;
+  color: var(--oracle-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.oracle-loading .oracle-opening-label {
+  font-size: 0.9375rem;
+  color: var(--oracle-ink-muted);
+}
+.oracle-loading h2 {
+  margin-block: 0.25rem 0.625rem;
+  font: 400 clamp(1.75rem, 5vw, 2.5rem)/1.15 var(--atlas-serif);
+}
+.oracle-loading [role="status"] {
+  margin-top: 1.25rem;
+  color: var(--oracle-ink-muted);
+}
+.oracle-opening-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-top: 0.25rem;
+}
+.oracle-opening-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  color: var(--oracle-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-weight: 600;
+}
+.oracle-opening-actions a:focus-visible {
+  outline: 2px solid var(--oracle-focus-ring);
+  outline-offset: 2px;
+}
 @media (scripting: none) {
   .oracle-root .oracle-loading {
     display: none;
@@ -3428,14 +3495,14 @@ html[data-oracle-theme-bootstrap="dark"]
   }
 }
 
-/* A streamed page can arrive in a hidden sibling of the root loader.
+/* A streamed page can arrive in a hidden block behind its loader.
    Only a browser without scripting parses the marker as an element. */
 @layer base {
   body > div[hidden]:has(.oracle-guide > noscript > p) {
     display: block !important;
   }
 }
-body:has(.oracle-guide > noscript > p) > [role="status"][aria-label="Loading"],
+body:has(.oracle-guide > noscript > p) [role="status"][aria-label="Loading"],
 body:has(.oracle-guide > noscript > p) .oracle-loading {
   display: none;
 }

@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
+import { CATEGORY_PILLARS } from "@/lib/blog/category-pillars";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
+
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Property Services in Bali — Leasehold & HGB",
@@ -11,10 +15,29 @@ export const metadata: Metadata = {
     canonical: "https://balizero.com/property",
   },
   openGraph: {
+    type: "website",
+    siteName: "Bali Zero",
     title: "Property Services in Bali | Bali Zero",
     description:
       "Expert property advisory for foreigners in Bali. Leasehold, PT PMA HGB & Hak Pakai structuring, investment guidance with AI-powered zoning intelligence.",
     url: "https://balizero.com/property",
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Bali Zero Property Services — Leasehold, HGB & Hak Pakai",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Property Services in Bali | Bali Zero",
+    description:
+      "Expert property advisory for foreigners in Bali. Leasehold, PT PMA HGB & Hak Pakai structuring, investment guidance with AI-powered zoning intelligence.",
+    images: ["/static/og-image.jpg"],
   },
 };
 
@@ -99,8 +122,17 @@ const services = [
 ];
 
 export default function PropertyPage() {
+  const pillar = CATEGORY_PILLARS.property;
+
   return (
-    <div className="mx-auto max-w-[1200px] bg-[var(--r19-paper)] px-4 sm:px-6 lg:px-8">
+    <>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: pillar.label, url: "https://balizero.com/property" },
+        ]}
+      />
+      <div className="mx-auto max-w-[1200px] bg-[var(--r19-paper)] px-4 sm:px-6 lg:px-8">
       {/* Hero */}
       <section className="py-16 text-center md:py-24">
         <div className="mb-6 inline-flex items-center gap-2 rounded-[8px] border border-[var(--r19-line)] bg-[var(--r19-surface)] px-4 py-1.5 font-sans text-[11px] uppercase tracking-[0.28em] text-[var(--r19-copper)]">
@@ -213,6 +245,37 @@ export default function PropertyPage() {
         variant="inline"
       />
 
+      {/* Essential Property Guides & Service Desk */}
+      <section className="pb-16 md:pb-24" data-property-pillars="true">
+        <div className="rounded-[8px] border border-[var(--r19-line)] bg-[var(--r19-surface)] p-6 md:p-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--r19-line)] pb-4">
+            <h2 className="font-serif text-xl font-[500] text-[var(--r19-ink)] md:text-2xl">
+              Essential Bali Property &amp; Land Guides
+            </h2>
+            <Link
+              href={pillar.serviceDesk.href}
+              className="inline-flex items-center gap-1.5 font-sans text-sm font-medium text-[var(--r19-copper)] underline underline-offset-4 transition-opacity hover:opacity-75"
+            >
+              {pillar.serviceDesk.label} →
+            </Link>
+          </div>
+          <nav
+            aria-label="Essential Bali Property guides"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+          >
+            {pillar.essentialGuides.map((guide) => (
+              <Link
+                key={guide.href}
+                href={guide.href}
+                className="rounded-[8px] border border-[var(--r19-line)] bg-[var(--r19-paper)] px-4 py-3 font-sans text-sm font-medium text-[var(--r19-ink)] transition-colors hover:bg-[var(--r19-wash)] hover:text-[var(--r19-copper)]"
+              >
+                {guide.label} →
+              </Link>
+            ))}
+          </nav>
+        </div>
+      </section>
+
       {/* Prime Intelligence callout */}
       <section className="pb-16 md:pb-24">
         <div className="rounded-[8px] border border-[var(--r19-line)] bg-[var(--r19-wash)] p-8 text-center md:p-10">
@@ -263,6 +326,7 @@ export default function PropertyPage() {
           Contact Us on WhatsApp
         </a>
       </section>
-    </div>
+      </div>
+    </>
   );
 }

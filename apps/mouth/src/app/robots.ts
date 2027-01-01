@@ -125,7 +125,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         disallow: DISALLOW,
       },
       {
-        userAgent: ["ClaudeBot", "anthropic-ai"],
+        userAgent: ["ClaudeBot", "Claude-SearchBot", "anthropic-ai"],
         allow: ALLOW,
         disallow: DISALLOW,
         crawlDelay: 2,
@@ -140,6 +140,11 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         allow: ALLOW,
         disallow: DISALLOW,
         crawlDelay: 2,
+      },
+      {
+        userAgent: "Perplexity-User",
+        allow: ALLOW,
+        disallow: DISALLOW,
       },
       {
         userAgent: "Google-Extended",
@@ -159,6 +164,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       },
     ],
     sitemap: [
+      "https://balizero.com/sitemap-index.xml",
       "https://balizero.com/sitemap.xml",
       "https://balizero.com/video-sitemap.xml",
     ],

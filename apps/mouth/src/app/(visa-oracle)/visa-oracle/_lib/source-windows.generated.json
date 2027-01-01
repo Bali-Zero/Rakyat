@@ -1,0 +1,26 @@
+[
+  {
+    "from": "2026-12-15T20:48:48.182498Z",
+    "payload_sha256": "ff91134455fd116cb920e354efaac8947ed08ce6ba8889b0c6dc3824cf385c79",
+    "rule_pack_id": "5915d2a5-9be1-53c7-a954-437a5a679eae",
+    "sequence": 38,
+    "through": "2027-01-16T17:19:57.000000Z",
+    "version": "2026.12.15"
+  },
+  {
+    "from": "2026-12-16T07:53:16.841068Z",
+    "payload_sha256": "1537d8d58cfcfbded1b351982be11cb624675a9ddf574b3bcae55c1c47491f21",
+    "rule_pack_id": "f6614072-2004-5ad3-8e47-e2572659ee49",
+    "sequence": 39,
+    "through": "2027-01-16T17:19:57.000000Z",
+    "version": "2026.12.16"
+  },
+  {
+    "from": "2026-12-29T18:57:45.835891Z",
+    "payload_sha256": "e27c3e93a1fa89951cf276970595ca8f383d40024c36180d3be036446d0f8052",
+    "rule_pack_id": "49817206-d973-5a8c-b247-66ee861fe910",
+    "sequence": 40,
+    "through": "2027-01-30T01:17:51.000000Z",
+    "version": "2026.12.29"
+  }
+]

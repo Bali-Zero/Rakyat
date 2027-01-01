@@ -1,0 +1,76 @@
+{
+  "date": "2027-01-01",
+  "slug": "2027-01-01-ten-day-company-triage",
+  "eyebrow": "Bali Zero Daily Editorial",
+  "title": "Ten Days, One Report: Your Company's New Year Starts Now",
+  "deck": "The LKPM window opened today and it is short. File first, check your capital second, and plan around tax rules only once they are confirmed.",
+  "mood": "alert",
+  "mood_label": "Compliance Alert",
+  "mood_note": "A ten-day filing window sets the order of work",
+  "byline": "Bali Zero Editorial Desk",
+  "reading_time_min": 3,
+  "paragraphs": [
+    "The first business deadline of 2027 is already running. Indonesia's filing window for the LKPM, the Investment Activity Report, opened today, and companies have ten days to comply or face sanctions. The duty reaches every company registered in the Online Single Submission system that holds a business identification number, the NIB. That is a broad net. If you own a PT PMA and have been treating the report as something for bigger investors, check your registration before you check anything else.",
+    "Owners tend to start January with the largest worry on the list. This year, start with the shortest clock. Confirm that your company's NIB is in order, name the person responsible for the LKPM, and ask for proof once it has been submitted. If an outside consultant handles your reporting, get a written answer on whether yours is in hand. An assumption shared by two people, each convinced the other has filed, is a poor defence when the window closes.",
+    "Next, look at your capital. Founders often treat the deed of incorporation and the ministry's ratification decree as the finish line. They are not. Indonesia also has a 60-day capital deposit rule, and it deserves attention while the company is still new. If you set up a PT recently, pull out the incorporation papers, establish where you stand against that 60-day limit, and make sure you can show evidence of the deposit. If you are about to incorporate, have the money planned before you sign.",
+    "Tax needs a cooler head. The landscape shifts from today, but not every expected change has been confirmed: as of December 29, reporting by DDTCNews, Ortax and CNBC Indonesia separated the rules that are locked in from those still deferred. Budget for the first group and keep the second on a watch list. The global minimum tax belongs in its proper place too. The top-up now being enforced concerns nine multinational companies operating in Special Economic Zones. For a villa operator or a small consultancy, that is a signal about how Indonesia now treats tax incentives, not a bill to expect this month.",
+    "Property investors have their own line to respect. On December 30, Governor Wayan Koster reaffirmed Bali's island-wide 15-meter height cap at a stakeholder forum in Denpasar. Three exceptions are under consideration, but an exception under consideration is not a permit, and no budget should depend on one. The same discipline runs through all of today's news: act on what is in force, and wait for the rest to be settled. So file the report, verify the capital, sort confirmed tax rules from pending ones, and test any building plan against the cap as it stands. If you cannot say with confidence where your company sits on those four points, book one consultation with Bali Zero and bring your NIB, your deed and your latest LKPM. Do it early in the ten days, while there is still time to fix what the review turns up."
+  ],
+  "takeaways": [
+    {
+      "label": "File LKPM first",
+      "detail": "The window opened January 1, and OSS-registered companies holding an NIB have ten days to comply or face sanctions."
+    },
+    {
+      "label": "Check your capital",
+      "detail": "New PT founders should establish where they stand against the 60-day capital deposit rule and keep evidence of the deposit."
+    },
+    {
+      "label": "Plan on confirmed rules",
+      "detail": "Some 2027 tax changes remain deferred, and Bali's 15-meter height cap stands while three exceptions are considered."
+    }
+  ],
+  "sources": [
+    {
+      "title": "LKPM Filing Window Opens January 1: Ten Days to Comply or Face Sanctions",
+      "category": "business",
+      "slug": "lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions",
+      "url": "/business/lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions"
+    },
+    {
+      "title": "Zero-Tax Holiday Is Over: SEZ Giants Face Indonesia GMT Top-Up Today",
+      "category": "taxes",
+      "slug": "zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today",
+      "url": "/taxes/zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today"
+    },
+    {
+      "title": "Indonesia's 2027 Tax Reset: What's Locked In and What's Still Pending",
+      "category": "taxes",
+      "slug": "indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending",
+      "url": "/taxes/indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending"
+    },
+    {
+      "title": "Bali Holds the Line on 15-Meter Height Cap, Eyes Three Exceptions",
+      "category": "property",
+      "slug": "bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions",
+      "url": "/property/bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions"
+    },
+    {
+      "title": "Indonesia's 60-Day Capital Deposit Rule: What PT Founders Must Know",
+      "category": "business",
+      "slug": "indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know",
+      "url": "/business/indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know"
+    }
+  ],
+  "cover": {
+    "src": "/static/editorial/2027-01-01.jpg",
+    "alt": "Unfinished concrete building beside a flooded Bali rice terrace and tall coconut palms in monsoon rain",
+    "caption": "An unfinished concrete frame meets a working rice terrace in Bali, where building plans still answer to a 15-meter cap.",
+    "credit": "Bali Zero Visual Desk · Codex Imagegen"
+  },
+  "generated_by": {
+    "curator": "Grokbot (hermes:growth)",
+    "writer": "claude-opus-5-6",
+    "judge": "deterministic:validate_editorial_payload"
+  }
+}

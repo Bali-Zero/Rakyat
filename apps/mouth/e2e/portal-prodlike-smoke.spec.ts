@@ -1962,7 +1962,7 @@ test("@qa-be-003 real magic-link login is tenant-bound and single-use", async ({
   await submitButton.click();
   expect((await requestResponsePromise).status()).toBe(200);
   await expect(
-    page.getByRole("heading", { name: "Check your inbox" }),
+    page.getByRole("heading", { name: "Check your inbox." }),
   ).toBeVisible();
 
   const magicLink = await takeMagicLinkFromSink(page);

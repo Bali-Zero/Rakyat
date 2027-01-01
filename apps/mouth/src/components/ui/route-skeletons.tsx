@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { Skeleton } from "./skeleton";
 
 export function CardListSkeleton() {
@@ -200,6 +201,27 @@ export function PortalFormSkeleton() {
         </div>
         <Skeleton variant="rounded" width="100%" height={44} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The bare spinner of a dynamic route that has no page-shaped skeleton. No
+ * visible text: it is streamed into the server HTML, and crawlers read
+ * "Loading..." as page copy. It sits inside the route's own layout, so it
+ * takes that layout's surface and leaves room for its header.
+ */
+export function RouteSpinner() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading"
+      className="flex min-h-[60vh] w-full items-center justify-center"
+    >
+      <Loader2
+        aria-hidden="true"
+        className="h-10 w-10 animate-spin text-[var(--accent)]"
+      />
     </div>
   );
 }

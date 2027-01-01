@@ -153,7 +153,7 @@ export function PortalDoor({ children }: { children: React.ReactNode }) {
             <a href="mailto:zantara@balizero.com" className="r19-help">
               Need help? Write to us
             </a>
-            <span>© 2026 Bali Zero</span>
+            <span>© Bali Zero</span>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
           </div>

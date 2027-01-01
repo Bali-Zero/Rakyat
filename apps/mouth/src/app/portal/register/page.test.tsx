@@ -121,7 +121,7 @@ describe("RegisterPage — the invitation opens the portal", () => {
       }),
     ).toHaveFocus();
     press("Email me a new link");
-    await screen.findByRole("heading", { name: "Check your inbox" });
+    await screen.findByRole("heading", { name: "Check your inbox." });
     expect(mockRenew).toHaveBeenCalledWith("tok-1");
   });
 
@@ -138,7 +138,7 @@ describe("RegisterPage — the invitation opens the portal", () => {
       expect(mockRenew).not.toHaveBeenCalled();
 
       press("Email me a new link");
-      await screen.findByRole("heading", { name: "Check your inbox" });
+      await screen.findByRole("heading", { name: "Check your inbox." });
       expect(document.body.textContent).toContain(
         "the email your Bali Zero contact has on file",
       );

@@ -1,28 +1,49 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { KBLIBreadcrumb } from "@/components/kbli/KBLIBreadcrumb";
+import { ForeignOwnershipFinder } from "@/components/kbli/ForeignOwnershipFinder";
 import {
+  buildAllForeignOwnershipEntries,
   buildForeignOwnershipIndex,
-  type BaliPostureTone,
-  type PmaDisplayStatus,
+  toFinderRow,
 } from "@/lib/kbli-foreign-index";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { KBLI_HUB_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 
 const PAGE_URL = "https://balizero.com/kbli/foreign-ownership-index";
+const OG_IMAGE_URL = "/static/og-image.jpg";
+const PAGE_TITLE =
+  "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)";
+const PAGE_DESCRIPTION =
+  "Search all 1,559 KBLI 2025 codes & BPS 2020 crosswalk: PT PMA foreign-ownership basis (722 verified, 837 NOT_VERIFIED), PP 28/2025 risk tiers, and Bali posture.";
 
 export const metadata: Metadata = {
-  title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
-  description:
-    "KBLI 2025 PT PMA foreign-ownership basis (722 verified, 837 marked NOT_VERIFIED), PP 28/2025 risk tiers, and conservative Bali posture across 1,559 codes.",
+  title: PAGE_TITLE,
+  description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
+    languages: { ...KBLI_HUB_ALTERNATES },
   },
   openGraph: {
-    title: "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)",
-    description:
-      "Top 50 foreign-investor KBLI 2025 codes with official PMA status (NOT_VERIFIED where unverified), PP 28/2025 risk tiers, and conservative Bali posture.",
+    title: PAGE_TITLE,
+    description: PAGE_DESCRIPTION,
     url: PAGE_URL,
+    siteName: "Bali Zero",
     type: "website",
+    images: [
+      {
+        url: OG_IMAGE_URL,
+        width: 1200,
+        height: 630,
+        alt: "Indonesia KBLI 2025 & Bali Foreign Ownership Index — Bali Zero",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: PAGE_TITLE,
+    description: PAGE_DESCRIPTION,
   },
 };
 
@@ -55,22 +76,11 @@ function buildFaqs(summary: {
   ];
 }
 
-const PMA_BADGE_STYLE: Record<PmaDisplayStatus, string> = {
-  TERBUKA: "border-[var(--kbli-pma-open)] text-[var(--kbli-pma-open)]",
-  TERBATAS: "border-[var(--kbli-pma-restricted)] text-[var(--kbli-pma-restricted)]",
-  TERTUTUP: "border-[var(--kbli-pma-closed)] text-[var(--kbli-pma-closed)]",
-  NOT_VERIFIED: "border-[var(--kbli-border)] text-[var(--kbli-text-muted)]",
-};
-
-const BALI_TONE_STYLE: Record<BaliPostureTone, string> = {
-  closed: "text-[var(--kbli-pma-closed)]",
-  caution: "text-[var(--kbli-pma-restricted)]",
-  open: "text-[var(--kbli-pma-open)]",
-  unverified: "text-[var(--kbli-text-muted)]",
-};
-
 export default function ForeignOwnershipIndexPage() {
   const { summary, entries } = buildForeignOwnershipIndex();
+  const allEntries = buildAllForeignOwnershipEntries();
+  const featuredRows = entries.map(toFinderRow);
+  const allRows = allEntries.map(toFinderRow);
   const topVerifiedCount = entries.filter((e) => e.pmaDisplayStatus !== "NOT_VERIFIED").length;
   const faqs = buildFaqs(summary);
 
@@ -114,8 +124,8 @@ export default function ForeignOwnershipIndexPage() {
     { label: "PMA Verified", value: summary.pmaVerifiedCount.toLocaleString("en-US") },
     { label: "Not Verified (Honest Gap)", value: summary.pmaUnverifiedCount.toLocaleString("en-US") },
     { label: "OSS-Scoped Codes", value: summary.ossScopedCount.toLocaleString("en-US") },
-    { label: "Bali Closed (Disclosed)", value: summary.baliClosedCount.toLocaleString("en-US") },
-    { label: "Bali Caution / Restricted", value: summary.baliRestrictedCount.toLocaleString("en-US") },
+    { label: "Bali L4 Blocked", value: summary.baliClosedCount.toLocaleString("en-US") },
+    { label: "Bali Caution / Scope", value: summary.baliRestrictedCount.toLocaleString("en-US") },
   ];
 
   return (
@@ -146,42 +156,10 @@ export default function ForeignOwnershipIndexPage() {
           </div>
         ))}
       </section>
-      <section aria-labelledby="index-table-heading" className="space-y-3">
-        <h2 id="index-table-heading" className="text-2xl font-bold text-[var(--kbli-text-primary)]">Top 50 Foreign-Investor KBLI 2025 Codes</h2>
-        <div className="overflow-x-auto rounded-xl border border-[var(--kbli-border)] bg-[var(--kbli-bg-card)]">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--kbli-border)] bg-[var(--kbli-bg-secondary)] text-xs uppercase tracking-wide text-[var(--kbli-text-muted)]">
-                <th scope="col" className="px-4 py-3">Code</th>
-                <th scope="col" className="px-4 py-3">Business Activity</th>
-                <th scope="col" className="px-4 py-3">PMA Status</th>
-                <th scope="col" className="px-4 py-3">Max Foreign</th>
-                <th scope="col" className="px-4 py-3">PP 28/2025 Risk Tiers</th>
-                <th scope="col" className="px-4 py-3">Bali Conservative Posture</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--kbli-border)]">
-              {entries.map((entry) => (
-                <tr key={entry.code} className="hover:bg-[var(--kbli-bg-secondary)]/60">
-                  <td className="px-4 py-3 font-mono font-semibold whitespace-nowrap">
-                    <Link href={`/kbli/${entry.code}`} className="text-[var(--kbli-accent)] underline underline-offset-2">{entry.code}</Link>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-[var(--kbli-text-primary)]">{entry.titleEn}</div>
-                    <div className="text-xs text-[var(--kbli-text-muted)]">{entry.titleId}</div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-medium ${PMA_BADGE_STYLE[entry.pmaDisplayStatus]}`}>{entry.pmaDisplayStatus}</span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap font-medium text-[var(--kbli-text-primary)]">{entry.pmaMaxForeignDisplay}</td>
-                  <td className="px-4 py-3 text-[var(--kbli-text-primary)]">{entry.riskTiers}</td>
-                  <td className={`px-4 py-3 text-xs font-medium ${BALI_TONE_STYLE[entry.baliTone]}`}>{entry.baliPosture}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <ForeignOwnershipFinder
+        featuredEntries={featuredRows}
+        allEntries={allRows}
+      />
       <section aria-labelledby="faq-heading" className="space-y-4">
         <h2 id="faq-heading" className="text-2xl font-bold text-[var(--kbli-text-primary)]">Frequently Asked Questions</h2>
         <div className="grid gap-4 md:grid-cols-2">

@@ -45,7 +45,7 @@ export function CheckInbox({
 
   return (
     <>
-      <DoorTitle focus>Check your inbox</DoorTitle>
+      <DoorTitle focus>Check your inbox.</DoorTitle>
       <p className="r19-hint">
         {email ? (
           <>

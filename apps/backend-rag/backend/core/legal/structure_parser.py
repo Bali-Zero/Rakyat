@@ -181,210 +181,60 @@ class LegalStructureParser:
         content, _ = self._extract_konsiderans_with_index(text)
         return content
 
+    @staticmethod
+    def _sections(text: str, pattern: re.Pattern[str]) -> list[dict[str, Any]]:
+        """Keep the original body between each heading and the next heading at its level."""
+        headings = list(pattern.finditer(text))
+        sections = []
+        for i, heading in enumerate(headings):
+            end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
+            sections.append(
+                {
+                    "number": heading.group(1),
+                    "title": heading.group(2).strip(),
+                    "text": text[heading.end() : end],
+                }
+            )
+        return sections
+
     def _parse_batang_tubuh(self, text: str) -> list[dict[str, Any]]:
-        """
-        Parse Batang Tubuh (Body) into BAB (Chapters).
-
-        Args:
-            text: Batang Tubuh text
-
-        Returns:
-            List of BAB dictionaries with their structure
-        """
-        bab_list = []
-        bab_matches = list(BAB_PATTERN.finditer(text))
-
-        for i, bab_match in enumerate(bab_matches):
-            bab_num = bab_match.group(1)
-            bab_title = bab_match.group(2).strip()
-
-            # Find end of this BAB (start of next BAB or end of text)
-            start_pos = bab_match.end()
-            end_pos = bab_matches[i + 1].start() if i + 1 < len(bab_matches) else len(text)
-
-            bab_text = text[start_pos:end_pos]
-
-            # Parse Bagian within this BAB
-            bagian_list = self._parse_bagian(bab_text)
-
-            # Parse Pasal within this BAB
-            pasal_list = self._parse_pasal_in_section(bab_text)
-
-            bab_dict = {
-                "number": bab_num,
-                "title": bab_title,
-                "text": bab_text,
-                "bagian": bagian_list,
-                "pasal": pasal_list,
-            }
-
-            bab_list.append(bab_dict)
-
-        return bab_list
+        chapters = self._sections(text, BAB_PATTERN)
+        for chapter in chapters:
+            chapter["bagian"] = self._parse_bagian(chapter["text"])
+            chapter["pasal"] = self._parse_pasal_in_section(chapter["text"])
+        return chapters
 
     def _parse_bagian(self, text: str) -> list[dict[str, Any]]:
-        """
-        Parse Bagian (Parts) within a BAB.
-
-        Args:
-            text: Text section (BAB or standalone)
-
-        Returns:
-            List of Bagian dictionaries
-        """
-        bagian_list = []
-        bagian_matches = list(BAGIAN_PATTERN.finditer(text))
-
-        for i, bagian_match in enumerate(bagian_matches):
-            bagian_num = bagian_match.group(1)
-            bagian_title = bagian_match.group(2).strip()
-
-            start_pos = bagian_match.end()
-            end_pos = bagian_matches[i + 1].start() if i + 1 < len(bagian_matches) else len(text)
-
-            bagian_text = text[start_pos:end_pos]
-
-            # Parse Paragraf within this Bagian
-            paragraf_list = self._parse_paragraf(bagian_text)
-
-            bagian_dict = {
-                "number": bagian_num,
-                "title": bagian_title,
-                "text": bagian_text,
-                "paragraf": paragraf_list,
-            }
-
-            bagian_list.append(bagian_dict)
-
-        return bagian_list
+        parts = self._sections(text, BAGIAN_PATTERN)
+        for part in parts:
+            part["paragraf"] = self._parse_paragraf(part["text"])
+        return parts
 
     def _parse_paragraf(self, text: str) -> list[dict[str, Any]]:
-        """
-        Parse Paragraf (Paragraphs) within a Bagian.
+        return self._sections(text, PARAGRAF_PATTERN)
 
-        Args:
-            text: Text section
-
-        Returns:
-            List of Paragraf dictionaries
-        """
-        paragraf_list = []
-        paragraf_matches = list(PARAGRAF_PATTERN.finditer(text))
-
-        for i, paragraf_match in enumerate(paragraf_matches):
-            paragraf_num = paragraf_match.group(1)
-            paragraf_title = paragraf_match.group(2).strip()
-
-            start_pos = paragraf_match.end()
-            end_pos = (
-                paragraf_matches[i + 1].start() if i + 1 < len(paragraf_matches) else len(text)
-            )
-
-            paragraf_text = text[start_pos:end_pos]
-
-            paragraf_dict = {
-                "number": paragraf_num,
-                "title": paragraf_title,
-                "text": paragraf_text,
-            }
-
-            paragraf_list.append(paragraf_dict)
-
-        return paragraf_list
+    def _pasal(self, match: re.Match[str]) -> dict[str, Any]:
+        text = match.group(2).strip()
+        return {"number": match.group(1), "text": text, "ayat": self._parse_ayat(text)}
 
     def _parse_pasal_in_section(self, text: str) -> list[dict[str, Any]]:
-        """
-        Parse Pasal (Articles) within a section.
-
-        Args:
-            text: Text section
-
-        Returns:
-            List of Pasal dictionaries with Ayat
-        """
-        pasal_list = []
-        pasal_matches = list(PASAL_PATTERN.finditer(text))
-
-        for pasal_match in pasal_matches:
-            pasal_num = pasal_match.group(1)
-            pasal_text = pasal_match.group(2).strip()
-
-            # Parse Ayat within this Pasal
-            ayat_list = self._parse_ayat(pasal_text)
-
-            pasal_dict = {
-                "number": pasal_num,
-                "text": pasal_text,
-                "ayat": ayat_list,
-            }
-
-            pasal_list.append(pasal_dict)
-
-        return pasal_list
+        return [self._pasal(match) for match in PASAL_PATTERN.finditer(text)]
 
     def _parse_ayat(self, text: str) -> list[dict[str, Any]]:
-        """
-        Parse Ayat (Clauses) within a Pasal.
-
-        Args:
-            text: Pasal text
-
-        Returns:
-            List of Ayat dictionaries
-        """
-        ayat_list = []
-        ayat_matches = list(AYAT_PATTERN.finditer(text))
-
-        for ayat_match in ayat_matches:
-            ayat_num = ayat_match.group(1)
-            ayat_text = ayat_match.group(2).strip()
-
-            ayat_dict = {
-                "number": ayat_num,
-                "text": ayat_text,
-            }
-
-            ayat_list.append(ayat_dict)
-
-        return ayat_list
+        return [
+            {"number": match.group(1), "text": match.group(2).strip()}
+            for match in AYAT_PATTERN.finditer(text)
+        ]
 
     def _extract_pasal_list(self, text: str) -> list[dict[str, Any]]:
-        """
-        Extract all Pasal from document with full context.
-
-        Args:
-            text: Document text
-
-        Returns:
-            List of Pasal with their hierarchical context
-        """
-        pasal_list = []
-        pasal_matches = list(PASAL_PATTERN.finditer(text))
-        # The chapter headings are found ONCE for the document. Looking them up
-        # again for every Pasal re-read the whole text each time: quadratic, a
-        # minute for a law of four thousand articles.
+        """Index chapters once, including articles before the first chapter in the flat list."""
         bab_starts, bab_labels = self._bab_index(text)
-
-        for pasal_match in pasal_matches:
-            pasal_num = pasal_match.group(1)
-            pasal_text = pasal_match.group(2).strip()
-
-            # Find which BAB this Pasal belongs to
-            bab_context = self._bab_context_at(bab_starts, bab_labels, pasal_match.start())
-
-            # Parse Ayat
-            ayat_list = self._parse_ayat(pasal_text)
-
-            pasal_dict = {
-                "number": pasal_num,
-                "text": pasal_text,
-                "ayat": ayat_list,
-                "bab_context": bab_context,
-            }
-
-            pasal_list.append(pasal_dict)
-
-        return pasal_list
+        articles = []
+        for match in PASAL_PATTERN.finditer(text):
+            article = self._pasal(match)
+            article["bab_context"] = self._bab_context_at(bab_starts, bab_labels, match.start())
+            articles.append(article)
+        return articles
 
     def _find_bab_context(self, text: str, position: int) -> str | None:
         """

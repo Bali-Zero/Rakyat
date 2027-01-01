@@ -4,6 +4,7 @@ import { Mail, MessageCircle, MapPin, Clock, ArrowRight } from "lucide-react";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { GOOGLE_MAPS_URL } from "@/lib/trust-figures";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
+import { BreadcrumbJsonLd } from "@/components/seo";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -55,6 +56,12 @@ export default function ContactPage() {
         color: "var(--text-primary)",
       }}
     >
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Contact", url: "https://balizero.com/contact" },
+        ]}
+      />
       {/* Hero */}
       <section
         style={{

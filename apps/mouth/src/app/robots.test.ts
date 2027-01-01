@@ -107,7 +107,13 @@ describe("robots.txt — innocence: public hosts keep the full ruleset", () => {
     expect(star?.allow).toContain("/_next/static/");
     expect(star?.disallow).toContain("/dashboard");
     expect(star?.disallow).toContain("/api/");
+    const allAgents = rules.flatMap((r) =>
+      Array.isArray(r.userAgent) ? r.userAgent : [r.userAgent],
+    );
+    expect(allAgents).toContain("Claude-SearchBot");
+    expect(allAgents).toContain("Perplexity-User");
     expect(result.sitemap).toEqual([
+      "https://balizero.com/sitemap-index.xml",
       "https://balizero.com/sitemap.xml",
       "https://balizero.com/video-sitemap.xml",
     ]);
