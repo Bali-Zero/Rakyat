@@ -24,6 +24,7 @@ describe("Localized PT PMA commercial service pages (/it/services/company & /id/
       const titleObj = meta.title as { absolute?: string } | undefined;
       expect(typeof titleObj?.absolute).toBe("string");
       expect(titleObj!.absolute!.length).toBeLessThanOrEqual(60);
+      expect(titleObj!.absolute).not.toContain("2026");
       expect(titleObj!.absolute!.match(/Bali Zero/g)?.length).toBe(1);
       expect(String(meta.description ?? "").length).toBeLessThanOrEqual(155);
       expect(meta.openGraph?.siteName).toBe("Bali Zero");
@@ -49,6 +50,7 @@ describe("Localized PT PMA commercial service pages (/it/services/company & /id/
     expect(html).toContain("Dian Purnomo");
     expect(html).toContain(`href="/${locale}/kbli"`);
     expect(html).toContain(`href="/${locale}/services/visa"`);
+    expect(html).toContain(`href="/${locale}/services/tax"`);
     expect(html).toContain('href="/business/pt-pma-cost-calculator"');
     expect(html).toContain('href="/kbli/2020-to-2025"');
     expect(html).toContain("SK Kementerian Hukum");
