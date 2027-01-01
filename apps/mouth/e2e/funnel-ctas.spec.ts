@@ -23,7 +23,7 @@ const TOOLS = [
     tool: "visa",
     article: "visa-tool",
     name: "Visa Oracle",
-    href: "https://visa.balizero.com/",
+    href: "/visa-oracle",
   },
   {
     tool: "kbli",

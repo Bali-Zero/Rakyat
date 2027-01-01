@@ -26,9 +26,8 @@ import { NextResponse } from "next/server";
  * `sitemap.test.ts`'s route walk enumerating `/visa`, so its absence from the
  * sitemap stays a written decision instead of a silent disappearance.
  *
- * NOT changed here: `/visa-oracle` stays `noindex` (its layout.tsx). Lifting it
- * is gated on Zero ratifying the 2026-08-23 four-condition checklist plus the
- * T2-copy fix, and shipping a robots change without that written ruling is a fail.
+ * History: `/visa-oracle` originally stayed `noindex` until Zero ratified
+ * public indexation on 2027-01-01 (Decision #5; see `/visa-oracle/layout.tsx`).
  */
 export const dynamic = "force-dynamic";
 

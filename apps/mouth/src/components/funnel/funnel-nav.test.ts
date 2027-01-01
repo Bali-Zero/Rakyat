@@ -42,5 +42,13 @@ describe("getFunnelNavItems", () => {
     expect(onVisa.find((i) => i.label === "Property")?.href).toBe(
       "/property/eligibility",
     );
+    const onKbli = getFunnelNavItems("kbli");
+    expect(onKbli.find((i) => i.label === "Visa")?.href).toBe(
+      "https://balizero.com/visa-oracle",
+    );
+    const onTax = getFunnelNavItems("tax");
+    expect(onTax.find((i) => i.label === "Visa")?.href).toBe(
+      "https://balizero.com/visa-oracle",
+    );
   });
 });
