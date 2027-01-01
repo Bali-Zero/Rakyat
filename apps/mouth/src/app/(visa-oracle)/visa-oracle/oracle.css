@@ -419,6 +419,14 @@ html[data-oracle-theme-bootstrap="dark"]
   outline-offset: 2px;
 }
 
+@media screen {
+  .oracle-root :is(.oracle-outcome__legal, .oracle-handoff-answers) > summary {
+    min-height: 44px;
+    align-content: center;
+    cursor: pointer;
+  }
+}
+
 /* Screen-reader-only path description — non-visual tree equivalent. */
 .oracle-sr-only {
   position: absolute;
