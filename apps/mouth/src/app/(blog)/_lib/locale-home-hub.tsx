@@ -423,7 +423,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Услуги и тарифы по визам",
       },
       {
-        href: "/services/company",
+        href: "/ru/services/company",
         icon: "company",
         title: "Открытие компании PT PMA",
         summary:
@@ -447,7 +447,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Due Diligence недвижимости",
       },
       {
-        href: "/kbli",
+        href: "/ru/kbli",
         icon: "kbli",
         title: "Навигатор KBLI 2025 (1 559 кодов)",
         summary:
@@ -579,7 +579,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Tarifs & visas",
       },
       {
-        href: "/services/company",
+        href: "/fr/services/company",
         icon: "company",
         title: "Création de PT PMA & Licences",
         summary:
@@ -603,7 +603,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit immobilier",
       },
       {
-        href: "/kbli",
+        href: "/fr/kbli",
         icon: "kbli",
         title: "Navigateur KBLI 2025 (1 559 codes)",
         summary:

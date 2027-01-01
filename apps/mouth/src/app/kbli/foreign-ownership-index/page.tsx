@@ -7,6 +7,7 @@ import {
   toFinderRow,
 } from "@/lib/kbli-foreign-index";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { KBLI_HUB_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 
 const PAGE_URL = "https://balizero.com/kbli/foreign-ownership-index";
 const OG_IMAGE_URL = "/static/og-image.jpg";
@@ -20,12 +21,7 @@ export const metadata: Metadata = {
   description: PAGE_DESCRIPTION,
   alternates: {
     canonical: PAGE_URL,
-    languages: {
-      en: PAGE_URL,
-      id: "https://balizero.com/id/kbli",
-      it: "https://balizero.com/it/kbli",
-      "x-default": PAGE_URL,
-    },
+    languages: { ...KBLI_HUB_ALTERNATES },
   },
   openGraph: {
     title: PAGE_TITLE,
