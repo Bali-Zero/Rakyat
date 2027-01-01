@@ -8,7 +8,8 @@ import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { LIVE_VISA_SKUS } from "./localized-visa-service";
 
-export type VisaFrLocale = "fr";
+export type VisaFrRuLocale = "fr" | "ru";
+export type VisaFrLocale = VisaFrRuLocale;
 
 const ORIGIN = "https://balizero.com";
 
@@ -16,8 +17,8 @@ export { VISA_SERVICE_ALTERNATES };
 
 type VisaSkuId = (typeof LIVE_VISA_SKUS)[number]["id"];
 
-interface LocalizedVisaFrCopy {
-  locale: VisaFrLocale;
+interface LocalizedVisaFrRuCopy {
+  locale: VisaFrRuLocale;
   ogLocale: string;
   metaTitle: string;
   metaDescription: string;
@@ -53,7 +54,7 @@ interface LocalizedVisaFrCopy {
   guides: ReadonlyArray<{ href: string; label: string }>;
 }
 
-const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
+const COPY: Record<VisaFrRuLocale, LocalizedVisaFrRuCopy> = {
   fr: {
     locale: "fr",
     ogLocale: "fr_FR",
@@ -157,9 +158,9 @@ const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
         "Jusqu'à 1–2 ans (selon RPTKA)",
       ],
       [
-        "E31 Famille (E31A / E31C / E31B-E31E)",
-        "Conjoints de citoyens indonésiens (E31A), enfants de mariages mixtes (E31C) et autres dépendants",
-        "Régime différencié selon 3 catégories légales (UU 6/2011 art. 61 & UU 27/2026 art. 62(4) et 63)",
+        "E31 Famille (E31A / E31C / E31D / E31B-E31E)",
+        "Conjoints de citoyens indonésiens (E31A), enfants éligibles liés à un mariage mixte (E31C/E31D) et autres dépendants",
+        "Régime différencié selon 3 catégories légales (UU 6/2011 art. 52(f) & 61 ; UU 27/2026 art. 62(4) et 63)",
         "1–2 ans (prolongeable)",
       ],
       [
@@ -176,15 +177,15 @@ const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
       {
         code: "E31A — Conjoint étranger d'un citoyen indonésien (WNI)",
         title: "Résidence et droit d'activité familiale (UU 6/2011 art. 61)",
-        rule: "Autorise la résidence sous la responsabilité du conjoint indonésien (Penanggung Jawab) ainsi que le travail ou une activité pour subvenir aux besoins de la famille (UU 6/2011 art. 61). L'exemption légale de RPTKA s'applique après 5 ans de mariage légalement enregistré (UU 27/2026 art. 62(4)).",
+        rule: "Autorise la résidence sous la responsabilité du conjoint indonésien (Penanggung Jawab, UU 6/2011 art. 52(e)) ainsi que le travail ou une activité pour subvenir aux besoins de la famille (UU 6/2011 art. 61). L'exemption légale de RPTKA s'applique après 5 ans de mariage légalement enregistré (UU 27/2026 art. 62(4)).",
       },
       {
-        code: "E31C — Enfant éligible d'un mariage mixte légal WNI–étranger",
-        title: "Accès conditionnel à l'emploi local (UU 27/2026 art. 63)",
-        rule: "Couvert par les articles 52(f) et 61 de la Loi n° 6/2011 pour le séjour ; l'exercice d'un emploi local suit une voie dédiée soumise à un plan spécial d'emploi et à une approbation conformément à l'article 63 de la Loi n° 27/2026.",
+        code: "E31C / E31D — Enfant éligible d'un mariage mixte légal (E31C) ou enfant d'un conjoint étranger légalement marié à un WNI (E31D)",
+        title: "Droit d'activité (UU 6/2011 art. 61) & emploi local conditionnel (UU 27/2026 art. 63)",
+        rule: "Le séjour repose sur l'article 52(f) de la Loi n° 6/2011 et le droit d'exercer une activité pour les besoins de la famille sur l'article 61. L'accès à un emploi local salarié suit la voie dédiée soumise à un plan spécial d'emploi et à une approbation conformément à l'article 63 de la Loi n° 27/2026.",
       },
       {
-        code: "E31B / E31E & autres personnes à charge (dépendants d'un titulaire étranger de KITAS ou parents)",
+        code: "E31B / E31E & autres personnes à charge (dépendants d'un titulaire étranger de KITAS sans lien conjugal WNI, ou parents)",
         title: "Séjour uniquement — pas d'autorisation de travail local",
         rule: "Ces permis confèrent exclusivement un droit de résidence familiale. Toute activité salariée ou professionnelle locale requiert un visa de travail et une autorisation d'emploi distincts (RPTKA / E23).",
       },
@@ -193,14 +194,14 @@ const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
     mistakes: [
       "Utiliser d'anciens codes obsolètes (B211A, C312, C313), remplacés par la nomenclature Kepmen M.IP-08.GR.01.01/2025.",
       "Croire que le Remote Worker KITAS (E33G) autorise la facturation de clients indonésiens ou dispense de vérifier la résidence fiscale au-delà de 183 jours.",
-      "Confondre les droits de séjour investisseur (E28A) ou familial (E31B/E31E) avec une autorisation générale de travail salarié sans vérification RPTKA (Loi n° 27/2026).",
+      "Confondre les droits de séjour investisseur (E28A) ou dépendant (E31B/E31E) avec une autorisation générale de travail salarié sans vérification RPTKA (Loi n° 27/2026).",
       "Déposer un KITAS avec un passeport expirant avant la fin du séjour ou oublier la déclaration de changement d'adresse/passeport et l'Exit Permit Only (EPO) en cas de changement de sponsor.",
     ],
     leadsHeading: "Desk Immigration Responsable Bali Zero",
     leadsTeamLabel: "Bali Zero Immigration & Visa Desk",
     leadsRoleLabel: "Direction & Conformité Immigration · Kerobokan, Bali",
     leadsNote:
-      "Vérifié en janvier 2027 · Sources officielles : evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), UU 6/2011 (mod. UU 63/2024), Permenkumham 22/2023 (mod. 11/2024), Loi n° 27/2026 (RPTKA, art. 62–63), ngurahrai.imigrasi.go.id.",
+      "Vérifié en janvier 2027 · Sources officielles : evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), UU 6/2011 art. 52 & 61 (mod. UU 63/2024), Permenkumham 22/2023 (mod. 11/2024), Loi n° 27/2026 (RPTKA, art. 62–63), ngurahrai.imigrasi.go.id.",
     faqHeading: "Questions Fréquentes sur les Visas et KITAS à Bali",
     faqs: [
       {
@@ -213,7 +214,7 @@ const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
       },
       {
         q: "Faut-il un permis de travail (RPTKA) pour tous les KITAS, y compris Investor (E28A) et Famille (E31) ?",
-        a: "Non, le cadre RPTKA (Loi n° 27/2026) dépend du permis et de l'activité. L'E23 Working KITAS exige toujours un RPTKA approuvé ; les visas E33G Remote Worker et E33/E33E/E33F n'autorisent pas d'emploi local indonésien. Pour l'Investor KITAS (E28A), la résidence investisseur reste distincte d'un emploi opérationnel salarié soumis à vérification RPTKA. Pour la série famille E31, trois régimes s'appliquent : conjoint de citoyen indonésien (E31A) avec droit d'activité familiale (UU 6/2011 art. 61) et exemption RPTKA après 5 ans de mariage légal (UU 27/2026 art. 62(4)) ; enfant éligible de mariage mixte légal (E31C, UU 6/2011 art. 52(f) et 61) avec accès conditionnel à l'emploi local via plan spécial et approbation dédiée (UU 27/2026 art. 63) ; autres dépendants (E31B/E31E ou parents) en séjour uniquement, tout emploi local exigeant un permis de travail distinct.",
+        a: "Non, le cadre RPTKA (Loi n° 27/2026) dépend du permis et de l'activité. L'E23 Working KITAS exige toujours un RPTKA approuvé ; les visas E33G Remote Worker et E33/E33E/E33F n'autorisent pas d'emploi local indonésien. Pour l'Investor KITAS (E28A), la résidence investisseur reste distincte d'un emploi opérationnel salarié soumis à vérification RPTKA. Pour la série famille E31, trois régimes s'appliquent : conjoint de citoyen indonésien (E31A) avec droit d'activité familiale (UU 6/2011 art. 61) et exemption RPTKA après 5 ans de mariage légal (UU 27/2026 art. 62(4)) ; enfant éligible de mariage mixte légal (E31C) ou enfant d'un conjoint étranger marié à un WNI (E31D) couvert en séjour par l'art. 52(f), en activité par l'art. 61 UU 6/2011 et en emploi local salarié via le plan spécial et l'approbation dédiée (UU 27/2026 art. 63) ; autres dépendants d'un titulaire étranger de KITAS sans lien WNI (E31B/E31E ou parents) en séjour uniquement, tout emploi local exigeant un permis de travail distinct.",
       },
       {
         q: "Comment accéder à la résidence permanente (KITAP) depuis un KITAS ?",
@@ -252,9 +253,209 @@ const COPY: Record<VisaFrLocale, LocalizedVisaFrCopy> = {
       },
     ],
   },
+  ru: {
+    locale: "ru",
+    ogLocale: "ru_RU",
+    metaTitle: "Виза на Бали и KITAS в Индонезии | Агентство | Bali Zero",
+    metaDescription:
+      "Визы в Индонезию и KITAS на Бали: C1, D1/D2, Remote Worker E33G, Investor E28A, Working E23, Second Home E33, семья E31 и KITAP. Актуальные тарифы.",
+    eyebrow: "Bali Zero · Визы и иммиграция в Индонезии (Русский)",
+    h1: "Виза на Бали и KITAS: визовое и иммиграционное сопровождение в Индонезии",
+    directAnswer:
+      "Из офиса в Керобокане (Бали) команда Bali Zero оформляет гостевые визы в Индонезию (серии C и D), временный вид на жительство KITAS (Remote Worker E33G, Investor E28A, Working E23, Second Home E33, пенсионные E33E/E33F, семейные E31), продления и постоянный ВНЖ KITAP. Каждый пакет документов проверяется по действующим правилам Direktorat Jenderal Imigrasi (evisa.imigrasi.go.id) и Закона № 27/2026 до подачи.",
+    homeLabel: "Главная (RU)",
+    homeHref: "/ru",
+    crumbLabel: "Виза на Бали и KITAS",
+    pricesHeading: "Актуальные тарифы на визы и KITAS (живой прайс Bali Zero)",
+    pricesNote:
+      "Цены подгружаются напрямую из действующего официального каталога Bali Zero; конвертация статуса onshore и дополнительные документы подтверждаются в письменном расчёте.",
+    skuLabels: {
+      c1: {
+        label: "C1 Туристическая виза (60 дней)",
+        sub: "Продление до 180 дней; без права работы в Индонезии",
+      },
+      d1: {
+        label: "D1 Мультивиза (1 год)",
+        sub: "До 60 дней за каждый визит; многократный въезд в течение года",
+      },
+      e33g: {
+        label: "E33G Remote Worker (Offshore)",
+        sub: "KITAS на 1 год для удалённых сотрудников зарубежных компаний (доход от USD 60 000/год)",
+      },
+      e28a: {
+        label: "E28A Investor KITAS 2 года (Offshore)",
+        sub: "Для акционера PT PMA с квалифицированной долей от 10 млрд IDR",
+      },
+      e23: {
+        label: "E23 Working KITAS (Offshore)",
+        sub: "Рабочий KITAS для иностранного сотрудника при наличии одобрения RPTKA",
+      },
+      e33: {
+        label: "E33 Second Home (5 лет)",
+        sub: "Долгосрочное проживание с депозитом USD 130 000 или подходящей недвижимостью",
+      },
+    },
+    ctaLabel: "Получить консультацию по визе или KITAS в WhatsApp →",
+    englishLinkLabel: "Полный каталог на английском (/services/visa)",
+    waMessage:
+      "Здравствуйте, Bali Zero! Нужна консультация по визе или KITAS на Бали.",
+    stepsHeading: "Порядок оформления визы и KITAS в 4 этапа",
+    steps: [
+      {
+        title: "1. Проверка индекса визы, паспорта и оснований",
+        detail:
+          "Подбираем корректный индекс визы (Kepmen M.IP-08.GR.01.01/2025), проверяем срок действия паспорта (минимум 6 месяцев, желательно на весь срок разрешения) и определяем формат offshore или onshore.",
+      },
+      {
+        title: "2. Проверка документов, спонсора и требований RPTKA (Закон № 27/2026)",
+        detail:
+          "Иммиграционная команда сверяет банковские выписки, гарантийное письмо PT PMA или одобрение RPTKA (обязательно для E23 Working KITAS) и акты гражданского состояния до подачи.",
+      },
+      {
+        title: "3. Официальная подача на evisa.imigrasi.go.id и оплата PNBP",
+        detail:
+          "Подаём заявление через официальный портал evisa.imigrasi.go.id и сопровождаем оплату государственных сборов PNBP до выпуска e-Visa или e-ITAS.",
+      },
+      {
+        title: "4. Биометрия, регистрация SKTT и контроль продлений",
+        detail:
+          "После въезда или смены статуса координируем биометрию в иммиграционном офисе, регистрацию по месту проживания (SKTT) и напоминания о продлении во избежание штрафов за overstay.",
+      },
+    ],
+    tableHeading: "Сравнение основных виз и KITAS в Индонезии",
+    tableCols: ["Категория", "Кому подходит", "Спонсор и правила RPTKA", "Обычный срок"],
+    tableRows: [
+      [
+        "C1 / C2 Visit Visa",
+        "Туризм (C1) или деловые встречи и конференции (C2) без локальной работы",
+        "Без местного гаранта для стандартных гражданств (приглашение компании для C2); без RPTKA",
+        "60 дней (продление до 180 дней)",
+      ],
+      [
+        "D1 / D2 Multiple Entry",
+        "Частые поездки с туристической (D1) или деловой (D2) целью",
+        "Без местного гаранта для стандартных гражданств (приглашение для D2); без RPTKA",
+        "1, 2 или 5 лет (до 60 дней за визит)",
+      ],
+      [
+        "E33G Remote Worker KITAS",
+        "Удалённые сотрудники зарубежных работодателей (доход от USD 60 000/год)",
+        "Без обязательного местного спонсора; без RPTKA; локальные клиенты и работа в Индонезии запрещены",
+        "1 год (с продлением)",
+      ],
+      [
+        "E28A Investor KITAS",
+        "Акционеры PT PMA с квалифицированной долей от 10 млрд IDR",
+        "Спонсор PT PMA; статус инвестора для проживания отделён от операционной наймовой работы, проверяемой по Закону № 27/2026 (RPTKA)",
+        "2 года (с продлением)",
+      ],
+      [
+        "E23 Working KITAS",
+        "Иностранные сотрудники и специалисты, нанятые в Индонезии",
+        "Индонезийский работодатель / PT PMA; обязательное одобрение RPTKA (Закон № 27/2026)",
+        "До 1–2 лет (по сроку RPTKA)",
+      ],
+      [
+        "E31 Семейный KITAS (E31A / E31C / E31D / E31B-E31E)",
+        "Супруги граждан Индонезии (E31A), подходящие дети смешанных браков (E31C/E31D) и иные иждивенцы",
+        "Три отдельных правовых режима (UU 6/2011 ст. 52(f) и 61; UU 27/2026 ст. 62(4) и 63)",
+        "1–2 года (с продлением)",
+      ],
+      [
+        "E33 / E33E / E33F Second Home и пенсионные",
+        "Долгосрочные резиденты (E33) и пенсионеры 55+ (E33E / E33F)",
+        "Самостоятельно (E33/E33E) или со спонсором (E33F); без RPTKA",
+        "5 лет (E33/E33E) или 1 год (E33F)",
+      ],
+    ],
+    e31Heading: "Семейный KITAS (серия E31): проживание и право на работу",
+    e31Intro:
+      "Право на проживание по семейному KITAS и право на трудовую деятельность в Индонезии регулируются тремя разными законными режимами, которые необходимо различать до начала работы:",
+    e31Tiers: [
+      {
+        code: "E31A — Иностранный супруг(а) гражданина Индонезии (WNI)",
+        title: "Проживание и право на деятельность для семьи (UU 6/2011 ст. 61)",
+        rule: "Даёт право на проживание под ответственностью индонезийского супруга (Penanggung Jawab, UU 6/2011 ст. 52(e)) и право на работу или ведение деятельности для обеспечения семьи (UU 6/2011 ст. 61). Законное освобождение от RPTKA применяется после 5 лет официально зарегистрированного брака (UU 27/2026 ст. 62(4)).",
+      },
+      {
+        code: "E31C / E31D — Подходящий ребёнок из законного смешанного брака (E31C) или ребёнок иностранного супруга, состоящего в законном браке с WNI (E31D)",
+        title: "Право на деятельность (UU 6/2011 ст. 61) и условный локальный найм (UU 27/2026 ст. 63)",
+        rule: "Основание для проживания предусмотрено ст. 52(f) Закона № 6/2011, а право на деятельность для нужд семьи — ст. 61. Локальное трудоустройство в компании оформляется по специальной процедуре через особый план занятости и утверждение согласно ст. 63 Закона № 27/2026.",
+      },
+      {
+        code: "E31B / E31E и иные иждивенцы (зависимые члены семьи иностранного держателя KITAS без супружеской связи с WNI, либо родители)",
+        title: "Только проживание — без разрешения на локальную работу",
+        rule: "Эти разрешения предоставляют исключительно право семейного проживания. Любая локальная работа по найму или профессиональная деятельность требует отдельной рабочей визы и трудового разрешения (RPTKA / E23).",
+      },
+    ],
+    mistakesHeading: "Частые ошибки при оформлении виз и KITAS в Индонезии",
+    mistakes: [
+      "Ориентироваться на устаревшие визовые коды (B211A, C312, C313), заменённые классификацией Kepmen M.IP-08.GR.01.01/2025.",
+      "Считать, что Remote Worker KITAS (E33G) позволяет выставлять счета индонезийским клиентам или отменяет проверку налогового резидентства по правилу 183 дней.",
+      "Путать право инвестора на проживание (E28A) или иждивенческий KITAS (E31B/E31E) с общим разрешением на наймовую работу без проверки RPTKA (Закон № 27/2026).",
+      "Подавать на KITAS с паспортом, истекающим раньше срока разрешения, либо забывать об уведомлении о смене адреса/паспорта и оформлении Exit Permit Only (EPO) при смене спонсора.",
+    ],
+    leadsHeading: "Ответственный иммиграционный отдел Bali Zero",
+    leadsTeamLabel: "Bali Zero Immigration & Visa Desk",
+    leadsRoleLabel: "Иммиграционный комплаенс · Керобокан, Бали",
+    leadsNote:
+      "Проверено в январе 2027 г. · Официальные источники: evisa.imigrasi.go.id (Kepmen M.IP-08.GR.01.01/2025), UU 6/2011 ст. 52 и 61 (ред. UU 63/2024), Permenkumham 22/2023 (ред. 11/2024), Закон № 27/2026 (RPTKA, ст. 62–63), ngurahrai.imigrasi.go.id.",
+    faqHeading: "Частые вопросы о визах и KITAS на Бали",
+    faqs: [
+      {
+        q: "Сколько времени занимает оформление визы или KITAS в Индонезии?",
+        a: "По нашим операционным срокам при полном пакете документов большинство виз и KITAS серий C, D и E оформляются примерно за 7–10 рабочих дней (официальная проверка e-Visa обычно занимает около 5 рабочих дней после полной подачи). Для рабочего KITAS (E23) и Impresariat обычно требуется 4–6 недель с учётом утверждения RPTKA.",
+      },
+      {
+        q: "В чём разница между подачей offshore и onshore?",
+        a: "Offshore означает подачу заявления из-за пределов Индонезии до прилёта; onshore — смену статуса внутри Индонезии при наличии действующей визы. В каталоге это две разные услуги с отдельными тарифами и перечнем документов.",
+      },
+      {
+        q: "Нужно ли разрешение на работу (RPTKA) для всех KITAS, включая Investor (E28A) и семейный (E31)?",
+        a: "Нет, режим RPTKA (Закон № 27/2026) зависит от категории KITAS и характера деятельности. Для E23 Working KITAS утверждённый RPTKA обязателен всегда; E33G Remote Worker и E33/E33E/E33F не дают права на локальный найм в Индонезии. По Investor KITAS (E28A) статус проживания инвестора отделён от операционной наймовой работы, которая проверяется по правилам RPTKA. Для семейной серии E31 действуют три режима: супруг(а) гражданина Индонезии (E31A) имеет право на деятельность для семьи (UU 6/2011 ст. 61) и освобождение от RPTKA после 5 лет законного брака (UU 27/2026 ст. 62(4)); подходящий ребёнок из законного смешанного брака (E31C) или ребёнок иностранного супруга, состоящего в браке с WNI (E31D), получает проживание по ст. 52(f), право на деятельность по ст. 61 UU 6/2011 и условный локальный найм через специальный план занятости и утверждение (UU 27/2026 ст. 63); иные иждивенцы иностранного держателя KITAS без связи с WNI (E31B/E31E или родители) имеют только право проживания, а любая локальная работа требует отдельного рабочего разрешения.",
+      },
+      {
+        q: "Как перейти с KITAS на постоянный вид на жительство (KITAP)?",
+        a: "Не каждый KITAS даёт право на KITAP. После минимум 3 последовательных лет с первого KITAS переход открыт высшим руководителям компаний, служителям культа, инвесторам с долей от 15 млрд IDR и держателям Second Home. Для воссоединения семьи трёхлетнее ожидание по KITAS не требуется, но супругу гражданина Индонезии необходимо минимум 2 года законного брака. Обязательны Заявление об интеграции (Pernyataan Integrasi) и одобрение иммиграционной службы (Permenkumham 22/2023 ст. 120, 173, 176 и 179, ред. 11/2024).",
+      },
+    ],
+    guidesHeading: "Руководства по визам, KITAS и смежным услугам на русском",
+    guides: [
+      {
+        href: "/ru/visas/e28a-investor-kitas-guide",
+        label: "Руководство по Investor KITAS E28A (условия PT PMA и права)",
+      },
+      {
+        href: "/ru/visas/e33g-remote-worker-visa-guide",
+        label: "Руководство по Remote Worker KITAS E33G и правилу 183 дней",
+      },
+      {
+        href: "/ru/visas/e23-employee-kitas-guide",
+        label: "Руководство по Working KITAS E23 и процедуре RPTKA",
+      },
+      {
+        href: "/ru/visas/kitas-extension-renewal-guide",
+        label: "Продление и обновление KITAS в Индонезии",
+      },
+      {
+        href: "/ru/visas/tourist-visa-extension-indonesia-guide",
+        label: "Продление туристической визы B1 e-VOA и C1 на Бали",
+      },
+      {
+        href: "/ru/services/company",
+        label: "Открытие компании PT PMA и лицензии KBLI 2025",
+      },
+      {
+        href: "/ru/services/tax",
+        label: "Налоги экспатов, NPWP и отчётность CoreTax в Индонезии",
+      },
+    ],
+  },
 };
 
-export function buildLocalizedVisaFrMetadata(locale: VisaFrLocale): Metadata {
+export function buildLocalizedVisaFrRuMetadata(
+  locale: VisaFrRuLocale,
+): Metadata {
   const c = COPY[locale];
   const url = VISA_SERVICE_ALTERNATES[locale];
   return {
@@ -287,7 +488,13 @@ export function buildLocalizedVisaFrMetadata(locale: VisaFrLocale): Metadata {
   };
 }
 
-export function LocalizedVisaFrPage({ locale }: { locale: VisaFrLocale }) {
+export const buildLocalizedVisaFrMetadata = buildLocalizedVisaFrRuMetadata;
+
+export function LocalizedVisaFrRuPage({
+  locale,
+}: {
+  locale: VisaFrRuLocale;
+}) {
   const c = COPY[locale];
   const pageUrl = VISA_SERVICE_ALTERNATES[locale];
   const livePrices = LIVE_VISA_SKUS.map((sku) => ({
@@ -543,3 +750,5 @@ export function LocalizedVisaFrPage({ locale }: { locale: VisaFrLocale }) {
     </article>
   );
 }
+
+export const LocalizedVisaFrPage = LocalizedVisaFrRuPage;

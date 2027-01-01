@@ -415,7 +415,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Прозрачные опубликованные тарифы, проверка требований до подачи документов и работа через наш офис на Бали.",
     services: [
       {
-        href: "/services/visa",
+        href: "/ru/services/visa",
         icon: "visa",
         title: "Визы и KITAS в Индонезии",
         summary:
