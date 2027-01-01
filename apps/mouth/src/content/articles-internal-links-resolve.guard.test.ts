@@ -32,7 +32,12 @@ const SECTION: Record<string, string> = {
   tech: "tech",
 };
 // Pages of the app that live under a section and are not articles.
-const APP_PAGES = new Set(["property/eligibility", "taxes/gap"]);
+const APP_PAGES = new Set([
+  "business/pt-pma-cost-calculator",
+  "property/eligibility",
+  "taxes/183-day-calculator",
+  "taxes/gap",
+]);
 // article-route.tsx turns these two addresses, written exactly so, into the section of
 // the same guide, in the language served (page.article-links.test.tsx checks the result).
 const OWN_SECTION: Record<string, string> = {

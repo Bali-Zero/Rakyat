@@ -95,7 +95,10 @@ const nextConfig: NextConfig = {
       "./data/KBLI_2025_FINAL_CLEAN.json",
       "./data/kbli-2025.json",
       "./data/kbli-gold-all.json",
-      "./src/content/articles/**/*.mdx",
+      // Next runs this glob once per route, all at the same time. `**` walked the
+      // whole folder each time: 4 GB in the build process, exit 137 on Vercel.
+      // Articles sit one folder deep (article-file-tracing.test.ts checks it).
+      "./src/content/articles/*/*.mdx",
     ],
   },
 

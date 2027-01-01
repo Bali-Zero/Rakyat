@@ -146,7 +146,10 @@
   text-align: center;
   isolation: isolate;
 }
-:where([data-r19-home]) .hero > img {
+:where([data-r19-home]) .hero > picture {
+  display: contents;
+}
+:where([data-r19-home]) .hero > picture > img {
   position: absolute;
   inset: 0;
   height: 100%;
@@ -541,7 +544,7 @@
 :where([data-r19-home]) .hero {
   min-height: 660px;
 }
-:where([data-r19-home]) .hero > img {
+:where([data-r19-home]) .hero > picture > img {
   object-position: center bottom;
 }
 :where([data-r19-home]) .hero:after {
@@ -665,7 +668,7 @@
   :where([data-r19-home]) .hero-copy {
     padding-top: 58px;
   }
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     object-fit: cover;
     object-position: center bottom;
   }
@@ -706,7 +709,7 @@
   background: #f6f0df;
   overflow: hidden;
 }
-:where([data-r19-home]) .hero > img {
+:where([data-r19-home]) .hero > picture > img {
   inset: auto 0 0;
   height: auto;
   width: 100%;
@@ -724,7 +727,7 @@
     font-size: 6px;
     padding: 3px 5px;
   }
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     width: 100%;
     height: auto;
   }
@@ -733,7 +736,7 @@
   min-height: 610px;
   background: #efe8d9;
 }
-:where([data-r19-home]) .hero > img {
+:where([data-r19-home]) .hero > picture > img {
   inset: 0;
   width: 100%;
   height: 100%;
@@ -828,7 +831,7 @@
   :where([data-r19-home]) .hero {
     min-height: 580px;
   }
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     height: 100%;
     width: 100%;
     object-fit: cover;
@@ -875,7 +878,7 @@
 :where([data-r19-home]) .hero {
   min-height: 660px;
 }
-:where([data-r19-home]) .hero > img {
+:where([data-r19-home]) .hero > picture > img {
   object-position: center bottom;
 }
 :where([data-r19-home]) .hero:after {
@@ -948,7 +951,7 @@
   :where([data-r19-home]) .hero-copy {
     padding-top: 35px;
   }
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     object-fit: contain;
     object-position: center bottom;
     background: #fbf2de;
@@ -993,7 +996,7 @@
   );
 }
 @media (max-width: 680px) {
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     background: #f8f4e9;
   }
   :where([data-r19-home]) .hero:after {
@@ -1061,7 +1064,7 @@
   }
 }
 @media (max-width: 680px) {
-  :where([data-r19-home]) .hero > img {
+  :where([data-r19-home]) .hero > picture > img {
     background: #f7e3d1;
   }
   :where([data-r19-home]) .hero:after {
@@ -2001,7 +2004,7 @@
   overflow: hidden;
 }
 
-:where([data-r19-home]) .entry-hero > img {
+:where([data-r19-home]) .entry-hero > picture > img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2156,7 +2159,7 @@
   :where([data-r19-home]) .entry-hero {
     min-height: 650px;
   }
-  :where([data-r19-home]) .entry-hero > img {
+  :where([data-r19-home]) .entry-hero > picture > img {
     object-fit: cover;
     background: #f7e3d1;
   }
@@ -2311,7 +2314,7 @@
 }
 
 @media(max-width:680px){
-  :where([data-r19-home]) .entry-hero>img{
+  :where([data-r19-home]) .entry-hero>picture>img{
     background:var(--wash);
   }
 

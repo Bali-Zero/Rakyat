@@ -61,21 +61,37 @@ describe("U2B: Money-page editorial dossiers (/services/[slug])", () => {
         expect(e33gRow?.[2]).toMatch(/no local guarantor/i);
       }
 
+      if (slug === "company") {
+        expect(html).toContain('href="/kbli/foreign-ownership-index"');
+      }
+
       if (slug === "tax") {
         // PMK 112/2025 uses unified Form DGT (never legacy DGT-1 split)
         expect(html).not.toContain("DGT-1");
         expect(html).toContain("Form DGT");
         expect(html).toContain("PMK 112/2025");
+        expect(html).toContain('href="/taxes/183-day-calculator"');
+        expect(html).toContain('href="/taxes/gap"');
+      }
+
+      if (slug === "property") {
+        expect(html).toContain('href="/property/property-due-diligence-bali"');
       }
 
       // Every pillar guide link in SERVICE_DOSSIERS resolves to an indexable article or app route
+      const dedicatedAppRoutes = new Set([
+        "/business/pt-pma-cost-calculator",
+        "/property/eligibility",
+        "/taxes/183-day-calculator",
+        "/taxes/gap",
+      ]);
       const dossier = SERVICE_DOSSIERS[slug];
       for (const guide of dossier.pillarGuides) {
         const parts = guide.href.split("/").filter(Boolean);
         if (
           parts.length === 2 &&
           ["visas", "business", "taxes", "property"].includes(parts[0]) &&
-          parts[1] !== "eligibility"
+          !dedicatedAppRoutes.has(guide.href)
         ) {
           const article = await getArticleBySlug(parts[0], parts[1]);
           expect(

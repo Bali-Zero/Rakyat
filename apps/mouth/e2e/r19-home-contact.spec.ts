@@ -24,11 +24,6 @@ const ACTIONS = [
   },
   { topic: "tax", section: "services", subject: "Tax & accounting" },
   { topic: "property", section: "services", subject: "Property due diligence" },
-  {
-    topic: "compliance",
-    section: "services",
-    subject: "Compliance & obligations",
-  },
   { topic: "evoa", section: "arrival", subject: "E-VOA arrival planning" },
   { topic: "second-home", section: "studio", subject: "Second Home planning" },
   { topic: "general", section: "contact", subject: "A general question" },
@@ -199,9 +194,9 @@ test.describe("R19 home contact actions", () => {
       })),
     );
     const whatsapp = links.filter((l) => l.href.includes("wa.me"));
-    // Header CTA, hero handoff, eight cta_handoff and the footer link: all
+    // Header CTA, hero handoff, seven cta_handoff and the footer link: all
     // tracked handoffs.
-    expect(whatsapp).toHaveLength(11);
+    expect(whatsapp).toHaveLength(10);
     for (const { href } of whatsapp) {
       const url = new URL(href);
       expect(`${url.origin}${url.pathname}`).toBe(WA);
@@ -264,7 +259,7 @@ test.describe("R19 home contact actions", () => {
       }
       expect(headerBox!.height).toBeGreaterThanOrEqual(44);
       expect(heroBox!.height).toBeGreaterThanOrEqual(48);
-      // The hero action sits below the five doors, not among them.
+      // The hero action sits below the four doors, not among them.
       expect(heroBox!.y).toBeGreaterThanOrEqual(doorBox!.y + doorBox!.height);
       expect(await header.getAttribute("href")).toBe(HOME_LINK);
       expect(await hero.getAttribute("href")).toBe(HOME_LINK);
