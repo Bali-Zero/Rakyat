@@ -41,6 +41,49 @@ async def test_holder_pair_through_worker_input(monkeypatch, source, layout):
     assert fields["expiry"]["value"] == (None if layout == "portal" else "2028-03-12")
 
 
+TITLE = "HOLDER EXAMPLE\nPERMIT NUMBER : 2C11XY12345\nSTAY PERMIT EXPIRY : 12/03/2028\n"
+
+
+@pytest.mark.parametrize("doc_type", ["itk", "itap", "kitas"])
+@pytest.mark.parametrize(
+    "page",
+    [
+        TITLE + "Passport Number\r\nNomor Paspor : T12345678\r\nPassport Expiry",
+        TITLE + "Passport Number\nNomor Paspor\n: T12345678\nPassport Expiry",
+        TITLE + "Passport Number : T12345678",
+        "ELECTRONIC LIMITED STAY PERMIT\nPermit Number : 2C11XY12345\n"
+        "Full Name\nNama Lengkap : HOLDER EXAMPLE\nPassport Number\nNomor Paspor : T12345678",
+    ],
+)
+async def test_an_official_permit_states_its_holder_and_passport(doc_type, page):
+    async def other_name(*args):
+        return '{"name":{"value":"Somebody Else","confidence":1,"source_page":1}}'
+
+    r = await extract.extract_fields(doc_type, [page], generate_fn=other_name)
+    assert r["fields"]["name"]["value"].upper() == "HOLDER EXAMPLE"
+    assert r["fields"]["passport_no"]["value"] == "T12345678"
+    assert ("passport_expiry" in r["fields"]) is (doc_type == "kitas")
+
+
+@pytest.mark.parametrize("doc_type", ["itk", "itap", "kitas"])
+@pytest.mark.parametrize(
+    "page",
+    [
+        "ELECTRONIC VISIT STAY PERMIT\nPERMIT NUMBER : 2C11XY12345\nPassport Number : T12345678",
+        TITLE + "Passport Number : T12345678\n" + TITLE.replace("HOLDER", "OTHER"),
+        TITLE + "Passport Number : T12345678\nPassport Number : T23456789",
+        TITLE + "Passport Number\nNomor Paspor\nPassport Expiry : 12/03/2028",
+        TITLE + "Passport Number : T1234567B90",
+    ],
+)
+async def test_a_permit_without_one_clear_holder_gives_no_passport(doc_type, page):
+    async def guess(*args):
+        return '{"passport_no":{"value":"T12345678","confidence":1,"source_page":1}}'
+
+    r = await extract.extract_fields(doc_type, [page], generate_fn=guess)
+    assert r["fields"]["passport_no"]["value"] is None
+
+
 @pytest.mark.parametrize(
     "pages",
     [

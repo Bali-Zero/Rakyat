@@ -7,11 +7,17 @@ import hmac
 import io
 import re
 import secrets
+from itertools import pairwise
 
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)
 _PASSPORT = re.compile(
     r"^(?:passport (?:no\.?|number)|(?:nomor|no\.?) paspor|paspor (?:no\.?|number))(?=$|[\s:\-])[ \t:\-]*(.*)$",
     re.I,
+)
+# The electronic permit prints the holder as a title, with no label, above its number.
+_PERMIT_NUMBER = re.compile(r"^permit number\s*:\s*\S.*$", re.I)
+_PERMIT_TITLE = re.compile(
+    r"\b(?:permit|stay|izin|tinggal|elektronik|electronic|immigration)\b", re.I
 )
 _NUMBER = re.compile(r"(?=[A-Z0-9]*[0-9])[A-Z0-9]{6,9}", re.ASCII)
 _DATE = r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2})"
@@ -44,7 +50,13 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
             label = name_label or number_label
             assert label is not None
             following = lines[i + 1] if i + 1 < len(lines) else ""
-            value = label[1].strip() or following
+            value = label[1].strip()
+            if not value:
+                # An official permit prints each label twice, in English and then in
+                # Indonesian: the first one is empty and the value follows the second.
+                if (_NAME if name_label else _PASSPORT).fullmatch(following):
+                    continue
+                value = following.removeprefix(":").strip()
             if name_label:
                 if portal and re.fullmatch(r"date of issue(?:\s+.*)?", value, re.I):
                     value = re.split(r"\s+" + _DATE + r"\b", following, maxsplit=1)[0]
@@ -73,6 +85,17 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
                     continue
                 page_numbers.add(number)
                 numbers.add(number)
+        if page_numbers and not page_names:
+            for above, line in pairwise(lines):
+                if (
+                    _PERMIT_NUMBER.fullmatch(line)
+                    and any(c.isalpha() for c in above)
+                    and all(c.isalpha() or c in " .,'’‐-" for c in above)
+                    and not _PERMIT_TITLE.search(above)
+                ):
+                    key = " ".join(above.casefold().split())
+                    page_names.add(key)
+                    names.setdefault(key, (above, page_no))
         if len(page_names) == len(page_numbers) == 1:
             pairs.append((next(iter(page_numbers)), page_no))
     name = next(iter(names.values())) if len(names) == 1 else None
