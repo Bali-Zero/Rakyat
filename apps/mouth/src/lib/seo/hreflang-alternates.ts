@@ -22,6 +22,8 @@ export const VISA_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/visa`,
   it: `${ORIGIN}/it/services/visa`,
   id: `${ORIGIN}/id/services/visa`,
+  fr: `${ORIGIN}/fr/services/visa`,
+  ru: `${ORIGIN}/ru/services/visa`,
   "x-default": `${ORIGIN}/services/visa`,
 } as const;
 
@@ -38,6 +40,8 @@ export const TAX_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/tax`,
   it: `${ORIGIN}/it/services/tax`,
   id: `${ORIGIN}/id/services/tax`,
+  fr: `${ORIGIN}/fr/services/tax`,
+  ru: `${ORIGIN}/ru/services/tax`,
   "x-default": `${ORIGIN}/services/tax`,
 } as const;
 
