@@ -42,5 +42,7 @@ describe("getFunnelNavItems", () => {
     expect(onVisa.find((i) => i.label === "Property")?.href).toBe(
       "/property/eligibility",
     );
+    const onKbli = getFunnelNavItems("kbli");
+    expect(onKbli.find((i) => i.label === "Visa")?.href).toBe("/visa-oracle");
   });
 });

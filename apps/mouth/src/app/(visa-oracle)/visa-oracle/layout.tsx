@@ -9,14 +9,13 @@ const oracleThemeInitScript = `(function(){var t='light';try{var s=localStorage.
 
 export const viewport: Viewport = { themeColor: "#363a3e" };
 
-// Restored 2026-08-23 (Zero, Legge 5): the engine runs in SHADOW — its
-// verdicts are not authoritative — and DPIA §8 is unsigned. Removed
-// accidentally by the metadata rewrite in #3732 (2026-08-07), where no
-// test caught the drop. Ratification is a future Zero decision, not this
-// comment's to make: it requires DPIA §8 signed, seq-13 active with its
-// two doctrine gaps cured, a SHADOW→ENFORCE decision (or accuracy gate
-// passed), and E30 prices defined. Do not drop this without that ruling —
-// layout.test.tsx pins it so a future rewrite fails loud, not silent.
+// Ratified for public indexing on 2027-01-01 (Zero, Decision #5): DPIA v2 §8
+// was signed by Zero on 2026-08-23, ENFORCE has been live in production since
+// 2026-09-06, signed RulePack seq-39 is active with E30 prices defined, and
+// Zero explicitly authorized indexing `/visa-oracle`. Child routes
+// `/visa-oracle/privacy` and `/visa-oracle/unlock` keep their own explicit
+// `robots: { index: false, follow: false }` declarations so they stay out of
+// search indexes independently of this layout.
 export const metadata: Metadata = {
   title: "Visa Oracle",
   // The root manifest launches the portal. Use the existing network-only
@@ -31,7 +30,7 @@ export const metadata: Metadata = {
   description:
     "Bilingual decision support for Indonesian visa pathways, backed by deterministic evaluation and dated sources.",
   alternates: { canonical: "https://balizero.com/visa-oracle" },
-  robots: { index: false, follow: false },
+  robots: { index: true, follow: true },
 };
 
 export default function VisaOracleLayout({

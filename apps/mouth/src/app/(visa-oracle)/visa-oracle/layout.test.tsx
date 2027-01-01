@@ -1,26 +1,24 @@
 /**
- * Regression for #3732 (2026-08-07): a metadata rewrite silently dropped
- * `robots: { index: false, follow: false }` from this layout — present since
- * #2617 (2026-07-18) — with no test to catch it. The engine runs in SHADOW
- * (verdicts are not authoritative) and DPIA §8 is unsigned, so the route
- * must stay out of search indexes until Zero ratifies it (conditions: DPIA
- * §8 signed, seq-13 active with its two doctrine gaps cured, a
- * SHADOW→ENFORCE decision or accuracy gate passed, E30 prices defined).
- * Restored 2026-08-23 (Legge 5).
+ * Pins the exported `metadata` object of `/visa-oracle/layout.tsx`.
  *
- * This unit test pins the exported `metadata` object only — it cannot prove
- * what actually ships in the response (a page-level override, a route move,
- * or a Next merge-semantics change would all be invisible here). The served
- * <head> is asserted separately in e2e/visa-oracle-v2.spec.ts.
+ * History: #4591 (2026-08-23) held `/visa-oracle` at `noindex, nofollow` while
+ * the engine ran in SHADOW and DPIA §8 awaited ratification. On 2027-01-01
+ * (Decision #5), with DPIA v2 §8 signed (2026-08-23), ENFORCE live in
+ * production (2026-09-06), and signed RulePack seq-39 active, Zero explicitly
+ * ratified public indexation of `/visa-oracle`. Child routes
+ * `/visa-oracle/privacy` and `/visa-oracle/unlock` keep their own explicit
+ * `noindex, nofollow` guards in their own layouts and tests.
+ *
+ * The served <head> is asserted separately in e2e/visa-oracle-v2.spec.ts.
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import VisaOracleLayout, { metadata } from "./layout";
 
-describe("visa-oracle layout metadata: SHADOW engine stays out of search indexes", () => {
-  it("guilt: robots directive is present and blocks both index and follow", () => {
-    expect(metadata.robots).toEqual({ index: false, follow: false });
+describe("visa-oracle layout metadata: ratified public route is indexable", () => {
+  it("guilt: robots directive explicitly permits both index and follow", () => {
+    expect(metadata.robots).toEqual({ index: true, follow: true });
   });
 
   it("innocence: title and description are untouched", () => {
