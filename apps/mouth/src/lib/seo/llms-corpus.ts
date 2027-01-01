@@ -10,6 +10,7 @@ import {
 import { isPublishedFrontmatter } from "../blog/publication";
 
 const LOCALE_FILE = /\.(id|it|ru|fr)\.mdx$/;
+const NON_CORPUS_LOCALE_FILE = /\.(it|ru|fr)\.mdx$/;
 
 export const LLMS_TOPICS = [
   "visas",
@@ -21,6 +22,15 @@ export const LLMS_TOPICS = [
 ] as const;
 
 export type LlmsTopic = (typeof LLMS_TOPICS)[number];
+
+export interface CollectLlmsArticlesOptions {
+  /** Locales to include; defaults to both English and Indonesian. */
+  locales?: readonly ("en" | "id")[];
+  /** When set, only read category folders that normalize to this topic. */
+  topic?: LlmsTopic;
+  /** When false, leave `content` empty to avoid holding article bodies in memory. */
+  includeContent?: boolean;
+}
 
 export interface LlmsArticleEntry {
   title: string;
@@ -116,10 +126,48 @@ export function resolveArticlesDir(cwd: string = process.cwd()): string {
   return direct;
 }
 
+function formatPublishedAt(rawPublishedAt: unknown): string {
+  if (rawPublishedAt instanceof Date) {
+    return rawPublishedAt.toISOString().split("T")[0];
+  }
+  return rawPublishedAt ? String(rawPublishedAt) : "not stated";
+}
+
+function parseMdxFrontmatter(
+  filePath: string,
+  skippedFrontmatterFiles: string[],
+): { frontmatter: Record<string, unknown>; content: string } | null {
+  const fileContents = fs.readFileSync(filePath, "utf8");
+  try {
+    const parsed = matter(fileContents, {});
+    return {
+      frontmatter: parsed.data as Record<string, unknown>,
+      content: parsed.content,
+    };
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message.split("\n")[0] : String(error);
+    const relativePath = path.relative(process.cwd(), filePath);
+    skippedFrontmatterFiles.push(`${relativePath}: ${message}`);
+    console.warn(`Skipping ${relativePath}: ${message}`);
+    return null;
+  }
+}
+
 export function collectLlmsArticles(
   articlesDir: string,
   baseUrl = "https://balizero.com",
+  options?: CollectLlmsArticlesOptions,
 ): LlmsCorpusCollection {
+  const wantEn = options?.locales ? options.locales.includes("en") : true;
+  const wantId = options?.locales ? options.locales.includes("id") : true;
+  const topicFilter = options?.topic;
+  const includeContent = options?.includeContent ?? true;
+
+  if (!wantEn && !wantId) {
+    return { enArticles: [], idArticles: [], skippedFrontmatterFiles: [] };
+  }
+
   const categories = fs.readdirSync(articlesDir).filter((item) => {
     const itemPath = path.join(articlesDir, item);
     return fs.statSync(itemPath).isDirectory() && !item.startsWith(".");
@@ -130,95 +178,100 @@ export function collectLlmsArticles(
   const skippedFrontmatterFiles: string[] = [];
 
   for (const category of categories) {
+    const normalizedCategory = normalizeCategory(category) as LlmsTopic;
+    if (topicFilter && normalizedCategory !== topicFilter) continue;
+
     const categoryPath = path.join(articlesDir, category);
-    const files = fs
-      .readdirSync(categoryPath)
-      .filter(
-        (file) => file.endsWith(".mdx") && !file.includes(".sync-conflict-"),
-      );
+    const baseFiles: string[] = [];
+    const idFiles: string[] = [];
 
-    const parsedFiles: {
-      file: string;
-      frontmatter: Record<string, unknown>;
-      content: string;
-    }[] = [];
-
-    for (const file of files) {
-      const filePath = path.join(categoryPath, file);
-      const fileContents = fs.readFileSync(filePath, "utf8");
-      let parsed: ReturnType<typeof matter>;
-      try {
-        parsed = matter(fileContents, {});
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message.split("\n")[0] : String(error);
-        const relativePath = path.relative(process.cwd(), filePath);
-        skippedFrontmatterFiles.push(`${relativePath}: ${message}`);
-        console.warn(`Skipping ${relativePath}: ${message}`);
-        continue;
+    for (const file of fs.readdirSync(categoryPath)) {
+      if (!file.endsWith(".mdx") || file.includes(".sync-conflict-")) continue;
+      // Keep llms-full.txt strictly English and llms-id.txt strictly Indonesian.
+      // Skip .it/.fr/.ru before reading from disk so unused translations never
+      // consume static-generation memory or CPU.
+      if (NON_CORPUS_LOCALE_FILE.test(file)) continue;
+      if (LOCALE_FILE.test(file)) {
+        if (wantId) idFiles.push(file);
+      } else {
+        baseFiles.push(file);
       }
-      parsedFiles.push({
-        file,
-        frontmatter: parsed.data as Record<string, unknown>,
-        content: parsed.content,
-      });
     }
 
-    const frontmatterByFile = new Map(
-      parsedFiles.map(({ file, frontmatter }) => [file, frontmatter]),
-    );
+    // Track lightweight base-article flags and dates only when Indonesian
+    // translations are requested, so hidden bases still suppress .id.mdx and
+    // undated translations still inherit the English dates without retaining
+    // parsed bodies in memory.
+    const baseMeta = wantId
+      ? new Map<
+          string,
+          { hidden: boolean; publishedAt: unknown; updatedAt: unknown }
+        >()
+      : null;
 
-    // Only published, indexable articles count; a translation is hidden when
-    // its base English article is unpublished or noIndex.
-    const hiddenBases = new Set(
-      parsedFiles
-        .filter(
-          ({ file, frontmatter }) =>
-            !LOCALE_FILE.test(file) &&
-            (!isPublishedFrontmatter(frontmatter) ||
-              Boolean(frontmatter.noIndex)),
-        )
-        .map(({ file }) => file),
-    );
+    for (const file of baseFiles) {
+      const parsed = parseMdxFrontmatter(
+        path.join(categoryPath, file),
+        skippedFrontmatterFiles,
+      );
+      if (!parsed) continue;
+      const { frontmatter, content } = parsed;
+      const hidden =
+        !isPublishedFrontmatter(frontmatter) || Boolean(frontmatter.noIndex);
 
-    for (const { file, frontmatter, content } of parsedFiles) {
-      if (!isPublishedFrontmatter(frontmatter) || frontmatter.noIndex) continue;
-      if (hiddenBases.has(file.replace(LOCALE_FILE, ".mdx"))) continue;
+      if (baseMeta) {
+        baseMeta.set(file, {
+          hidden,
+          publishedAt: frontmatter.publishedAt,
+          updatedAt: frontmatter.updatedAt,
+        });
+      }
 
-      const locale = fileLocale(file);
-      // Keep llms-full.txt strictly English and llms-id.txt strictly Indonesian.
-      // Translated .it/.fr/.ru variants must not inflate the English corpus.
-      if (locale !== "en" && locale !== "id") continue;
+      if (hidden || !wantEn) continue;
+      if (fileLocale(file) !== "en") continue;
 
-      const base = frontmatterByFile.get(file.replace(LOCALE_FILE, ".mdx"));
-      const rawPublishedAt = frontmatter.publishedAt ?? base?.publishedAt;
-      const publishedAt =
-        rawPublishedAt instanceof Date
-          ? rawPublishedAt.toISOString().split("T")[0]
-          : rawPublishedAt
-            ? String(rawPublishedAt)
-            : "not stated";
-
-      const normalizedCategory = normalizeCategory(category) as LlmsTopic;
-      const entry: LlmsArticleEntry = {
+      rawEnArticles.push({
         title: String(frontmatter.title ?? ""),
         isCanonical: file === `${publicSlug(file)}.mdx`,
         category: normalizedCategory,
         url: localizedArticleUrl(category, file, baseUrl),
-        publishedAt,
+        publishedAt: formatPublishedAt(frontmatter.publishedAt),
+        freshnessAt: effectiveFreshnessAt(
+          frontmatter.publishedAt,
+          frontmatter.updatedAt,
+        ),
+        excerpt: String(frontmatter.excerpt ?? frontmatter.description ?? ""),
+        content: includeContent ? content.trim() : "",
+      });
+    }
+
+    for (const file of idFiles) {
+      const parsed = parseMdxFrontmatter(
+        path.join(categoryPath, file),
+        skippedFrontmatterFiles,
+      );
+      if (!parsed) continue;
+      const { frontmatter, content } = parsed;
+      if (!isPublishedFrontmatter(frontmatter) || frontmatter.noIndex) continue;
+
+      const base = baseMeta?.get(file.replace(LOCALE_FILE, ".mdx"));
+      if (base?.hidden) continue;
+      if (fileLocale(file) !== "id") continue;
+
+      const rawPublishedAt = frontmatter.publishedAt ?? base?.publishedAt;
+      rawIdArticles.push({
+        title: String(frontmatter.title ?? ""),
+        isCanonical: file === `${publicSlug(file)}.mdx`,
+        category: normalizedCategory,
+        url: localizedArticleUrl(category, file, baseUrl),
+        publishedAt: formatPublishedAt(rawPublishedAt),
         freshnessAt: effectiveFreshnessAt(
           rawPublishedAt,
           frontmatter.updatedAt ?? base?.updatedAt,
         ),
         excerpt: String(frontmatter.excerpt ?? frontmatter.description ?? ""),
-        content: content.trim(),
-      };
-
-      if (locale === "id") {
-        rawIdArticles.push(entry);
-      } else {
-        rawEnArticles.push(entry);
-      }
+        content: includeContent ? content.trim() : "",
+      });
     }
   }
 
@@ -310,8 +363,13 @@ export function createLlmsTopicResponse(
   target: "index" | LlmsTopic,
   articlesDir: string = resolveArticlesDir(),
 ): Response {
-  const { enArticles, skippedFrontmatterFiles } =
-    collectLlmsArticles(articlesDir);
+  const { enArticles, skippedFrontmatterFiles } = collectLlmsArticles(
+    articlesDir,
+    "https://balizero.com",
+    target === "index"
+      ? { locales: ["en"], includeContent: false }
+      : { locales: ["en"], topic: target, includeContent: true },
+  );
   if (skippedFrontmatterFiles.length > 0) {
     throw new Error(
       `Refusing to serve AI topic feed with ${skippedFrontmatterFiles.length} malformed MDX frontmatter file(s): ${skippedFrontmatterFiles.join(", ")}`,

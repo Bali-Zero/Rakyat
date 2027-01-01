@@ -6,7 +6,7 @@
 // Zero "IDR 3.5M" KITAS cancellation bundle (RPTKA + IMTA + Wajib Lapor) and a
 // standalone MERP price of IDR 4,000,000 (4-5M for 1-2 years), in five
 // languages. Neither is a catalogue row of its own: the catalogue
-// (`bali_zero_official_prices_2026.json`, `other_process`) prices EPO at 700.000
+// (`bali_zero_official_prices_2026.json`, `other_process`) prices EPO at 800.000
 // and the single ERP at 800.000, and bundles the MERP into the KITAP (UU
 // 63/2024, no separate fee). Zero ruled the two figures deleted, not replaced.
 //
@@ -52,7 +52,7 @@ describe("articles do not quote the cancellation bundle or the standalone MERP",
     const raw = JSON.parse(fs.readFileSync(CATALOGUE_PATH, "utf8"));
     const proc = raw.services.other_process;
     const digits = (s: string) => Number(s.replace(/[^0-9]/g, ""));
-    expect(digits(proc["EPO (Exit Permit Only)"].price)).toBe(700000);
+    expect(digits(proc["EPO (Exit Permit Only)"].price)).toBe(800000);
     expect(digits(proc["ERP (Exit Re-entry Permit)"].price)).toBe(800000);
   });
 

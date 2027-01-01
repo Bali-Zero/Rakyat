@@ -15,8 +15,10 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Client, ClientCompanyLink } from "@/lib/api/crm/crm.types";
 import type { LKPMBatchItem, LKPMReceipt } from "@/lib/api/portal/portal.types";
 import { lkpmHealth } from "./TaxTab";
+import { witaDateKey } from "./overview-brief";
 
-const YEAR = new Date().getFullYear();
+// The tab opens on Bali's year, which starts eight hours before UTC's.
+const YEAR = Number(witaDateKey(Date.now()).slice(0, 4));
 
 const { mockUpdateClient, mockToastSuccess, mockToastError, aiSummaryProbe } =
   vi.hoisted(() => ({

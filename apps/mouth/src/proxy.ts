@@ -361,7 +361,7 @@ export function canonicalPathname(pathname: string): string {
 // Rewrite to a one-segment path no category owns. `(blog)/[category]` answers
 // those with a real 404 before any rendering (generateStaticParams plus
 // `dynamicParams = false`). `/[category]/[slug]` cannot give that status itself:
-// app/loading.tsx puts it in a Suspense boundary, so its 200 head is sent
+// its loading.tsx puts it in a Suspense boundary, so its 200 head is sent
 // before notFound() runs (measured on a production build).
 export const STATUS_GATE_404_PATH = "/gate-not-found";
 
