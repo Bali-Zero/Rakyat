@@ -107,8 +107,8 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       { href: "/business/pt-pma-cost-calculator", label: "Calculateur de Coût & Capital PT PMA (Perka BKPM 7/2026)" },
       { href: "/fr/business/foreign-company-incorporation-steps", label: "Étapes de Création d'une PT PMA en Indonésie (Akta, AHU, NIB)" },
       { href: "/fr/business/pt-pma-capital-requirements", label: "Exigences de Capital PT PMA & Plan d'Investissement (BKPM 7/2026)" },
-      { href: "/services/visa", label: "Service Visa & Investor KITAS E28A" },
-      { href: "/services/tax", label: "Fiscalité PT PMA, CoreTax et LKPM" },
+      { href: "/fr/services/visa", label: "Service Visa & Investor KITAS E28A" },
+      { href: "/fr/services/tax", label: "Fiscalité PT PMA, CoreTax et LKPM" },
     ],
   },
   ru: {
@@ -170,8 +170,8 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
       { href: "/business/pt-pma-cost-calculator", label: "Калькулятор стоимости и капитала PT PMA (Perka BKPM 7/2026)" },
       { href: "/ru/business/foreign-company-incorporation-steps", label: "Пошаговая регистрация PT PMA в Индонезии (Akta, AHU, NIB)" },
       { href: "/ru/business/pt-pma-capital-requirements", label: "Требования к капиталу и инвестплану PT PMA (BKPM 7/2026)" },
-      { href: "/services/visa", label: "Оформление виз и Investor KITAS E28A" },
-      { href: "/services/tax", label: "Налоговое сопровождение PT PMA, CoreTax и LKPM" },
+      { href: "/ru/services/visa", label: "Оформление виз и Investor KITAS E28A" },
+      { href: "/ru/services/tax", label: "Налоговое сопровождение PT PMA, CoreTax и LKPM" },
     ],
   },
 };
