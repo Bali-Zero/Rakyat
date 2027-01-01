@@ -16,7 +16,7 @@ tags:
   - "Indonesia compliance"
   - "corporate tax"
 publishedAt: "2026-02-17"
-updatedAt: "2026-02-17"
+updatedAt: "2027-01-01"
 author:
   name: "Zantara AI"
   avatar: "/static/zantara-avatar.png"
@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "What compliance obligations does a new PT PMA have in its first year?"
-  answerSnippet: "A new PT PMA must file LKPM quarterly reports via OSS within 30 days of NIB issuance, register for NPWP and PKP, enroll employees in BPJS Kesehatan and Ketenagakerjaan within 30 days of hiring, pay monthly PPh 25 installments, and submit annual tax returns by April 30."
+  answerSnippet: "A new PT PMA must file LKPM quarterly reports via OSS, starting with the quarter in which its NIB is issued, register for NPWP and PKP, enroll employees in BPJS Kesehatan and Ketenagakerjaan within 30 days of hiring, pay monthly PPh 25 installments, and submit annual tax returns by April 30."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak (DJP)"
@@ -42,7 +42,7 @@ aiOptimization:
       name: "PP 28/2025 on Risk-Based Business Licensing"
 faq:
   - question: "When is the first LKPM report due for a new PT PMA?"
-    answer: "Your first LKPM report is due within 30 days of NIB issuance, covering the period from incorporation to the end of that quarter. Subsequent reports are due quarterly, within the 1st–15th of the month after the quarter: Q1 by April 15, Q2 by July 15, Q3 by October 15, and Q4 by January 15 (deadlines extended from the 10th to the 15th by BKPM Regulation 5/2025)."
+    answer: "Your first LKPM report covers the quarter in which your NIB is issued. Reports are due quarterly, within the 1st–15th of the month after the quarter: Q1 by April 15, Q2 by July 15, Q3 by October 15, and Q4 by January 15 (deadlines extended from the 10th to the 15th by BKPM Regulation 5/2025). For Q4 2026 only, OSS set the window at 1–10 January 2027."
   - question: "Do I need to register for PKP immediately?"
     answer: "PKP (Pengusaha Kena Pajak) registration is mandatory once your gross revenue exceeds IDR 4.8 billion per year. However, you can register voluntarily before reaching that threshold. If you deal with VAT-registered suppliers or clients, early registration is recommended."
   - question: "What happens if I miss BPJS enrollment deadlines?"
@@ -121,13 +121,13 @@ source_sha256: "0399bf5689e2c88e32eecb50ba5b9ed9704367c158c14a6eb8b550bfb8bdaedd
 
 ### Первоначальный отчет LKPM
 
-LKPM (Laporan Kegiatan Penanaman Modal) — это ваш отчет об инвестиционной деятельности для BKPM. Ваш первый отчет должен быть подан в течение 30 дней после выдачи NIB.
+LKPM (Laporan Kegiatan Penanaman Modal) — это ваш отчет об инвестиционной деятельности для BKPM. Ваш первый отчет охватывает квартал, в котором выдан NIB.
 
 | Детали LKPM                 | Требование                                                |
 | --------------------------- | --------------------------------------------------------- |
 | Метод подачи                | Система OSS RBA (онлайн)                                  |
-| Крайний срок первого отчета | 30 дней после NIB                                         |
-| Ежеквартальные сроки        | Q1: 15 апреля, Q2: 15 июля, Q3: 15 октября, Q4: 15 января |
+| Первый отчет                | Квартал, в котором выдан NIB                              |
+| Ежеквартальные сроки        | Q1: 15 апреля, Q2: 15 июля, Q3: 15 октября, Q4: 15 января (Q4 2026: 1–10 января 2027 года) |
 | Содержание                  | Реализация капитала, занятость, статус производства       |
 | Штраф за неподачу           | Предупреждение, затем приостановление лицензии            |
 
@@ -275,7 +275,7 @@ LKPM (Laporan Kegiatan Penanaman Modal) — это ваш отчет об инв
 
 ### Годовое резюме LKPM
 
-Ваш отчет LKPM за четвертый квартал (срок подачи — 15 января следующего года, согласно PerBKPM 5/2025) служит вашим годовым резюме. Убедитесь, что он точно отражает:
+Ваш отчет LKPM за четвертый квартал (срок подачи — 15 января следующего года, согласно PerBKPM 5/2025; за Q4 2026 — до 10 января 2027 года) служит вашим годовым резюме. Убедитесь, что он точно отражает:
 
 - Общий инвестированный капитал (оплаченный против уставного)
 - Полные данные о занятости за год (индонезийские и иностранные работники)
@@ -288,14 +288,14 @@ LKPM (Laporan Kegiatan Penanaman Modal) — это ваш отчет об инв
 | ------------- | ----------------------------------------------- | ---------- | --------------------------------- |
 | 1             | Проверка NPWP                                   | DJP        | Немедленно                        |
 | 1             | Открытие банковского счета                      | Банк       | В течение 2 недель                |
-| 1             | Первоначальный отчет LKPM                       | BKPM/OSS   | 30 дней после NIB                 |
 | 1             | Регистрация BPJS                                | BPJS       | 30 дней после найма               |
 | 1             | Wajib Lapor первоначальный                      | Disnaker   | 30 дней после начала деятельности |
+| 1-4           | Первый отчет LKPM                               | BKPM/OSS   | 15-е число месяца после квартала выдачи NIB |
 | Ежемесячно    | Уплата и подача PPh 25                          | DJP        | 15-е/20-е число следующего месяца |
 | Ежемесячно    | Уплата и подача PPh 21                          | DJP        | 15-е/20-е число следующего месяца |
 | Ежемесячно    | Взносы BPJS                                     | BPJS       | 10-е число каждого месяца         |
 | Ежемесячно    | Декларация по НДС (если PKP)                    | DJP        | Конец следующего месяца           |
-| Ежеквартально | Отчет LKPM                                      | BKPM/OSS   | 10-е число месяца после квартала  |
+| Ежеквартально | Отчет LKPM                                      | BKPM/OSS   | 15-е число месяца после квартала  |
 | 3-6           | Положения компании (если 10+ сотрудников)       | Disnaker   | 30 дней после достижения порога   |
 | 6             | Документация по трансфертному ценообразованию   | DJP        | Постоянно                         |
 | 12            | Годовая финансовая отчетность                   | Внутренний | Конец года                        |
@@ -356,7 +356,7 @@ LKPM (Laporan Kegiatan Penanaman Modal) — это ваш отчет об инв
 
 ### Когда срок подачи первого отчета LKPM для новой PT PMA?
 
-Ваш первый отчет LKPM должен быть подан в течение 30 дней после выдачи NIB, охватывая период с момента регистрации до конца этого квартала. Последующие отчеты подаются ежеквартально, в окне с 1 по 15 число месяца после квартала: за Q1 до 15 апреля, за Q2 до 15 июля, за Q3 до 15 октября и за Q4 до 15 января (срок продлён с 10 на 15 согласно PerBKPM 5/2025).
+Ваш первый отчет LKPM охватывает квартал, в котором выдан NIB. Отчеты подаются ежеквартально, в окне с 1 по 15 число месяца после квартала: за Q1 до 15 апреля, за Q2 до 15 июля, за Q3 до 15 октября и за Q4 до 15 января (срок продлён с 10 на 15 согласно PerBKPM 5/2025). **Четвёртый квартал и второе полугодие 2026 года — исключение:** OSS установила срок подачи **с 1 по 10 января 2027 года** ([официальное уведомление](https://oss.go.id/id/pengumuman/penyampaian-lkpm-triwulan-iv-dan-semester-ii-tahun-2026)).
 
 ### Нужно ли мне немедленно регистрироваться в PKP?
 
