@@ -4,18 +4,14 @@ import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { BreadcrumbJsonLd } from "@/components/seo";
 import { getKbliCtaPrices } from "@/lib/bali-zero-prices";
 import { serializeJsonLd } from "@/lib/seo/serialize-json-ld";
+import { COMPANY_SERVICE_ALTERNATES } from "@/lib/seo/hreflang-alternates";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 export type CompanyServiceLocale = "it" | "id";
 
 const ORIGIN = "https://balizero.com";
 
-export const COMPANY_SERVICE_ALTERNATES = {
-  en: `${ORIGIN}/services/company`,
-  it: `${ORIGIN}/it/services/company`,
-  id: `${ORIGIN}/id/services/company`,
-  "x-default": `${ORIGIN}/services/company`,
-} as const;
+export { COMPANY_SERVICE_ALTERNATES };
 
 interface LocalizedCompanyCopy {
   locale: CompanyServiceLocale;

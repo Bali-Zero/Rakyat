@@ -13,6 +13,8 @@ export const COMPANY_SERVICE_ALTERNATES = {
   en: `${ORIGIN}/services/company`,
   it: `${ORIGIN}/it/services/company`,
   id: `${ORIGIN}/id/services/company`,
+  fr: `${ORIGIN}/fr/services/company`,
+  ru: `${ORIGIN}/ru/services/company`,
   "x-default": `${ORIGIN}/services/company`,
 } as const;
 
@@ -42,5 +44,6 @@ export const KBLI_HUB_ALTERNATES = {
   id: `${ORIGIN}/id/kbli`,
   it: `${ORIGIN}/it/kbli`,
   ru: `${ORIGIN}/ru/kbli`,
+  fr: `${ORIGIN}/fr/kbli`,
   "x-default": `${ORIGIN}/kbli/foreign-ownership-index`,
 } as const;
