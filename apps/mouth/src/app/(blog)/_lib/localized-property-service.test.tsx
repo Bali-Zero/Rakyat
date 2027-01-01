@@ -12,12 +12,14 @@ import { isR19Route } from "@/components/r19/routePolicy";
 import { getExactSnapshotPrice } from "@/lib/pricing-snapshot";
 
 describe("localized Property Due Diligence money pages (/it/services/property & /fr/services/property)", () => {
-  it("emits self-canonicals, reciprocal 3-way hreflang with /services/property, and inherits twitter:image:alt", async () => {
+  it("emits self-canonicals, reciprocal 5-way hreflang with /services/property, and inherits twitter:image:alt", async () => {
     const enMeta = await enServiceMetadata({ params: Promise.resolve({ slug: "property" }) });
     const expectedLangs = {
       en: "https://balizero.com/services/property",
       it: "https://balizero.com/it/services/property",
       fr: "https://balizero.com/fr/services/property",
+      id: "https://balizero.com/id/services/property",
+      ru: "https://balizero.com/ru/services/property",
       "x-default": "https://balizero.com/services/property",
     };
 
