@@ -122,7 +122,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Pendirian PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/id/services/tax",
         icon: "tax",
         title: "Pajak, NPWP & CoreTax",
         summary:
@@ -276,7 +276,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Costituzione PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/it/services/tax",
         icon: "tax",
         title: "Fiscalità, NPWP & CoreTax",
         summary:
@@ -284,7 +284,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Consulenza Fiscale",
       },
       {
-        href: "/services/property",
+        href: "/it/services/property",
         icon: "property",
         title: "Due Diligence Immobiliare",
         summary:
@@ -595,7 +595,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Conformité fiscale",
       },
       {
-        href: "/services/property",
+        href: "/fr/services/property",
         icon: "property",
         title: "Due Diligence Immobilière",
         summary:

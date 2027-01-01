@@ -246,6 +246,97 @@ test.describe("@offline Visa Oracle opening", () => {
   });
 
   for (const language of ["en", "id"] as const) {
+    test(`the selected referral survives late browser restoration on reload (${language})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(
+        language === "en" ? "/visa-oracle" : "/visa-oracle?lang=id",
+      );
+      await page.locator(".oracle-atlas-save input").check();
+      await page
+        .getByRole("button", {
+          name: translate(language, "framing.cta"),
+          exact: true,
+        })
+        .click();
+      const back = page.locator("main button.oracle-question__back").first();
+      await expect(back).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      // Hold load beyond hydration. On reload Chrome restores the old scroll
+      // position after pageshow, even if a link was focused in the meantime.
+      let open!: () => void;
+      let finish!: () => void;
+      const scripts = new Promise<void>((done) => {
+        open = done;
+      });
+      const image = new Promise<void>((done) => {
+        finish = done;
+      });
+      await page.route("**/*", async (route) => {
+        if (route.request().resourceType() === "script") await scripts;
+        return route.fallback();
+      });
+      const link = page.locator('.oracle-guide a[href="/services/tax"]');
+      try {
+        await page.reload({ waitUntil: "commit" });
+        await page.locator(".oracle-opening-actions a").last().focus();
+        await page.keyboard.press("Tab");
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+        await page.route("**/oracle-load-hold.svg", async (route) => {
+          await image;
+          await route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+          });
+        });
+        const started = page.waitForRequest("**/oracle-load-hold.svg");
+        await page.evaluate(() => {
+          new Image().src = "/oracle-load-hold.svg";
+        });
+        await started;
+        open();
+        await expect(back).toBeVisible();
+        await expect(link).toBeFocused();
+        await expect(link).toBeInViewport();
+        expect(await page.evaluate(() => document.readyState)).not.toBe(
+          "complete",
+        );
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        // Register after hydration, while load is still blocked. Observe the
+        // next task after pageshow even in a view with suspended painting.
+        const restored = await page.evaluateHandle(() => ({
+          settled: new Promise<void>((done) => {
+            window.addEventListener(
+              "pageshow",
+              () => window.setTimeout(done, 0),
+              {
+                once: true,
+              },
+            );
+          }),
+        }));
+        finish();
+        try {
+          await restored.evaluate(({ settled }) => settled);
+        } finally {
+          await restored.dispose();
+        }
+      } finally {
+        open();
+        finish();
+      }
+      await page.waitForLoadState("load");
+      await expect(link).toBeFocused();
+      // Check the whole link and leave space for the focus outline.
+      const clearance = await link.evaluate((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        return Math.min(top, innerHeight - bottom, left, innerWidth - right);
+      });
+      expect(clearance).toBeGreaterThan(4);
+    });
+
     for (const state of ["new", "resumed", "expired"] as const) {
       test(`the guide referral stays focused and visible when the interview loads (${language}, ${state})`, async ({
         page,
