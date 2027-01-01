@@ -51,6 +51,9 @@ describe("localized Property Due Diligence money pages (/id/services/property & 
       expect(html).toContain("55203");
       expect(html).toContain("KAN");
       expect(html).toContain("PP 18/2021");
+      expect(html).toContain("ATR/BPN");
+      expect(html).not.toContain("отменило IMB");
+      expect(html).not.toContain("SIMBG bersama kesesuaian tata ruang");
       const scripts = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]));
       expect(scripts.some((s) => s["@type"] === "Service")).toBe(true);
       expect(scripts.some((s) => s["@type"] === "BreadcrumbList")).toBe(true);
