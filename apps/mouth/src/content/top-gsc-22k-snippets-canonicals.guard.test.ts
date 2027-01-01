@@ -51,4 +51,22 @@ describe("Unit 85: top-GSC 22.7k-impression complete AI answerSnippets and live 
       expect(snippet.endsWith(".")).toBe(true);
     },
   );
+
+  it("preserves factual legal distinctions in vehicle, land-certificate, and tax-deduction snippets", () => {
+    const vehicle = matter(
+      readFileSync(path.join(ARTICLES_ROOT, "lifestyle/buying-vehicle-indonesia-foreigner.mdx"), "utf8"),
+    ).data.aiOptimization?.answerSnippet as string;
+    expect(vehicle).not.toMatch(/\binsurance required\b/i);
+    expect(vehicle).toContain("SWDKLLJ");
+
+    const land = matter(
+      readFileSync(path.join(ARTICLES_ROOT, "property/land-certificates-indonesia-guide.mdx"), "utf8"),
+    ).data.aiOptimization?.answerSnippet as string;
+    expect(land).toContain("not a certificate of ownership");
+
+    const taxDed = matter(
+      readFileSync(path.join(ARTICLES_ROOT, "tax/tax-deductions-expats-indonesia.mdx"), "utf8"),
+    ).data.aiOptimization?.answerSnippet as string;
+    expect(taxDed).toContain("BPJS JHT/JP");
+  });
 });
