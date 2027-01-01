@@ -10,7 +10,10 @@ import { generateMetadata as enServiceMetadata } from "@/app/(blog)/services/[sl
 import { buildCoreSitemapEntries } from "@/lib/seo/sitemap-data";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { getExactSnapshotPrice } from "@/lib/pricing-snapshot";
-import { LIVE_TAX_SKUS } from "@/app/(blog)/_lib/localized-tax-service";
+import {
+  LIVE_TAX_NPWP_WITHOUT_KITAS_SKU,
+  LIVE_TAX_SKUS,
+} from "@/app/(blog)/_lib/localized-tax-service";
 
 describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/tax)", () => {
   it("emits self-canonicals, reciprocal 3-way hreflang with /services/tax, and inherits twitter:image:alt", async () => {
@@ -52,7 +55,17 @@ describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/t
     expect(html).toContain('href="/team"');
     expect(html).toContain('href="/taxes/183-day-calculator"');
     expect(html).toContain("PER-23/PJ/2025");
+    expect(html).toContain("PER-3/PJ/2026");
     expect(html).toContain("PMK 112/2025");
+    expect(html).toContain(locale === "it" ? "(con KITAS)" : "(dengan KITAS)");
+    expect(html).toContain(locale === "it" ? "3 mesi" : "3 bulan");
+    expect(html).toContain(locale === "it" ? "4 mesi" : "4 bulan");
+    const withoutKitasPrice = getExactSnapshotPrice(
+      LIVE_TAX_NPWP_WITHOUT_KITAS_SKU.category,
+      LIVE_TAX_NPWP_WITHOUT_KITAS_SKU.key,
+    );
+    expect(withoutKitasPrice).toBeTruthy();
+    expect(html).toContain(withoutKitasPrice!);
     expect(html).not.toContain("GovernmentService");
     for (const sku of LIVE_TAX_SKUS) {
       const price = getExactSnapshotPrice(sku.category, sku.key);
