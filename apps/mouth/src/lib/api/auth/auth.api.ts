@@ -40,6 +40,9 @@ export class AuthApi {
         {
           method: "POST",
           body: JSON.stringify({ email, pin }),
+          // A refused sign-in is an answer for the form, not a dead session:
+          // never leave the page (its address may hold an invitation).
+          redirectOnUnauthorized: false,
         },
         90000, // 90s timeout — backend may cold-start on Fly.io
       );
