@@ -103,7 +103,12 @@ export function I18nProvider({
       return;
     }
 
-    const saved = localStorage.getItem("blog-language");
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem("blog-language");
+    } catch {
+      // Blocked storage: keep the default language.
+    }
     if (saved && LOCALES.includes(saved as Locale)) {
       setLocaleState(saved as Locale);
       if (!pageOwnsLang()) document.documentElement.lang = saved;

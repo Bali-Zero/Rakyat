@@ -126,9 +126,10 @@ export function buildCoreSitemapEntries(): MetadataRoute.Sitemap {
   routes.push(...categories.map((c) => ({ url: `${SITEMAP_BASE_URL}/${c}` })));
 
   // 5. Public indexable visa funnel pages (retired /visa, /visa/match, dark
-  // /visa/voa, and SHADOW /visa-oracle stay deliberately unlisted)
+  // /visa/voa, and noindex /visa-oracle/{privacy,unlock} stay unlisted)
   const secondHomeAlternates = { languages: { ...SECOND_HOME_ALTERNATES } };
   routes.push(
+    { url: `${SITEMAP_BASE_URL}/visa-oracle` },
     { url: `${SITEMAP_BASE_URL}/visa/clock` },
     {
       url: `${SITEMAP_BASE_URL}/visa/second-home`,

@@ -34,8 +34,13 @@ class TestComputeDaysUntilDeadline:
     def test_q4_next_year(self) -> None:
         now = datetime(2026, 12, 1, tzinfo=timezone.utc)
         days = _compute_days_until_deadline("Q4", 2026, now)
-        # Q4 deadline = Jan 15 2027, diff = 45 days
-        assert days == 45
+        # Q4 2026 was moved to Jan 10 2027 by OSS, diff = 40 days
+        assert days == 40
+
+    def test_q4_next_year_usual_rule(self) -> None:
+        now = datetime(2027, 12, 1, tzinfo=timezone.utc)
+        # Q4 deadline = Jan 15 2028, diff = 45 days
+        assert _compute_days_until_deadline("Q4", 2027, now) == 45
 
     def test_past_deadline(self) -> None:
         now = datetime(2026, 5, 1, tzinfo=timezone.utc)
@@ -69,7 +74,8 @@ class TestFormatDeadline:
         assert _format_deadline("Q3", 2026) == "15/10/2026"
 
     def test_q4_next_year(self) -> None:
-        assert _format_deadline("Q4", 2026) == "15/01/2027"
+        assert _format_deadline("Q4", 2026) == "10/01/2027"
+        assert _format_deadline("Q4", 2027) == "15/01/2028"
 
     def test_unknown_quarter(self) -> None:
         result = _format_deadline("Q5", 2026)

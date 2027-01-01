@@ -1,3 +1,5 @@
+import { OSS_ADJUSTED_LKPM_DUE } from "@/lib/lkpm-deadline";
+
 export type TaxDeadlineKind = "PPh" | "PPN" | "LKPM" | "PB1";
 
 export interface TaxDeadline {
@@ -45,6 +47,10 @@ interface RecurrenceRule {
   months: number[] | "all";
   day: number | "last";
   rollWeekend: boolean;
+  /** Single periods the authority moved by official notice: usual due date →
+   * announced due date, both YYYY-MM-DD in the same month. An announced date
+   * is never rolled, and the period key stays the one of the usual date. */
+  announced?: Readonly<Record<string, string>>;
 }
 
 function dueDateInMonth(
@@ -96,7 +102,12 @@ function occurrencesInWindow(
     const monthIndex = ((monthIndexAbs % 12) + 12) % 12;
     if (rule.months !== "all" && !rule.months.includes(monthIndex)) continue;
     const unrolled = dueDateInMonth(year, monthIndex, rule.day);
-    const due = rule.rollWeekend ? shiftWeekendForward(unrolled) : unrolled;
+    const announced = rule.announced?.[unrolled.toISOString().slice(0, 10)];
+    const due = announced
+      ? new Date(`${announced}T00:00:00.000Z`)
+      : rule.rollWeekend
+        ? shiftWeekendForward(unrolled)
+        : unrolled;
     if (due >= limit) break;
     if (due >= today) {
       const periodKey = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
@@ -135,7 +146,8 @@ interface Obligation {
 // SPT Masa PPN — catalog id `spt_masa_ppn`: monthly, due the LAST day of the
 // following month, roll: next_business_day (weekend-only here).
 // LKPM quarterly — catalog id `lkpm_quarterly`: due the 15th of the month
-// after each calendar quarter (Apr/Jul/Oct/Jan), roll: none.
+// after each calendar quarter (Apr/Jul/Oct/Jan), roll: none. Periods that OSS
+// moved by official notice come from `OSS_ADJUSTED_LKPM_DUE`.
 // PB1 (regional hotel/restaurant tax) — no matching id in the 21-rule
 // national/employer/PSE/BPJS catalog (it is a kabupaten-level levy); kept as
 // a fixed day-of-month, unshifted, per the spec's "no catalog rule → leave
@@ -168,7 +180,12 @@ const OBLIGATIONS: Obligation[] = [
     id: "lkpm-q1",
     kind: "LKPM",
     // Due months: Apr(3)/Jul(6)/Oct(9)/Jan(0), day 15, no roll per the catalog.
-    rule: { months: [0, 3, 6, 9], day: 15, rollWeekend: false },
+    rule: {
+      months: [0, 3, 6, 9],
+      day: 15,
+      rollWeekend: false,
+      announced: OSS_ADJUSTED_LKPM_DUE,
+    },
     catalogId: "lkpm_quarterly",
     title: (due) => {
       const dueMonth = due.getUTCMonth();

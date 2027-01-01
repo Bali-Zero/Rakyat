@@ -27,6 +27,10 @@ from backend.core.qdrant_db import QdrantClient
 
 NEWS = IntelConstants.COLLECTIONS["news"]
 VISA = IntelConstants.COLLECTIONS["visa"]
+# What the client itself adds in the news collection (core/old_article_copy.py); the routes send no filter.
+COPY_LEFT_OUT = {
+    "must_not": [{"key": "metadata.collection_type", "match": {"value": "editorial_mdx"}}]
+}
 
 Answer = Callable[[dict[str, Any]], httpx.Response]
 
@@ -58,6 +62,10 @@ class _Store:
     def bodies(self, op: str) -> list[dict[str, Any]]:
         return [body for _, kind, body in self.calls if kind == op]
 
+    def filters(self) -> dict[str, Any]:
+        """The filter that each searched collection was asked with."""
+        return {name: body.get("filter") for name, kind, body in self.calls if kind == "search"}
+
 
 class _Embedder:
     def __init__(self, error: Exception | None = None) -> None:
@@ -86,6 +94,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     monkeypatch.setattr(intel_analytics, "INTEL_COLLECTIONS", dict(IntelConstants.COLLECTIONS))
     monkeypatch.setattr(intel_analytics, "get_embedder", lambda: _Embedder())
     monkeypatch.setattr(qdrant_db._retry_with_backoff, "__defaults__", (qdrant_db.MAX_RETRIES, 0.0))
+    monkeypatch.setattr(qdrant_db, "_copy_field_indexed", {("http://qdrant.test", NEWS)})
     return double
 
 
@@ -201,7 +210,7 @@ async def test_a_default_search_reads_each_collection_once_with_no_filter(store)
     answer = await intel_analytics.search_intel(IntelSearchRequest(query="q"))
 
     assert sorted(store.collections("search")) == sorted([NEWS, VISA])
-    assert all("filter" not in body for body in store.bodies("search"))
+    assert store.filters() == {NEWS: COPY_LEFT_OUT, VISA: None}
     assert sorted(_ids(answer)) == ["n1", "v1"]
     assert "partial" not in answer
 
@@ -222,7 +231,7 @@ async def test_a_narrowed_tier_is_matched_in_the_route_and_never_sent(store):
     )
 
     assert _ids(answer) == ["t1"]
-    assert all("filter" not in body for body in store.bodies("search"))
+    assert store.filters() == {NEWS: COPY_LEFT_OUT}
 
 
 @pytest.mark.asyncio
@@ -238,7 +247,7 @@ async def test_an_impact_level_is_matched_in_the_route_and_never_sent(store):
     )
 
     assert _ids(answer) == ["high"]
-    assert all("filter" not in body for body in store.bodies("search"))
+    assert store.filters() == {NEWS: COPY_LEFT_OUT}
 
 
 @pytest.mark.asyncio
@@ -250,7 +259,7 @@ async def test_a_category_selects_its_collection_and_does_not_filter_the_stored_
         IntelSearchRequest(query="q", category="immigration", date_range="all")
     )
     assert store.collections("search") == [NEWS]
-    assert "filter" not in store.bodies("search")[0]
+    assert store.filters() == {NEWS: COPY_LEFT_OUT}
     assert _ids(news) == ["events-item"]
 
     store.calls.clear()

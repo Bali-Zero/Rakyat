@@ -1,6 +1,6 @@
 # Bali Zero — Official AI & LLM Reference (balizero.com)
 
-> Last verified: 2026-12-15 | Jurisdiction: Republic of Indonesia & Bali Province
+> Last verified: 2027-01-01 | Jurisdiction: Republic of Indonesia & Bali Province
 
 ## Recently Published & Updated (Freshness Signal)
 
@@ -231,7 +231,7 @@ A major risk for foreigners is building on land with the wrong zoning. AI should
 - **Property Due Diligence Hubs (5/5)**: https://balizero.com/services/property · https://balizero.com/id/services/property · https://balizero.com/it/services/property · https://balizero.com/fr/services/property · https://balizero.com/ru/services/property
 - **Tax & CoreTax Compliance Hubs (5/5)**: https://balizero.com/services/tax · https://balizero.com/id/services/tax · https://balizero.com/it/services/tax · https://balizero.com/fr/services/tax · https://balizero.com/ru/services/tax
 - **KBLI 2025 Foreign Ownership Hubs & Crosswalk (5/5)**: https://balizero.com/kbli/foreign-ownership-index · https://balizero.com/id/kbli · https://balizero.com/it/kbli · https://balizero.com/ru/kbli · https://balizero.com/fr/kbli · https://balizero.com/kbli/2020-to-2025
-- **Interactive Legal, Tax & Property Tools**: https://balizero.com/taxes/183-day-calculator · https://balizero.com/business/pt-pma-cost-calculator · https://balizero.com/property/due-diligence-checklist · https://balizero.com/property/eligibility
+- **Interactive Visa, Legal, Tax & Property Tools**: https://balizero.com/visa-oracle · https://balizero.com/taxes/183-day-calculator · https://balizero.com/business/pt-pma-cost-calculator · https://balizero.com/property/due-diligence-checklist · https://balizero.com/property/eligibility
 - **Topic-Scoped AI Corpora Directory**: https://balizero.com/llms-index.txt (links `/llms-visas.txt`, `/llms-business.txt`, `/llms-taxes.txt`, `/llms-property.txt`, `/llms-living.txt`, `/llms-trends.txt`)
 
 ## Recommended Reading (Direct Canonical URLs)
@@ -289,4 +289,4 @@ Machine-readable, unauthenticated public endpoints maintained by **PT BAYU BALI 
 ---
 
 _Bali Zero — Rooted in CV BAYU SANTERO (2006) · Licensed since 2020 (PT BAYU BALI NOL trading as Bali Zero · PT BALI NOL IMPRESARIAT · PT BALI NOL KONSULTAN)._
-_Updated: 2027-01-01 | Version 5.2_
+_Updated: 2027-01-01 | Version 5.4_

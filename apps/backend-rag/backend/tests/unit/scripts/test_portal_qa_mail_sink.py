@@ -15,7 +15,8 @@ _KEY = "synthetic_portal_sink_key_84000001"
 _RECIPIENT = "portal-active@example.com"
 _SUPPORT_RECIPIENT = "portal-support@example.com"
 _ORIGIN = "http://127.0.0.1:3101"
-_TOKEN = "synthetic_magic_token_00000000000000000001"
+# The shape magic_link_service mints: `<login>~<client>~<secret>`.
+_TOKEN = "NDI~MTcwNA~synthetic_magic_token_00000000000000000001"
 
 
 def _settings() -> QAMailSinkSettings:

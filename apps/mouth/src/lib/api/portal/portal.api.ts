@@ -4,6 +4,7 @@
  */
 
 import type { ApiClientBase } from "../client";
+import type { UserProfile } from "@/types";
 import { measurePortalAction } from "@/lib/portal-analytics";
 import type {
   PortalDashboard,
@@ -262,13 +263,12 @@ export class PortalApi {
   // Profile Update
   // ============================================================================
 
-  async updateProfile(data: UpdateProfileRequest): Promise<ProfileUpdateResult> {
+  async updateProfile(
+    data: UpdateProfileRequest,
+  ): Promise<ProfileUpdateResult> {
     const response = await this.client.request<
       PortalApiResponse<any> & { contact_change_requested?: string[] }
-    >(
-      "/api/portal/profile",
-      { method: "PATCH", body: JSON.stringify(data) },
-    );
+    >("/api/portal/profile", { method: "PATCH", body: JSON.stringify(data) });
     const d = response.data!;
     return {
       id: d.id,
@@ -530,7 +530,9 @@ export class PortalApi {
           body: formData,
           // Don't set Content-Type - browser will set it with boundary for multipart
         });
-        return this.normalizeDocument((response.data ?? {}) as Record<string, unknown>);
+        return this.normalizeDocument(
+          (response.data ?? {}) as Record<string, unknown>,
+        );
       },
     );
   }
@@ -663,7 +665,8 @@ export class PortalApi {
     if (clientName != null) normalized.clientName = String(clientName);
     if (raw.email != null) normalized.email = String(raw.email);
     const invitationId = raw.invitationId ?? raw.invitation_id;
-    if (typeof invitationId === "number") normalized.invitationId = invitationId;
+    if (typeof invitationId === "number")
+      normalized.invitationId = invitationId;
     const clientId = raw.clientId ?? raw.client_id;
     if (typeof clientId === "number") normalized.clientId = clientId;
     return normalized;
@@ -691,6 +694,41 @@ export class PortalApi {
     const redirectTo = raw.redirectTo ?? raw.redirect_to;
     if (redirectTo != null) normalized.redirectTo = String(redirectTo);
     return normalized;
+  }
+
+  // Sign in from the invitation link itself. POST, and only on a press: mail
+  // scanners open links. A 401 means the link no longer works.
+  async enterWithInvite(token: string): Promise<void> {
+    const response = await this.client.request<{
+      success: boolean;
+      message?: string;
+      data?: { token: string; csrfToken?: string; user: UserProfile };
+    }>(
+      "/api/portal/invite/enter",
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+        redirectOnUnauthorized: false,
+      },
+      90000,
+    );
+    if (!response.success || !response.data) {
+      throw new Error(response.message || "Sign-in failed");
+    }
+    if (response.data.csrfToken) {
+      this.client.setCsrfToken(response.data.csrfToken);
+    }
+    this.client.setToken(response.data.token);
+    this.client.setUserProfile(response.data.user);
+  }
+
+  // Mails a fresh sign-in link to the address on the client's record.
+  async renewInvite(token: string): Promise<void> {
+    await this.client.request("/api/portal/invite/renew", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+      redirectOnUnauthorized: false,
+    });
   }
 
   // ============================================================================

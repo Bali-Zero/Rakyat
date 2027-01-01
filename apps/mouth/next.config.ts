@@ -119,6 +119,7 @@ const nextConfig: NextConfig = {
       // whole folder each time: 4 GB in the build process, exit 137 on Vercel.
       // Articles sit one folder deep (article-file-tracing.test.ts checks it).
       "./src/content/articles/*/*.mdx",
+      "./data/related-articles.json",
     ],
   },
 
@@ -351,6 +352,13 @@ const nextConfig: NextConfig = {
   // Redirect legacy /kbli-navigator to new Next.js /kbli app
   async redirects() {
     return [
+      // One door (my.balizero.com): a client who forgot the PIN just asks
+      // for a link. Old mails and bookmarks keep working.
+      ...["/portal/magic-link", "/portal/forgot-password"].map((source) => ({
+        source,
+        destination: "/portal/login-upgraded",
+        permanent: true,
+      })),
       // The first page of a category index is the category URL itself.
       {
         source: "/:category(visas|business|taxes|living|trends)/page/1",

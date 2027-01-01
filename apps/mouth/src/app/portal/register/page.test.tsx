@@ -1,9 +1,26 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockValidate, mockComplete, mockSearchParams } = vi.hoisted(() => ({
+const {
+  mockValidate,
+  mockComplete,
+  mockEnter,
+  mockRenew,
+  mockLogin,
+  mockSearchParams,
+} = vi.hoisted(() => ({
   mockValidate: vi.fn(),
   mockComplete: vi.fn(),
+  mockEnter: vi.fn(),
+  mockRenew: vi.fn(),
+  mockLogin: vi.fn(),
   mockSearchParams: { current: new URLSearchParams("token=tok-1") },
 }));
 
@@ -15,9 +32,12 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/api", () => ({
   api: {
+    login: mockLogin,
     portal: {
       validateInviteToken: mockValidate,
       completeRegistration: mockComplete,
+      enterWithInvite: mockEnter,
+      renewInvite: mockRenew,
     },
   },
 }));
@@ -28,238 +48,280 @@ vi.mock("@/lib/logger", () => ({
 
 import RegisterPage from "./page";
 
-describe("RegisterPage (WS3 day pass)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockSearchParams.current = new URLSearchParams("token=tok-1");
+const realLocation = window.location;
+const replace = vi.fn();
+
+const apiError = (message: string, statusCode: number) =>
+  Object.assign(new Error(message), { name: "ApiError", statusCode });
+
+const press = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+async function welcome() {
+  render(<RegisterPage />);
+  await screen.findByRole("heading", { name: "Welcome, Made." });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  mockSearchParams.current = new URLSearchParams("token=tok-1");
+  mockValidate.mockResolvedValue({
+    valid: true,
+    clientName: "Made Example",
+    email: "client@example.com",
   });
-
-  it("valid invite renders the day form: paper shell, card, copper CTA", async () => {
-    mockValidate.mockResolvedValue({
-      valid: true,
-      clientName: "Made Example",
-      email: "made@example.com",
-    });
-    const { container } = render(<RegisterPage />);
-    await screen.findByText("Create Your PIN");
-
-    // Shell is paper, not forced-dark.
-    const shell = container.querySelector(".min-h-screen");
-    expect(shell?.className).toContain("bg-[var(--bz-base)]");
-
-    // Card surface + concept shadow.
-    const card = container.querySelector(".rounded-2xl.border");
-    expect((card as HTMLElement).style.background).toBe("var(--bz-card)");
-    expect((card as HTMLElement).style.boxShadow).toContain(
-      "rgba(22, 33, 58, 0.07)",
-    );
-
-    // Heading is ink on the card (regression guard: was near-white
-    // #E6E7EB on a white slate-50 card — unreadable).
-    const h1 = screen.getByText("Create Your PIN");
-    expect(h1.className).toContain("text-[var(--tx-pure)]");
-
-    // CTA starts disabled (empty PINs) on the neutral step…
-    const cta = screen.getByRole("button", { name: "Activate My Portal" });
-    expect(cta.style.background).toBe("var(--bz-border)");
-
-    // …and flips to the darker copper step + theme-aware on-warm fg once
-    // both PIN fields are filled.
-    fireEvent.change(screen.getByPlaceholderText("Enter PIN"), {
-      target: { value: "1234" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Confirm PIN"), {
-      target: { value: "1234" },
-    });
-    expect(cta.style.background).toBe("var(--bz-copper-text)");
-    expect(cta.style.color).toBe("var(--bz-on-warm)");
-
-    // Inputs: warm paper + token border.
-    const pinInput = screen.getByPlaceholderText("Enter PIN");
-    expect(pinInput.className).toContain("bg-[var(--bz-base)]");
-    expect(pinInput.className).toContain("border-[var(--bz-border)]");
-  });
-
-  it("invalid token renders the danger-toned invalid screen", async () => {
-    mockSearchParams.current = new URLSearchParams();
-    const { container } = render(<RegisterPage />);
-    await screen.findByText("Invalid Invitation");
-
-    const icon = container.querySelector("svg");
-    expect(icon?.getAttribute("style")).toContain("var(--state-danger)");
-
-    // Contact support CTA uses the copper pair.
-    const cta = screen.getByRole("link", { name: "Contact Support" });
-    expect(cta.style.background).toBe("var(--bz-copper-text)");
-    expect(cta.style.color).toBe("var(--bz-on-warm)");
-  });
-
-  // Reported 25 Sep: a client who had already registered reopened the email
-  // link and only saw "Contact Support", so the account looked broken.
-  it("an already-used invitation offers Sign In to the portal login", async () => {
-    mockValidate.mockResolvedValue({
-      valid: false,
-      error: "already_used",
-      message: "This invitation has already been used",
-    });
-    render(<RegisterPage />);
-    await screen.findByText("Invitation Already Used");
-
-    const signIn = screen.getByRole("link", { name: "Sign In" });
-    expect(signIn.getAttribute("href")).toBe("/portal/login-upgraded");
-    expect(signIn.style.background).toBe("var(--bz-copper-text)");
-    // Support stays reachable, but no longer as the only way out.
-    expect(
-      screen.getByRole("link", { name: "Contact Support" }),
-    ).toBeInTheDocument();
-  });
-
-  it("GUILT: an expired invitation does NOT offer Sign In", async () => {
-    mockValidate.mockResolvedValue({
-      valid: false,
-      error: "expired",
-      message: "This invitation has expired",
-    });
-    render(<RegisterPage />);
-    await screen.findByText("Invalid Invitation");
-
-    expect(screen.getByText("This invitation has expired")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Sign In" })).toBeNull();
-    const cta = screen.getByRole("link", { name: "Contact Support" });
-    expect(cta.style.background).toBe("var(--bz-copper-text)");
-  });
-
-  it("PIN mismatch surfaces a --state-danger error box", async () => {
-    mockValidate.mockResolvedValue({
-      valid: true,
-      clientName: "Made Example",
-      email: "made@example.com",
-    });
-    render(<RegisterPage />);
-    await screen.findByText("Create Your PIN");
-
-    fireEvent.change(screen.getByPlaceholderText("Enter PIN"), {
-      target: { value: "1234" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Confirm PIN"), {
-      target: { value: "9999" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Activate My Portal" }));
-
-    const err = await screen.findByText("PINs do not match");
-    expect(err.style.color).toBe("var(--state-danger)");
-  });
-
-  it("success screen keeps ink text on the card (AA regression guard)", async () => {
-    mockValidate.mockResolvedValue({
-      valid: true,
-      clientName: "Made Example",
-      email: "made@example.com",
-    });
-    mockComplete.mockResolvedValue({ success: true });
-    render(<RegisterPage />);
-    await screen.findByText("Create Your PIN");
-
-    fireEvent.change(screen.getByPlaceholderText("Enter PIN"), {
-      target: { value: "1234" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("Confirm PIN"), {
-      target: { value: "1234" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Activate My Portal" }));
-
-    const heading = await screen.findByText("Welcome to Bali Zero!");
-    expect(heading.className).toContain("text-[var(--tx-pure)]");
-  });
-
-  it("drain guard: no teal, forced-dark or near-white utilities remain", async () => {
-    mockValidate.mockResolvedValue({
-      valid: true,
-      clientName: "Made Example",
-      email: "made@example.com",
-    });
-    const { container } = render(<RegisterPage />);
-    await screen.findByText("Create Your PIN");
-    const html = container.innerHTML;
-
-    expect(html).not.toContain("#4FD1C5"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#E6E7EB"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#2a2a2a"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#242424"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#0B0E13"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("bg-slate-50");
-    expect(html).not.toContain("text-muted-cool");
-    expect(html).not.toContain("border-white/5");
+  mockRenew.mockResolvedValue(undefined);
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: { ...realLocation, search: "", replace },
   });
 });
 
-/**
- * Reported 24 Sep (client 12531): "Create Your PIN" ended in the generic
- * "Registration failed" line. The backend's 400 reasons were thrown away.
- */
-describe("RegisterPage — submit errors", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockSearchParams.current = new URLSearchParams("token=tok-1");
-    mockValidate.mockResolvedValue({
-      valid: true,
-      clientName: "Made Example",
-      email: "made@example.com",
-    });
+afterAll(() => {
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: realLocation,
+  });
+});
+
+describe("RegisterPage — the invitation opens the portal", () => {
+  it("never calls enter on load: mail scanners open links", async () => {
+    await welcome();
+
+    expect(mockValidate).toHaveBeenCalledWith("tok-1");
+    expect(mockEnter).not.toHaveBeenCalled();
+    expect(mockRenew).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("PIN")).toBeNull();
   });
 
-  function apiError(message: string, statusCode: number) {
-    return Object.assign(new Error(message), { name: "ApiError", statusCode });
-  }
+  it("enters once on the press and goes to the portal", async () => {
+    mockEnter.mockResolvedValue(undefined);
+    await welcome();
+    press("Open my portal");
+    press("Open my portal");
 
-  async function submitPin() {
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
+    expect(mockEnter).toHaveBeenCalledTimes(1);
+    expect(mockEnter).toHaveBeenCalledWith("tok-1");
+  });
+
+  it("does not pull back a person who left after the press", async () => {
+    let entered = () => {};
+    mockEnter.mockReturnValue(
+      new Promise<void>((resolve) => {
+        entered = resolve;
+      }),
+    );
+    await welcome();
+    press("Open my portal");
+    cleanup();
+    await act(async () => entered());
+
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("ignores a press while the portal loads: the link is already spent", async () => {
+    mockEnter.mockResolvedValueOnce(undefined);
+    mockEnter.mockRejectedValue(apiError("gone", 401));
+    await welcome();
+    press("Open my portal");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
+    await act(async () => press("Open my portal"));
+
+    expect(mockEnter).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("heading", { name: "Welcome, Made." }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the PIN one press away on a dead link and in the inbox", async () => {
+    mockValidate.mockResolvedValue({ valid: false, error: "already_used" });
     render(<RegisterPage />);
-    await screen.findByText("Create Your PIN");
-    fireEvent.change(screen.getByPlaceholderText("Enter PIN"), {
-      target: { value: "1234" },
+    await screen.findByRole("heading", {
+      name: "This invitation has already been used.",
     });
-    fireEvent.change(screen.getByPlaceholderText("Confirm PIN"), {
-      target: { value: "1234" },
+    press("Email me a new link");
+    await screen.findByRole("heading", { name: "Check your inbox." });
+    press("Use my PIN instead");
+
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+    cleanup();
+    render(<RegisterPage />);
+    await screen.findByRole("heading", {
+      name: "This invitation has already been used.",
     });
-    fireEvent.click(screen.getByRole("button", { name: "Activate My Portal" }));
+    press("Use my PIN instead");
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+  });
+
+  it("keeps the button and says so when enter fails", async () => {
+    mockEnter.mockRejectedValue(apiError("boom", 500));
+    await welcome();
+    press("Open my portal");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn’t open your portal. Please try again.",
+    );
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("offers a new link when enter answers 401", async () => {
+    mockEnter.mockRejectedValue(apiError("gone", 401));
+    await welcome();
+    press("Open my portal");
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "This invitation link no longer works.",
+      }),
+    ).toHaveFocus();
+    press("Email me a new link");
+    await screen.findByRole("heading", { name: "Check your inbox." });
+    expect(mockRenew).toHaveBeenCalledWith("tok-1");
+  });
+
+  it.each([
+    ["expired", "This invitation has expired."],
+    ["already_used", "This invitation has already been used."],
+    ["already_registered", "Your portal account is already set up."],
+  ])(
+    "%s: one button, then an inbox without an address",
+    async (code, title) => {
+      mockValidate.mockResolvedValue({ valid: false, error: code });
+      render(<RegisterPage />);
+      await screen.findByRole("heading", { name: title });
+      expect(mockRenew).not.toHaveBeenCalled();
+
+      press("Email me a new link");
+      await screen.findByRole("heading", { name: "Check your inbox." });
+      expect(document.body.textContent).toContain(
+        "the email your Bali Zero contact has on file",
+      );
+      expect(document.body.textContent).not.toContain("client@example.com");
+    },
+  );
+
+  it("says inline when the new link could not be sent", async () => {
+    mockValidate.mockResolvedValue({ valid: false, error: "expired" });
+    mockRenew.mockRejectedValue(apiError("boom", 500));
+    render(<RegisterPage />);
+    await screen.findByRole("heading", {
+      name: "This invitation has expired.",
+    });
+    press("Email me a new link");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn’t send the link.",
+    );
+  });
+
+  it.each([
+    ["an invalid token", "token=tok-1"],
+    ["no token", ""],
+  ])("shows the email form for %s", async (_, query) => {
+    mockSearchParams.current = new URLSearchParams(query);
+    mockValidate.mockResolvedValue({ valid: false, error: "invalid_token" });
+    render(<RegisterPage />);
+
+    await screen.findByRole("heading", { name: "Let’s get you in." });
+    expect(screen.getByRole("textbox", { name: "Email" })).toBeInTheDocument();
+    expect(mockEnter).not.toHaveBeenCalled();
+  });
+
+  it("can try again when the check itself fails", async () => {
+    mockValidate.mockResolvedValueOnce({ valid: false, error: "server_error" });
+    render(<RegisterPage />);
+    await screen.findByRole("heading", {
+      name: "We couldn’t check your invitation.",
+    });
+    press("Try again");
+
+    await screen.findByRole("heading", { name: "Welcome, Made." });
+  });
+});
+
+describe("RegisterPage — the optional PIN", () => {
+  async function submitPin(pin = "1234", repeat = pin) {
+    await welcome();
+    press("I prefer to set a PIN");
+    fireEvent.change(screen.getByLabelText("PIN"), { target: { value: pin } });
+    fireEvent.change(screen.getByLabelText("Repeat PIN"), {
+      target: { value: repeat },
+    });
+    press("Save PIN and open my portal");
   }
 
-  it("GUILT: a 400 shows the backend reason, not the generic line", async () => {
+  it("sends the same request, then signs in with that PIN", async () => {
+    mockComplete.mockResolvedValue({ success: true });
+    mockLogin.mockResolvedValue({});
+    await submitPin();
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
+    expect(mockComplete).toHaveBeenCalledWith({ token: "tok-1", pin: "1234" });
+    expect(mockLogin).toHaveBeenCalledWith("client@example.com", "1234");
+    expect(mockEnter).not.toHaveBeenCalled();
+  });
+
+  it("does not pull back a person who left while the PIN signed in", async () => {
+    let signedIn = () => {};
+    mockComplete.mockResolvedValue({ success: true });
+    mockLogin.mockReturnValue(
+      new Promise<void>((resolve) => {
+        signedIn = resolve;
+      }),
+    );
+    await submitPin();
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    cleanup();
+    await act(async () => signedIn());
+
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the PIN form if the sign-in fails", async () => {
+    mockComplete.mockResolvedValue({ success: true });
+    mockLogin.mockRejectedValue(apiError("no", 500));
+    await submitPin();
+
+    await screen.findByRole("heading", { name: "Your PIN is set." });
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["12", "12", "Choose a PIN of 4 to 6 digits."],
+    ["1234", "9999", "The two PINs don’t match."],
+  ])("rejects %s/%s inline without a request", async (pin, repeat, message) => {
+    await submitPin(pin, repeat);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(mockComplete).not.toHaveBeenCalled();
+  });
+
+  // Reported 24 Sep: the backend's 400 reasons were thrown away.
+  it("GUILT: a 400 shows the backend reason", async () => {
     mockComplete.mockRejectedValue(
       apiError("Another account already uses this email address", 400),
     );
     await submitPin();
 
-    expect(
-      await screen.findByText(
-        "Another account already uses this email address",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/Registration failed/)).toBeNull();
-  });
-
-  it("INNOCENCE: a 500 keeps the generic line (no server text leaks)", async () => {
-    mockComplete.mockRejectedValue(
-      apiError("Internal server error: asyncpg ...", 500),
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another account already uses this email address",
     );
-    await submitPin();
-
-    expect(
-      await screen.findByText(
-        "Registration failed. Please try again or contact support.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(/asyncpg/)).toBeNull();
   });
 
-  it("INNOCENCE: a plain network Error keeps the generic line", async () => {
-    mockComplete.mockRejectedValue(new TypeError("Failed to fetch"));
+  it.each([
+    ["a 500", apiError("Internal server error: asyncpg ...", 500)],
+    ["a network error", new TypeError("Failed to fetch")],
+  ])("INNOCENCE: %s keeps the generic line", async (_, failure) => {
+    mockComplete.mockRejectedValue(failure);
     await submitPin();
 
-    expect(
-      await screen.findByText(
-        "Registration failed. Please try again or contact support.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn’t set your PIN.",
+    );
+    expect(document.body.textContent).not.toContain("asyncpg");
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 });

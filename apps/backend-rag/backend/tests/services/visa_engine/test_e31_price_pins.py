@@ -358,8 +358,10 @@ _ROW_KEYS = frozenset(
         "notes",
         "description_en",
         "icon_id",
+        "keywords",  # visa codes only, see _split_findings
     }
 )
+_VISA_CODE = re.compile(r"[A-F]\d{1,2}[A-Z]?")
 #: Client-visible free-text fields of a row (the price is checked on its own).
 _TEXT_FIELDS = ("name", "duration", "validity", "notes", "description_en")
 _AMOUNT_IN_TEXT = re.compile(
@@ -377,6 +379,11 @@ def _split_findings(row: dict[str, Any]) -> list[str]:
     """
 
     findings = [f"unknown key {key!r}" for key in sorted(set(row) - _ROW_KEYS)]
+    findings += [
+        f"keyword {word!r} is not a visa code"
+        for word in row.get("keywords", ())
+        if not _VISA_CODE.fullmatch(str(word))
+    ]
     price = row.get("price")
     if not isinstance(price, str) or re.fullmatch(r"\d{1,3}(?:\.\d{3})* IDR|0 IDR", price) is None:
         findings.append("price is not one grouped IDR amount")
@@ -642,6 +649,14 @@ class TestNoFeeSplitGuard:
             row = {**catalogue["services"][key.category][key.item_key], **extra}
             findings = _split_findings(row)
             assert findings and all("unknown key" in f for f in findings)
+
+    @pytest.mark.parametrize("word", ["pnbp 1.000.000", "1000000", "government fee", 1_000_000])
+    def test_guilt_a_fee_among_the_keywords_is_refused(
+        self, word: object, catalogue: dict[str, Any]
+    ) -> None:
+        key = _keys("Dependent")[0]
+        row = {**catalogue["services"][key.category][key.item_key], "keywords": ["E31E", word]}
+        assert _split_findings(row) == [f"keyword {word!r} is not a visa code"]
 
     @pytest.mark.parametrize("code", [_E31A, "E31B"])
     @pytest.mark.parametrize(
