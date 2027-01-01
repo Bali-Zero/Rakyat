@@ -303,19 +303,38 @@ test.describe("@offline Visa Oracle opening", () => {
         expect(await page.evaluate(() => document.readyState)).not.toBe(
           "complete",
         );
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        // Register after hydration, while load is still blocked. Observe the
+        // next task after pageshow even in a view with suspended painting.
+        const restored = await page.evaluateHandle(() => ({
+          settled: new Promise<void>((done) => {
+            window.addEventListener(
+              "pageshow",
+              () => window.setTimeout(done, 0),
+              {
+                once: true,
+              },
+            );
+          }),
+        }));
+        finish();
+        try {
+          await restored.evaluate(({ settled }) => settled);
+        } finally {
+          await restored.dispose();
+        }
       } finally {
         open();
         finish();
       }
       await page.waitForLoadState("load");
-      await page.evaluate(
-        () =>
-          new Promise<void>((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => done())),
-          ),
-      );
       await expect(link).toBeFocused();
-      await expect(link).toBeInViewport({ ratio: 1 });
+      // Check the whole link and leave space for the focus outline.
+      const clearance = await link.evaluate((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        return Math.min(top, innerHeight - bottom, left, innerWidth - right);
+      });
+      expect(clearance).toBeGreaterThan(4);
     });
 
     for (const state of ["new", "resumed", "expired"] as const) {
