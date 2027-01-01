@@ -84,12 +84,16 @@ function expectedMagazineUrls() {
     en: `${BASE_URL}/kbli/foreign-ownership-index`,
     id: `${BASE_URL}/id/kbli`,
     it: `${BASE_URL}/it/kbli`,
+    ru: `${BASE_URL}/ru/kbli`,
+    fr: `${BASE_URL}/fr/kbli`,
     "x-default": `${BASE_URL}/kbli/foreign-ownership-index`,
   };
   for (const url of [
     `${BASE_URL}/kbli/foreign-ownership-index`,
     `${BASE_URL}/id/kbli`,
     `${BASE_URL}/it/kbli`,
+    `${BASE_URL}/ru/kbli`,
+    `${BASE_URL}/fr/kbli`,
   ]) {
     expected.set(url, kbliForeignLanguages);
   }
@@ -118,6 +122,19 @@ function expectedMagazineUrls() {
     `${BASE_URL}/fr/services/property`,
   ]) {
     expected.set(url, propertyServiceLanguages);
+  }
+  const taxServiceLanguages: Record<string, string> = {
+    en: `${BASE_URL}/services/tax`,
+    it: `${BASE_URL}/it/services/tax`,
+    id: `${BASE_URL}/id/services/tax`,
+    "x-default": `${BASE_URL}/services/tax`,
+  };
+  for (const url of [
+    `${BASE_URL}/services/tax`,
+    `${BASE_URL}/it/services/tax`,
+    `${BASE_URL}/id/services/tax`,
+  ]) {
+    expected.set(url, taxServiceLanguages);
   }
   for (const folder of fs.readdirSync(ARTICLES, { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
