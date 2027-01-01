@@ -30,7 +30,17 @@ export const metadata: Metadata = {
   description:
     "Bilingual decision support for Indonesian visa pathways, backed by deterministic evaluation and dated sources.",
   alternates: { canonical: "https://balizero.com/visa-oracle" },
-  robots: { index: true, follow: true },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
 };
 
 export default function VisaOracleLayout({

@@ -17,8 +17,18 @@ import { describe, expect, it } from "vitest";
 import VisaOracleLayout, { metadata } from "./layout";
 
 describe("visa-oracle layout metadata: ratified public route is indexable", () => {
-  it("guilt: robots directive explicitly permits both index and follow", () => {
-    expect(metadata.robots).toEqual({ index: true, follow: true });
+  it("guilt: robots directive explicitly permits both index and follow with rich snippet previews", () => {
+    expect(metadata.robots).toEqual({
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-video-preview": -1,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+      },
+    });
   });
 
   it("innocence: title and description are untouched", () => {
