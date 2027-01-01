@@ -64,8 +64,15 @@ faq:
     answer: "Harga MERP atas permintaan — hubungi Bali Zero."
   - question: "Kapan izin masuk kembali diterbitkan?"
     answer: "Bersamaan dengan izin tinggal. Untuk KITAS, izin ini datang bersama kartu KITAS virtual."
-source_sha256: "36d3d5c6efd0157e5a9d1188e4616decda99a19707114c5a300037cde5eba424"
+source_sha256: "0a7eeb8328646fc26918e491c7a104e504cb5dd2ce6d108057448af76297d5f2"
 ---
+
+import {
+  ComparisonTable,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Izin Keluar & Masuk Kembali Indonesia 2026: Panduan Pemegang KITAS
 
@@ -74,17 +81,17 @@ Jika Anda memegang KITAS dan perlu bepergian ke luar negeri, izin masuk kembali 
 ## Jenis Izin
 
 <ComparisonTable
-  title="Jenis Izin Keluar/Masuk Kembali"
-  description="Apa itu masing-masing"
+  title="Exit/Re-Entry Permit Types"
+  description="What each one is"
   items={[
     {
       name: "MERP",
       subtitle: "Multiple Exit Re-Entry",
       values: {
-        Trips: "Tak terbatas",
-        Duration: "Sesuai dengan masa berlaku KITAS",
-        Cost: "Atas permintaan",
-        "Best for": "Pemegang KITAS dan KITAP",
+        Trips: "Unlimited",
+        Duration: "Matches KITAS validity",
+        Cost: "On request",
+        "Best for": "KITAS and KITAP holders",
       },
       highlight: true,
     },
@@ -92,10 +99,10 @@ Jika Anda memegang KITAS dan perlu bepergian ke luar negeri, izin masuk kembali 
       name: "EPO",
       subtitle: "Exit Permit Only",
       values: {
-        Trips: "Keluar saja (tanpa kembali)",
+        Trips: "Exit only (no return)",
         Duration: "N/A",
         Cost: "IDR 800K",
-        "Best for": "Meninggal secara permanen",
+        "Best for": "Leaving permanently",
       },
     },
   ]}
@@ -107,7 +114,7 @@ Jika Anda memegang KITAS dan perlu bepergian ke luar negeri, izin masuk kembali 
 
 ### Apa itu MERP?
 
-<InfoCard variant="note" title="Diberikan Bersama Izin Tinggal">
+<InfoCard variant="note" title="Granted With Your Stay Permit">
 **MERP memungkinkan:**
 
 - Keluar dan masuk tanpa batas
@@ -131,35 +138,35 @@ Setiap pemegang KITAS mendapatkannya bersama izin tinggal.
 ### Sebelum Bepergian
 
 <Checklist
-  title="Sebelum bepergian"
-  description="Yang perlu diperiksa"
+  title="Before you travel"
+  description="What to check"
   persistKey="merp-checklist"
   items={[
     {
       id: "kitas",
-      label: "KITAS atau KITAP yang valid",
-      description: "Izin masuk kembali berlaku selama izin tinggal Anda",
+      label: "Valid KITAS or KITAP",
+      description: "The re-entry permit lasts as long as your stay permit",
       required: true,
       category: "documents",
     },
     {
       id: "passport",
-      label: "Paspor",
-      description: "Asli, berlaku selama seluruh perjalanan",
+      label: "Passport",
+      description: "Original, valid for the whole trip",
       required: true,
       category: "documents",
     },
     {
       id: "return",
-      label: "Tanggal kembali",
-      description: "Kembali sebelum izin tinggal Anda berakhir. KITAP: jangan berada di luar negeri lebih dari satu tahun",
+      label: "Return date",
+      description: "Come back before your stay permit expires. KITAP: do not stay abroad for more than one year",
       required: true,
       category: "application",
     },
   ]}
   categories={[
-    { id: "documents", label: "Dokumen", color: "blue" },
-    { id: "application", label: "Perencanaan", color: "green" },
+    { id: "documents", label: "Documents", color: "blue" },
+    { id: "application", label: "Planning", color: "green" },
   ]}
   showProgress={true}
 />
@@ -178,7 +185,7 @@ Setiap pemegang KITAS mendapatkannya bersama izin tinggal.
 
 ### Kapan EPO Diperlukan
 
-<InfoCard variant="warning" title="Keluar Permanen">
+<InfoCard variant="warning" title="Permanent Exit">
 **EPO diperlukan ketika:**
 
 - Mengakhiri pekerjaan di Indonesia
@@ -244,7 +251,7 @@ Langkah-langkah ini diatur dalam Permenkumham 22/2023 pasal 144. Jika penjamin t
 
 ## Pemegang KITAP
 
-<InfoCard variant="note" title="KITAP Berbeda">
+<InfoCard variant="note" title="KITAP Different">
 **Pemegang KITAP:**
 
 - Izin masuk kembali diberikan bersama KITAP, berlaku selama KITAP
@@ -284,7 +291,7 @@ KITAP lebih nyaman untuk pelancong sering.
 
 ## Perubahan 2024/2026
 
-<InfoCard variant="note" title="Pembaruan Terbaru">
+<InfoCard variant="note" title="Recent Updates">
 **Perubahan terbaru:**
 
 - Izin masuk kembali diberikan bersama KITAS dan KITAP, dan berlaku untuk beberapa kali perjalanan
@@ -300,13 +307,13 @@ Persyaratan dapat berubah - verifikasi sebelum bepergian.
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Izin keluar, izin masuk kembali, MERP, perjalanan KITAS, EPO Indonesia"
-  placeholder="Tanya tentang izin keluar/masuk kembali..."
+  context="Exit permit, re-entry permit, MERP, KITAS travel, EPO Indonesia"
+  placeholder="Ask about exit/re-entry permits..."
   suggestedQuestions={[
-    "Apakah saya butuh MERP untuk setiap perjalanan?",
-    "Bagaimana jika KITAS saya kadaluarsa saat di luar negeri?",
-    "Apakah izin masuk kembali sudah termasuk dalam KITAS saya?",
-    "Bisakah saya membatalkan EPO dan tinggal?",
+    "Do I need MERP for every trip?",
+    "What if my KITAS expires while abroad?",
+    "Is my re-entry permit included in my KITAS?",
+    "Can I cancel EPO and stay?",
   ]}
 />
 
