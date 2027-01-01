@@ -1,10 +1,10 @@
 import { render } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import BlogLoading from "./loading";
+import NewsLoading from "./news/loading";
 import ArticleLoading from "./[category]/[slug]/loading";
 
 // Next streams a loading.tsx as the Suspense fallback in the initial HTML of
-// every (blog) page, so a dark fallback flashes black over the R19 paper
+// a (blog) page that has one, so a dark fallback flashes black over the R19 paper
 // before the content arrives (live 2026-09-27: `bg-[#0a0a0f]` in /privacy's
 // HTML). The fallback must inherit the layout's surface instead.
 const DARK = /bg-\[#0a0a0f\]|border-white\/|text-white\b|bg-black\b/;
@@ -16,8 +16,8 @@ function classes(container: HTMLElement): string[] {
 }
 
 describe("(blog) loading fallbacks carry no pre-R19 dark styling", () => {
-  it("the (blog) group fallback", () => {
-    const { container } = render(<BlogLoading />);
+  it("the news fallback", () => {
+    const { container } = render(<NewsLoading />);
     expect(classes(container).filter((c) => DARK.test(c))).toEqual([]);
   });
 

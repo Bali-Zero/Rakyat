@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { GoogleReviewsBlock } from "../_components/GoogleReviewsBlock";
+import { BreadcrumbJsonLd } from "@/components/seo";
 import { ServicesItemListJsonLd } from "@/components/seo/service-schema";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
 
@@ -34,11 +35,19 @@ export const metadata: Metadata = {
     images: [
       {
         url: "/static/og-image.jpg",
-        width: 1024,
-        height: 1024,
+        width: 1200,
+        height: 630,
         alt: "Bali Zero Services — Visa, PT PMA, Tax & Property in Bali",
       },
     ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Bali Visa, PT PMA, Tax & Property Services | Bali Zero",
+    description:
+      "Visa, KITAS, PT PMA company setup, tax compliance and property due diligence — handled in Bali by a licensed Indonesian team since 2020.",
   },
 };
 
@@ -146,6 +155,12 @@ export default function ServicesPage() {
         color: "var(--text-primary)",
       }}
     >
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "https://balizero.com" },
+          { name: "Services", url: "https://balizero.com/services" },
+        ]}
+      />
       <ServicesItemListJsonLd />
       {/* Hero */}
       <section

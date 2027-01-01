@@ -15,10 +15,29 @@ export const metadata: Metadata = {
     canonical: "https://balizero.com/property",
   },
   openGraph: {
+    type: "website",
+    siteName: "Bali Zero",
     title: "Property Services in Bali | Bali Zero",
     description:
       "Expert property advisory for foreigners in Bali. Leasehold, PT PMA HGB & Hak Pakai structuring, investment guidance with AI-powered zoning intelligence.",
     url: "https://balizero.com/property",
+    images: [
+      {
+        url: "/static/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Bali Zero Property Services — Leasehold, HGB & Hak Pakai",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@balizero",
+    creator: "@balizero",
+    title: "Property Services in Bali | Bali Zero",
+    description:
+      "Expert property advisory for foreigners in Bali. Leasehold, PT PMA HGB & Hak Pakai structuring, investment guidance with AI-powered zoning intelligence.",
+    images: ["/static/og-image.jpg"],
   },
 };
 

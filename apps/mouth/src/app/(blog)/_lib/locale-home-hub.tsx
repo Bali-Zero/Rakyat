@@ -21,6 +21,8 @@ import {
 } from "@/components/seo/ssot-organization";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { RUMAH_CLASS, RUMAH_VARS } from "@/lib/theme/rumahVars";
+import { LOCALE_HUB_FAQS } from "./locale-home-hub-faq";
+import { LOCALE_HUB_MATRIX } from "./locale-home-hub-matrix";
 
 export type HubLocale = "id" | "it" | "ru" | "fr";
 
@@ -104,7 +106,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Tarif resmi transparan, daftar dokumen jelas, dan pendampingan langsung oleh konsultan kami di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/id/services/visa",
         icon: "visa",
         title: "Visa & KITAS Indonesia",
         summary:
@@ -112,7 +114,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail & Tarif Visa",
       },
       {
-        href: "/services/company",
+        href: "/id/services/company",
         icon: "company",
         title: "Pendirian PT PMA & Perizinan",
         summary:
@@ -136,12 +138,20 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Due Diligence",
       },
       {
-        href: "/kbli",
+        href: "/id/kbli",
         icon: "kbli",
-        title: "Navigator KBLI 2025 (1.559 Kode)",
+        title: "Cek KBLI 2025 & PMA (1.559 Kode)",
         summary:
-          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali.",
-        cta: "Buka Navigator KBLI",
+          "Periksa klasifikasi KBLI 2025, tingkat risiko OSS RBA, serta pembatasan kepemilikan asing dan aturan provinsi Bali dalam Bahasa Indonesia.",
+        cta: "Cek KBLI 2025",
+      },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Indeks Kepemilikan Asing KBLI 2025",
+        summary:
+          "Cari seluruh 1.559 kode KBLI 2025 dan padanan BPS KBLI 2020 (mis. 55193 → 55203), batas PMA, risiko PP 28/2025, dan status Bali.",
+        cta: "Buka Indeks PMA KBLI",
       },
     ],
     guidesHeading: "Panduan Pilihan Bahasa Indonesia",
@@ -235,11 +245,11 @@ const HUBS: Record<HubLocale, HubContent> = {
     locale: "it",
     ogLocale: "it_IT",
     metaTitle:
-      "Bali Zero Italia | Visti, KITAS, Società PT PMA, Tasse e Immobili a Bali",
+      "Consulente Visti, KITAS, PT PMA e Immobili a Bali | Bali Zero",
     metaDescription:
-      "Assistenza a Bali per italiani ed expat: visti e KITAS (E33G, Second Home E33, Investor E28A, Pensione), apertura PT PMA, KBLI 2025, fisco e due diligence immobiliare.",
+      "Consulenza a Bali in italiano per visti e KITAS (E33G, Second Home E33, Investor E28A, Pensione), apertura società PT PMA, KBLI 2025, fisco e immobili.",
     eyebrow: "Bali Zero · Italiano",
-    h1: "Visti, KITAS, Società PT PMA, Fisco e Immobili a Bali",
+    h1: "Consulente Visti, KITAS, Società PT PMA, Fisco e Immobili a Bali",
     lead: "Con sede a Kerobokan, Bali, il nostro team autorizzato segue privati e imprenditori in tutta la procedura indonesiana: visti e KITAS, costituzione societaria PT PMA con verifica KBLI 2025 su OSS RBA, conformità fiscale CoreTax e due diligence immobiliare indipendente.",
     trustLine:
       "Radici in CV Bayu Santero (fondata nel 2006 a Kerobokan, Bali) · Operativa come PT Bayu Bali Nol (Bali Zero).",
@@ -250,7 +260,7 @@ const HUBS: Record<HubLocale, HubContent> = {
       "Listino pubblico trasparente, verifica normativa prima di firmare contratti e supporto diretto dal nostro ufficio di Bali.",
     services: [
       {
-        href: "/services/visa",
+        href: "/it/services/visa",
         icon: "visa",
         title: "Visti & KITAS Indonesia",
         summary:
@@ -258,7 +268,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Visti & Listino Ufficiale",
       },
       {
-        href: "/services/company",
+        href: "/it/services/company",
         icon: "company",
         title: "Aprire una Società PT PMA",
         summary:
@@ -282,12 +292,20 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Audit Immobiliare",
       },
       {
-        href: "/kbli",
+        href: "/it/kbli",
         icon: "kbli",
         title: "Navigatore KBLI 2025 (1.559 Codici)",
         summary:
           "Verifica i codici attività KBLI 2025, i limiti di proprietà straniera e le restrizioni provinciali di Bali prima di firmare un affitto.",
         cta: "Apri Navigatore KBLI",
+      },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Indice Proprietà Straniera KBLI 2025",
+        summary:
+          "Cerca tutti i 1.559 codici KBLI 2025 e la tabella BPS KBLI 2020 (es. 55193 → 55203), i limiti PMA, i livelli di rischio PP 28/2025 e lo stato a Bali.",
+        cta: "Apri Indice PMA KBLI",
       },
     ],
     guidesHeading: "Guide Essenziali in Italiano",
@@ -435,6 +453,14 @@ const HUBS: Record<HubLocale, HubContent> = {
         summary:
           "Проверка кодов деятельности KBLI 2025, лимитов иностранного владения и региональных ограничений Бали.",
         cta: "Открыть навигатор KBLI",
+      },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Индекс иностранного владения KBLI 2025",
+        summary:
+          "Поиск по всем 1 559 кодам KBLI 2025 и соответствиям BPS KBLI 2020 (например, 55193 → 55203), квотам PMA, рискам PP 28/2025 и статусу Бали.",
+        cta: "Открыть индекс PMA KBLI",
       },
     ],
     guidesHeading: "Подробные руководства на русском языке",
@@ -584,6 +610,14 @@ const HUBS: Record<HubLocale, HubContent> = {
           "Consultez les codes d'activité KBLI 2025, les plafonds de détention étrangère et les restrictions provinciales à Bali.",
         cta: "Ouvrir le navigateur KBLI",
       },
+      {
+        href: "/kbli/foreign-ownership-index",
+        icon: "kbli",
+        title: "Index Propriété Étrangère KBLI 2025",
+        summary:
+          "Recherchez parmi les 1 559 codes KBLI 2025 et la correspondance BPS KBLI 2020 (ex. 55193 → 55203), les plafonds PMA, le risque PP 28/2025 et le statut à Bali.",
+        cta: "Ouvrir l'index PMA KBLI",
+      },
     ],
     guidesHeading: "Guides de référence en français",
     guidesSub:
@@ -695,8 +729,8 @@ export function buildLocaleHubMetadata(locale: HubLocale): Metadata {
       images: [
         {
           url: "/static/og-image.jpg",
-          width: 1024,
-          height: 1024,
+          width: 1200,
+          height: 630,
           alt: hub.metaTitle,
         },
       ],
@@ -733,6 +767,8 @@ function ServiceIcon({ icon }: { icon: HubService["icon"] }) {
 
 export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
   const hub = HUBS[locale];
+  const faqSection = LOCALE_HUB_FAQS[locale];
+  const matrixSection = LOCALE_HUB_MATRIX[locale];
   const pageUrl = `${ORIGIN}/${locale}`;
   const webPageJsonLd = {
     "@context": "https://schema.org",
@@ -744,6 +780,20 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
     inLanguage: locale,
     isPartOf: { "@id": `${ORIGIN}/#website` },
     about: { "@id": `${ORIGIN}/#organization` },
+  };
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "@id": `${pageUrl}#faq`,
+    inLanguage: locale,
+    mainEntity: faqSection.items.map((item) => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: item.answer,
+      },
+    })),
   };
 
   return (
@@ -758,6 +808,10 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(webPageJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
       <div
         lang={locale}
@@ -941,6 +995,180 @@ export function LocaleHomeHub({ locale }: { locale: HubLocale }) {
                     ))}
                   </ul>
                 </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+          <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-12 lg:py-16">
+            <h2
+              className="tracking-tight mb-2"
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontWeight: 500,
+                fontSize: "clamp(24px, 2.6vw, 32px)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {matrixSection.heading}
+            </h2>
+            <p
+              className="text-sm md:text-base mb-8 max-w-3xl"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {matrixSection.subheading}
+            </p>
+            <div
+              className="overflow-x-auto rounded-xl"
+              style={{
+                background: "var(--r19-surface)",
+                border: "1px solid var(--border-subtle)",
+              }}
+              data-locale-hub-matrix="true"
+            >
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead>
+                  <tr
+                    style={{
+                      borderBottom: "1px solid var(--border-subtle)",
+                      color: "var(--r19-copper)",
+                    }}
+                  >
+                    <th
+                      scope="col"
+                      className="px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.12em]"
+                    >
+                      {matrixSection.colTopic}
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.12em]"
+                    >
+                      {matrixSection.colRule}
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.12em]"
+                    >
+                      {matrixSection.colLaw}
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-5 py-3.5 text-xs font-semibold uppercase tracking-[0.12em]"
+                    >
+                      {matrixSection.colAction}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrixSection.rows.map((row) => (
+                    <tr
+                      key={row.topic}
+                      style={{ borderBottom: "1px solid var(--border-subtle)" }}
+                    >
+                      <th
+                        scope="row"
+                        className="px-5 py-4 align-top font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {row.topic}
+                      </th>
+                      <td
+                        className="px-5 py-4 align-top leading-relaxed"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {row.keyRule}
+                      </td>
+                      <td
+                        className="px-5 py-4 align-top text-xs leading-relaxed"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        <div>{row.primaryLaw}</div>
+                        <a
+                          href={row.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline underline-offset-4 hover:text-[var(--r19-copper)]"
+                        >
+                          {row.sourceLabel}
+                        </a>
+                      </td>
+                      <td className="px-5 py-4 align-top whitespace-nowrap">
+                        <Link
+                          href={row.actionHref}
+                          className="inline-flex items-center gap-1 font-medium hover:underline underline-offset-4"
+                          style={{ color: "var(--r19-copper)" }}
+                        >
+                          {row.actionLabel}
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+          <div className="max-w-[1200px] mx-auto px-6 lg:px-8 py-12 lg:py-16">
+            <h2
+              className="tracking-tight mb-2"
+              style={{
+                fontFamily: "var(--font-serif)",
+                fontWeight: 500,
+                fontSize: "clamp(24px, 2.6vw, 32px)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {faqSection.heading}
+            </h2>
+            <p
+              className="text-sm md:text-base mb-8 max-w-3xl"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              {faqSection.subheading}
+            </p>
+            <div
+              className="grid grid-cols-1 md:grid-cols-2 gap-6"
+              data-locale-hub-faq="true"
+            >
+              {faqSection.items.map((item) => (
+                <article
+                  key={item.question}
+                  className="rounded-xl p-6 flex flex-col justify-between gap-4"
+                  style={{
+                    background: "var(--r19-surface)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div>
+                    <h3
+                      data-faq-question="true"
+                      className="text-base font-medium leading-snug mb-3"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {item.question}
+                    </h3>
+                    <p
+                      data-faq-answer="true"
+                      className="text-sm leading-relaxed"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {item.answer}
+                    </p>
+                  </div>
+                  <Link
+                    href={item.ctaHref}
+                    className="inline-flex items-center gap-1.5 text-sm font-medium hover:underline underline-offset-4"
+                    style={{ color: "var(--r19-copper)" }}
+                  >
+                    {item.ctaLabel}
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </article>
               ))}
             </div>
           </div>
