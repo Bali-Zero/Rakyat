@@ -16,12 +16,14 @@ import {
 } from "@/app/(blog)/_lib/localized-tax-service";
 
 describe("localized Tax & CoreTax money pages (/it/services/tax & /id/services/tax)", () => {
-  it("emits self-canonicals, reciprocal 3-way hreflang with /services/tax, and inherits twitter:image:alt", async () => {
+  it("emits self-canonicals, reciprocal 5-way hreflang with /services/tax, and inherits twitter:image:alt", async () => {
     const enMeta = await enServiceMetadata({ params: Promise.resolve({ slug: "tax" }) });
     const expectedLangs = {
       en: "https://balizero.com/services/tax",
       it: "https://balizero.com/it/services/tax",
       id: "https://balizero.com/id/services/tax",
+      fr: "https://balizero.com/fr/services/tax",
+      ru: "https://balizero.com/ru/services/tax",
       "x-default": "https://balizero.com/services/tax",
     };
 
