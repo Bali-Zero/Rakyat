@@ -22,6 +22,9 @@ e2e/.auth/
 *.tsbuildinfo
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Written by scripts/generate-related-articles.ts at every build
+/data/related-articles.json
 .vercel
 apps/backend-rag/scripts/generate_oauth_token.py
 apps/backend-rag/scripts/setup_oauth_token.py
