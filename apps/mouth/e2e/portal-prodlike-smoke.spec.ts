@@ -132,6 +132,14 @@ async function expectDashboardSettled(page: Page): Promise<void> {
   );
 }
 
+/** The browser remembers the last method, so the PIN field may be there already. */
+async function openPinForm(page: Page): Promise<void> {
+  const choosePin = page.getByRole("button", { name: "Use my PIN instead" });
+  const pin = page.getByLabel("PIN", { exact: true });
+  await expect(choosePin.or(pin)).toBeVisible();
+  if (await choosePin.isVisible()) await choosePin.click();
+}
+
 async function loginViaPortalUi(
   page: Page,
   email: string,
@@ -143,7 +151,7 @@ async function loginViaPortalUi(
   const emailInput = page.getByRole("textbox", { name: "Email" });
   await expect(emailInput).toBeEnabled();
   await emailInput.fill(email);
-  await page.getByRole("button", { name: "Use my PIN instead" }).click();
+  await openPinForm(page);
   await page.getByLabel("PIN", { exact: true }).fill(pin);
   const loginResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -184,7 +192,7 @@ async function loginPartnerViaPortalUi(
     waitUntil: "domcontentloaded",
   });
   await page.getByRole("textbox", { name: "Email" }).fill(email);
-  await page.getByRole("button", { name: "Use my PIN instead" }).click();
+  await openPinForm(page);
   await page.getByLabel("PIN", { exact: true }).fill(pin);
   const loginResponsePromise = page.waitForResponse((response) => {
     const url = new URL(response.url());
@@ -361,7 +369,7 @@ test("@qa-be-003 portal-disabled PIN credentials fail closed without a session",
   });
   const emailInput = page.getByRole("textbox", { name: "Email" });
   await emailInput.fill(environment.disabledClientEmail);
-  await page.getByRole("button", { name: "Use my PIN instead" }).click();
+  await openPinForm(page);
   await page
     .getByLabel("PIN", { exact: true })
     .fill(environment.disabledClientPin);

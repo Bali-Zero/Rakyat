@@ -8,15 +8,18 @@ const RESEND_AFTER_SECONDS = 30;
 
 /**
  * The state after a link was asked for. Without `email` the page never knew
- * the address (invitation renewal). `resend` rejects when nothing was sent.
+ * the address (invitation renewal). The server never says whether it sent
+ * one, so the words promise nothing and the PIN stays one press away.
  */
 export function CheckInbox({
   email,
   resend,
+  onUsePin,
   onUseAnotherEmail,
 }: {
   email?: string;
   resend: () => Promise<void>;
+  onUsePin: () => void;
   onUseAnotherEmail: () => void;
 }) {
   const [wait, setWait] = useState(RESEND_AFTER_SECONDS);
@@ -49,14 +52,13 @@ export function CheckInbox({
       <p className="r19-hint">
         {email ? (
           <>
-            If <strong>{email}</strong> is registered with Bali Zero, a sign-in
-            link is on its way.
+            If <strong>{email}</strong> opens a client portal, a sign-in link is
+            on its way.
           </>
         ) : (
-          "A sign-in link is on its way to the email your Bali Zero contact has on file."
+          "Look for our sign-in link in the email your Bali Zero contact has on file."
         )}{" "}
-        It works once and expires in 15 minutes. If you don’t see it, look in
-        spam.
+        It works once and expires in 15 minutes.
       </p>
       <button
         type="button"
@@ -68,7 +70,7 @@ export function CheckInbox({
       </button>
       {notice === "sent" && (
         <p className="r19-hint" role="status">
-          Sent again.
+          Asked again. An earlier link that is still unused works too.
         </p>
       )}
       {notice === "failed" && (
@@ -77,10 +79,17 @@ export function CheckInbox({
         </p>
       )}
       <div className="r19-alt">
+        <button type="button" className="r19-link" onClick={onUsePin}>
+          Use my PIN instead
+        </button>
         <button type="button" className="r19-link" onClick={onUseAnotherEmail}>
           Use another email
         </button>
       </div>
+      <p className="r19-note">
+        Nothing yet? Look in spam. Partners and team members sign in with their
+        PIN.
+      </p>
     </>
   );
 }

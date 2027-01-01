@@ -257,6 +257,11 @@ function SignInFormInner({
       <CheckInbox
         email={sentTo}
         resend={() => requestSignInLink(sentTo)}
+        onUsePin={() => {
+          setSentTo(null);
+          setMethod("pin");
+          setFocusOn("pin");
+        }}
         onUseAnotherEmail={() => {
           setSentTo(null);
           setEmail("");

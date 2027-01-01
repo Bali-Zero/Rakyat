@@ -151,7 +151,7 @@ describe("UpgradedLoginPage (one door)", () => {
       const title = screen.getByRole("heading", { name: "Check your inbox." });
       expect(title).toHaveFocus();
       expect(document.body.textContent).toContain(
-        "If client@example.com is registered with Bali Zero",
+        "If client@example.com opens a client portal",
       );
       expect(document.body.textContent).toContain("expires in 15 minutes");
       expect(
@@ -169,6 +169,16 @@ describe("UpgradedLoginPage (one door)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("offers the PIN to a partner who was sent no link, and keeps the address", async () => {
+    render(<UpgradedLoginPage />);
+    askForLink("partner@example.com");
+    await screen.findByText(/Partners and team members sign in with their PIN/);
+    fireEvent.click(screen.getByRole("button", { name: "Use my PIN instead" }));
+
+    expect(emailBox()).toHaveValue("partner@example.com");
+    expect(screen.getByLabelText("PIN")).toHaveFocus();
   });
 
   it("goes back to an empty form for another email", async () => {
@@ -231,12 +241,11 @@ describe("UpgradedLoginPage (one door)", () => {
     const blocked = () => {
       throw new Error("SecurityError");
     };
-    const getSpy = vi
-      .spyOn(Storage.prototype, "getItem")
-      .mockImplementation(blocked);
-    const setSpy = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementation(blocked);
+    const real = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get: blocked,
+    });
     try {
       render(<UpgradedLoginPage />);
       askForLink("client@example.com");
@@ -245,8 +254,7 @@ describe("UpgradedLoginPage (one door)", () => {
         await screen.findByRole("heading", { name: "Check your inbox." }),
       ).toBeInTheDocument();
     } finally {
-      getSpy.mockRestore();
-      setSpy.mockRestore();
+      Object.defineProperty(window, "localStorage", real);
     }
   });
 

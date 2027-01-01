@@ -121,6 +121,40 @@ describe("RegisterPage — the invitation opens the portal", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("ignores a press while the portal loads: the link is already spent", async () => {
+    mockEnter.mockResolvedValueOnce(undefined);
+    mockEnter.mockRejectedValue(apiError("gone", 401));
+    await welcome();
+    press("Open my portal");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
+    await act(async () => press("Open my portal"));
+
+    expect(mockEnter).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("heading", { name: "Welcome, Made." }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the PIN one press away on a dead link and in the inbox", async () => {
+    mockValidate.mockResolvedValue({ valid: false, error: "already_used" });
+    render(<RegisterPage />);
+    await screen.findByRole("heading", {
+      name: "This invitation has already been used.",
+    });
+    press("Email me a new link");
+    await screen.findByRole("heading", { name: "Check your inbox." });
+    press("Use my PIN instead");
+
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+    cleanup();
+    render(<RegisterPage />);
+    await screen.findByRole("heading", {
+      name: "This invitation has already been used.",
+    });
+    press("Use my PIN instead");
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+  });
+
   it("keeps the button and says so when enter fails", async () => {
     mockEnter.mockRejectedValue(apiError("boom", 500));
     await welcome();
@@ -227,6 +261,22 @@ describe("RegisterPage — the optional PIN", () => {
     expect(mockComplete).toHaveBeenCalledWith({ token: "tok-1", pin: "1234" });
     expect(mockLogin).toHaveBeenCalledWith("client@example.com", "1234");
     expect(mockEnter).not.toHaveBeenCalled();
+  });
+
+  it("does not pull back a person who left while the PIN signed in", async () => {
+    let signedIn = () => {};
+    mockComplete.mockResolvedValue({ success: true });
+    mockLogin.mockReturnValue(
+      new Promise<void>((resolve) => {
+        signedIn = resolve;
+      }),
+    );
+    await submitPin();
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    cleanup();
+    await act(async () => signedIn());
+
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it("falls back to the PIN form if the sign-in fails", async () => {

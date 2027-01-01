@@ -40,6 +40,7 @@ type Screen =
   | { name: "dead"; reason: keyof typeof DEAD_LINKS }
   | { name: "renewed" }
   | { name: "email" }
+  | { name: "pin" }
   | { name: "pin_ready" };
 
 /**
@@ -130,12 +131,14 @@ function RegisterContent() {
     void validate();
   }, [validate]);
 
-  const run = async (action: () => Promise<void>) => {
+  // An action that answers "leaving" keeps the form busy while the portal
+  // loads: a second press would spend a link that is already used.
+  const run = async (action: () => Promise<"leaving" | void>) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setIsBusy(true);
     setError(null);
-    await action();
+    if ((await action()) === "leaving") return;
     inFlightRef.current = false;
     setIsBusy(false);
   };
@@ -146,6 +149,7 @@ function RegisterContent() {
         await api.portal.enterWithInvite(token);
         rememberDoorMethod("link");
         if (stillHere.current) globalThis.location.replace("/portal");
+        return "leaving";
       } catch (err) {
         if ((err as { statusCode?: number } | null)?.statusCode === 401) {
           setScreen({ name: "dead", reason: "refused" });
@@ -207,6 +211,7 @@ function RegisterContent() {
       try {
         await api.login(client.email, pin);
         if (stillHere.current) globalThis.location.replace("/portal");
+        return "leaving";
       } catch {
         // The PIN is saved; only the automatic sign-in failed.
         setScreen({ name: "pin_ready" });
@@ -249,6 +254,9 @@ function RegisterContent() {
           />
         );
 
+      case "pin":
+        return <SignInForm initialMethod="pin" focusTitle />;
+
       case "pin_ready":
         return (
           <SignInForm
@@ -277,6 +285,16 @@ function RegisterContent() {
               Email me a new link
             </button>
             {inlineError("renew")}
+            <div className="r19-alt">
+              <button
+                type="button"
+                className="r19-link"
+                onClick={() => setScreen({ name: "pin" })}
+                disabled={isBusy}
+              >
+                Use my PIN instead
+              </button>
+            </div>
           </>
         );
 
@@ -284,6 +302,7 @@ function RegisterContent() {
         return (
           <CheckInbox
             resend={() => api.portal.renewInvite(token)}
+            onUsePin={() => setScreen({ name: "pin" })}
             onUseAnotherEmail={() => setScreen({ name: "email" })}
           />
         );
