@@ -365,6 +365,14 @@ _INFRA = (
         methods=("POST",),
         requires_route_auth=True,
     ),
+    PublicEndpoint(
+        "/api/crm/clients/resolve-uuid",
+        Category.INFRA,
+        "read-only live client id by uuid, scoped X-CRM-Write-Key enforced in-router",
+        match="exact",
+        methods=("POST",),
+        requires_route_auth=True,
+    ),
     # My Impact measuring scripts: automatic journey and repeat-contact observations. Public to
     # bypass HybridAuthMiddleware; the scoped X-Impact-Feed-Key (HR_IMPACT_FEED_KEY, 503 when
     # unset, constant-time compare) is the only credential and opens this one route.

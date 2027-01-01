@@ -13,6 +13,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from uuid import UUID
 
 import asyncpg
 from fastapi import (
@@ -1535,6 +1536,23 @@ async def resolve_kitas_holder(
     return await canonical_match(
         db_pool, service_key, payload.nonce, payload.passport_tag, payload.holder_tag
     )
+
+
+class ClientUuidLookup(BaseModel):
+    uuid: UUID
+
+
+@router.post("/resolve-uuid")
+async def resolve_client_uuid(
+    payload: ClientUuidLookup,
+    actor: str = Depends(verify_crm_write_key),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """The id of the live client with this uuid, for the intake delivery. Reads only."""
+    client_id = await db_pool.fetchval(
+        "SELECT id FROM clients WHERE uuid = $1 AND deleted_at IS NULL", payload.uuid
+    )
+    return {"state": "not_found"} if client_id is None else {"state": "exact", "id": client_id}
 
 
 @router.post("/upsert-by-phone")

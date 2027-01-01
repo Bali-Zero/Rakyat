@@ -157,7 +157,11 @@ async def _resolve_and_push_locked(
     bearer_token: str | None,
     crm_write_key: str | None,
 ) -> crm_push.CrmPushResult:
-    """Resolve the Fly identity and upload while holding the LOCAL phone lock.
+    """Resolve the Fly identity and upload.
+
+    A card mirrored from Kita is delivered to the live client with its uuid: no phone takes
+    part. The rest of this text is about a card that exists only on Pro, resolved by phone
+    while holding the LOCAL phone lock.
 
     Identity resolution is keyed on the SELECTED client's own canonical phone —
     NEVER the transport sender phone (Codex round 6, F5): a forwarder A can send
@@ -189,7 +193,25 @@ async def _resolve_and_push_locked(
     phone_core: str | None = None
     async with pool.acquire() as conn:
         async with conn.transaction():
-            if plan.client_id is not None:
+            confirmed_id = None
+            holder = payload.get("kita_holder")  # a KITAS carries its own confirmation, below
+            if plan.client_id is not None and holder is None:
+                card_uuid = await conn.fetchval(
+                    "SELECT uuid FROM clients WHERE id = $1 AND deleted_at IS NULL",
+                    int(plan.client_id),
+                )
+                if card_uuid is not None:
+                    kita = await crm_push.resolve_client_uuid(
+                        str(card_uuid), service_key=crm_write_key
+                    )
+                    if kita["state"] == "unavailable":
+                        return crm_push.CrmPushResult(
+                            ok=False,
+                            status="unreachable",
+                            detail="Kita client lookup unavailable; retry delivery",
+                        )
+                    confirmed_id = kita.get("id")
+            if plan.client_id is not None and holder is None and confirmed_id is None:
                 crow = await conn.fetchrow(
                     "SELECT full_name, phone_normalized, phone, whatsapp "
                     "FROM clients WHERE id = $1",
@@ -336,8 +358,6 @@ async def _resolve_and_push_locked(
                         detail="local company has no verified canonical UUID for this client",
                     )
 
-            confirmed_id = None
-            holder = payload.get("kita_holder")
             if holder is not None:
                 selected_uuid = await conn.fetchval(
                     "SELECT uuid FROM clients WHERE id = $1 AND deleted_at IS NULL FOR SHARE",
