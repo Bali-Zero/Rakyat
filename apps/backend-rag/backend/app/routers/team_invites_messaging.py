@@ -211,6 +211,9 @@ async def get_portal_status(
         # 448, so the workspace shows "Portal active" for a client who was never
         # invited and hides the control that would invite them.
         #
+        # A client who came in with an e-mail link has no PIN and has signed in all the
+        # same: `last_login` says so.
+        #
         # Compared by EQUALITY against the constant, not by a substring of it
         # (superscar #3): a guard on an entity is an entity test.
         #
@@ -225,7 +228,7 @@ async def get_portal_status(
               AND tm.role = 'client'
               AND tm.active = true
               AND tm.portal_access = true
-              AND tm.pin_hash IS DISTINCT FROM $2
+              AND (tm.pin_hash IS DISTINCT FROM $2 OR tm.last_login IS NOT NULL)
             """,
             client_id,
             PLACEHOLDER_PIN_HASH,

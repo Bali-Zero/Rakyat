@@ -452,6 +452,21 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "Client registration completion — the invite token is the "
         "credential; there is no account yet to authenticate as.",
     ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/portal/invite/enter",
+        "Sign-in from the invitation link — the single-use invite token is the "
+        "credential, spent in the transaction that opens the session; only a "
+        "login with role client opens, and every refusal is the same 401 as an "
+        "unknown token.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/portal/invite/renew",
+        "A fresh sign-in link for the holder of an old invitation — it opens no "
+        "session, mails only the address on the client record, under the limits "
+        "of /api/auth/request-magic-link, and answers the same body to any token.",
+    ),
     # ── Funnel / lead-gen: anonymous-by-design, no PII beyond session_id ──
     IntentionalPublicMutation(
         "POST",
