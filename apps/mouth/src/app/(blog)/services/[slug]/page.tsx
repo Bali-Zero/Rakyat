@@ -21,6 +21,7 @@ import { SERVICE_DOSSIERS } from "@/data/service-dossiers";
 import {
   COMPANY_SERVICE_ALTERNATES,
   VISA_SERVICE_ALTERNATES,
+  PROPERTY_SERVICE_ALTERNATES,
 } from "@/lib/seo/hreflang-alternates";
 import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { RUMAH_VARS, RUMAH_CLASS } from "@/lib/theme/rumahVars";
@@ -94,7 +95,7 @@ export async function generateMetadata({
       ],
     },
     property: {
-      title: "Bali Property Due Diligence 2026 | Bali Zero",
+      title: "Bali Property Due Diligence & Leasehold | Bali Zero",
       description:
         "Bali property due diligence by a licensed Indonesian team: land certificate checks, foreign ownership structures and investment advice before you sign.",
       keywords: [
@@ -116,7 +117,7 @@ export async function generateMetadata({
   const resolvedDescription = override ? override.description : service.tagline;
 
   return {
-    title: resolvedTitle,
+    title: slug === "property" ? { absolute: resolvedTitle } : resolvedTitle,
     description: resolvedDescription,
     keywords: override?.keywords || ["bali zero", "bali services", slug],
     alternates: {
@@ -125,7 +126,9 @@ export async function generateMetadata({
         ? { languages: { ...COMPANY_SERVICE_ALTERNATES } }
         : slug === "visa"
           ? { languages: { ...VISA_SERVICE_ALTERNATES } }
-          : {}),
+          : slug === "property"
+            ? { languages: { ...PROPERTY_SERVICE_ALTERNATES } }
+            : {}),
     },
     openGraph: {
       type: "website",
