@@ -122,7 +122,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Detail Pendirian PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/id/services/tax",
         icon: "tax",
         title: "Pajak, NPWP & CoreTax",
         summary:
@@ -276,7 +276,7 @@ const HUBS: Record<HubLocale, HubContent> = {
         cta: "Costituzione PT PMA",
       },
       {
-        href: "/services/tax",
+        href: "/it/services/tax",
         icon: "tax",
         title: "Fiscalità, NPWP & CoreTax",
         summary:
