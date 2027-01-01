@@ -45,6 +45,8 @@ describe("FR & RU PT PMA money pages (/fr/services/company, /ru/services/company
       expect(html).toContain("27/2026");
       expect(html).not.toContain("GovernmentService");
       expect(html).not.toMatch(/18 secteurs|18 ограниченных/);
+      expect(html).not.toContain("оборотные средства");
+      expect(html).not.toContain("Full English guide");
 
       const scripts = [
         ...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g),

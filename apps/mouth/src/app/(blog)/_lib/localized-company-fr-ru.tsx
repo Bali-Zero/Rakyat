@@ -68,7 +68,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
     voSub: "Adresse commerciale conforme pour l'immatriculation et la correspondance fiscale",
     ctaLabel: "Demander un Devis PT PMA sur WhatsApp →",
     waMessage: "Bonjour Bali Zero ! Je souhaite des informations pour créer une société PT PMA à Bali.",
-    englishLinkLabel: "Full English guide (/services/company)",
+    englishLinkLabel: "Guide complet en anglais (/services/company)",
     stepsHeading: "Procédure de Création en 5 Étapes",
     steps: [
       { title: "1. Audit KBLI 2025 et zonage Bali", detail: "Nous vérifions chaque code KBLI 2025 (BPS 7/2025) sur 3 niveaux : plafond étranger national (Perpres 10/2021 & 49/2021), restrictions sectorielles OSS applicables aux PT PMA à Bali et conformité foncière (KKPR / zonage RDTR)." },
@@ -131,7 +131,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
     voSub: "Соответствующий коммерческий адрес для регистрации и налоговой корреспонденции",
     ctaLabel: "Получить расчёт PT PMA в WhatsApp →",
     waMessage: "Здравствуйте, Bali Zero! Хочу проконсультироваться по открытию компании PT PMA на Бали.",
-    englishLinkLabel: "Full English guide (/services/company)",
+    englishLinkLabel: "Полная версия на английском (/services/company)",
     stepsHeading: "5 этапов открытия компании PT PMA",
     steps: [
       { title: "1. Проверка кодов KBLI 2025 и зонирования Бали", detail: "Проверяем каждый 5-значный код KBLI 2025 (BPS 7/2025) на 3 уровнях: федеральные квоты (Perpres 10/2021 и 49/2021), провинциальные отраслевые ограничения OSS для PT PMA на Бали и зонирование участка (KKPR / RDTR)." },
@@ -158,7 +158,7 @@ const COPY: Record<CompanyFrRuLocale, LocalizedCompanyFrRuCopy> = {
     leadsNote: "Проверено в январе 2027 · Официальные источники: oss.go.id (PP 28/2025), Perka BKPM 7/2026 ст. 26 (изм. BKPM 5/2025), bps.go.id (BPS 7/2025).",
     faqHeading: "Частые вопросы об открытии PT PMA на Бали",
     faqs: [
-      { q: "Каковы требования к оплаченному капиталу и инвестплану PT PMA?", a: "По Регламенту BKPM 5/2025 в редакции Perka BKPM 7/2026 ст. 26 минимальный оплаченный капитал (Modal Disetor) составляет 2,5 млрд IDR (заблокирован на банковском счёте компании минимум на 12 месяцев по ст. 27(1), за исключением приобретения основных средств, строительства или оборудования — это оборотные средства компании, а не плата агентству), а общий инвестиционный план превышает 10 млрд IDR на каждый 5-значный код KBLI на локацию (без учёта земли и здания, с предусмотренными ст. 26 отраслевыми исключениями)." },
+      { q: "Каковы требования к оплаченному капиталу и инвестплану PT PMA?", a: "По Регламенту BKPM 5/2025 в редакции Perka BKPM 7/2026 ст. 26 минимальный оплаченный капитал (Modal Disetor) составляет 2,5 млрд IDR (заблокирован на банковском счёте компании минимум на 12 месяцев по ст. 27(1), за исключением приобретения основных средств, строительства или оборудования — это собственный капитал компании на её счёте в рамках указанных ограничений, а не плата агентству), а общий инвестиционный план превышает 10 млрд IDR на каждый 5-значный код KBLI на локацию (без учёта земли и здания, с предусмотренными ст. 26 отраслевыми исключениями)." },
       { q: "Можно ли владеть 100% PT PMA без местного партнёра?", a: "Да, в отраслях, открытых на 100% по Позитивному списку инвестиций (Perpres 10/2021 и 49/2021) и не подпадающих под ограничения OSS Бали. Требуются минимум два акционера (физических или юридических лица) и предварительная проверка KBLI 2025." },
       { q: "Даёт ли PT PMA право оформить инвесторский KITAS (E28A)?", a: "Да, иностранный акционер с квалифицированной долей от 10 млрд IDR в PT PMA может оформить 2-летний ВНЖ Investor KITAS E28A при соблюдении отчётности OSS, CoreTax и LKPM. Иммиграционный статус инвестора E28A отделён от разрешения на операционную работу, которое регулируется Законом № 27/2026 (RPTKA)." },
       { q: "Какие отчёты обязательны для новой PT PMA до начала выручки?", a: "Даже без коммерческой выручки PT PMA обязана сдавать квартальные инвестиционные отчёты LKPM на oss.go.id и налоговые декларации через DJP CoreTax." },
