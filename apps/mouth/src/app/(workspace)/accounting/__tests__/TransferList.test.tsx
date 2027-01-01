@@ -315,3 +315,43 @@ describe("a row to pick whose amount only paid invoices have", () => {
     });
   });
 });
+
+describe("why a transfer needs a look", () => {
+  it.each([
+    [{ applied_idr: 100 }, "Part of this transfer is already used."],
+    [{ open_strong: 2 }, "More than one open invoice fits."],
+    [
+      { open_strong: 1, recorded_strong: 1 },
+      "Both open and paid invoices fit.",
+    ],
+    [{ recorded_strong: 2 }, "Several paid invoices look possible."],
+    [{ other_company_candidates: 1 }, "Check the company on the invoice."],
+    [
+      { open_candidates: 1, recorded_candidates: 3 },
+      "Check the payer and date on open and paid invoices.",
+    ],
+    [
+      { recorded_candidates: 1 },
+      "Check the payer and date on the paid invoice.",
+    ],
+    [{ open_candidates: 1 }, "Check the payer, date and amount."],
+    [{ light: "red" }, "No clear match. Check the invoice number."],
+  ] as const)("gives a reason inside the row for %j", (over, message) => {
+    const { onOpen } = renderList([inboxItem(over)]);
+    const button = screen.getByTestId("inbox-row-1");
+    expect(button).toHaveTextContent(message);
+    expect(button).toHaveTextContent("TRANSFER CONTOH");
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("keeps ready transfers out of the doubts and preserves the bank memo", () => {
+    renderList([
+      inboxItem({ light: "recorded", recorded_strong: 2, payer_name: "PAYER" }),
+    ]);
+    const button = screen.getByTestId("inbox-row-1");
+    expect(button).toHaveTextContent("PAYER");
+    expect(button).toHaveTextContent("TRANSFER CONTOH");
+    expect(button).not.toHaveTextContent(/several|check/i);
+  });
+});

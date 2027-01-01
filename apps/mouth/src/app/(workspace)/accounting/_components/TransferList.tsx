@@ -80,6 +80,27 @@ function showOpenedOnPhone() {
     ?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
 }
 
+// Counts describe the receiving company's pools before the panel cuts the lists.
+// They cannot establish why a link was refused or rule out an invoice elsewhere.
+function reviewHint(item: ReconciliationInboxItem): string | null {
+  if (groupKeyFor(item) === "ready") return null;
+  if ((item.applied_idr ?? 0) > 0) return "Part of this transfer is already used.";
+  if (item.light === "red") return "No clear match. Check the invoice number.";
+  if ((item.other_company_candidates ?? 0) > 0)
+    return "Check the company on the invoice.";
+  if (item.open_strong && item.recorded_strong)
+    return "Both open and paid invoices fit.";
+  if (item.open_strong > 1) return "More than one open invoice fits.";
+  if (item.recorded_strong > 1) return "Several paid invoices look possible.";
+  if (item.open_candidates && item.recorded_candidates)
+    return "Check the payer and date on open and paid invoices.";
+  if (item.recorded_candidates)
+    return item.recorded_candidates === 1
+      ? "Check the payer and date on the paid invoice."
+      : "Check the payer and date on the paid invoices.";
+  return "Check the payer, date and amount.";
+}
+
 export function TransferList({
   rows,
   openedId,
@@ -112,6 +133,7 @@ export function TransferList({
             {items.map((item) => {
               const opened = item.txn_id === openedId;
               const validDate = ccHasDate(item.txn_date);
+              const hint = reviewHint(item);
               return (
                 <li key={item.txn_id}>
                   <button
@@ -164,6 +186,11 @@ export function TransferList({
                     <span className="text-base font-medium">
                       <CcAmount value={item.amount_idr} />
                     </span>
+                    {hint && (
+                      <span className="col-span-2 col-start-2 -mt-2 text-xs font-medium text-[var(--cc-tx-2)]">
+                        {hint}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
