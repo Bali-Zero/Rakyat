@@ -722,12 +722,7 @@ def build_client_attention(
                 for i in permit
                 if day and i["date"] == day.isoformat() and i["document_id"] == answer.document_id
             ]
-            # A date typed on a relative has its type, so it was judged above: a KITAS that is far
-            # has no item, and is not to be asked again with no type.
-            typed = answer.document_id is None and any(
-                i.document_id is None and i.expiry == day for i in immigration
-            )
-            if day and not permit and not typed:  # the card says it, or a paper not read here
+            if day and not permit:  # the card says it, or a paper that is not read here
                 bucket = STAY if answer.label in ("KITAS", "KITAP") else VISIT
                 label = answer.label or "Stay permit"
                 said = _Imm(bucket, label, None, day, None, float("-inf"), answer.document_id)

@@ -20,7 +20,7 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
         CREATE TEMP TABLE clients (id int, full_name text, client_type text,
             visa_expiry_date date, deleted_at timestamptz);
         CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
-            visa_expiry date);
+            visa_expiry date, current_visa_type text);
         CREATE TEMP TABLE practice_types (id int, code text, category text);
         CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
             practice_type_id int, practice_type_code text, status text, start_date date,
@@ -36,8 +36,9 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
     await db_tx.execute("INSERT INTO clients VALUES (1, 'Sample One', NULL, $1, NULL)", card)
     await db_tx.execute("INSERT INTO clients VALUES (2, 'Sample Gone', NULL, NULL, now())")
     await db_tx.execute(
-        "INSERT INTO client_family_members VALUES (5, 1, 'Child A', NULL), (6, 1, 'Child B', $1),"
-        " (7, 1, 'Child C', NULL), (8, 1, 'Child D', NULL), (9, 2, 'Child E', $1)",
+        "INSERT INTO client_family_members (id, client_id, full_name, visa_expiry) VALUES"
+        " (5, 1, 'Child A', NULL), (6, 1, 'Child B', $1), (7, 1, 'Child C', NULL),"
+        " (8, 1, 'Child D', NULL), (9, 2, 'Child E', $1)",
         typed,
     )
     await db_tx.execute(
@@ -48,9 +49,7 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
         own,
         card,
     )
-    await db_tx.execute(
-        "UPDATE documents SET expiry_date = $1 WHERE id = 23", today - timedelta(days=5)
-    )
+    await db_tx.execute("UPDATE client_family_members SET current_visa_type = 'E31B' WHERE id = 6")
     # An exit of relative 7, the birth of relative 8, and an exit of the client, not of a relative.
     await db_tx.execute(
         "INSERT INTO practices (id, client_id, family_member_id, practice_type_id, status,"
@@ -63,8 +62,8 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
 
     assert sorted(stays) == [5, 6, 7, 8]
     assert stays[5] == StayDate("known", own, "KITAS", 20)
-    assert stays[6] == StayDate("known", typed)
+    assert stays[6] == StayDate("known", typed, "KITAS")
     assert (stays[7].state, stays[7].case_id) == ("closed", 30)
-    # the birth case of a relative is theirs: their permit is over, the new one is not on file
+    # the birth case of a relative is theirs, and gives a permit that is not on file
     assert (stays[8].state, stays[8].case_id) == ("renewed", 31)
     assert (await fetch_stay_dates(db_tx, [1], today=today))[1].case_id == 32

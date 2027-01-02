@@ -44,6 +44,11 @@ the place of a missing stamp and, beside a permit that is over, when it repeats 
 card date still to come is ``known`` whatever the cases say: nothing proves that it is older than they
 are. One that is over is ``renewed`` or ``closed`` when the last case was completed near it or later.
 
+The date typed on a relative has a type, which the client card has not. One of a KITAS or KITAP, still
+to come, that repeats no paper, gives way to an exit and to a dated KITAS or KITAP that still runs,
+not to a visit nor to a completed stay case, which are older than it. One of a re-entry permit says
+nothing of the stay.
+
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
 
@@ -71,6 +76,7 @@ from backend.services.crm.client_attention import (
     _usable,
     _visa_text,
     classify_document,
+    classify_immigration,
     given_after,
     given_on,
     live_permit,
@@ -94,7 +100,9 @@ _SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
 #: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
-PERMIT_IN_HAND = re.compile(r"^(ext|extension|kitap)_|_(extend|extension)$|^visa_bridging$")
+PERMIT_IN_HAND = re.compile(
+    r"^(ext|extension|kitap)_|_(extend|extension)$|^(visa_bridging|kitas_born)$"
+)
 _DATES = ("issue_date", "expiry_date", "created_at")
 
 
@@ -283,6 +291,30 @@ def _is_on_a_paper(day: date, documents: Iterable[Mapping[str, Any]]) -> bool:
     )
 
 
+def _permit_kind(typed: str | None) -> str | None:
+    """KITAS or KITAP, when the type typed beside a date says one of the two."""
+    read = classify_immigration("visa", typed)
+    return read[1] if read and read[0] == STAY else None
+
+
+def _a_permit_speaks(told: StayDate, today: date) -> bool:
+    """A dated KITAS or KITAP that still runs, whatever the rule says of it."""
+    day = told.end or told.old_date
+    return bool(told.document_id and told.label in ("KITAS", "KITAP") and day >= today)
+
+
+def _permit_kind(typed: str | None) -> str | None:
+    """KITAS or KITAP, when the type typed beside a date says one of the two."""
+    read = classify_immigration("visa", typed)
+    return read[1] if read and read[0] == STAY else None
+
+
+def _a_permit_speaks(told: StayDate, today: date) -> bool:
+    """A dated KITAS or KITAP that still runs, whatever the rule says of it."""
+    day = told.end or told.old_date
+    return bool(told.document_id and told.label in ("KITAS", "KITAP") and day >= today)
+
+
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
@@ -293,12 +325,43 @@ def decide_stay(
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
     company, ``client_type``; the documents and the cases are of that one person. For a relative the
-    date typed on the relative plays the part of the client card.
+    date typed on the relative plays the part of the client card, and ``card_type`` is the type typed
+    beside it.
 
     ``with_deleted``: the deleted papers are among ``documents``. Only then can the card speak beside
     a permit that is over, because its date can be the one of a paper that somebody deleted.
     """
     today = today or today_wita()
+    typed = client.get("card_type")
+    if typed and _is_re_entry({"document_type": "visa", **_reading(typed)}):
+        client = {**client, "visa_expiry_date": None}
+    told = _by_the_papers(client, documents, cases, today, with_deleted)
+    card = _as_date(client["visa_expiry_date"])
+    kind = _permit_kind(typed)
+    if (
+        with_deleted
+        and kind
+        and card
+        and card >= today
+        and told.state != "closed"
+        and not _a_permit_speaks(told, today)
+        and not _is_on_a_paper(card, documents)
+    ):
+        return StayDate("known", card, kind)
+    return told
+
+
+def _reading(visa_type: str) -> dict[str, Any]:
+    return {"ocr_extracted_data": {"raw_response": {"visa_type": visa_type}}}
+
+
+def _by_the_papers(
+    client: Mapping[str, Any],
+    documents: Sequence[Mapping[str, Any]],
+    cases: Sequence[Case],
+    today: date,
+    with_deleted: bool,
+) -> StayDate:
     card = _as_date(client["visa_expiry_date"])
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
     misfiled = [d for d in dated if of_another(d, client)]
@@ -379,7 +442,8 @@ async def fetch_stay_dates(
     person, about = _whose(relatives)
     cards = await conn.fetch(
         """
-        SELECT fm.id, fm.full_name, fm.visa_expiry AS visa_expiry_date
+        SELECT fm.id, fm.full_name, fm.visa_expiry AS visa_expiry_date,
+               fm.current_visa_type AS card_type
         FROM client_family_members fm JOIN clients c ON c.id = fm.client_id
         WHERE c.deleted_at IS NULL AND ($1::bigint[] IS NULL OR fm.client_id = ANY($1::bigint[]))
         """
