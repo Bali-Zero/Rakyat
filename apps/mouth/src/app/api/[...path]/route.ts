@@ -46,6 +46,21 @@ function getBackendBaseUrl(): string {
 // Exact pathname match — not a prefix, not a substring (cicatrix #3 shape).
 const SLASH_ONLY_UPSTREAM_PATHS = new Set(["/api/crm/interactions"]);
 
+// This read can fail before headers or while buffering the body. Keep the
+// distinction on the response too, even if the UI's one retry succeeds.
+const MATCH_READ_HEADER = "X-Kita-Match-Read";
+type MatchStage = "fetch" | "body" | "proxy" | "complete";
+
+function logMatchFailure(reason: MatchStage, code: number): void {
+  // Neither the request nor the exception is safe to attach to this event.
+  logger.error(`[Proxy] Invoice candidate read failed (${reason})`, {
+    component: "Accounting",
+    action: "match_candidates",
+    reason,
+    code,
+  });
+}
+
 async function proxy(req: NextRequest): Promise<Response> {
   const backendBase = getBackendBaseUrl();
   const backendBaseUrl = new URL(backendBase);
@@ -63,7 +78,12 @@ async function proxy(req: NextRequest): Promise<Response> {
   // The secret segment of a credential route (invitation, sign-in, unsubscribe, result hash) is
   // replaced too, and a path the upstream would read differently (an escaped letter or slash) is
   // logged as a placeholder: these lines reach Sentry and the Vercel logs.
-  const logPathname = pathOnlyUrl(url.pathname);
+  const isMatchRead =
+    req.method === "GET" &&
+    /^\/api\/crm\/accounting\/match-candidates\/\d+\/?$/.test(url.pathname);
+  const logPathname = isMatchRead
+    ? "/api/crm/accounting/match-candidates/:id"
+    : pathOnlyUrl(url.pathname);
   const logTargetUrl = `${backendBase}${logPathname}`;
 
   // Extract correlation ID for logging
@@ -206,6 +226,7 @@ async function proxy(req: NextRequest): Promise<Response> {
   }
 
   const upstreamStartTime = Date.now();
+  let stage: MatchStage = "proxy";
   try {
     // Debug logging for DELETE with body
     if (req.method === "DELETE" && body) {
@@ -251,7 +272,9 @@ async function proxy(req: NextRequest): Promise<Response> {
       });
     }
 
+    stage = "fetch";
     let upstream = await fetch(targetUrl, requestInit);
+    stage = "proxy";
 
     // The anonymous evaluation request contains sensitive applicant facts.
     // Never replay that body to a Location chosen by an upstream response,
@@ -317,7 +340,7 @@ async function proxy(req: NextRequest): Promise<Response> {
           action: "redirect_refused",
           metadata: {
             path: logPathname,
-            redirectOrigin: resolvedRedirect.origin,
+            redirectOrigin: isMatchRead ? undefined : resolvedRedirect.origin,
           },
         });
         upstream = new Response(
@@ -345,6 +368,7 @@ async function proxy(req: NextRequest): Promise<Response> {
           ? "GET"
           : req.method;
 
+      stage = "fetch";
       upstream = await fetch(redirectUrl, {
         method: redirectMethod,
         headers,
@@ -352,6 +376,7 @@ async function proxy(req: NextRequest): Promise<Response> {
         redirect: "manual",
         credentials: isPublicVisaEvaluation ? "omit" : "include",
       });
+      stage = "proxy";
       redirectCount++;
     }
 
@@ -399,7 +424,15 @@ async function proxy(req: NextRequest): Promise<Response> {
     if (upstream.status >= 400) {
       const isAuthError = upstream.status === 401 || upstream.status === 403;
 
-      if (isAuthError && isPublicVisaEvaluation) {
+      if (isMatchRead) {
+        if (isAuthError) {
+          logger.warn("[Proxy] Invoice candidate access rejected", {
+            component: "Accounting",
+            action: "auth_rejected",
+            code: upstream.status,
+          });
+        }
+      } else if (isAuthError && isPublicVisaEvaluation) {
         logger.warn("[Proxy] Anonymous Visa Oracle upstream rejected request", {
           component: "AUTO",
           action: "upstream_rejected",
@@ -479,9 +512,11 @@ async function proxy(req: NextRequest): Promise<Response> {
     // compressed response bodies from upstream
     respHeaders.delete("content-length"); // Length may change after decompression
 
+    stage = "body";
     const bodyBuffer = await upstream.arrayBuffer();
+    stage = "proxy";
 
-    return new Response(
+    const response = new Response(
       NULL_BODY_STATUSES.has(upstream.status) ? null : bodyBuffer,
       {
         status: upstream.status,
@@ -489,28 +524,37 @@ async function proxy(req: NextRequest): Promise<Response> {
         headers: respHeaders,
       },
     );
+    if (isMatchRead) {
+      response.headers.set(MATCH_READ_HEADER, "complete");
+      if (response.status >= 500) logMatchFailure("complete", response.status);
+    }
+    return response;
   } catch (error) {
-    logger.error(
-      `[Proxy] Fetch error for ${req.method} ${logPathname}`,
-      {
-        component: "AUTO",
-        action: "error",
-        metadata: {
-          method: req.method,
-          pathname: logPathname,
-          targetUrl: logTargetUrl,
+    if (isMatchRead) {
+      logMatchFailure(stage, 500);
+    } else {
+      logger.error(
+        `[Proxy] Fetch error for ${req.method} ${logPathname}`,
+        {
+          component: "AUTO",
+          action: "error",
+          metadata: {
+            method: req.method,
+            pathname: logPathname,
+            targetUrl: logTargetUrl,
+          },
         },
-      },
-      // a fetch error can print the whole target URL, query included
-      safeUpstreamError(
-        toError(error),
-        targetUrl,
-        logTargetUrl,
-        url.search,
-        url.pathname,
-        logPathname,
-      ),
-    );
+        // a fetch error can print the whole target URL, query included
+        safeUpstreamError(
+          toError(error),
+          targetUrl,
+          logTargetUrl,
+          url.search,
+          url.pathname,
+          logPathname,
+        ),
+      );
+    }
     return new Response(
       JSON.stringify({
         error: "Proxy error",
@@ -521,6 +565,7 @@ async function proxy(req: NextRequest): Promise<Response> {
         headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
+          ...(isMatchRead ? { [MATCH_READ_HEADER]: stage } : {}),
         },
       },
     );
