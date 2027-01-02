@@ -1,8 +1,10 @@
 import type { Locale } from "@/i18n/types";
 import { INK, inline, LegalPage, RULE } from "../LegalPage";
+import { PrivacyChangeNotice } from "../PrivacyChangeNotice";
 import { PrivacyRequestForm } from "../PrivacyRequestForm";
 import { REQUEST_COPY } from "../request-copy";
-import { POLICIES, policyPath } from "./index";
+import { POLICIES } from "./index";
+import { policyPath } from "./path";
 import type { PolicyBlock } from "./types";
 
 function Block({ block }: { block: PolicyBlock }) {
@@ -67,6 +69,7 @@ export function PrivacyPolicy({ locale = "en" }: { locale?: Locale }) {
       updated={policy.updated}
       path={policyPath}
     >
+      <PrivacyChangeNotice locale={locale} />
       <p className="text-lg pb-8">
         {policy.lead}{" "}
         <a
