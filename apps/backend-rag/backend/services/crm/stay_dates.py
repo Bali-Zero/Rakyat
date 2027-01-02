@@ -87,7 +87,8 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
-#: No visit is given for less. So a visit case completed nearer than this to a date did not give it.
+#: No visit is given for less. So a visit case completed nearer than this to a date did not give it,
+#: unless somebody closed it late: two days are enough for a visit of 30 days.
 _SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
@@ -114,7 +115,7 @@ class StayDate(NamedTuple):
     end: date | None = None  # only a date that is true today
     label: str | None = None  # KITAS, KITAP or Visit visa; EPO when misfiled
     document_id: int | None = None  # the paper that says it; None: the client card, or nothing
-    old_date: date | None = None  # the day of that paper, when it is not the end of the stay
+    old_date: date | None = None  # its day, or that of the card, when it is not the end of the stay
     case_id: int | None = None  # the completed case that is newer than what is on file
 
 
@@ -287,9 +288,14 @@ def decide_stay(
     cases: Sequence[Case] = (),
     *,
     today: date | None = None,
+    with_deleted: bool = False,
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
-    company, ``client_type``; the documents and the cases are the client's own, not of a relative."""
+    company, ``client_type``; the documents and the cases are the client's own, not of a relative.
+
+    ``with_deleted``: the deleted papers are among ``documents``. Only then can the card speak beside
+    a permit that is over, because its date can be the one of a paper that somebody deleted.
+    """
     today = today or today_wita()
     card = _as_date(client["visa_expiry_date"])
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
@@ -342,7 +348,7 @@ def decide_stay(
         live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
     over = live.bucket == STAY and end < today
-    if card and over and card >= today and not _is_on_a_paper(card, documents):
+    if with_deleted and card and over and card >= today and not _is_on_a_paper(card, documents):
         return StayDate("known", card)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
@@ -395,7 +401,9 @@ async def fetch_stay_dates(
         documents[row["client_id"]].append(as_paper(row))
     cases = await fetch_completed_cases(conn, client_ids, today=today)
     return {
-        c["id"]: decide_stay(c, documents[c["id"]], cases.get(c["id"], ()), today=today)
+        c["id"]: decide_stay(
+            c, documents[c["id"]], cases.get(c["id"], ()), today=today, with_deleted=True
+        )
         for c in cards
     }
 
