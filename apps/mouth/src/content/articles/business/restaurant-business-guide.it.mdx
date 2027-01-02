@@ -76,8 +76,17 @@ ogImage: "/static/insights/business/restaurant-business-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "cc52d9f523d38031590665d8350e6f8fd050107f25dc1d965b897c0c80b0d681"
+source_sha256: "52d6a3885d64f1903d4d8091d8a07d303a600890fa042e5afc7caff99e0ef979"
 ---
+
+import {
+  JourneyMap,
+  Calculator,
+  Checklist,
+  ComparisonTable,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Avviare un Ristorante in Indonesia 2026: Guida Completa per gli Estranei
 
@@ -85,7 +94,7 @@ Aprire un ristorante in Indonesia come straniero è assolutamente possibile, ma 
 
 ## Possono Aprire i Ristoranti gli Stranieri?
 
-<InfoCard variant="note" title="Sì, Ma Con Requisiti">
+<InfoCard variant="note" title="Yes, But With Requirements">
 
 Gli stranieri possono possedere ristoranti in Indonesia attraverso una **PT PMA** (società di investimento estero). Requisiti chiave: - Investimento minimo: IDR 10 miliardi (~USD 625.000) - Non può essere un piccolo warung/cibo da strada - Deve essere un'istituzione formale di ristorante - Necessario avere più permessi e licenze
 
@@ -96,44 +105,44 @@ Gli stranieri possono possedere ristoranti in Indonesia attraverso una **PT PMA*
 ## Opzioni di Struttura Aziendale
 
 <ComparisonTable
-  title="Opzioni di Proprietà del Ristorante"
-  description="Modi in cui gli stranieri possono gestire i ristoranti"
+  title="Restaurant Ownership Options"
+  description="Ways foreigners can operate restaurants"
   items={[
     {
-      name: "PT PMA (Diretta)",
-      subtitle: "Azienda di proprietà estera",
+      name: "PT PMA (Direct)",
+      subtitle: "Foreign-owned company",
       values: {
-        "Proprietà Estera": "100%",
-        Investment: "Minimo IDR 10B",
-        Control: "Controllo totale",
-        "Ideale Per": "Grandi ristoranti, catene",
+        "Foreign Ownership": "100%",
+        Investment: "IDR 10B minimum",
+        Control: "Full control",
+        "Best For": "Large restaurants, chains",
       },
       highlight: true,
     },
     {
-      name: "PT Locale + Nomine",
-      subtitle: "Azienda locale (rischiosa)",
+      name: "PT Local + Nominee",
+      subtitle: "Local company (risky)",
       values: {
-        "Proprietà Estera": "0% ufficiale",
-        Investment: "Più basso",
-        Control: "Accordo rischioso",
-        "Ideale Per": "Non raccomandato",
+        "Foreign Ownership": "0% official",
+        Investment: "Lower",
+        Control: "Risky arrangement",
+        "Best For": "Not recommended",
       },
     },
     {
-      name: "Franchising",
-      subtitle: "Licenza per marchio indonesiano",
+      name: "Franchise",
+      subtitle: "License Indonesian brand",
       values: {
-        "Proprietà Estera": "Variabile",
-        Investment: "Variabile",
-        Control: "Condiviso",
-        "Ideale Per": "Concept noti",
+        "Foreign Ownership": "Varies",
+        Investment: "Varies",
+        Control: "Shared",
+        "Best For": "Known concepts",
       },
     },
   ]}
 />
 
-<InfoCard variant="warning" title="Evita Accordi con Nomine">
+<InfoCard variant="warning" title="Avoid Nominee Arrangements">
 
 Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e rischioso. L'accordo è nullo di diritto. Utilizza una struttura PT PMA corretta.
 
@@ -144,12 +153,12 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
 ## Calcolatore di Investimento
 
 <Calculator
-  title="Stima dell'Investimento del Ristorante"
-  description="Calcola l'investimento totale necessario"
+  title="Restaurant Investment Estimate"
+  description="Calculate total investment needed"
   fields={[
     {
       id: "location",
-      label: "Tipo di Localizzazione",
+      label: "Location Type",
       type: "select",
       options: [
         { value: "bali-premium", label: "Bali - Premium (Seminyak, Canggu)" },
@@ -161,30 +170,30 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
     },
     {
       id: "size",
-      label: "Dimensione del Ristorante",
+      label: "Restaurant Size",
       type: "select",
       options: [
-        { value: "small", label: "Piccolo (20-40 posti)" },
-        { value: "medium", label: "Medio (40-80 posti)" },
-        { value: "large", label: "Grande (80+ posti)" }
+        { value: "small", label: "Small (20-40 seats)" },
+        { value: "medium", label: "Medium (40-80 seats)" },
+        { value: "large", label: "Large (80+ seats)" }
       ],
       defaultValue: "medium"
     },
     {
       id: "concept",
-      label: "Tipo di Concept",
+      label: "Concept Type",
       type: "select",
       options: [
-        { value: "casual", label: "Ristorazione informale" },
+        { value: "casual", label: "Casual dining" },
         { value: "fine", label: "Fine dining" },
-        { value: "cafe", label: "Caffetteria/caffè" },
-        { value: "bar", label: "Bar/ristorante" }
+        { value: "cafe", label: "Café/coffee shop" },
+        { value: "bar", label: "Bar/restaurant" }
       ],
       defaultValue: "casual"
     }
   ]}
   calculateResult={(values) => {
-    // Costi base di allestimento per localizzazione
+    // Base setup costs by location
     const locationCosts = {
       "bali-premium": 4000000000,
       "bali-standard": 2500000000,
@@ -192,14 +201,14 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
       "jakarta-standard": 3000000000
     };
 
-    // Moltiplicatori per dimensione
+    // Size multipliers
     const sizeMultipliers = {
       "small": 0.6,
       "medium": 1.0,
       "large": 1.8
     };
 
-    // Aggiunte per concept
+    // Concept additions
     const conceptAdditions = {
       "casual": 0,
       "fine": 1500000000,
@@ -210,25 +219,25 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
     const base = locationCosts[values.location];
     const multiplier = sizeMultipliers[values.size];
     const addition = conceptAdditions[values.concept];
-    const companySetup = 100000000; // Allestimento PT PMA
-    const workingCapital = 1000000000; // Operazioni per 6 mesi
+    const companySetup = 100000000; // PT PMA setup
+    const workingCapital = 1000000000; // 6 months operations
 
     const setupCost = (base * multiplier) + addition;
     const total = setupCost + companySetup + workingCapital;
 
-    // Assicurare minimo Rp 10 miliar per PMA
+    // Ensure minimum Rp 10 miliar for PMA
     const finalTotal = Math.max(total, 10000000000);
 
     return {
       total: finalTotal,
       breakdown: [
-        { label: "Allestimento Ristorante", amount: setupCost },
-        { label: "Formazione PT PMA", amount: companySetup },
-        { label: "Capitale Circolante (6 mesi)", amount: workingCapital },
-        { label: "Investimento Totale", amount: finalTotal }
+        { label: "Restaurant Setup", amount: setupCost },
+        { label: "PT PMA Formation", amount: companySetup },
+        { label: "Working Capital (6 months)", amount: workingCapital },
+        { label: "Total Investment", amount: finalTotal }
       ],
       currency: "IDR",
-      note: `Rispetta il minimo PMA di Rp 10 miliar: ${finalTotal >= 10000000000 ? "Sì ✅" : "Servono investimenti aggiuntivi"}`
+      note: `Meets Rp 10 miliar PMA minimum: ${finalTotal >= 10000000000 ? "Yes ✅" : "Need additional investment"}`
     };
 
 }}
@@ -239,87 +248,87 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
 ## Licenze Richieste
 
 <Checklist
-  title="Elenco Verifica Licenze Ristorante"
-  description="Tutti i permessi necessari per operare legalmente"
+  title="Restaurant License Checklist"
+  description="All permits needed to operate legally"
   persistKey="restaurant-license-checklist"
   items={[
     {
       id: "nib",
-      label: "NIB (ID Aziendale)",
-      description: "Attraverso il sistema OSS",
+      label: "NIB (Business ID)",
+      description: "Through OSS system",
       required: true,
       category: "company",
     },
     {
       id: "izin-usaha",
-      label: "Izin Usaha (Licenza Operativa)",
-      description: "Licenza per attività di ristorazione",
+      label: "Izin Usaha (Business License)",
+      description: "Restaurant activity license",
       required: true,
       category: "company",
     },
     {
       id: "tdup",
-      label: "TDUP (Licenza Attività Turistica)",
-      description: "Se in zona turistica (Bali)",
+      label: "TDUP (Tourism Business License)",
+      description: "If in tourist area (Bali)",
       required: false,
       category: "industry",
     },
     {
       id: "halal",
-      label: "Certificato Halal",
-      description: "Se si servono cibi halal",
+      label: "Halal Certificate",
+      description: "If serving halal food",
       required: false,
       category: "industry",
     },
     {
       id: "bpom",
-      label: "Registrazione BPOM",
-      description: "Per alimenti confezionati/trasformati",
+      label: "BPOM Registration",
+      description: "For packaged/processed foods",
       required: false,
       category: "industry",
     },
     {
       id: "liquor",
-      label: "SKPL / NPPBKC (Licenza Alcolici)",
-      description: "Se si servono alcolici",
+      label: "SKPL / NPPBKC (Alcohol License)",
+      description: "If serving alcohol",
       required: false,
       category: "special",
     },
     {
       id: "imb",
-      label: "IMB/PBG (Permesso Edilizio)",
-      description: "Per la sede fisica",
+      label: "IMB/PBG (Building Permit)",
+      description: "For the physical location",
       required: true,
       category: "location",
     },
     {
       id: "slo",
-      label: "SLO (Idoneità Operativa)",
-      description: "Conformità alla sicurezza",
+      label: "SLO (Operations Worthiness)",
+      description: "Safety compliance",
       required: true,
       category: "location",
     },
     {
       id: "amdal",
-      label: "Documento Ambientale",
-      description: "SPPL, UKL-UPL, o AMDAL",
+      label: "Environmental Document",
+      description: "SPPL, UKL-UPL, or AMDAL",
       required: true,
       category: "location",
     },
     {
       id: "health",
-      label: "Permesso Dipartimento Sanità",
-      description: "Ispezione sicurezza alimentare",
+      label: "Health Department Permit",
+      description: "Food safety inspection",
       required: true,
       category: "health",
     },
   ]}
   categories={[
-    { id: "company", label: "Azienda", color: "blue" },
-    { id: "industry", label: "Settore", color: "green" },
-    { id: "special", label: "Speciale", color: "purple" },
-    { id: "location", label: "Localizzazione", color: "amber" },
-    { id: "health", label: "Sanità", color: "red" },
+    { id: "company", label: "Company", color: "blue" },
+    { id: "industry", label: "Industry", color: "green" },
+    { id: "special", label: "Special", color: "purple" },
+    { id: "location", label: "Location", color: "amber" },
+    { id: "health", label: "Health", color: "red" },
   ]}
   showProgress={true}
 />
@@ -329,98 +338,98 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
 ## Processo di Allestimento
 
 <JourneyMap
-  title="Viaggio di Allestimento del Ristorante"
-  description="Dall'idea all'apertura"
-  estimatedTotal="4-6 mesi"
+  title="Restaurant Setup Journey"
+  description="From idea to opening"
+  estimatedTotal="4-6 months"
   steps={[
     {
       id: "plan",
-      title: "Pianificazione Aziendale",
-      description: "Concept, localizzazione, budget",
-      duration: "2-4 settimane",
+      title: "Business Planning",
+      description: "Concept, location, budget",
+      duration: "2-4 weeks",
       status: "required",
       tips: [
-        "Definisci il concept del ristorante",
-        "Ricerca opzioni di localizzazione",
-        "Crea un budget dettagliato",
-        "Identifica il mercato target",
+        "Define restaurant concept",
+        "Research location options",
+        "Create detailed budget",
+        "Identify target market",
       ],
     },
     {
       id: "company",
-      title: "Istituire PT PMA",
-      description: "Formazione della società",
-      duration: "4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS)",
+      title: "Establish PT PMA",
+      description: "Company formation",
+      duration: "4-8 weeks (Bali Zero estimate, excluding bank account and KITAS)",
       status: "required",
       tips: [
-        "Scegli codici KBLI per F&B",
-        "Investimento minimo IDR 10B",
-        "Registrati tramite OSS",
+        "Choose KBLI codes for F&B",
+        "Minimum IDR 10B investment",
+        "Register through OSS",
       ],
     },
     {
       id: "location",
-      title: "Acquisisci la Localizzazione",
-      description: "Lease e permessi",
-      duration: "2-4 settimane",
+      title: "Secure Location",
+      description: "Lease and permits",
+      duration: "2-4 weeks",
       status: "required",
       tips: [
-        "Negozia i termini del lease",
-        "Verifica che la zonizzazione permetta un ristorante",
-        "Controlla i permessi edilizi",
-        "Rivedi eventuali problemi dell'inquilino precedente",
+        "Negotiate lease terms",
+        "Verify zoning allows restaurant",
+        "Check building permits",
+        "Review previous tenant issues",
       ],
     },
     {
       id: "licenses",
-      title: "Ottieni le Licenze",
-      description: "Tutti i permessi richiesti",
-      duration: "4-8 settimane",
+      title: "Obtain Licenses",
+      description: "All required permits",
+      duration: "4-8 weeks",
       status: "required",
       tips: [
-        "NIB tramite OSS",
-        "Permessi specifici per settore",
-        "Ispezione dipartimento sanità",
-        "Licenza alcolici se necessaria",
+        "NIB through OSS",
+        "Industry-specific permits",
+        "Health department inspection",
+        "Liquor license if needed",
       ],
     },
     {
       id: "build",
-      title: "Ristrutturazione",
-      description: "Ristruttura e attrezzatura",
-      duration: "6-12 settimane",
+      title: "Build Out",
+      description: "Renovate and equip",
+      duration: "6-12 weeks",
       status: "required",
       tips: [
-        "Design cucina e attrezzature",
-        "Design interno",
-        "Sistemi di sicurezza",
-        "Permessi segnaletica",
+        "Kitchen design and equipment",
+        "Interior design",
+        "Safety systems",
+        "Signage permits",
       ],
     },
     {
       id: "staff",
-      title: "Assumi e Forma il Personale",
-      description: "Costruisci il tuo team",
-      duration: "4-6 settimane",
+      title: "Hire & Train Staff",
+      description: "Build your team",
+      duration: "4-6 weeks",
       status: "required",
       tips: [
-        "Assumi prima dell'apertura",
-        "Forma sul concept e servizio",
-        "Registrati con BPJS",
-        "Crea SOP",
+        "Hire before opening",
+        "Train on concept and service",
+        "Register with BPJS",
+        "Create SOPs",
       ],
     },
     {
       id: "open",
       title: "Soft Opening",
-      description: "Test delle operazioni",
-      duration: "2-4 settimane",
+      description: "Test operations",
+      duration: "2-4 weeks",
       status: "final",
       tips: [
-        "Inizia con orari e menu limitati",
-        "Raccogli feedback",
-        "Correggi problemi operativi",
-        "Grande apertura quando pronto",
+        "Start with limited hours/menu",
+        "Gather feedback",
+        "Fix operational issues",
+        "Grand opening when ready",
       ],
     },
   ]}
@@ -432,7 +441,7 @@ Utilizzare un indonesiano come nome fittizio per detenere quote è illegale e ri
 
 Se desideri servire alcolici:
 
-<InfoCard variant="warning" title="La Licenza per Alcolici è Complessa">
+<InfoCard variant="warning" title="Alcohol License Is Complex">
 Le licenze per alcolici in Indonesia sono:
 - Fortemente regolamentate
 - Dipendenti dalla localizzazione (alcune aree proibiscono)
@@ -445,11 +454,11 @@ A Bali, le licenze sono più accessibili. In altre aree, potrebbero essere impos
 
 ### Classi Alcolometriche e Permessi (Perpres 74/2013 & Permendag 33/2025)
 
-| Classe     | Gradazione alcolica (ABV)                       | Permesso richiesto (somministrazione sul posto) |
-| ---------- | ----------------------------------------------- | ----------------------------------------------- |
-| Golongan A | Fino al 5% ABV (es. birra, sidro)               | SKPL-A tramite OSS-RBA (PB-UMKU)                |
-| Golongan B | >5% fino al 20% ABV (es. vino, sake)            | SKPL-B tramite OSS-RBA + NPPBKC Bea Cukai       |
-| Golongan C | >20% fino al 55% ABV (es. distillati, cocktail) | SKPL-C tramite OSS-RBA + NPPBKC Bea Cukai       |
+| Classe               | Gradazione alcolica (ABV)                       | Permesso richiesto (somministrazione sul posto) |
+| -------------------- | ----------------------------------------------- | ----------------------------------------------- |
+| Classe A (Golongan A) | Fino al 5% ABV (es. birra, sidro)               | SKPL-A tramite OSS-RBA (PB-UMKU)                |
+| Classe B (Golongan B) | >5% fino al 20% ABV (es. vino, sake)            | SKPL-B tramite OSS-RBA + NPPBKC Bea Cukai       |
+| Classe C (Golongan C) | >20% fino al 55% ABV (es. distillati, cocktail) | SKPL-C tramite OSS-RBA + NPPBKC Bea Cukai       |
 
 ---
 
@@ -469,7 +478,7 @@ A Bali, le licenze sono più accessibili. In altre aree, potrebbero essere impos
 - Deve formare un controparte indonesiano
 - Costi aggiuntivi (DKP-TKA)
 
-<InfoCard variant="tip" title="Assunzione di Chef Esterni">
+<InfoCard variant="tip" title="Hiring Foreign Chefs">
 
 I chef stranieri sono comuni in Indonesia ma richiedono: - Permesso di lavoro (RPTKA + KITAS) - Giustificazione del perché un chef indonesiano non sia adatto - Sous chef indonesiano per imparare da loro
 
@@ -491,13 +500,13 @@ I chef stranieri sono comuni in Indonesia ma richiedono: - Permesso di lavoro (R
 ## Domande Frequenti
 
 <AskZantara
-  context="Azienda di ristorazione Indonesia, licenza F&B, ristorante PT PMA, aprire ristorante Bali"
-  placeholder="Chiedi sull'azienda di ristorazione..."
+  context="Restaurant business Indonesia, F&B license, PT PMA restaurant, open restaurant Bali"
+  placeholder="Ask about restaurant business..."
   suggestedQuestions={[
-    "Posso aprire un piccolo caffè con meno investimenti?",
-    "Quanto è difficile ottenere una licenza alcolici a Bali?",
-    "Qual è il tipico ROI per i ristoranti?",
-    "Posso usare le mie ricette senza problemi?",
+    "Can I open a small café with less investment?",
+    "How hard is it to get a liquor license in Bali?",
+    "What's the typical ROI for restaurants?",
+    "Can I use my own recipes without issue?",
   ]}
 />
 
