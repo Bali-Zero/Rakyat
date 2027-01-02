@@ -186,6 +186,13 @@ function matterState(
       sentence: "Waiting for documents from you.",
     };
   }
+  if (st === "voa_blocked") {
+    return {
+      tone: "you" as PillTone,
+      label: "Needs you",
+      sentence: "Action needed from you.",
+    };
+  }
   if (
     baton === "your_turn" ||
     st === "sending_invoice" ||

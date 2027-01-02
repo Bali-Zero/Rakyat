@@ -13,6 +13,11 @@ interface FileUploadFieldProps {
   error?: string | null;
   compact?: boolean;
   className?: string;
+  /** Optional controlled file override when caller validates/optimizes asynchronously. */
+  selectedFile?: File | null;
+  /** When false, raw picked files are forwarded to `onFileSelect(file, null)` for caller-side optimization/validation. */
+  validateOnPick?: boolean;
+  disabled?: boolean;
 }
 
 export const FileUploadField = React.memo(function FileUploadField({
@@ -24,9 +29,14 @@ export const FileUploadField = React.memo(function FileUploadField({
   error,
   compact = false,
   className,
+  selectedFile: controlledFile,
+  validateOnPick = true,
+  disabled = false,
 }: FileUploadFieldProps) {
   const [dragActive, setDragActive] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [internalFile, setInternalFile] = useState<File | null>(null);
+  const selectedFile =
+    controlledFile !== undefined ? controlledFile : internalFile;
 
   const validateFile = useCallback(
     (file: File): string | null => {
@@ -58,17 +68,22 @@ export const FileUploadField = React.memo(function FileUploadField({
 
   const handleFile = useCallback(
     (file: File) => {
+      if (disabled) return;
+      if (!validateOnPick) {
+        onFileSelect(file, null);
+        return;
+      }
       const validationError = validateFile(file);
       if (validationError) {
         onFileSelect(null, validationError);
-        setSelectedFile(null);
+        setInternalFile(null);
         return;
       }
 
-      setSelectedFile(file);
+      setInternalFile(file);
       onFileSelect(file, null);
     },
-    [validateFile, onFileSelect],
+    [disabled, validateOnPick, validateFile, onFileSelect],
   );
 
   const handleDrag = useCallback((e: React.DragEvent) => {
@@ -107,12 +122,13 @@ export const FileUploadField = React.memo(function FileUploadField({
   );
 
   const clearFile = useCallback(() => {
-    setSelectedFile(null);
+    if (disabled) return;
+    setInternalFile(null);
     onFileSelect(null, null);
     // Reset input
     const input = document.getElementById(id) as HTMLInputElement;
     if (input) input.value = "";
-  }, [id, onFileSelect]);
+  }, [disabled, id, onFileSelect]);
 
   if (compact) {
     return (
@@ -126,7 +142,8 @@ export const FileUploadField = React.memo(function FileUploadField({
             </span>
             <button
               onClick={clearFile}
-              className="p-1 hover:bg-destructive/10 rounded"
+              disabled={disabled}
+              className="p-1 hover:bg-destructive/10 rounded disabled:opacity-50"
               type="button"
             >
               <X className="w-4 h-4 text-destructive" />
@@ -155,7 +172,11 @@ export const FileUploadField = React.memo(function FileUploadField({
               id={id}
               type="file"
               accept={accept}
-              onChange={handleChange}
+              disabled={disabled}
+              onChange={(e) => {
+                handleChange(e);
+                e.target.value = "";
+              }}
               className="hidden"
             />
           </label>
@@ -186,7 +207,8 @@ export const FileUploadField = React.memo(function FileUploadField({
           </div>
           <button
             onClick={clearFile}
-            className="p-2 hover:bg-destructive/10 rounded-lg transition-colors"
+            disabled={disabled}
+            className="p-2 hover:bg-destructive/10 rounded-lg transition-colors disabled:opacity-50"
             type="button"
           >
             <X className="w-4 h-4 text-destructive" />
@@ -221,7 +243,11 @@ export const FileUploadField = React.memo(function FileUploadField({
             id={id}
             type="file"
             accept={accept}
-            onChange={handleChange}
+            disabled={disabled}
+            onChange={(e) => {
+              handleChange(e);
+              e.target.value = "";
+            }}
             className="hidden"
           />
         </label>
