@@ -23,6 +23,7 @@ import {
 } from "./quick-review";
 
 const PAGE = 20;
+const AT_ONCE = 50; // the most that the server gives in one answer
 const BUTTON = cn(
   "min-h-11 rounded-md border border-[var(--bz-border)] px-4 py-2 text-[14px]",
   "text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)] disabled:opacity-50",
@@ -78,11 +79,10 @@ export function SetAside({
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<Record<number, Said>>({});
   const [noMore, setNoMore] = useState(false);
-  const looking = useRef<number | null>(null);
+  const looking = useRef<{ id: number } | null>(null);
   const url = useRef<string>(undefined);
   const justLeft = useRef<number | null>(null);
-  const waiting = page?.items.filter((i) => !said[i.proposal_id]?.left) ?? [];
-
+  const justEnded = useRef(false);
   const read = useCallback(async (limit: number, offset: number) => {
     try {
       const page = await api.get<Omit<ParkedPage, "more">>(
@@ -102,22 +102,25 @@ export function SetAside({
     void read(PAGE, 0).then((first) => first && setPage(first));
   }, [read]);
 
-  // Rows taken out meanwhile move the others up, new ones move them down: the next page overlaps
-  // the last one, and when it brings nothing new the list is read again from the top.
+  // Documents come in and go out while the list is open, so each time it is read again from the
+  // top, as far as it was and one page more: none is skipped.
   const showMore = async (now: ParkedPage) => {
     setBusy(true);
     setNoMore(false);
-    const here = new Set(now.items.map((i) => i.proposal_id));
-    const fresh = (p: ParkedPage) =>
-      p.items.filter((i) => !here.has(i.proposal_id));
-    let next = await read(PAGE * 2, Math.max(0, waiting.length - PAGE));
-    let items = next && [...now.items, ...fresh(next)];
-    if (next && !fresh(next).length && next.total > waiting.length) {
-      next = await read(PAGE * 2, 0);
-      items = next && [...fresh(next), ...now.items];
+    const want = now.items.length + PAGE;
+    const items = new Map<number, Parked>();
+    let next: ParkedPage | null = null;
+    for (let at = 0; at < want; at += AT_ONCE) {
+      next = await read(Math.min(AT_ONCE, want - at), at);
+      next?.items.forEach((item) => items.set(item.proposal_id, item));
+      if (!next?.more) break;
     }
-    if (next && items) setPage({ ...next, items });
-    else setNoMore(true);
+    if (next) {
+      justEnded.current = !next.more;
+      setPage({ ...next, items: [...items.values()] });
+      setSaid({});
+      if (looking.current && !items.has(looking.current.id)) void show(null);
+    } else setNoMore(true);
     setBusy(false);
   };
 
@@ -135,16 +138,16 @@ export function SetAside({
   );
 
   const show = async (id: number | null) => {
-    looking.current = id;
+    const here = id === null ? null : { id };
+    looking.current = here;
     drop();
     setShown(id);
     if (id === null) return;
     const loaded = await loadPreview(id);
-    if (looking.current !== id) {
+    if (looking.current !== here) {
       if (loaded.url) URL.revokeObjectURL(loaded.url);
       return;
     }
-    drop(); // the same document, opened twice before the first answer
     url.current = loaded.url;
     setPreview(loaded);
   };
@@ -154,7 +157,7 @@ export function SetAside({
     const say = (tone: Said["tone"], text: string, left: boolean) =>
       setSaid((now) => ({ ...now, [id]: { tone, text, left } }));
     const gone = (tone: Said["tone"], text: string) => {
-      if (looking.current === id) void show(null);
+      if (looking.current?.id === id) void show(null);
       justLeft.current = id;
       say(tone, text, true);
       setPage((now) => now && { ...now, total: Math.max(now.total - 1, 0) });
@@ -289,11 +292,12 @@ export function SetAside({
                       <DocumentPreview
                         name={name(item)}
                         preview={preview}
-                        onBroken={() =>
+                        onBroken={() => {
+                          const here = looking.current;
                           void loadText(id).then((text) => {
-                            if (looking.current === id) setPreview(text);
-                          })
-                        }
+                            if (looking.current === here) setPreview(text);
+                          });
+                        }}
                       />
                     </div>
                   )}
@@ -301,7 +305,7 @@ export function SetAside({
               );
             })}
           </ul>
-          {page.more && (
+          {page.more ? (
             <button
               type="button"
               className={cn(BUTTON, "mt-3")}
@@ -310,6 +314,19 @@ export function SetAside({
             >
               Show more
             </button>
+          ) : (
+            <p
+              // The button that was pressed is gone: the keyboard goes on from here.
+              ref={(end) => {
+                if (!end || !justEnded.current) return;
+                justEnded.current = false;
+                end.focus();
+              }}
+              tabIndex={-1}
+              className="mt-3 text-[13px] text-[var(--tx-secondary)]"
+            >
+              These are all of them.
+            </p>
           )}
           {noMore && (
             <Notice tone="wait" role="alert" className="mt-3">

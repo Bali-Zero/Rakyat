@@ -138,56 +138,79 @@ describe("SetAside", () => {
     ).toBeEnabled();
   });
 
-  it("adds the next ones without showing one twice", async () => {
-    pages["40/0"] = { total: 1087, days: 30, items: [PHOTO, LATE] };
+  it("keeps the good picture when an older answer comes late", async () => {
+    let late!: (r: unknown) => void;
+    const picture = {
+      ok: true,
+      headers: { get: () => "image/png" },
+      blob: async () => new Blob(["x"], { type: "image/png" }),
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementationOnce(() => new Promise((done) => (late = done)))
+        .mockResolvedValue(picture),
+    );
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: vi.fn(() => "blob:second"),
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    await show();
+    await tap(/Set aside by the system/);
+    await tap(/See it: the invoice/);
+    await tap(/Hide: the invoice/);
+    await tap(/See it: the invoice/);
+    expect(screen.getByRole("img")).toHaveAttribute("src", "blob:second");
+    await act(async () => late({ ok: false, status: 410 }));
+    expect(screen.getByRole("img")).toHaveAttribute("src", "blob:second");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("keeps the list when the next ones do not come", async () => {
     await show();
     await tap(/Set aside by the system/);
     await tap("Show more");
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
-    expect(screen.getByText(/Client One already has/)).toBeInTheDocument();
-    pages = {};
-    await tap("Show more");
     expect(screen.getByRole("alert")).toHaveTextContent("did not answer");
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
   describe("when the list moves while it is open", () => {
-    const papers = Array.from({ length: 70 }, (_, i) =>
+    const papers = Array.from({ length: 130 }, (_, i) =>
       paper(100 + i, "invoice", `Reason ${i}!`),
     );
     let set: typeof papers;
-    const seen = (those: typeof papers) => {
+    const more = () => screen.queryByRole("button", { name: "Show more" });
+    const shows = (those: typeof papers) => {
+      expect(screen.getAllByRole("listitem")).toHaveLength(those.length);
       for (const p of those)
         expect(screen.getByText(new RegExp(p.why))).toBeInTheDocument();
     };
     beforeEach(() => {
       apiMock.get.mockImplementation(async (url: string) => {
         const [, limit, offset] = /limit=(\d+)&offset=(\d+)/.exec(url)!;
+        if (Number(limit) > 50) throw new Error("422");
         const items = set.slice(Number(offset), Number(offset) + Number(limit));
         return { total: set.length, days: 30, items };
       });
     });
 
-    it("skips none when a colleague puts some back", async () => {
-      set = papers.slice(0, 62);
+    it.each([
+      ["others were put back", 45, 130],
+      ["new ones came in", 0, 130],
+    ])("skips none when %s", async (_, from, to) => {
+      set = papers.slice(30, 130);
       await show();
       await tap(/Set aside by the system/);
-      set = [...papers.slice(0, 5), ...papers.slice(8, 62)];
       await tap("Show more");
-      await tap("Show more");
-      seen(papers.slice(0, 62));
-      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
-    });
-
-    it("starts again from the top when only new ones came in", async () => {
-      set = papers.slice(30);
-      await show();
-      await tap(/Set aside by the system/);
-      set = papers;
-      // The first page again, whole: nothing new below, thirty new above.
-      await tap("Show more");
-      await tap("Show more");
-      seen(papers);
+      shows(papers.slice(30, 70));
+      set = papers.slice(from, to);
+      while (more()) await tap("Show more");
+      shows(set);
+      expect(screen.getByText("These are all of them.")).toHaveFocus();
     });
   });
 });

@@ -528,9 +528,9 @@ export default function ReviewPage() {
       setItems(page);
       setNotLoaded(Math.max(0, (res.total ?? page.length) - page.length));
     } catch (e) {
-      failQueue(e, "loadQueue");
+      if (load === queueLoadRef.current) failQueue(e, "loadQueue");
     } finally {
-      setLoading(false);
+      if (load === queueLoadRef.current) setLoading(false);
     }
   }, [failQueue]);
 
