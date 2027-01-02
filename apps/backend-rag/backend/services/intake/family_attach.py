@@ -46,6 +46,8 @@ LEFT JOIN intake_queue q ON q.id = p.queue_id
 WHERE a.outcome = 'rolled_back' AND (a.queue_id = $1 OR q.id = $1 OR q.blob_hash = $2)
 UNION ALL SELECT 1 FROM document_routing_proposal p JOIN intake_queue q ON q.id = p.queue_id
 WHERE q.blob_hash = $2 AND p.status = 'rejected' LIMIT 1"""
+_PAPER = """SELECT q.id, q.blob_hash FROM document_routing_proposal p
+JOIN intake_queue q ON q.id = p.queue_id WHERE p.id = $1"""
 _HAS_HASH = """SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
     AND table_name = 'documents' AND column_name = 'content_hash'"""
 _SAME_BYTES = """SELECT 1 FROM documents d
@@ -137,6 +139,15 @@ async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
 
 def _md5(path: str) -> str:
     return hashlib.md5(Path(path).read_bytes(), usedforsecurity=False).hexdigest()
+
+
+async def a_person_decided(pool: asyncpg.Pool, proposal_id: int) -> bool:
+    """Whether a person refused this file or undid its filing: no gate files it again."""
+    async with pool.acquire() as conn:
+        paper = await conn.fetchrow(_PAPER, proposal_id)
+        return paper is not None and bool(
+            await conn.fetchval(_A_PERSON_SAID_NO, paper["id"], paper["blob_hash"])
+        )
 
 
 async def try_family_auto_attach(

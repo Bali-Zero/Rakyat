@@ -82,6 +82,7 @@ _TABLES = {
         "practice_type_id": "INTEGER",
         "practice_type_code": "TEXT",
         "status": "TEXT",
+        "inquiry_date": "TIMESTAMPTZ",
         "start_date": "DATE",
         "completion_date": "TIMESTAMPTZ",
         "created_at": "TIMESTAMPTZ DEFAULT now()",

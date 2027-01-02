@@ -255,6 +255,47 @@ async def test_stay_permit_itap_not_passport():
     assert r["via"] == "stay_permit_override"
 
 
+_NOTE = "2.This stay permit can be extended or converted it into\npermanent stay permit."
+_PERMIT = "PERMIT NUMBER : {0}E0000000-C\nSTAY PERMIT EXPIRY : 01/01/2031\nSTAY PERMIT INDEX\n{0}\n"
+_FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        # The note is on every limited permit.
+        ("RESIDENCE PERMIT\nIZIN TINGGAL TERBATAS\n" + _NOTE, "itas"),
+        ("STAY PERMIT\n" + _NOTE, "itas"),
+        ("STAY PERMIT\n" + _NOTE.replace("it into", "into a"), "itas"),
+        (_PERMIT.format("2C2C2C22") + _NOTE, "itas"),
+        (_PERMIT.format("E28A2C13") + _NOTE, "itas"),
+        ("VISIT STAY PERMIT\n" + _NOTE, "itk"),
+        ("IZIN TINGGAL TERBATAS\nDiterbitkan di Denpasar, yang menerbitkan", "itas"),
+        ("IZIN TINGGAL (ITK)\nDiterbitkan di Denpasar", "itk"),
+        # A permanent one by its title, also when it prints the note.
+        ("PERMANENT RESIDENCE PERMIT\nPERMIT NUMBER : X\n" + _NOTE, "itap"),
+        ("PERMANENT STAY PERMIT - INDONESIA\nPERMIT NUMBER: 2C222041EB000000-C", "itap"),
+        ("STAY PERMIT\nExtended on 01/01/2027\nPERMANENT STAY PERMIT\nPERMIT NUMBER: X", "itap"),
+        ("PERMANENT STAY PERMIT | 2D41EB000000-C\nApplication\nLIMITED STAY PERMIT", "itap"),
+        ("PERMANENT STAY PERMIT\nDependant " + _PERMIT.format("2C22"), "itap"),
+        # The index of the electronic permit, whose title is a drawing. The foot is on every kind.
+        (_PERMIT.format("2C2C2D41") + _FOOT, "itap"),
+        (_PERMIT.format("2D412D41") + _FOOT, "itap"),
+        (_PERMIT.format("D122B15") + "can be converted it into limited stay permit." + _FOOT, "itk"),
+        (_PERMIT.format("C12B14").replace("E0", "00EB0") + _FOOT, "itk"),
+        (_PERMIT.format("B12E11") + _FOOT, "itk"),
+        (_PERMIT.format("2A222C22") + "VISIT STAY PERMIT", "itas"),
+        # An index that the number does not open with, a re-entry permit, two permits, no index.
+        ("PERMIT NUMBER : 2C2C2C22E0000000-C\nSTAY PERMIT INDEX 2C2C2D41" + _FOOT, "itas"),
+        (_PERMIT.format("2D412M1X") + _FOOT, "itas"),
+        (_PERMIT.format("2C2C2D41") + _PERMIT.format("2C2C2C22"), "itas"),
+        ("PERMIT NUMBER : 2D41EB000000-C" + _FOOT, "itas"),
+    ],
+)
+def test_the_conversion_note_is_not_the_kind_of_the_permit(text, kind):
+    assert cls._stay_permit_subtype(text) == kind
+
+
 @pytest.mark.asyncio
 async def test_real_passport_still_passport_innocence():
     # INNOCENCE: a genuine passport (proposal 12927 head "PASSPORT / AUSTRALIA")

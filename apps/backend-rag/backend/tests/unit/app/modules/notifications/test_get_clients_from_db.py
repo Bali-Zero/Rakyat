@@ -1,36 +1,9 @@
-"""Regression test for ``get_clients_from_db`` — the visa-expiry subquery
-repointed from ``client_documents`` (never provisioned in prod) to
-``documents`` (the live table, 2026-08-08), PLUS a second schema mismatch
-found by the post-#3798 prove-live pass the same day: the SELECT/WHERE
-referenced ``c.preferred_language`` (no such column exists on ``clients``
-at all — ground: ``information_schema.columns`` on the live table) and
-``c.is_active`` (the live boolean-ish column is ``status``, a varchar with
-values 'lead'/'active'/'prospect'/'inactive'). Both raised
-``asyncpg.UndefinedColumnError`` and were unreachable from CI because every
-test here mocks the DB connection — nothing in this suite ever validated the
-SQL text against a real schema.
+"""Regression tests for ``get_clients_from_db``.
 
-Both live callers share this one function:
-    - ``POST /api/notifications/check`` (router.py) — 500'd on every call
-      (``UndefinedColumnError``: ``column c.preferred_language does not exist``).
-    - ``NotificationScheduler._daily_check`` (scheduler.py, APScheduler cron
-      09:00 WITA, started at boot) — the same exception was swallowed by a
-      bare ``except Exception`` in ``_daily_check``, so the daily visa/passport
-      expiry sweep has silently generated zero alerts since this endpoint was
-      introduced (cicatrix-superscar family #2, "Esiste ≠ Armato").
-
-GUILT: the query text no longer references ``client_documents`` anywhere,
-and does reference ``documents`` with the ``document_category='immigration'``
-filter that makes the visa-expiry join meaningful. It also must not
-reference ``c.preferred_language`` or ``c.is_active`` (columns absent from
-the live ``clients`` table), and must filter on ``c.status = 'active'``
-instead.
-
-INNOCENCE: a client row with no matching immigration document (LEFT JOIN
-produces NULLs for ``expiry_date``/``document_type``) does not crash
-``get_clients_from_db`` — the missing visa data is just absent on the
-resulting ``ClientInfo``. And a plain 'active'-status client still maps
-cleanly onto ``ClientInfo`` with the honest default ``preferred_language``.
+``get_clients_from_db`` delegates stay-date resolution to ``fetch_stay_dates``
+and open-case suppression to ``fetch_open_cases`` (never reading ``documents``
+directly or ``client_documents``), while filtering on the real ``clients``
+columns ``status = 'active'`` and ``deleted_at IS NULL``.
 """
 
 from __future__ import annotations
@@ -38,11 +11,13 @@ from __future__ import annotations
 import ast
 import inspect
 import re
-from unittest.mock import AsyncMock
+from datetime import date, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from backend.app.modules.notifications.router import get_clients_from_db
+from backend.services.crm.stay_dates import StayDate
 
 
 def _source_without_docstring(func) -> str:
@@ -161,19 +136,15 @@ class _Pool:
         return _PoolCtx(self._conn)
 
 
-def test_query_no_longer_references_client_documents() -> None:
-    """GUILT: ``client_documents`` was never provisioned in prod — the
-    subquery must not reference it anywhere in the function source."""
-    source = inspect.getsource(get_clients_from_db)
-    assert "client_documents" not in source, (
-        "get_clients_from_db still references the never-provisioned "
-        "client_documents table — every call raises asyncpg.UndefinedTableError"
-    )
-    assert "FROM documents" in source, (
-        "get_clients_from_db must join against the live `documents` table "
-        "for the visa-expiry subquery"
-    )
-    assert "document_category = 'immigration'" in source
+def test_query_delegates_to_stay_dates_instead_of_documents_subquery() -> None:
+    """GUILT: ``get_clients_from_db`` must never query ``client_documents`` or
+    pick the farthest immigration row from ``documents`` directly; it delegates
+    to ``fetch_stay_dates`` and ``fetch_open_cases``."""
+    source = _source_without_docstring(get_clients_from_db)
+    assert "client_documents" not in source
+    assert "FROM documents" not in source
+    assert "fetch_stay_dates(" in source
+    assert "fetch_open_cases(" in source
 
 
 def test_query_only_references_columns_that_exist_on_live_clients() -> None:
@@ -213,8 +184,8 @@ def test_query_does_not_reference_removed_columns() -> None:
 
 @pytest.mark.asyncio
 async def test_single_client_query_returns_expected_shape() -> None:
-    """GUILT (behavioral): for a single client_id, the query executes against
-    `documents` and the row shape maps cleanly onto ClientInfo."""
+    """GUILT (behavioral): for a single client_id, the query filters on real
+    ``clients`` columns and populates visa expiry from ``fetch_stay_dates``."""
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = [
         {
@@ -226,65 +197,137 @@ async def test_single_client_query_returns_expected_shape() -> None:
             "date_of_birth": None,
             "passport_expiry": None,
             "passport_number": "X9900001",
-            "visa_expiry": None,
-            "visa_type": "C1",
         }
     ]
+    today = date(2027, 1, 2)
+    stays = {42: StayDate("known", date(2027, 2, 15), "KITAS", 900)}
 
-    clients = await get_clients_from_db(_Pool(mock_conn), client_id=42)
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(return_value=stays),
+        ) as mock_stays,
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(return_value={}),
+        ) as mock_cases,
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=42, today=today)
 
     assert len(clients) == 1
     assert clients[0].id == 42
-    assert clients[0].visa_type == "C1"
+    assert clients[0].visa_expiry == datetime(2027, 2, 15)
+    assert clients[0].visa_type == "KITAS"
+    mock_stays.assert_awaited_once_with(mock_conn, [42], today=today)
+    mock_cases.assert_awaited_once_with(mock_conn, [42])
 
-    # The SQL actually sent must target `documents`, not `client_documents`,
-    # and filter on the real `status` column, not the nonexistent `is_active`.
     sql_sent = mock_conn.fetch.call_args[0][0]
     assert "client_documents" not in sql_sent
-    assert "FROM documents" in sql_sent
+    assert "FROM documents" not in sql_sent
     assert "c.is_active" not in sql_sent
     assert "c.status = 'active'" in sql_sent
     mock_conn.fetch.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_all_clients_query_returns_expected_shape() -> None:
-    """GUILT (behavioral): the no-client_id (all active clients) branch also
-    targets `documents`."""
+async def test_all_clients_query_returns_empty_without_stay_queries() -> None:
+    """GUILT (behavioral): empty client set returns [] without querying stays or cases."""
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = []
 
-    clients = await get_clients_from_db(_Pool(mock_conn), client_id=None)
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(),
+        ) as mock_stays,
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(),
+        ) as mock_cases,
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=None)
 
     assert clients == []
+    mock_stays.assert_not_awaited()
+    mock_cases.assert_not_awaited()
     sql_sent = mock_conn.fetch.call_args[0][0]
     assert "client_documents" not in sql_sent
-    assert "FROM documents" in sql_sent
+    assert "FROM documents" not in sql_sent
     assert "c.is_active" not in sql_sent
     assert "c.status = 'active'" in sql_sent
 
 
 @pytest.mark.asyncio
-async def test_client_with_no_immigration_documents_does_not_crash() -> None:
-    """INNOCENCE: a client with zero matching rows in `documents` (LEFT JOIN
-    miss) must not crash — visa_expiry/visa_type simply come back None."""
+@pytest.mark.parametrize(
+    "stay",
+    [
+        StayDate("entry", None, "Visit visa", 11, date(2027, 1, 20)),
+        StayDate("closed", None, None, 12),
+        StayDate("misfiled", None, "Visit visa", 13, date(2027, 1, 20)),
+        StayDate("unknown"),
+    ],
+)
+async def test_non_known_stay_gives_no_visa_expiry(stay: StayDate) -> None:
+    """Entry-only (no arrival stamp), closed, misfiled and unknown stays yield None."""
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = [
         {
             "id": 7,
-            "email": "no-docs@example.com",
-            "full_name": "No Docs Client",
+            "email": "no-stay@example.com",
+            "full_name": "No Stay Client",
             "preferred_language": "en",
             "team_leader_email": None,
             "date_of_birth": None,
             "passport_expiry": None,
             "passport_number": None,
-            "visa_expiry": None,
-            "visa_type": None,
         }
     ]
 
-    clients = await get_clients_from_db(_Pool(mock_conn), client_id=7)
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(return_value={7: stay}),
+        ),
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=7)
+
+    assert len(clients) == 1
+    assert clients[0].visa_expiry is None
+    assert clients[0].visa_type is None
+
+
+@pytest.mark.asyncio
+async def test_open_renewal_case_silences_visa_expiry() -> None:
+    """A client with a renewal or exit practice under way gets no visa_expiry."""
+    mock_conn = AsyncMock()
+    mock_conn.fetch.return_value = [
+        {
+            "id": 15,
+            "email": "renewing@example.com",
+            "full_name": "Renewing Client",
+            "preferred_language": "en",
+            "team_leader_email": None,
+            "date_of_birth": None,
+            "passport_expiry": None,
+            "passport_number": None,
+        }
+    ]
+
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(return_value={15: StayDate("known", date(2027, 2, 1), "KITAS", 77)}),
+        ),
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(return_value={15: {"id": 500, "status": "on_process"}}),
+        ),
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=15)
 
     assert len(clients) == 1
     assert clients[0].visa_expiry is None
@@ -293,11 +336,7 @@ async def test_client_with_no_immigration_documents_does_not_crash() -> None:
 
 @pytest.mark.asyncio
 async def test_active_status_client_maps_cleanly_with_honest_default_language() -> None:
-    """INNOCENCE: an 'active'-status client (the population this query is
-    scoped to via `c.status = 'active'`) still maps cleanly onto ClientInfo,
-    and the literal `'en' as preferred_language` the query now selects (there
-    being no such column to read) round-trips as the model's own documented
-    default — no crash, no silent data loss."""
+    """INNOCENCE: an 'active'-status client maps cleanly with default language 'en'."""
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = [
         {
@@ -309,12 +348,20 @@ async def test_active_status_client_maps_cleanly_with_honest_default_language() 
             "date_of_birth": None,
             "passport_expiry": None,
             "passport_number": "Y7654321",
-            "visa_expiry": None,
-            "visa_type": None,
         }
     ]
 
-    clients = await get_clients_from_db(_Pool(mock_conn), client_id=None)
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(return_value={}),
+        ),
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=None)
 
     assert len(clients) == 1
     assert clients[0].id == 99
@@ -323,30 +370,7 @@ async def test_active_status_client_maps_cleanly_with_honest_default_language() 
 
 @pytest.mark.asyncio
 async def test_active_client_with_null_email_does_not_crash() -> None:
-    """GUILT (fix-3 of the notifications lane, third layer of the same
-    disease): on the live DB, 369 of 741 active clients have `email IS NULL`
-    (measured 2026-08-08, post-#3798+#3822 prove-live). `get_clients_from_db`
-    now executes the corrected query cleanly — but `ClientInfo(**client_data)`
-    (models.py) declared `email: str` (non-nullable), so pydantic raised
-    `ValidationError` on the FIRST active client without an email, taking down
-    the whole sweep for the other 372 clients that DO have one behind it in
-    the same result set.
-
-    The downstream already tolerates a missing email: `expiry_checker.py`
-    never references `.email` at all, and the send path resolves the address
-    via `get_client_email_func(alert.client_id)` and explicitly skips sending
-    when `if not client_email:` — plus alerts also reach the team leader via
-    `assigned_to`. So the correct fix is the model (`email: str | None =
-    None`), not an SQL filter that would silently amputate half the active
-    book from every notification sweep.
-
-    INNOCENCE (email present) is already covered by
-    ``test_active_status_client_maps_cleanly_with_honest_default_language``
-    above (asserts a normal active client with a real email maps through
-    intact) and by ``test_single_client_query_returns_expected_shape``
-    (asserts ``clients[0].id == 42`` off a row with a real email) — not
-    duplicated here.
-    """
+    """Active client with email IS NULL maps cleanly onto ClientInfo."""
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = [
         {
@@ -358,12 +382,20 @@ async def test_active_client_with_null_email_does_not_crash() -> None:
             "date_of_birth": None,
             "passport_expiry": None,
             "passport_number": None,
-            "visa_expiry": None,
-            "visa_type": None,
         }
     ]
 
-    clients = await get_clients_from_db(_Pool(mock_conn), client_id=123)
+    with (
+        patch(
+            "backend.app.modules.notifications.router.fetch_stay_dates",
+            new=AsyncMock(return_value={}),
+        ),
+        patch(
+            "backend.app.modules.notifications.router.fetch_open_cases",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        clients = await get_clients_from_db(_Pool(mock_conn), client_id=123)
 
     assert len(clients) == 1
     assert clients[0].id == 123

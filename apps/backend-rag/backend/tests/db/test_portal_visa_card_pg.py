@@ -139,6 +139,40 @@ def refused(monkeypatch) -> list[Any]:
         # nobody can enter with it any more: not told as active, whatever the matter that is completed
         ("completed", None, [("visit visa", -1, {})], ("none", None, None)),
         ("completed", None, [("visit visa", 0, {})], ("active", MATTER, None)),
+        *(  # the e-visa of the next KITAS still proves that somebody can come in, until its last day
+            (
+                "completed",
+                None,
+                [
+                    ("visit visa", -1, {"issue_date": -91}),
+                    ("kitas", ends, {"issue_date": ends - 90}),
+                ],
+                told,
+            )
+            for ends, told in ((0, ("active", MATTER, None)), (-1, ("none", None, None)))
+        ),
+        (  # an e-visa that the person used for a KITAS lets nobody in again
+            "completed",
+            None,
+            [
+                ("kitas", 70, {"issue_date": -20}),
+                ("kitas", -5, {"issue_date": -10}),
+                ("visit visa", -1, {"issue_date": -4}),
+            ],
+            ("none", None, None),
+        ),
+        (  # or for a visit whose visa nobody could place, with its stamp
+            "completed",
+            None,
+            [
+                ("kitas", 70, {"issue_date": -20}),
+                ("visa", -5, {"issue_date": -10, **UNPLACED}),
+                ("itk", -5, {"issue_date": -10}),
+                ("visit visa", -1, {"issue_date": -4}),
+            ],
+            ("none", None, None),
+        ),
+        ("completed", None, [("visit visa", -1, {}), ("passport", 900, {})], ("none", None, None)),
         # a KITAS is given to who came in with its e-visa: the matter still speaks, as before
         ("completed", None, [("kitas", -1, {"issue_date": -91})], ("active", MATTER, None)),
         (
@@ -342,17 +376,36 @@ async def test_the_card_and_the_page_tell_the_same(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("card", "paper", "told"),
+    ("code", "completed", "card", "paper", "told"),
     [
-        (5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("ZZ1", -300, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
+        # the case, or the exit before it, was closed weeks after this permit was given
+        ("ext_x", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("other_epo", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("ext_x", -2, None, ("kitas", 5, {}), ("active", "ext_x - Zz visa", None)),  # renewed
+        # a visa to come back with: the person is still here on the old stay
+        ("visa_x", -2, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
+        ("other_epo", -2, None, ("kitas", 5, {}), ("none", None, None)),  # left
+        ("ZZ1", -300, 5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("other_epo", -2, None, ("kitas", 5, OTHER_PERSON), ("none", None, None)),
         # a card that is over too does not make an ended permit active
-        (-5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -50, ("kitas", -60, {}), ("none", None, None)),
     ],
     ids=str,
 )
-async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -> None:
+async def test_a_completed_case_another_name_and_an_old_card(
+    db_tx, refused, code, completed, card, paper, told
+) -> None:
     client = await _client(db_tx, visa=card)
     await _matter(db_tx, client, "completed")
+    noon_in_bali = datetime(*_in(completed).timetuple()[:3], 4, tzinfo=timezone.utc)
+    await db_tx.execute(
+        "UPDATE practices SET completion_date = $1, start_date = $2",
+        noon_in_bali,
+        noon_in_bali.replace(tzinfo=None) - timedelta(days=45),
+    )
+    await db_tx.execute("UPDATE practice_types SET code = $1", code)
     kind, ends, columns = paper
     await _papers(db_tx, client, [(kind, ends, {"issue_date": -360, **columns})])
 
