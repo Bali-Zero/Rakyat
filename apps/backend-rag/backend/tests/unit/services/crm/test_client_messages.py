@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
 from backend.services.crm import client_messages as mod
+from backend.services.crm.stay_dates import StayDate
 
 ADIT = mod.SETUP_DIRECTOR_EMAIL
 ANGEL = mod.TAX_SUPERVISOR_EMAIL
@@ -160,7 +162,86 @@ def test_the_facts_are_only_this_client_s() -> None:
     # A case billed to somebody else: the latest invoice of this client, not simply the latest.
     assert "WHERE i.practice_id = p.id AND i.client_id = d.client_id" in mod.FACTS_SQL
     assert "ca.client_id = d.client_id" in mod.FACTS_SQL
-    assert "ca.deadline IN (c.visa_expiry_date, c.kitas_expiry_date)" in mod.FACTS_SQL
+
+
+def _ends(days: int) -> StayDate:
+    return StayDate("known", TODAY + timedelta(days=days), "KITAS")
+
+
+async def _read(
+    monkeypatch: pytest.MonkeyPatch,
+    rows: list[dict[str, Any]],
+    stays: dict[int, StayDate],
+    open_cases: dict[int, dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], AsyncMock, AsyncMock, AsyncMock]:
+    conn = AsyncMock()
+    conn.fetch = AsyncMock(return_value=rows)
+    fetch_stays = AsyncMock(return_value=stays)
+    fetch_cases = AsyncMock(return_value=open_cases or {})
+    monkeypatch.setattr(mod, "fetch_stay_dates", fetch_stays)
+    monkeypatch.setattr(mod, "fetch_open_cases", fetch_cases)
+    facts = await mod.read_facts(conn, 7, today=TODAY)
+    return facts, conn.fetch, fetch_stays, fetch_cases
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stay", "open_cases", "end_in", "current"),
+    [
+        (_ends(30), {}, 30, True),
+        (_ends(0), {}, 0, True),
+        (_ends(90), {}, 90, True),
+        (_ends(91), {}, 91, False),
+        (_ends(30), {101: {"id": 5}}, 30, False),
+        (StayDate("renewed", None, "KITAS", old_date=TODAY), {}, None, False),
+        (StayDate("closed"), {}, None, False),
+        (None, {}, None, False),
+    ],
+    ids=["30 days", "today", "90 days", "91 days", "case under way", "renewed", "closed", "none"],
+)
+async def test_an_alert_message_carries_the_true_end_of_the_stay(
+    monkeypatch: pytest.MonkeyPatch,
+    stay: StayDate | None,
+    open_cases: dict[int, dict[str, Any]],
+    end_in: int | None,
+    current: bool,
+) -> None:
+    # The day stored with the alert is wrong on purpose: it must not survive.
+    row = {"id": 7, "client_id": 101, "alert_deadline": TODAY + timedelta(days=45)}
+    facts, fetch, fetch_stays, _ = await _read(
+        monkeypatch, [row], {101: stay} if stay else {}, open_cases
+    )
+    end = None if end_in is None else TODAY + timedelta(days=end_in)
+    assert facts == [{**row, "alert_deadline": end, "alert_current": current}]
+    fetch.assert_awaited_once_with(mod.FACTS_SQL, 7)
+    assert fetch_stays.await_args.args[1] == [101]
+    assert fetch_stays.await_args.kwargs == {"today": TODAY}
+
+
+@pytest.mark.asyncio
+async def test_a_row_without_an_alert_gets_no_date_from_the_stay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {"id": 7, "client_id": 101, "alert_deadline": TODAY},
+        {"id": 8, "client_id": 101, "alert_deadline": None},
+    ]
+    facts, _, _, _ = await _read(monkeypatch, rows, {101: _ends(30)})
+    assert [(f["alert_deadline"], f["alert_current"]) for f in facts] == [
+        (TODAY + timedelta(days=30), True),
+        (None, False),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_no_stay_is_read_when_no_message_has_an_alert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [{"id": 7, "client_id": 101, "alert_deadline": None}]
+    facts, _, fetch_stays, fetch_cases = await _read(monkeypatch, rows, {})
+    assert [(f["alert_deadline"], f["alert_current"]) for f in facts] == [(None, False)]
+    fetch_stays.assert_not_awaited()
+    fetch_cases.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

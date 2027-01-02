@@ -20,7 +20,7 @@ Design rules:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
@@ -29,6 +29,8 @@ import asyncpg
 from backend.services.compliance.priority_scorer import PriorityResult, calculate_priority
 from backend.services.compliance.renewal_rules import RenewalRule, match_rule
 from backend.services.compliance.revenue_estimator import estimate_renewal_revenue
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import fetch_open_cases, fetch_stay_dates
 
 logger = logging.getLogger(__name__)
 
@@ -99,64 +101,30 @@ class ScanResult:
     scan_window_days: int
     generated_at: str
     failed_queries: tuple[str, ...] = ()
+    #: The day on which the stay of each client really ends, or None. Empty when it was not read.
+    stay_ends: dict[int, date | None] = field(default_factory=dict)
 
 
 # ── SQL ────────────────────────────────────────────────────────────────────────
 
-# Batch query — 3 document types from clients table joined on active practices
-_CLIENT_DOCUMENTS_SQL = """
-WITH client_docs AS (
-    SELECT
-        c.id            AS client_id,
-        c.full_name,
-        c.assigned_to,
-        c.current_visa_type,
-        c.passport_expiry,
-        'visa'          AS document_type,
-        c.visa_expiry_date   AS expiry_date
-    FROM clients c
-    WHERE c.visa_expiry_date IS NOT NULL
-      AND c.visa_expiry_date >= CURRENT_DATE
-      AND c.visa_expiry_date <= CURRENT_DATE + ($1::int * INTERVAL '1 day')
-      AND c.status = 'active'
-      AND c.deleted_at IS NULL
+# The day a stay ends is asked to the one rule (crm/stay_dates), never read off a column.
+_STAY_CLIENTS_SQL = """
+SELECT c.id AS client_id, c.full_name, c.assigned_to, c.current_visa_type, c.passport_expiry,
+       'visa' AS document_type
+FROM clients c
+WHERE c.id = ANY($1::bigint[]) AND c.status = 'active' AND c.deleted_at IS NULL
+"""
 
-    UNION ALL
-
-    SELECT
-        c.id,
-        c.full_name,
-        c.assigned_to,
-        c.current_visa_type,
-        c.passport_expiry,
-        'kitas'         AS document_type,
-        c.kitas_expiry_date  AS expiry_date
-    FROM clients c
-    WHERE c.kitas_expiry_date IS NOT NULL
-      AND c.kitas_expiry_date >= CURRENT_DATE
-      AND c.kitas_expiry_date <= CURRENT_DATE + ($1::int * INTERVAL '1 day')
-      AND c.status = 'active'
-      AND c.deleted_at IS NULL
-
-    UNION ALL
-
-    SELECT
-        c.id,
-        c.full_name,
-        c.assigned_to,
-        c.current_visa_type,
-        c.passport_expiry,
-        'passport'      AS document_type,
-        c.passport_expiry    AS expiry_date
-    FROM clients c
-    WHERE c.passport_expiry IS NOT NULL
-      AND c.passport_expiry >= CURRENT_DATE
-      AND c.passport_expiry <= CURRENT_DATE + ($1::int * INTERVAL '1 day')
-      AND c.status = 'active'
-      AND c.deleted_at IS NULL
-)
-SELECT * FROM client_docs
-ORDER BY expiry_date ASC
+_PASSPORTS_SQL = """
+SELECT c.id AS client_id, c.full_name, c.assigned_to, c.current_visa_type, c.passport_expiry,
+       'passport' AS document_type, c.passport_expiry AS expiry_date
+FROM clients c
+WHERE c.passport_expiry IS NOT NULL
+  AND c.passport_expiry >= $2::date
+  AND c.passport_expiry <= $2::date + ($1::int * INTERVAL '1 day')
+  AND c.status = 'active'
+  AND c.deleted_at IS NULL
+ORDER BY c.passport_expiry ASC
 """
 
 _PRACTICES_EXPIRY_SQL = """
@@ -173,15 +141,16 @@ SELECT
 FROM practices p
 JOIN clients c ON c.id = p.client_id
 WHERE p.expiry_date IS NOT NULL
-  AND p.expiry_date >= CURRENT_DATE
-  AND p.expiry_date <= CURRENT_DATE + ($1::int * INTERVAL '1 day')
+  AND p.expiry_date >= $2::date
+  AND p.expiry_date <= $2::date + ($1::int * INTERVAL '1 day')
   AND p.status NOT IN ('cancelled', 'expired', 'renewed', 'completed')
   AND c.status = 'active'
   AND c.deleted_at IS NULL
 ORDER BY p.expiry_date ASC
 """
 
-# Check for an already-in-progress renewal for a client's document type
+# Check for an already-in-progress renewal for a client's document type (a stay asks
+# ``fetch_open_cases`` instead, before its row is built)
 _ACTIVE_RENEWAL_SQL = """
 SELECT 1 FROM practices
 WHERE client_id = $1
@@ -236,15 +205,19 @@ class PredictiveComplianceEngine:
             self._scan_window_days,
         )
 
-        today = date.today()
+        today = today_wita()  # the run starts at 06:30 in Bali, when UTC is still on the day before
         forecasts: list[ComplianceForecast] = []
         failed_queries: list[str] = []
         active_practice_skipped = 0
+        stay_ends: dict[int, date | None] = {}
 
         async with self._db_pool.acquire() as conn:
-            # ── 1. Client document expiries (visa / kitas / passport) ─────────
+            # ── 1. Client document expiries (stay / passport) ─────────────────
             try:
-                client_rows = await conn.fetch(_CLIENT_DOCUMENTS_SQL, self._scan_window_days)
+                ends = {c: s.end for c, s in (await fetch_stay_dates(conn, today=today)).items()}
+                client_rows, active_practice_skipped = await self._stay_rows(conn, ends, today)
+                client_rows += await conn.fetch(_PASSPORTS_SQL, self._scan_window_days, today)
+                stay_ends = ends
             except Exception:
                 logger.exception("Error querying client documents")
                 client_rows = []
@@ -252,7 +225,9 @@ class PredictiveComplianceEngine:
 
             # ── 2. Practice expiries (license / permits) ──────────────────────
             try:
-                practice_rows = await conn.fetch(_PRACTICES_EXPIRY_SQL, self._scan_window_days)
+                practice_rows = await conn.fetch(
+                    _PRACTICES_EXPIRY_SQL, self._scan_window_days, today
+                )
             except Exception:
                 logger.exception("Error querying practice expiries")
                 practice_rows = []
@@ -310,9 +285,25 @@ class PredictiveComplianceEngine:
             scan_window_days=self._scan_window_days,
             generated_at=datetime.now(timezone.utc).isoformat(),
             failed_queries=tuple(failed_queries),
+            stay_ends=stay_ends,
         )
 
     # ── Internal helpers ───────────────────────────────────────────────────────
+
+    async def _stay_rows(
+        self, conn: asyncpg.Connection, stay_ends: dict[int, date | None], today: date
+    ) -> tuple[list[dict[str, Any]], int]:
+        """One row per client whose stay ends in the window, and how many were left out because
+        the case for their next stay is under way."""
+        last = today + timedelta(days=self._scan_window_days)
+        ends = {client: end for client, end in stay_ends.items() if end and today <= end <= last}
+        under_way = await fetch_open_cases(conn, list(ends))
+        rows = [
+            {**row, "expiry_date": ends[row["client_id"]]}
+            for row in await conn.fetch(_STAY_CLIENTS_SQL, list(ends))
+        ]
+        free = [row for row in rows if row["client_id"] not in under_way]
+        return free, len(rows) - len(free)
 
     async def _build_forecast(
         self,
