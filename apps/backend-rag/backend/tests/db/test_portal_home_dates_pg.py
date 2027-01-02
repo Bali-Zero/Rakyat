@@ -344,6 +344,9 @@ async def test_many_clients_are_read_at_once(db_tx) -> None:
     ]
     for client in (wrong, company):
         await _document(db_tx, client, "kitas", 5, **OTHER_PERSON)
+    # the permit of a relative is not the client's
+    await _document(db_tx, permit, "kitas", 300, family_member_id=1, issue_date=-1)
+    await _document(db_tx, evisa, "kitas", 300, family_member_id=2, issue_date=-1)
 
     stays = await fetch_stay_dates(db_tx)
 

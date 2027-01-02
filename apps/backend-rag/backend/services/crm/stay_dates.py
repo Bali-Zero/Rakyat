@@ -4,7 +4,7 @@
 cases and the papers of somebody else. In this order, the first that holds:
 
 1. A paper that names another person is not read (``paper_holder``), and neither is a card date that
-   repeats it. ``misfiled``: no other paper and no card date is left.
+   repeats it. ``misfiled``: a permit, a visa or a stamp of another person is all that is left.
 2. ``closed``: the last thing that happened is an exit: a dated EPO or TSP paper, or a completed EPO
    or TSP case, which count the same. It closes every paper given before it. What can come after it,
    on that day or later: a permit, a completed stay case. A case is often closed weeks after the
@@ -28,8 +28,9 @@ A file kept as a "visa" whose text kita cannot place may be of another country, 
 with. It is read, as a visit visa, only when no permit that kita can place speaks: only then can it be
 the permit of a case too.
 
-The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats the last day to
-enter of an e-visa, or is over and the person can still enter with one. The cases do not touch it yet.
+The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats
+the last day to enter of an e-visa, or is over and the person can still enter with one. The cases do
+not touch it yet.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -97,7 +98,7 @@ class StayDate(NamedTuple):
     case_id: int | None = None  # the completed case that is newer than what is on file
 
 
-def with_a_permit(documents: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[Mapping[str, Any]]:
     """The documents for the rule of kita, which starts from a permit it can read.
 
     A "visa" that kita cannot place is a visit visa when no other permit speaks. A stamp (ITK) of a
@@ -111,7 +112,9 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]]) -> list[Mapping[str, A
     stamped = [
         {**{key: d.get(key) for key in _DATES}, "document_type": "visit visa"}
         for d in rows
-        if (stamp := read_immigration(d)) and stamp.bucket == ITK and _is_a_new_visit(stamp, live)
+        if (stamp := read_immigration(d))
+        and stamp.bucket == ITK
+        and _is_a_new_visit(stamp, live, today)
     ]
     return rows + stamped
 
@@ -132,13 +135,14 @@ def _speaks(
     return live_permit(read), to_enter_with([i for i in read if i.document_id])
 
 
-def _is_a_new_visit(stamp: _Imm, live: _Imm | None) -> bool:
-    """A stamp extends a visit, and nobody is on a visit during a KITAS or after an exit."""
+def _is_a_new_visit(stamp: _Imm, live: _Imm | None, today: date) -> bool:
+    """A stamp extends a visit, and nobody is on a visit during a KITAS or after an exit. One dated
+    after the end of a KITAS that is not over yet was typed wrong."""
     if live is None:
         return True
     if live.bucket == EPO:
         return not given_after(live, stamp)
-    return live.bucket == STAY and given_on(stamp) > live.expiry
+    return live.bucket == STAY and live.expiry < min(today, given_on(stamp))
 
 
 def _is_re_entry(document: Mapping[str, Any]) -> bool:
@@ -260,7 +264,7 @@ def decide_stay(
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
     misfiled = [d for d in dated if of_another(d, client)]
     papers = [d for d in dated if says_a_stay(d) and d not in misfiled]
-    rows = with_a_permit(papers)
+    rows = with_a_permit(papers, today)
     live, entry = _speaks(rows)
     if live is None and card:
         copied = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
@@ -271,7 +275,7 @@ def decide_stay(
         last = _last(cases)
         if last and last.closes:
             return StayDate("closed", case_id=last.id)
-        rows = with_a_permit(misfiled)
+        rows = with_a_permit(misfiled, today)
         if wrong := next(filter(None, _speaks(rows)), None):
             end, document_id = _end_of(wrong, rows)
             return StayDate("misfiled", None, wrong.label, document_id, end)
@@ -282,7 +286,7 @@ def decide_stay(
     closed = (None, old.document_id, None)
     if old.bucket != EPO:
         closed = (old.label, *reversed(_end_of(old, rows)))
-    rows = with_a_permit([*papers, *exit_papers(cases, papers)])
+    rows = with_a_permit([*papers, *exit_papers(cases, papers)], today)
     renewals = _still_to_file(cases, rows)
     live, entry = _speaks(rows)
     if live and live.bucket == EPO:

@@ -119,7 +119,7 @@ async def fetch_client_dates(
     documents, card, stay, exits = await _read(conn, client_id, today)
     papers = documents
     if stay.document_id is not None:
-        papers = with_a_permit([*papers, *exits])
+        papers = with_a_permit([*papers, *exits], today)
     elif stay.end:  # the card speaks: the papers that it overrules do not
         papers = [d for d in papers if not classify_document(d) and d["document_type"] != "visa"]
         papers.append({"document_type": "visit visa", "expiry_date": stay.end})
