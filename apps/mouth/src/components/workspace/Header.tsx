@@ -227,7 +227,7 @@ export function Header({
           href={guideHref(pathname)}
           aria-label="Panduan — bantuan untuk halaman ini"
           title="Panduan — bantuan untuk halaman ini"
-          className="flex items-center gap-1.5 p-1.5 rounded-lg transition-colors hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bz-base)]"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg px-1.5 transition-colors hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bz-base)]"
           style={{ color: "var(--bz-text-2)" }}
         >
           <BookOpen size={15} />

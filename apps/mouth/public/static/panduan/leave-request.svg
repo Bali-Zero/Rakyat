@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh form pengajuan cuti">
   <rect width="640" height="360" fill="#f4f1ea"/>
-  <rect x="40" y="28" width="560" height="304" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-  <rect x="40" y="28" width="96" height="4" fill="#d4845a"/>
-  <text x="64" y="72" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Request Leave</text>
-  <text x="64" y="106" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Leave Type</text>
-  <rect x="64" y="114" width="512" height="34" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="136" font-family="system-ui, sans-serif" font-size="15" fill="#16213a">Cuti Tahunan</text>
-  <text x="64" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Start Date</text>
-  <rect x="64" y="180" width="248" height="34" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="202" font-family="system-ui, sans-serif" font-size="15" fill="#16213a">12 Jan 2027</text>
-  <text x="328" y="172" font-family="system-ui, sans-serif" font-size="12" fill="#475372">End Date</text>
-  <rect x="328" y="180" width="248" height="34" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="340" y="202" font-family="system-ui, sans-serif" font-size="15" fill="#16213a">14 Jan 2027</text>
-  <text x="64" y="238" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Reason (optional)</text>
-  <rect x="64" y="246" width="512" height="34" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="268" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8">Pulang kampung (contoh)</text>
-  <rect x="428" y="294" width="148" height="30" rx="6" fill="#d4845a"/>
-  <text x="502" y="314" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Submit Request</text>
-  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+  <rect x="32" y="24" width="576" height="312" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <rect x="32" y="24" width="96" height="4" fill="#d4845a"/>
+  <text x="56" y="68" font-family="system-ui, sans-serif" font-size="28" font-weight="600" fill="#16213a">Request Leave</text>
+  <text x="56" y="102" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Leave Type</text>
+  <rect x="56" y="110" width="528" height="36" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="134" font-family="system-ui, sans-serif" font-size="20" fill="#16213a">Cuti Tahunan</text>
+  <text x="56" y="172" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Start Date</text>
+  <rect x="56" y="180" width="256" height="36" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="204" font-family="system-ui, sans-serif" font-size="20" fill="#16213a">12 Jan 2027</text>
+  <text x="328" y="172" font-family="system-ui, sans-serif" font-size="16" fill="#475372">End Date</text>
+  <rect x="328" y="180" width="256" height="36" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="340" y="204" font-family="system-ui, sans-serif" font-size="20" fill="#16213a">14 Jan 2027</text>
+  <text x="56" y="242" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Reason (optional)</text>
+  <rect x="56" y="250" width="528" height="36" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="274" font-family="system-ui, sans-serif" font-size="18" fill="#94a3b8">Pulang kampung (contoh)</text>
+  <rect x="404" y="296" width="180" height="36" rx="6" fill="#d4845a"/>
+  <text x="494" y="320" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#ffffff" text-anchor="middle">Submit Request</text>
+  <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>

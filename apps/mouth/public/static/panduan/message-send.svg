@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh mengirim pesan ke klien">
   <rect width="640" height="360" fill="#f4f1ea"/>
-  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Messages — satu per satu</text>
-  <rect x="40" y="76" width="568" height="230" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-  <text x="64" y="110" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Kepada: Budi Contoh &lt;budi@contoh.id&gt;</text>
-  <text x="64" y="140" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Subject</text>
-  <rect x="64" y="148" width="512" height="32" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="169" font-family="system-ui, sans-serif" font-size="14" fill="#16213a">Perpanjangan KITAS — dokumen kurang</text>
-  <text x="64" y="204" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Message</text>
-  <rect x="64" y="212" width="512" height="52" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="234" font-family="system-ui, sans-serif" font-size="13" fill="#16213a">Halo Pak Budi, untuk perpanjangan kami masih butuh</text>
-  <text x="76" y="252" font-family="system-ui, sans-serif" font-size="13" fill="#16213a">paspor terbaru. Bisa dikirim lewat portal? Terima kasih.</text>
-  <rect x="476" y="272" width="100" height="30" rx="6" fill="#d4845a"/>
-  <text x="526" y="292" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Send</text>
-  <text x="64" y="292" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Draf disiapkan sistem — periksa dulu, lalu kirim dari akun email kerjamu.</text>
-  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+  <text x="32" y="52" font-family="system-ui, sans-serif" font-size="28" font-weight="600" fill="#16213a">Messages — satu per satu</text>
+  <rect x="32" y="72" width="576" height="240" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="56" y="106" font-family="system-ui, sans-serif" font-size="17" fill="#475372">Kepada: Budi Contoh &lt;budi@contoh.id&gt;</text>
+  <text x="56" y="136" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Subject</text>
+  <rect x="56" y="144" width="528" height="36" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="168" font-family="system-ui, sans-serif" font-size="18" fill="#16213a">Perpanjangan KITAS — dokumen kurang</text>
+  <text x="56" y="204" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Message</text>
+  <rect x="56" y="212" width="528" height="56" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="236" font-family="system-ui, sans-serif" font-size="17" fill="#16213a">Halo Pak Budi, untuk perpanjangan kami masih butuh</text>
+  <text x="68" y="258" font-family="system-ui, sans-serif" font-size="17" fill="#16213a">paspor terbaru. Bisa dikirim lewat portal? Terima kasih.</text>
+  <rect x="484" y="276" width="100" height="32" rx="6" fill="#d4845a"/>
+  <text x="534" y="298" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#ffffff" text-anchor="middle">Send</text>
+  <text x="56" y="298" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8">Draf disiapkan sistem — periksa dulu, lalu kirim.</text>
+  <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>

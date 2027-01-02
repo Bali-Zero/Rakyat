@@ -12,6 +12,9 @@
  *   client, staff member, amount or document number.
  * - No publishing on anyone's own initiative: the marketing page says
  *   publication waits for Zero's explicit order (Legge 5).
+ * - The team says "proses", never "praktik" (which means a medical practice
+ *   or an internship); "invoice", never "faktur" (which reads as Faktur
+ *   Pajak); "tim IT", never "tim teknologi".
  */
 
 export interface GuideImage {
@@ -50,7 +53,7 @@ export interface GuideDepartment {
 export const BASICS: GuideMorningItem[] = [
   {
     text: "Masuk ke kita.balizero.com dengan akun kerjamu.",
-    detail: "Satu akun untuk semua halaman kerja. Lupa kata sandi? Tanya tim teknologi.",
+    detail: "Satu akun untuk semua halaman kerja. Lupa password? Hubungi tim IT.",
   },
   {
     text: "Mulai dari Dashboard.",
@@ -58,7 +61,7 @@ export const BASICS: GuideMorningItem[] = [
     detail: "Bagian “Today” menunjukkan kabar tim dan berita terbaru.",
   },
   {
-    text: "Menu kiri adalah peta Kita.",
+    text: "Menu di sebelah kiri adalah navigasi utama Kita.",
     detail: "Di HP, buka menu lewat tombol garis tiga di kiri atas.",
   },
   {
@@ -68,6 +71,11 @@ export const BASICS: GuideMorningItem[] = [
   {
     text: "Lonceng di kanan atas adalah notifikasi.",
     detail: "Angka di lonceng = yang belum dibaca. Klik untuk melihat semuanya.",
+  },
+  {
+    text: "“Data requests” di menu COMPLIANCE: permintaan klien tentang data pribadinya.",
+    href: "/privacy-requests",
+    detail: "Klien bisa minta melihat, memperbaiki, atau menghapus datanya. Tindak lanjuti dari halaman itu.",
   },
 ];
 
@@ -87,9 +95,9 @@ export const DEPARTMENTS: GuideDepartment[] = [
         href: "/messages",
       },
       {
-        text: "Buka Process — lihat praktik yang berhenti di “Waiting Documents” atau “Sending Invoice”.",
+        text: "Buka Process — cek proses yang tertahan di “Waiting Documents” atau “Sending Invoice”.",
         href: "/process",
-        detail: "Itu praktik yang perlu kamu lanjutkan hari ini.",
+        detail: "Itu proses yang perlu kamu lanjutkan hari ini.",
       },
     ],
     tasks: [
@@ -97,28 +105,28 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "new-client",
         title: "Buat klien baru",
         steps: [
-          "Di menu kiri klik “Clients”, lalu tombol “New client”.",
-          "Isi nama, email, dan nomor WhatsApp (format +62 812 3456 7890).",
-          "Klik “Create Client”.",
-          "Kalau nomor sudah terdaftar, muncul peringatan: periksa dulu klien lama. Klik “Create anyway” hanya kalau klien baru memang perlu dibuat.",
+          "Di menu kiri klik “Clients”, klik “New client”, lalu pilih “Scan Passport” (otomatis) atau “Manual Entry”.",
+          "Isi “Full Name”, “Email”, “Phone” (format kode negara +62), dan “WhatsApp” (boleh sama dengan Phone).",
+          "Klik “Next: Personal Details”, lalu “Next: CRM Settings”.",
+          "Klik “Create Client”. Kalau nomor sudah terdaftar, muncul peringatan: cek dulu data klien yang sudah ada. “Create anyway” hanya kalau memang orang yang berbeda.",
         ],
         image: {
           src: "/static/panduan/clients-new.svg",
-          alt: "Contoh form klien baru dengan data fiktif: Budi Contoh, lalu tombol Create Client.",
+          alt: "Contoh form New Client dengan data fiktif Budi Contoh, kolom Full Name dan Phone, lalu tombol Create Client.",
         },
       },
       {
         id: "run-process",
-        title: "Buat praktik dan jalankan sampai selesai",
+        title: "Buat proses baru dan jalankan sampai selesai",
         steps: [
-          "Di “Process” klik “New Process”, pilih klien, kategori, dan jenis layanan.",
-          "Klik “Create Process”. Praktik mulai di tahap “Inquiry”.",
-          "Gerakkan tahap sesuai kenyataan: “Waiting Documents” → “Sending Invoice” → “On Process” → “Completed”.",
-          "Dokumen kurang? Tahan di “Waiting Documents” dan minta lewat “Messages”. Pembayaran dikonfirmasi tim Keuangan — bukan di sini.",
+          "Di “Process” klik “New Process”, pilih “Client” dan “Service” (Service boleh kosong saat tahap “Inquiry”), lalu isi “Quoted Price” kalau sudah ada.",
+          "Klik “Create Process”. Proses dimulai dari tahap “Inquiry”.",
+          "Pindahkan tahap sesuai progres sebenarnya: “Waiting Documents” → “Sending Invoice” → “On Process” → “Completed”.",
+          "Dokumen kurang? Biarkan di “Waiting Documents” dan minta kekurangannya lewat “Messages”. Pembayaran dikonfirmasi tim Keuangan — bukan di sini.",
         ],
         image: {
           src: "/static/panduan/process-stages.svg",
-          alt: "Contoh tahap praktik: Inquiry, Waiting Documents, Sending Invoice, On Process, Completed.",
+          alt: "Contoh tahap proses: Inquiry, Waiting Documents, Sending Invoice, On Process, Completed.",
         },
       },
     ],
@@ -129,15 +137,15 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Nomor WhatsApp sudah dipakai klien lain.",
-        fix: "Jangan langsung “Create anyway”. Cari klien lama itu dulu — mungkin orang yang sama.",
+        fix: "Jangan langsung “Create anyway”. Cek dulu data klien yang sudah ada — mungkin orang yang sama.",
       },
       {
         problem: "Tombol tahap tidak bisa diklik.",
-        fix: "Beberapa perpindahan (misalnya membatalkan yang sudah “Completed”) hanya untuk admin. Tanya atasanmu.",
+        fix: "Untuk pindah ke “Sending Invoice”, isi “Quoted Price” dulu (dan pastikan “Discount” lebih kecil dari harga). Untuk perubahan tertentu (misalnya membatalkan yang sudah “Completed”), hanya admin yang bisa — hubungi atasanmu.",
       },
       {
         problem: "Layar macet atau error.",
-        fix: "Muat ulang halaman. Kalau tetap, tanya Zantara atau lapor tim teknologi.",
+        fix: "Refresh halaman dulu. Kalau masih bermasalah, tanya Zantara atau hubungi tim IT.",
       },
     ],
   },
@@ -149,7 +157,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       {
         text: "Buka Obligations — lihat kewajiban yang segera jatuh tempo.",
         href: "/obligations",
-        detail: "Halaman ini butuh hak akses admin; kalau tidak terlihat, minta ke atasan.",
+        detail: "Daftar lengkapnya ada di “Compliance register”. Halaman ini butuh hak akses admin.",
       },
       {
         text: "Buka LKPM — cek status laporan kuartal ini.",
@@ -163,49 +171,49 @@ export const DEPARTMENTS: GuideDepartment[] = [
     tasks: [
       {
         id: "record-obligation",
-        title: "Tandai kewajiban selesai",
+        title: "Catat kewajiban selesai",
         steps: [
-          "Di “Obligations”, cari kewajiban yang sudah dikerjakan.",
-          "Isi referensi bukti (nomor laporan atau tanda terima).",
+          "Buka “Obligations”, lalu klik “Compliance register” untuk membuka daftar kewajiban.",
+          "Pada baris kewajiban yang aktif, isi kolom “Internal evidence reference” (nomor laporan atau tanda terima).",
           "Centang “I confirm this obligation is completed and the reference supports it.”",
           "Klik “Record completion”.",
         ],
         image: {
           src: "/static/panduan/obligations-record.svg",
-          alt: "Contoh baris kewajiban dengan referensi bukti, centang konfirmasi, dan tombol Record completion.",
+          alt: "Contoh baris Compliance register dengan kolom Internal evidence reference, centang konfirmasi, dan tombol Record completion.",
         },
       },
       {
         id: "lkpm",
         title: "Siapkan dan kirim LKPM",
         steps: [
-          "Di “LKPM”, pilih kuartal dan tahun. Klik “Submit Data” pada perusahaan yang tepat.",
+          "Di “LKPM”, pilih kuartal dan tahun, lalu klik “Submit Data” di kanan atas dan pilih perusahaannya di kolom “Company”.",
           "Isi angka realisasi investasi dan tenaga kerja, lalu klik “Kirim Data”. Ini membuat draf laporan.",
-          "Buka drafnya, periksa angkanya, lalu “Print” kalau perlu. Kirim laporannya di OSS memakai akun perusahaan itu.",
-          "Sudah kirim di OSS? Klik “Mark Submitted” → “Confirm”, lalu “Upload Receipt” dan isi “OSS Receipt Number” → “Save”.",
+          "Klik “View” untuk membuka draf, periksa angkanya, lalu “Print” kalau perlu. Kirim laporannya di OSS memakai akun perusahaan itu.",
+          "Sudah kirim di OSS? Klik “Mark Submitted” → “Confirm”, lalu “Upload Receipt”, isi “OSS Receipt Number” → “Save”.",
         ],
         image: {
           src: "/static/panduan/lkpm-flow.svg",
-          alt: "Contoh alur LKPM: Kirim Data membuat draf, lalu Mark Submitted dan Upload Receipt setelah kirim di OSS.",
+          alt: "Contoh alur LKPM: Submit Data dan Kirim Data membuat draf, View dan Print untuk kirim di OSS, lalu Mark Submitted dan Upload Receipt.",
         },
       },
     ],
     problems: [
       {
         problem: "“Record completion” tidak bisa diklik.",
-        fix: "Kolom referensi bukti wajib diisi dan kotak konfirmasi wajib dicentang. Tanpa keduanya tombol tetap mati.",
+        fix: "Kolom referensi bukti wajib diisi dan kotak konfirmasi wajib dicentang. Tanpa keduanya, tombol belum bisa diklik.",
       },
       {
         problem: "Angka realisasi LKPM belum ada.",
-        fix: "Jangan kirim laporan kosong. Kejar datanya dulu ke klien lewat Messages.",
+        fix: "Jangan kirim laporan kosong. Minta datanya dulu ke klien lewat “Messages”.",
       },
       {
         problem: "“Mark Submitted” tidak muncul.",
-        fix: "Laporan harus berstatus “approved” dulu. Dan ingat: klik itu hanya SETELAH kamu benar-benar kirim di OSS.",
+        fix: "Laporan harus berstatus “Approved” dulu. Ingat: klik “Mark Submitted” hanya SETELAH laporan benar-benar dikirim di OSS.",
       },
       {
         problem: "Tanggal jatuh tempo berbeda dengan catatanmu.",
-        fix: "Ikuti tanggal resmi di sistem. Kalau ragu, lapor atasan — jangan hitung sendiri di luar sistem.",
+        fix: "Ikuti tanggal resmi di sistem. Kalau ragu, hubungi atasan — jangan hitung sendiri di luar sistem.",
       },
     ],
   },
@@ -215,12 +223,12 @@ export const DEPARTMENTS: GuideDepartment[] = [
     who: "Untuk semua anggota: cuti, slip gaji, data diri. Untuk atasan: persetujuan cuti. Baca ±2 menit.",
     morning: [
       {
-        text: "Buka My HR — panel “Time” menunjukkan sisa cutimu.",
+        text: "Buka “My HR” — kartu “Time” menunjukkan sisa cutimu.",
         href: "/hr",
       },
       {
-        text: "Atasan: buka HR / Leave — ada permintaan cuti yang menunggu persetujuanmu.",
-        href: "/hr/leave",
+        text: "Atasan: buka “My HR” — kartu “Leave to approve” menunjukkan cuti yang menunggu persetujuanmu.",
+        href: "/hr",
       },
     ],
     tasks: [
@@ -228,42 +236,42 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "request-leave",
         title: "Ajukan cuti",
         steps: [
-          "Di “My HR”, pada panel “Your time off”, klik “Request leave”.",
-          "Pilih “Leave Type”, isi “Start Date” dan “End Date”. “Reason” boleh dikosongkan.",
+          "Di “My HR”, buka “Time”, lalu di bagian “Your time off” klik “Request leave”.",
+          "Pilih “Leave Type”, isi “Start Date” dan “End Date”. “Reason (optional)” boleh dikosongkan.",
           "Klik “Submit Request”. Atasanmu mendapat email, dan statusnya terlihat di halaman cuti.",
         ],
         image: {
           src: "/static/panduan/leave-request.svg",
-          alt: "Contoh form cuti dengan data fiktif: Cuti Tahunan, tanggal mulai dan selesai, tombol Submit Request.",
+          alt: "Contoh form Request Leave dengan data fiktif: Cuti Tahunan, Start Date dan End Date, tombol Submit Request.",
         },
       },
       {
         id: "approve-leave",
         title: "Setujui cuti tim (untuk atasan)",
         steps: [
-          "Buka “HR / Leave” — permintaan dari timmu ada di daftar.",
-          "Periksa tanggal dan sisa cuti orang itu.",
-          "Klik “Approve”, atau “Reject” dengan alasan.",
+          "Buka “My HR”, lalu kartu “Leave to approve” (admin HR: tab “Leave”). Daftar pengajuan cuti timmu ada di sana.",
+          "Periksa tanggal dan sisa cuti anggota tim terkait.",
+          "Klik ikon centang (“Approve”) untuk menyetujui, atau ikon silang (“Reject”), isi “Rejection reason...”, lalu klik “Confirm”.",
         ],
         image: {
           src: "/static/panduan/leave-approve.svg",
-          alt: "Contoh permintaan cuti Budi Contoh dengan tombol Approve dan Reject.",
+          alt: "Contoh pengajuan cuti fiktif Budi Contoh di My HR Leave, dengan ikon centang Approve dan silang Reject.",
         },
       },
       {
         id: "payslip",
         title: "Lihat slip gaji",
         steps: [
-          "Di “My HR”, buka panel “Pay”.",
+          "Di “My HR”, buka “Pay”.",
           "Di “Your payslips”, pilih bulan yang kamu cari.",
-          "Angka belum ada? Berarti penggajian bulan itu belum diproses — tanya HR & Accounting.",
+          "Angka belum ada? Berarti penggajian bulan itu belum diproses — hubungi tim HR & Accounting.",
         ],
       },
     ],
     problems: [
       {
         problem: "Sisa cuti terlihat salah.",
-        fix: "Lapor HR & Accounting. Jangan hitung sendiri di luar sistem.",
+        fix: "Hubungi tim HR & Accounting. Jangan hitung sendiri di luar sistem.",
       },
       {
         problem: "Tidak bisa “Approve”.",
@@ -271,23 +279,23 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Slip gaji bulan ini belum muncul.",
-        fix: "Penggajian belum diproses tim HR. Tanya HR & Accounting; jangan menghitung sendiri.",
+        fix: "Penggajian bulan ini belum diproses. Hubungi tim HR & Accounting; jangan hitung sendiri.",
       },
     ],
   },
   {
     slug: "operasional",
     title: "Operasional & Pesan",
-    who: "Untuk resepsionis dan tim depan: pesan klien dan dokumen masuk. Baca ±2 menit.",
+    who: "Untuk resepsionis dan tim operasional (front office): pesan klien dan dokumen masuk. Baca ±2 menit.",
     morning: [
       {
-        text: "Buka Messages — balas pesan yang menunggu.",
+        text: "Buka Messages — ada pesan yang menunggu balasanmu?",
         href: "/messages",
       },
       {
         text: "Buka Review — periksa dokumen yang baru masuk.",
         href: "/review",
-        detail: "Kalau layar pembatas muncul, itu berarti ada dokumen yang harus diselesaikan dulu.",
+        detail: "Kalau layar pengunci muncul, artinya ada dokumen yang harus diselesaikan dulu.",
       },
     ],
     tasks: [
@@ -295,27 +303,27 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "reply-message",
         title: "Balas pesan klien",
         steps: [
-          "Di “Messages”, buka pesan yang menunggu kamu.",
+          "Di “Messages”, buka pesan yang menunggu balasanmu.",
           "Baca draf yang sudah disiapkan sistem. Perbaiki subjek dan isi kalau perlu.",
           "Klik “Send” — email dikirim dari akun email kerjamu.",
         ],
         image: {
           src: "/static/panduan/message-send.svg",
-          alt: "Contoh pesan ke klien fiktif dengan subjek, isi, dan tombol Send.",
+          alt: "Contoh pesan ke klien fiktif dengan Subject, Message, dan tombol Send.",
         },
       },
       {
         id: "review-document",
         title: "Periksa dokumen masuk",
         steps: [
-          "Di “Review”, buka dokumen dari antreanmu. Membukanya menahan dokumen itu untukmu selama 15 menit.",
-          "Lihat dokumen aslinya. Periksa jenis dan datanya; perbaiki kalau salah.",
-          "Pilih klien dan praktik yang tepat — pada ringkasan akan tertulis “→ Client · Practice”.",
+          "Di “Review”, buka dokumen dari antreanmu. Begitu dibuka, dokumen terkunci untukmu selama 15 menit agar tidak dikerjakan dua orang bersamaan.",
+          "Kalau kartu cepat muncul (“Whose document is it?”), pilih nama klien lalu klik “Yes, file it”; klik “Someone else” untuk membuka layar lengkap.",
+          "Di layar lengkap: lihat dokumen aslinya, perbaiki jenis dan datanya, lalu pilih klien dan proses yang tepat — cek ringkasan “This document will be filed to:”.",
           "Klik “Approve”. Tidak jelas milik siapa? “Reject” dengan alasan — jangan menebak.",
         ],
         image: {
           src: "/static/panduan/review-decide.svg",
-          alt: "Contoh dokumen fiktif dengan tujuan klien dan praktik, lalu tombol Approve dan Reject.",
+          alt: "Contoh dokumen fiktif dengan ringkasan This document will be filed to: Budi Contoh, lalu tombol Approve dan Reject.",
         },
       },
     ],
@@ -333,8 +341,8 @@ export const DEPARTMENTS: GuideDepartment[] = [
         fix: "Kalau yakin sudah pernah kirim, klik “It was sent”. Kalau belum, klik “It is not there, send it”. Jangan kirim dua kali.",
       },
       {
-        problem: "Kita menampilkan layar pembatas, bukan menu.",
-        fix: "Ada dokumen yang menunggu diselesaikan. Buka “Review” dan selesaikan antreannya — halaman Review tetap bisa dibuka.",
+        problem: "Kita menampilkan layar pengunci, bukan menu utama.",
+        fix: "Ada dokumen yang harus segera diselesaikan. Klik tombol “Review documents →” (atau buka “Review”) dan selesaikan antreannya.",
       },
       {
         problem: "Dokumen tidak jelas milik siapa.",
@@ -363,28 +371,28 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "upload-statement",
         title: "Unggah rekening koran",
         steps: [
-          "Di “Accounting”, klik “Upload statement”. Pilih file asli dari bank — satu file untuk satu rekening.",
+          "Di “Accounting”, klik “Upload statement” (di HP: ikon unggah). Pilih file asli dari bank — satu file untuk satu rekening.",
           "Periksa pratinjau: perusahaan penerima, nomor rekening, dan periode harus sesuai dengan data rekening bank.",
-          "Klik “Import … transfers”. Untuk file BNI tanpa nomor rekening, centang konfirmasi dulu.",
+          "Klik “Import … transactions”. Untuk file CSV BNI tanpa nomor rekening, centang kotak konfirmasi rekening BNI dulu.",
           "Muncul “Already in Kita”? File itu sudah tersimpan — jangan unggah dua kali.",
         ],
         image: {
           src: "/static/panduan/accounting-upload.svg",
-          alt: "Contoh pratinjau rekening koran fiktif PT Contoh Jaya dengan tombol Import transfers.",
+          alt: "Contoh pratinjau rekening koran fiktif PT Contoh Jaya dengan tombol Import 12 transactions.",
         },
       },
       {
         id: "confirm-transfer",
-        title: "Cocokkan transfer dengan faktur",
+        title: "Cocokkan transfer dengan invoice",
         steps: [
-          "Buka tab “To do”, lalu buka satu transfer. Sistem menampilkan usulan faktur.",
+          "Buka tab “To do”, lalu buka satu transfer. Sistem menampilkan usulan invoice.",
           "Periksa nama pembayar, jumlah, dan tanggal. Sistem hanya mengusulkan — kamu yang memutuskan.",
-          "Klik “Confirm payment”. Pembayaran tercatat pada tanggal transfer, bukan tanggal klik.",
-          "Salah? Pakai “Undo” di “Done today” selama belum ada perubahan lain sesudahnya.",
+          "Klik “Confirm payment” (atau “Confirm payment for [nama klien]”). Pembayaran tercatat pada tanggal transfer, bukan tanggal klik.",
+          "Salah? Buka tab “Done today”, cari catatan itu, klik “Undo” lalu konfirmasi dengan “Undo confirmation”.",
         ],
         image: {
           src: "/static/panduan/accounting-confirm.svg",
-          alt: "Contoh transfer fiktif Rp 1.000.000 dengan usulan faktur dan tombol Confirm payment.",
+          alt: "Contoh transfer fiktif Rp 1.000.000 dengan usulan invoice dan tombol Confirm payment for Budi Contoh.",
         },
       },
     ],
@@ -394,16 +402,16 @@ export const DEPARTMENTS: GuideDepartment[] = [
         fix: "Minta ekspor asli yang benar dari bank. Jangan membuat file pengganti sendiri.",
       },
       {
-        problem: "Jumlah transfer lebih besar dari nilai faktur.",
-        fix: "Sistem bertanya mau diapakan selisihnya. Pilih tindakan yang sesuai dengan teliti — jangan asal klik.",
+        problem: "Jumlah transfer lebih besar dari nilai invoice.",
+        fix: "Sistem akan menanyakan perlakuan untuk selisihnya. Pilih opsi yang sesuai dengan teliti — jangan asal klik.",
       },
       {
         problem: "Salah “Confirm payment”.",
-        fix: "Buka “Done today”, cari catatan itu, klik “Undo”. Kalau ditolak, baca alasannya di layar.",
+        fix: "Buka “Done today”, cari catatan itu, klik “Undo” lalu “Undo confirmation”. Kalau ditolak, baca alasannya di layar.",
       },
       {
-        problem: "Uang keluar tidak ada di cash-out log.",
-        fix: "Memang begitu: pengeluaran dicatat di “Money out”, terpisah dari uang masuk.",
+        problem: "Pengeluaran tidak muncul di “Cash book” atau daftar uang masuk.",
+        fix: "Memang terpisah: pengeluaran bank diperiksa dan dicatat di menu “Money out”, bukan di tab “To do” (uang masuk).",
       },
     ],
   },
@@ -424,12 +432,12 @@ export const DEPARTMENTS: GuideDepartment[] = [
         title: "Kurasi berita di News Room",
         steps: [
           "Di “Intelligence Center”, buka “News Room”.",
-          "Baca draf berita. Perbaiki judul, isi, dan gambar sampul.",
-          "Simpan sebagai draf. PUBLIKASI HANYA ATAS PERINTAH ZERO — jangan publikasikan sendiri.",
+          "Klik ikon edit, rapikan judul, isi, dan sampul, lalu klik “Save Changes”.",
+          "Publikasi (tombol “Publish” / “Publish Article” / “Publish all”) HANYA atas perintah Zero — jangan klik sendiri.",
         ],
         image: {
           src: "/static/panduan/newsroom-draft.svg",
-          alt: "Contoh draf berita dengan status Draft dan catatan bahwa publikasi menunggu perintah Zero.",
+          alt: "Contoh kartu berita berstatus Queued dengan catatan bahwa publikasi menunggu perintah Zero.",
         },
       },
       {
@@ -437,8 +445,8 @@ export const DEPARTMENTS: GuideDepartment[] = [
         title: "Tulis artikel dengan Article Composer",
         steps: [
           "Buka “Article Composer” dari Intelligence Center.",
-          "Tempel bahan mentah; biarkan AI memperkaya, lalu periksa fakta dan angkanya satu per satu.",
-          "Simpan draf. Publikasi tetap menunggu perintah Zero.",
+          "Tempel bahan mentah, klik “Compose Executive Brief” agar AI membantu menyusun draf, lalu cek fakta dan angkanya satu per satu.",
+          "Klik “Edit” → “Save” bila perlu. Jangan klik “Publish to Site” tanpa perintah Zero.",
         ],
       },
     ],
@@ -452,8 +460,8 @@ export const DEPARTMENTS: GuideDepartment[] = [
         fix: "Halaman ini butuh hak akses khusus. Minta ke atasanmu.",
       },
       {
-        problem: "Berita sudah basi.",
-        fix: "Periksa tanggal kejadian, bukan tanggal draf. Berita lama jangan diangkat sebagai baru.",
+        problem: "Berita sudah kedaluwarsa.",
+        fix: "Periksa tanggal kejadian, bukan tanggal draf. Jangan angkat berita lama seolah-olah kejadian baru.",
       },
     ],
   },

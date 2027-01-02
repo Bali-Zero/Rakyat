@@ -25,7 +25,7 @@ export default function PanduanIndexPage() {
       <Masthead
         eyebrow="PANDUAN KITA"
         title="Cara pakai Kita"
-        sub="Panduan kerja untuk tim Bali Zero. Pilih divisimu, baca dua menit, langsung kerja."
+        sub="Panduan kerja untuk tim Bali Zero. Pilih divisimu, baca dua menit, langsung siap kerja."
       />
 
       <LedgerSection n={1} title="Untuk semua orang">
@@ -67,8 +67,8 @@ export default function PanduanIndexPage() {
       </LedgerSection>
 
       <Notice tone="wait" className="mt-6">
-        Panduan ini mengikuti tampilan Kita saat ini. Kalau layarmu berbeda,
-        ikuti layar itu dulu, lalu tanya{" "}
+        Panduan ini mengikuti tampilan Kita saat ini. Kalau tampilan di
+        layarmu berbeda, ikuti petunjuk di layar dulu, lalu tanya{" "}
         <strong style={SERIF}>Zantara</strong> di menu kiri (⌘J / Ctrl+J).
       </Notice>
     </div>

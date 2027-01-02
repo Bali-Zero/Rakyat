@@ -1,16 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh mencatat kewajiban selesai">
   <rect width="640" height="360" fill="#f4f1ea"/>
-  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Obligations</text>
-  <rect x="40" y="76" width="568" height="220" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-  <text x="64" y="110" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">PPh 21 — PT Contoh Jaya</text>
-  <text x="64" y="134" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Jatuh tempo: 10 Apr 2027 · status: menunggu</text>
-  <text x="64" y="168" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Evidence reference</text>
-  <rect x="64" y="176" width="512" height="32" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="76" y="197" font-family="system-ui, sans-serif" font-size="14" fill="#16213a">e-Billing 2027-0001 (contoh)</text>
-  <rect x="64" y="222" width="16" height="16" rx="3" fill="#d4845a"/>
-  <path d="M68 230 l3 3 l6 -7" stroke="#ffffff" stroke-width="2" fill="none"/>
-  <text x="90" y="235" font-family="system-ui, sans-serif" font-size="12" fill="#16213a">I confirm this obligation is completed and the reference supports it.</text>
-  <rect x="428" y="254" width="148" height="30" rx="6" fill="#ffffff" stroke="#3f7d5c"/>
-  <text x="502" y="274" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#3f7d5c" text-anchor="middle">Record completion</text>
-  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+  <text x="32" y="52" font-family="system-ui, sans-serif" font-size="28" font-weight="600" fill="#16213a">Compliance register</text>
+  <rect x="32" y="72" width="576" height="236" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="56" y="110" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">PPh 21 — PT Contoh Jaya</text>
+  <text x="56" y="140" font-family="system-ui, sans-serif" font-size="18" fill="#475372">Jatuh tempo: 10 Apr 2027 · status: menunggu</text>
+  <rect x="56" y="160" width="528" height="38" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="68" y="185" font-family="system-ui, sans-serif" font-size="18" fill="#94a3b8">Internal evidence reference</text>
+  <rect x="56" y="214" width="18" height="18" rx="3" fill="#d4845a"/>
+  <path d="M60 223 l4 4 l7 -8" stroke="#ffffff" stroke-width="2" fill="none"/>
+  <text x="84" y="229" font-family="system-ui, sans-serif" font-size="15" fill="#16213a">I confirm this obligation is completed and the reference supports it.</text>
+  <rect x="404" y="252" width="180" height="40" rx="6" fill="#ffffff" stroke="#3f7d5c" stroke-width="2"/>
+  <text x="494" y="278" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#3f7d5c" text-anchor="middle">Record completion</text>
+  <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>

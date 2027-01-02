@@ -50,7 +50,16 @@ describe("panduan content contract", () => {
   it("every department has a unique slug and the three guide sections", () => {
     const slugs = DEPARTMENTS.map((d) => d.slug);
     expect(new Set(slugs).size).toBe(slugs.length);
-    expect(DEPARTMENTS.length).toBeGreaterThanOrEqual(5);
+    // The six departments are the guide's contract: losing one silently is
+    // a regression, so the list is pinned, not just counted.
+    expect(slugs).toEqual([
+      "konsultan",
+      "pajak",
+      "hr",
+      "operasional",
+      "keuangan",
+      "marketing",
+    ]);
     for (const dept of DEPARTMENTS) {
       expect(dept.morning.length, dept.slug).toBeGreaterThan(0);
       expect(dept.tasks.length, dept.slug).toBeGreaterThan(0);
