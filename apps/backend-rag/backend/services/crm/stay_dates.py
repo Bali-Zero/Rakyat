@@ -35,9 +35,13 @@ with. It is read, as a visit visa, only when no permit that kita can place speak
 A case that the client may not see counts like a paper that they may not see: it can silence a date
 that is no longer true, and nothing of it is told.
 
-The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats
-the last day to enter of an e-visa, or is over and the person can still enter with one. It does not
-speak in the place of a missing stamp. The cases do not touch it yet.
+The date on the client card does not say when it was written. It is asked when no permit, stamp or
+exit paper speaks, and when the KITAS or KITAP that speaks is over and the card is still to come: the
+new permit was never filed. It says nothing when it repeats the last day to enter of an e-visa or the
+date of a paper of somebody else, when it is over and the person can still enter with an e-visa, in
+the place of a missing stamp and, beside a permit that is over, when it repeats a date of any paper. A
+card date still to come is ``known`` whatever the cases say: nothing proves that it is older than they
+are. One that is over is ``renewed`` or ``closed`` when the last case was completed near it or later.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -83,6 +87,8 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
+#: No visit is given for less. So a visit case completed nearer than this to a date did not give it.
+_SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
 #: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
@@ -258,6 +264,23 @@ def _renewed_by(cases: Iterable[Case], said: _Imm, end: date) -> Case | None:
     return _last(c for c in cases if c.completed_on > renews_from)
 
 
+def _by_the_card(card: date, cases: Iterable[Case], today: date) -> StayDate:
+    """What the date on the client card says when no paper speaks."""
+    if card < today and (last := _last(cases)):
+        near = _RENEWAL_WINDOW if last.to_reside or last.closes else _SHORTEST_VISIT
+        if last.completed_on > card - near:
+            return StayDate("closed" if last.closes else "renewed", old_date=card, case_id=last.id)
+    return StayDate("known", card)
+
+
+def _is_on_a_paper(day: date, documents: Iterable[Mapping[str, Any]]) -> bool:
+    """A paper says this day, also one that is hidden, archived, rejected or deleted."""
+    return any(
+        day in (_as_date(d.get("expiry_date")), _as_date(_read(d).get("entry_deadline")))
+        for d in documents
+    )
+
+
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
@@ -279,7 +302,7 @@ def decide_stay(
         silent |= {d["expiry_date"] for d in misfiled}
         waits = any(i.label == VISIT_LABEL or card < today <= i.expiry for i in entries)
         if card not in silent and not waits:
-            return StayDate("known", card)
+            return _by_the_card(card, cases, today)
     if live is None and not entries:
         last = _last(cases)
         if last and last.closes:
@@ -318,6 +341,9 @@ def decide_stay(
     if entries:
         live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
+    over = live.bucket == STAY and end < today
+    if card and over and card >= today and not _is_on_a_paper(card, documents):
+        return StayDate("known", card)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
     if entries:
@@ -358,7 +384,7 @@ async def fetch_stay_dates(
                    'holder_name', ocr_extracted_data->'raw_response'->>'holder_name'
                )) AS ocr_extracted_data
         FROM documents
-        WHERE family_member_id IS NULL AND deleted_at IS NULL
+        WHERE family_member_id IS NULL
           AND (expiry_date IS NOT NULL
                OR ocr_extracted_data->'raw_response'->>'permit_kind' = 'evisa')
           AND ($1::bigint[] IS NULL OR client_id = ANY($1::bigint[]))

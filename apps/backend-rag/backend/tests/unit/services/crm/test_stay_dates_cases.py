@@ -26,11 +26,6 @@ def done(
     return Case(number, day(on if began is None else began), day(on), closes, **more)
 
 
-def test_the_cases_do_not_touch_the_card_yet() -> None:
-    assert stay(card=30, cases=[done(-5, closes=True)]).end == day(30)
-    assert stay(card=5, cases=[done(-1)]).end == day(5)
-
-
 def test_an_exit_closes_also_with_only_the_paper_of_another_person_on_file() -> None:
     other = paper(1, "kitas", -60, 60, holder="SOMEBODY ELSE")
     assert stay(other, cases=[done(-10, closes=True)]) == StayDate("closed", case_id=7)
