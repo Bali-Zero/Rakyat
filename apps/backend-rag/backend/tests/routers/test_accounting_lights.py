@@ -500,11 +500,11 @@ def test_an_invoice_beyond_the_twenty_the_panel_shows_is_never_suggested(mock_db
     with patch.object(accounting_module, "link_outcome", side_effect=only_the_first_id) as check:
         (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
     assert (item["light"], item["suggestion"], item["recorded_strong"]) == ("yellow", None, 21)
-    assert [c.kwargs["invoice_id"] for c in check.await_args_list] == list(range(2, 22))
+    check.assert_not_awaited()
 
 
 @pytest.mark.parametrize("allowed", [True, False])
-def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
+def test_recorded_inbox_requires_one_allowed_link(mock_db_pool, allowed):
     tx = _tx(1, 4_000_000, "TRF Contoh Klien")
     invoices = [_inv(i, "Contoh Klien") for i in (3, 2, 1)]
     _inbox_conn(mock_db_pool, [tx], [], invoices)
@@ -520,11 +520,48 @@ def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
     else:
         assert suggestion is None
     assert item["recorded_candidates"] == item["recorded_strong"] == 3
-    checked = (1, 2) if allowed else (1, 2, 3)
+    checked = (1, 2, 3)
     assert check.await_args_list == [
         call(mock_db_pool[1], invoice_id=i, practice_id=i * 10, transfer_idr=4_000_000)
         for i in checked
     ]
+
+
+@pytest.mark.parametrize("count", [2, 20, 21])
+def test_recorded_inbox_does_not_pick_between_possible_links(mock_db_pool, count):
+    txns = [_tx(i, 4_000_000, "TRF Contoh Klien") for i in (2, 1)]
+    invoices = [_inv(i, "Contoh Klien") for i in range(count, 0, -1)]
+    _inbox_conn(mock_db_pool, txns, [], invoices)
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=True)
+    ) as check:
+        response = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert response.status_code == 200
+    assert [(r["light"], r["suggestion"], r["recorded_strong"]) for r in response.json()] == [
+        ("yellow", None, count),
+        ("yellow", None, count),
+    ]
+    # The second eligible link proves ambiguity. Never infer uniqueness from a cut list.
+    assert check.await_count == (0 if count > 20 else 2)
+
+
+@pytest.mark.parametrize("count", [20, 21])
+def test_one_linkable_invoice_requires_the_whole_strong_list(mock_db_pool, count):
+    _inbox_conn(
+        mock_db_pool,
+        [_tx(1, 4_000_000, "TRF Contoh Klien")],
+        [],
+        [_inv(i, "Contoh Klien") for i in range(1, count + 1)],
+    )
+    outcomes = [SimpleNamespace(allowed=i == 1) for i in range(1, count + 1)]
+    with patch.object(accounting_module, "link_outcome", side_effect=outcomes) as check:
+        (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    if count == 20:
+        assert item["light"] == "recorded" and item["suggestion"]["invoice_id"] == 1
+        assert check.await_count == 20
+    else:
+        assert (item["light"], item["suggestion"]) == ("yellow", None)
+        check.assert_not_awaited()
 
 
 def test_inbox_handler_issues_only_selects_and_asks_for_credits_unmatched_newest_first(
