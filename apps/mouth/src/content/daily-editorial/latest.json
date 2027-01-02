@@ -1,71 +1,71 @@
 {
-  "date": "2027-01-01",
-  "slug": "2027-01-01-ten-day-company-triage",
+  "date": "2027-01-02",
+  "slug": "2027-01-02-new-year-compliance-reset",
   "eyebrow": "Bali Zero Daily Editorial",
-  "title": "Ten Days, One Report: Your Company's New Year Starts Now",
-  "deck": "The LKPM window opened today and it is short. File first, check your capital second, and plan around tax rules only once they are confirmed.",
-  "mood": "alert",
-  "mood_label": "Compliance Alert",
-  "mood_note": "A ten-day filing window sets the order of work",
+  "title": "Use the Quiet Week: Five Rules to Check Before Bali Gets Busy Again",
+  "deck": "Crypto reporting, minimum tax, property duties, building heights and green claims all need a fresh look. Start with the ones that apply to you.",
+  "mood": "structural",
+  "mood_label": "Structural Shift",
+  "mood_note": "Five separate rules, one message: check your position early",
   "byline": "Bali Zero Editorial Desk",
   "reading_time_min": 3,
   "paragraphs": [
-    "The first business deadline of 2027 is already running. Indonesia's filing window for the LKPM, the Investment Activity Report, opened today and closes on January 10. Every company with foreign shareholders, a PT PMA, files the quarterly report, and so do medium and large Indonesian companies. Small ones file the six-monthly report, and micro businesses are exempt. If you own a PT PMA and have been treating the report as something for bigger investors, check your registration before you check anything else.",
-    "Owners tend to start January with the largest worry on the list. This year, start with the shortest clock. Confirm that your company's NIB is in order, name the person responsible for the LKPM, and ask for proof once it has been submitted. If an outside consultant handles your reporting, get a written answer on whether yours is in hand. An assumption shared by two people, each convinced the other has filed, is a poor defence when the window closes.",
-    "Next, look at your capital. Founders often treat the deed of incorporation and the ministry's ratification decree as the finish line. They are not. Indonesia also has a 60-day capital deposit rule, and it deserves attention while the company is still new. If you set up a PT recently, pull out the incorporation papers, establish where you stand against that 60-day limit, and make sure you can show evidence of the deposit. If you are about to incorporate, have the money planned before you sign.",
-    "Tax needs a cooler head. The landscape shifts from today, but not every expected change has been confirmed: as of December 29, reporting by DDTCNews, Ortax and CNBC Indonesia separated the rules that are locked in from those still deferred. Budget for the first group and keep the second on a watch list. The global minimum tax belongs in its proper place too. The top-up now being enforced concerns nine multinational companies operating in Special Economic Zones. For a villa operator or a small consultancy, that is a signal about how Indonesia now treats tax incentives, not a bill to expect this month.",
-    "Property investors have their own line to respect. On December 30, Governor Wayan Koster reaffirmed Bali's island-wide 15-meter height cap at a stakeholder forum in Denpasar. Three exceptions are under consideration, but an exception under consideration is not a permit, and no budget should depend on one. The same discipline runs through all of today's news: act on what is in force, and wait for the rest to be settled. So file the report, verify the capital, sort confirmed tax rules from pending ones, and test any building plan against the cap as it stands. If you cannot say with confidence where your company sits on those four points, book one consultation with Bali Zero and bring your NIB, your deed and your latest LKPM. Do it early in the ten days, while there is still time to fix what the review turns up."
+    "The first days of January are a good time to do the work nobody wants to do in March. Five stories on our desk this week cover crypto, multinational tax, property duties, building heights and green finance. They come from different authorities and affect different people, so nobody needs to panic about all five. But each one punishes the same habit: assuming that last year's understanding still holds. Our advice for the quiet week is simple. Work out which of these rules touch you, then check your position against the rule itself, not against what a friend, an agent or a seller once told you.",
+    "Start with crypto, because that is where the wishful thinking is strongest. Indonesia is set to implement the Crypto-Asset Reporting Framework, or CARF, in 2027. It is an OECD standard for the automatic exchange of crypto-related financial information between participating tax jurisdictions. Some holders will be tempted to treat cold storage as a way out. It is not one. Moving coins to an offline wallet changes where you keep them; it does not hide you from the DJP, Indonesia's tax authority. If you hold digital assets and have tax obligations here, spend this week putting your transaction history in order rather than shopping for hardware.",
+    "The second tax story concerns far fewer readers, but the stakes are larger. Indonesia has closed its first full operational year under the Global Anti-Base Erosion rules, the OECD's Pillar 2 framework, and the top-up tax deadline has elapsed. The rules impose a 15 percent global minimum effective tax rate on large multinational groups. A small, independently owned company is not the target. A local subsidiary of a big foreign group should not guess. Its directors should ask head office one direct question: are we in scope, and if so, who dealt with the deadline? A vague answer is a reason to keep asking.",
+    "Property owners face a more local problem. Bali has no single, island-wide property tax regime. The one-time acquisition duty, BPHTB, and the annual land and building tax, PBB, are both governed by regional regulations passed at regency or city level. A figure quoted by a neighbour across a regency line may be useless to you. Height is the opposite case: one clear limit, firmly defended. At a spatial planning forum on December 30, Governor Wayan Koster moved to end any ambiguity about the island's building height rules. The 15-metre cap is not negotiable. Any project whose numbers work only above that line has a design problem, and the cheapest time to fix it is before construction starts.",
+    "Then there is the language businesses use about themselves. The Financial Services Authority, OJK, has published POJK No. 28 of 2026, a major revision of the country's sustainable finance framework, and our January 1 coverage describes it as a crackdown on greenwashing. Firms under OJK supervision should read it closely. Everyone else can still take the hint and make sure a green claim has evidence behind it. So here is the whole checklist: crypto records, group tax scope, regency property rates, building height, green claims. Cross off what does not apply. For whatever remains, name one person responsible and get the answer in writing. That is a modest use of a slow week, and a better one than waiting for someone else to raise the question."
   ],
   "takeaways": [
     {
-      "label": "File LKPM first",
-      "detail": "The window runs from January 1 to 10. Every PT PMA files the quarterly report; micro businesses are exempt."
+      "label": "Crypto records",
+      "detail": "Indonesia is set to implement CARF in 2027, and moving assets to cold storage will not hide them from the DJP."
     },
     {
-      "label": "Check your capital",
-      "detail": "New PT founders should establish where they stand against the 60-day capital deposit rule and keep evidence of the deposit."
+      "label": "Regency rates",
+      "detail": "BPHTB and annual PBB are set by regency or city regulation, so check the rules where the property actually sits."
     },
     {
-      "label": "Plan on confirmed rules",
-      "detail": "Some 2027 tax changes remain deferred, and Bali's 15-meter height cap stands while three exceptions are considered."
+      "label": "Height limit",
+      "detail": "Bali's 15-metre building cap is not negotiable, so test any design against it before construction starts."
     }
   ],
   "sources": [
     {
-      "title": "LKPM Filing Window Opens January 1: Ten Days to File for Q4 2026",
+      "title": "Indonesia 2027: Moving Crypto to Cold Storage Won't Hide You from DJP",
+      "category": "taxes",
+      "slug": "indonesia-2027-moving-crypto-to-cold-storage-wont-hide-you-from-djp",
+      "url": "/taxes/indonesia-2027-moving-crypto-to-cold-storage-wont-hide-you-from-djp"
+    },
+    {
+      "title": "Indonesia's Pillar 2 Clock Runs Out: GloBE Top-Up Tax Deadline Elapsed",
+      "category": "taxes",
+      "slug": "indonesias-pillar-2-clock-runs-out-globe-top-up-tax-deadline-elapsed",
+      "url": "/taxes/indonesias-pillar-2-clock-runs-out-globe-top-up-tax-deadline-elapsed"
+    },
+    {
+      "title": "Bali Property Tax Decoded: BPHTB and Annual PBB Rates Vary by Regency",
       "category": "business",
-      "slug": "lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions",
-      "url": "/business/lkpm-filing-window-opens-january-1-ten-days-to-comply-or-face-sanctions"
+      "slug": "bali-property-tax-decoded-bphtb-and-annual-pbb-rates-vary-by-regency",
+      "url": "/business/bali-property-tax-decoded-bphtb-and-annual-pbb-rates-vary-by-regency"
     },
     {
-      "title": "Zero-Tax Holiday Is Over: SEZ Giants Face Indonesia GMT Top-Up Today",
-      "category": "taxes",
-      "slug": "zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today",
-      "url": "/taxes/zero-tax-holiday-is-over-sez-giants-face-indonesia-gmt-top-up-today"
-    },
-    {
-      "title": "Indonesia's 2027 Tax Reset: What's Locked In and What's Still Pending",
-      "category": "taxes",
-      "slug": "indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending",
-      "url": "/taxes/indonesias-2027-tax-reset-whats-locked-in-and-whats-still-pending"
-    },
-    {
-      "title": "Bali Holds the Line on 15-Meter Height Cap, Eyes Three Exceptions",
+      "title": "Koster Holds the Line: Bali's 15-Metre Building Cap Is Not Negotiable",
       "category": "property",
-      "slug": "bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions",
-      "url": "/property/bali-holds-the-line-on-15-meter-height-cap-eyes-three-exceptions"
+      "slug": "koster-holds-the-line-balis-15-metre-building-cap-is-not-negotiable",
+      "url": "/property/koster-holds-the-line-balis-15-metre-building-cap-is-not-negotiable"
     },
     {
-      "title": "Indonesia's 60-Day Capital Deposit Rule: What PT Founders Must Know",
+      "title": "Indonesia's Greenwashing Crackdown: POJK 28/2026 Takes Effect Today",
       "category": "business",
-      "slug": "indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know",
-      "url": "/business/indonesias-60-day-capital-deposit-rule-what-pt-founders-must-know"
+      "slug": "indonesias-greenwashing-crackdown-pojk-282026-takes-effect-today",
+      "url": "/business/indonesias-greenwashing-crackdown-pojk-282026-takes-effect-today"
     }
   ],
   "cover": {
-    "src": "/static/editorial/2027-01-01.jpg",
-    "alt": "Unfinished concrete building beside a flooded Bali rice terrace and tall coconut palms in monsoon rain",
-    "caption": "An unfinished concrete frame meets a working rice terrace in Bali, where building plans still answer to a 15-meter cap.",
+    "src": "/static/editorial/2027-01-02.jpg",
+    "alt": "Unfinished concrete building beside a wet Bali rice terrace, with a burgundy cloth bow on a boundary post",
+    "caption": "Raw concrete meets a working rice terrace under monsoon cloud, where the limits on building matter most.",
     "credit": "Bali Zero Visual Desk · Codex Imagegen"
   },
   "generated_by": {
