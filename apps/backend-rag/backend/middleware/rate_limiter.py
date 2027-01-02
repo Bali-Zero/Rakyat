@@ -400,6 +400,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         "/api/visa/clock/email": (10, 60),
         # A public form that writes one row for a person of the team to answer. Same reason.
         "/api/public/privacy-requests": (10, 60),
+        # The same from a signed-in client, who also reads their own requests here.
+        "/api/portal/privacy-requests": (20, 60),
     }
 
     #: What a browser may read on a 429 from another origin.

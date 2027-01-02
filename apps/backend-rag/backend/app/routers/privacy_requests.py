@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from backend.app.dependencies import get_database_pool
@@ -15,6 +15,7 @@ from backend.app.routers.lead_capture import _LeadRoute, _unstorable_text
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.logging_utils import get_logger
+from backend.phone_lock import phone_core
 from backend.services.privacy import requests as privacy
 
 logger = get_logger(__name__)
@@ -47,7 +48,7 @@ class WebsiteRequest(PortalRequest):
 
     @model_validator(mode="after")
     def _a_way_to_answer(self) -> WebsiteRequest:
-        if not self.email and len(privacy.phone_digits(self.phone) or "") < 6:
+        if not self.email and phone_core(self.phone) is None:
             raise ValueError("leave an e-mail or a phone number, so we can answer")
         return self
 
@@ -124,14 +125,17 @@ async def list_requests(
     pool: Pool,
     user: Annotated[dict, Depends(require_process_actor)],
     state: Literal["open", "closed"] = Query("open"),
+    offset: int = Query(0, ge=0, le=1_000_000),
 ) -> dict[str, Any]:
     async with pool.acquire() as conn:
-        return {"items": await privacy.list_requests(conn, _holder(user), is_open=state == "open")}
+        return await privacy.list_requests(
+            conn, _holder(user), is_open=state == "open", offset=offset
+        )
 
 
 @router.patch("/api/crm/privacy-requests/{reference}", dependencies=[Depends(_private)])
 async def take_a_step(
-    reference: str,
+    reference: Annotated[str, Path(pattern=r"^DR-[2-9A-Z]{8}$")],
     step: RequestStep,
     pool: Pool,
     user: Annotated[dict, Depends(require_process_actor)],

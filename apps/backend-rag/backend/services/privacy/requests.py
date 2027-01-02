@@ -6,15 +6,15 @@ the team, who answers it. Every step is a row of `privacy_request_events`.
 
 from __future__ import annotations
 
-import re
 import secrets
-from datetime import timedelta
+import string
 from typing import Any, Literal
 
 import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.service_accounts import TEAM_ROLES
+from backend.phone_lock import phone_core
 
 Kind = Literal[
     "access", "copy", "correct", "delete", "withdraw_consent", "restrict", "object", "other"
@@ -23,19 +23,37 @@ OnBehalfOf = Literal["self", "child", "represented"]
 Status = Literal["in_progress", "done", "refused"]
 
 #: "3 x 24 hours" from the moment the request enters the system (Art. 22, 71, 77, 78, 92, 99).
-ANSWER_WITHIN = timedelta(hours=72)
+ANSWER_WITHIN_HOURS = 72
+PAGE = 100
 #: no 0/O, 1/I/L: a reference is read aloud on the phone
-_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+_ALPHABET = "".join(c for c in string.digits + string.ascii_uppercase if c not in "01ILO")
 
 
 class RequestRefused(Exception):
     """A step that the state of the request does not allow. The text is for the person of the team."""
 
 
-def phone_digits(phone: str | None) -> str | None:
-    """The digits of a phone, a local Indonesian 0 read as 62. None when there are none."""
-    digits = re.sub(r"\D", "", phone or "")
-    return ("62" + digits[1:] if digits.startswith("0") else digits) or None
+def _core_sql(column: str) -> str:
+    """`phone_core` of a clients column, written as the indexes of migration 308 are."""
+    digits = f"regexp_replace(COALESCE({column}, ''), '[^0-9]', '', 'g')"
+    return (
+        f"CASE WHEN {digits} LIKE '62%' THEN substr({digits}, 3) "
+        f"WHEN {digits} LIKE '0%' THEN substr({digits}, 2) ELSE {digits} END"
+    )
+
+
+_CLIENT = (
+    "SELECT id, full_name, email, phone, assigned_to FROM clients WHERE deleted_at IS NULL AND "
+)
+_CLIENT_BY_ID = _CLIENT + "id = $1"
+_CLIENT_BY_CONTACT = (
+    _CLIENT
+    + "((BTRIM(email) <> '' AND LOWER(BTRIM(email)) = LOWER(BTRIM($1::text))) OR "
+    + " OR ".join(
+        f"{_core_sql(column)} = $2::text" for column in ("phone_normalized", "phone", "whatsapp")
+    )
+    + ") LIMIT 2"
+)
 
 
 async def _team_member(conn: asyncpg.Connection, email: str | None) -> str | None:
@@ -79,16 +97,10 @@ async def create_request(
     """
     source = "website" if portal_client_id is None else "portal"
     async with conn.transaction():
-        found = await conn.fetch(
-            """SELECT id, full_name, email, phone, assigned_to FROM clients
-               WHERE deleted_at IS NULL AND CASE WHEN $1::int IS NOT NULL THEN id = $1::int ELSE
-                     LOWER(BTRIM(email)) = LOWER($2::text)
-                     OR REGEXP_REPLACE(phone, '\\D', '', 'g') = $3::text END
-               LIMIT 2""",
-            portal_client_id,
-            email,
-            phone_digits(phone),
-        )
+        if portal_client_id is not None:
+            found = await conn.fetch(_CLIENT_BY_ID, portal_client_id)
+        else:
+            found = await conn.fetch(_CLIENT_BY_CONTACT, email, phone_core(phone))
         client = found[0] if len(found) == 1 else None
         if portal_client_id is not None:
             if client is None:
@@ -99,7 +111,7 @@ async def create_request(
             """INSERT INTO privacy_requests
                    (reference, source, kind, name, email, phone, language, on_behalf_of, details,
                     client_id, assigned_to, due_at, identity_checked_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() + $12::interval,
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now() + make_interval(hours => $12),
                        CASE WHEN $2 = 'portal' THEN now() END)
                RETURNING id, reference, kind, status, received_at, due_at""",
             "DR-" + "".join(secrets.choice(_ALPHABET) for _ in range(8)),
@@ -113,7 +125,7 @@ async def create_request(
             details,
             client["id"] if client else None,
             holder or settings.privacy_requests_email.strip().lower(),
-            ANSWER_WITHIN,
+            ANSWER_WITHIN_HOURS,
         )
         await _event(conn, row["id"], source, "received")
     return {k: v for k, v in row.items() if k != "id"}
@@ -140,25 +152,13 @@ async def count_open(conn: asyncpg.Connection, holder: str | None) -> dict[str, 
     return dict(row)
 
 
-async def list_requests(
-    conn: asyncpg.Connection,
-    holder: str | None,
-    *,
-    is_open: bool = True,
-    reference: str | None = None,
-) -> list[dict[str, Any]]:
-    """Requests with their steps: the open ones by deadline, the closed ones newest first."""
-    rows = await conn.fetch(
-        """SELECT r.*, c.full_name AS client_name
+_LIST = """SELECT r.*, c.full_name AS client_name
            FROM privacy_requests r
            LEFT JOIN clients c ON c.id = r.client_id AND c.deleted_at IS NULL
-           WHERE ($1::text IS NULL OR r.assigned_to = $1)
-             AND CASE WHEN $3::text IS NULL THEN (r.closed_at IS NULL) = $2 ELSE r.reference = $3 END
-           ORDER BY CASE WHEN $2 THEN r.due_at END, r.id DESC LIMIT 200""",
-        holder,
-        is_open,
-        reference,
-    )
+           WHERE """
+
+
+async def _with_steps(conn: asyncpg.Connection, rows: list[asyncpg.Record]) -> list[dict[str, Any]]:
     steps: dict[int, list[dict[str, Any]]] = {r["id"]: [] for r in rows}
     for e in await conn.fetch(
         """SELECT request_id, at, actor, what, note FROM privacy_request_events
@@ -167,6 +167,22 @@ async def list_requests(
     ):
         steps[e["request_id"]].append({k: v for k, v in e.items() if k != "request_id"})
     return [{**{k: v for k, v in r.items() if k != "id"}, "events": steps[r["id"]]} for r in rows]
+
+
+async def list_requests(
+    conn: asyncpg.Connection, holder: str | None, *, is_open: bool = True, offset: int = 0
+) -> dict[str, Any]:
+    """A page of requests with their steps: the open ones by deadline, the closed ones newest first.
+
+    `more` says that others follow: a flood of requests must never hide the ones after it.
+    """
+    state = (
+        "r.closed_at IS NULL AND ($1::text IS NULL OR r.assigned_to = $1) ORDER BY r.due_at, r.id"
+        if is_open
+        else "r.closed_at IS NOT NULL AND ($1::text IS NULL OR r.assigned_to = $1) ORDER BY r.id DESC"
+    )
+    rows = await conn.fetch(f"{_LIST}{state} LIMIT $2 OFFSET $3", holder, PAGE + 1, offset)
+    return {"items": await _with_steps(conn, rows[:PAGE]), "more": len(rows) > PAGE}
 
 
 async def update_request(
@@ -222,4 +238,4 @@ async def update_request(
             await _event(conn, row["id"], actor, "assigned", new_holder)
         if status or note:
             await _event(conn, row["id"], actor, status or "note", note)
-        return (await list_requests(conn, None, reference=reference))[0]
+        return (await _with_steps(conn, await conn.fetch(_LIST + "r.id = $1", row["id"])))[0]

@@ -11,22 +11,23 @@ import os
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import urlsplit
 
 import asyncpg
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from httpx import ASGITransport
 
 from backend.app.auth.public_endpoints import PUBLIC_ENDPOINTS
 from backend.app.dependencies import get_database_pool
 from backend.app.deps.process_access import process_session
-from backend.app.routers import privacy_requests
+from backend.app.routers import portal, privacy_requests
 from backend.app.routers.portal import get_current_client
 from backend.db.migration_base import split_migration_sql
 from backend.middleware.rate_limiter import RateLimitMiddleware
+from backend.services.privacy import requests as privacy
 
 WEBSITE = "/api/public/privacy-requests"
 PORTAL = "/api/portal/privacy-requests"
@@ -79,12 +80,23 @@ def test_only_the_website_post_is_public() -> None:
     ]:
         assert not public(path, method), (path, method)
     assert RateLimitMiddleware.EXACT_RATE_LIMITS[WEBSITE] == (10, 60)
+    assert RateLimitMiddleware.EXACT_RATE_LIMITS[PORTAL] == (20, 60)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("role", ["client", "partner", "monitoring", "user", ""])
-async def test_who_is_not_on_the_team_reads_and_changes_nothing(role) -> None:
-    async with _app(_no_db(), user={"email": "someone@example.com", "role": role}) as app:
+@pytest.mark.parametrize(
+    "who",
+    [
+        *({"role": role} for role in ("client", "partner", "monitoring", "user", "")),
+        *(
+            {"role": "admin", "auth_method": key}
+            for key in ("api_key", "admin_key", "internal_key")
+        ),
+    ],
+    ids=str,
+)
+async def test_who_is_not_on_the_team_reads_and_changes_nothing(who) -> None:
+    async with _app(_no_db(), user={"email": "someone@example.com", **who}) as app:
         assert (await app.get(KITA)).status_code == 403
         assert (await app.get(f"{KITA}/count")).status_code == 403
         step = await app.patch(f"{KITA}/DR-22222222", json={"status": "in_progress"})
@@ -92,14 +104,32 @@ async def test_who_is_not_on_the_team_reads_and_changes_nothing(role) -> None:
 
 
 @pytest.mark.asyncio
-async def test_looking_at_the_portal_as_a_client_cannot_ask_in_their_name() -> None:
-    def refuse() -> dict:
-        raise HTTPException(status_code=403, detail="read only")
+async def test_looking_at_the_portal_as_a_client_cannot_ask_in_their_name(monkeypatch) -> None:
+    """The real door of the portal, not a stand-in: a colleague looks as client 42 and posts."""
+    monkeypatch.setattr(portal, "_superuser_emails", lambda: frozenset({OWNER["email"]}))
+    conn = MagicMock(
+        fetchrow=AsyncMock(return_value={"id": 42, "full_name": "Contoh", "email": None}),
+        fetchval=AsyncMock(return_value=42),
+        execute=AsyncMock(),
+    )
+    async with _app(_Db(conn, "")) as app:
 
-    async with _app(_no_db()) as app:
-        app._transport.app.dependency_overrides[get_current_client] = refuse
-        answer = await app.post(PORTAL, json={"kind": "delete", "details": "All of it"})
-    assert answer.status_code == 403
+        @app._transport.app.middleware("http")
+        async def signed_in(request, call_next):
+            request.state.user = {**OWNER, "user_id": "u-1"}
+            return await call_next(request)
+
+        answer = await app.post(f"{PORTAL}?as_client=42", json={"kind": "delete", "details": "All"})
+    assert (answer.status_code, answer.json()["detail"]) == (403, portal.VIEW_AS_READ_ONLY_DETAIL)
+    assert not any("privacy_requests" in str(call) for call in conn.mock_calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reference", ["DR-2222%002222", "DR-short", "anything", "DR-22222222x"])
+async def test_a_reference_that_cannot_exist_never_reaches_the_database(reference) -> None:
+    async with _app(_no_db(), user=DEWI) as app:
+        step = await app.patch(f"{KITA}/{reference}", json={"status": "in_progress"})
+    assert step.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -181,7 +211,8 @@ async def db():
                    (900002, 'Contoh Lain', NULL, '+62 812 0000 0002', 'gone@example.com', NULL),
                    (900003, 'Contoh Kembar', NULL, '+62 812 0000 0003', 'dewi@example.com', NULL),
                    (900004, 'Contoh Kembar', NULL, '+62 812 0000 0003', 'budi@example.com', NULL),
-                   (900005, 'Contoh Lama', 'old@example.com', NULL, 'dewi@example.com', now());"""
+                   (900005, 'Contoh Lama', 'old@example.com', NULL, 'dewi@example.com', now()),
+                   (900006, 'Contoh Lokal', NULL, '0812-0000-0006', 'dewi@example.com', NULL);"""
         )
         await conn.execute(f"CREATE ROLE {reader}")
         await conn.execute(
@@ -226,6 +257,41 @@ async def test_no_inherited_role_reads_the_requests(db) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE privacy_request_events SET what = 'done'",
+        "DELETE FROM privacy_request_events",
+        "DELETE FROM privacy_requests",
+        "TRUNCATE privacy_requests, privacy_request_events",
+    ],
+)
+async def test_not_even_the_owner_of_the_tables_rewrites_what_happened(db, statement) -> None:
+    await _ask(db)
+    with pytest.raises(asyncpg.RaiseError, match="is kept"):
+        async with db.conn.transaction():
+            await db.conn.execute(statement)
+    # a client file that goes away leaves the request, without the link
+    await db.conn.execute("DELETE FROM clients WHERE id = 900001")
+    (row,) = await _seen(db, OWNER)
+    assert (row["client_id"], len(row["events"])) == (None, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_flood_never_hides_the_requests_after_it(db, monkeypatch) -> None:
+    monkeypatch.setattr(privacy, "PAGE", 2)
+    asked = [(await _ask(db))["reference"] for _ in range(5)]
+    seen: list[str] = []
+    async with _app(db, user=OWNER) as app:
+        more = True
+        while more:
+            page = (await app.get(KITA, params={"offset": len(seen)})).json()
+            seen += [r["reference"] for r in page["items"]]
+            more = page["more"]
+    assert seen == asked
+
+
+@pytest.mark.asyncio
 async def test_a_website_request_gets_a_reference_a_deadline_and_a_person(db, caplog) -> None:
     with caplog.at_level(logging.DEBUG):
         made = await _ask(db)
@@ -248,6 +314,9 @@ async def test_a_website_request_gets_a_reference_a_deadline_and_a_person(db, ca
     ("contact", "client_id", "holder"),
     [
         ({"email": None, "phone": "0812 0000 0001"}, 900001, "dewi@example.com"),
+        # the file keeps the number as people write it here, with a 0
+        ({"email": None, "phone": "0812-0000-0006"}, 900006, "dewi@example.com"),
+        ({"email": None, "phone": "+62 812 0000 0006"}, 900006, "dewi@example.com"),
         # followed by somebody who left the team
         ({"email": None, "phone": "+62 812 0000 0002"}, 900002, "zero@balizero.com"),
         # two clients with the same phone: nobody is guessed

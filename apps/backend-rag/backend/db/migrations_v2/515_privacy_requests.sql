@@ -1,8 +1,9 @@
 -- privacy_requests: what a person asks about their own data, who answers, and by when (PP 33/2026, Art. 20-25).
 --
 -- WHAT: one row per request (from the website form or the client portal) and one row per step in
--- privacy_request_events. The events are append only for the application: it may INSERT and SELECT them, nothing else.
--- The application may not DELETE a request either: how long requests are kept is the owner's decision, still open.
+-- privacy_request_events. A step is never changed and nothing is deleted: in production the application role OWNS
+-- these tables, so a grant would not stop it, and a trigger does. How long requests are kept is the owner's
+-- decision, still open; the migration that carries it will change the trigger.
 --
 -- client_id on a website request is a SUGGESTION (one client with that e-mail or phone), never a proof of identity:
 -- identity_checked_at is. The constraint below refuses to close a request as done without it.
@@ -11,8 +12,8 @@
 -- reporting and staff roles, so the block below takes back whatever was inherited, as migration 513 does, and the
 -- last block refuses to finish while any other role can still use the tables.
 
-SET lock_timeout = '5s';
-SET statement_timeout = '60s';
+-- SET LOCAL: this migration only. The runner sets its own lock_timeout for each attempt and tries again.
+SET LOCAL statement_timeout = '60s';
 
 CREATE TABLE IF NOT EXISTS public.privacy_requests (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -55,6 +56,18 @@ CREATE TABLE IF NOT EXISTS public.privacy_request_events (
 
 CREATE INDEX IF NOT EXISTS idx_privacy_request_events_request
     ON public.privacy_request_events (request_id, id);
+
+CREATE OR REPLACE FUNCTION public.privacy_requests_are_kept() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    RAISE EXCEPTION '% on % is not allowed: what people asked about their data is kept', TG_OP, TG_TABLE_NAME;
+END;
+$$;
+CREATE OR REPLACE TRIGGER trg_privacy_requests_kept BEFORE DELETE OR TRUNCATE ON public.privacy_requests
+    FOR EACH STATEMENT EXECUTE FUNCTION public.privacy_requests_are_kept();
+CREATE OR REPLACE TRIGGER trg_privacy_request_events_kept
+    BEFORE UPDATE OR DELETE OR TRUNCATE ON public.privacy_request_events
+    FOR EACH STATEMENT EXECUTE FUNCTION public.privacy_requests_are_kept();
 
 DO $$
 DECLARE
@@ -99,3 +112,4 @@ $$;
 -- === ROLLBACK ===
 DROP TABLE IF EXISTS public.privacy_request_events;
 DROP TABLE IF EXISTS public.privacy_requests;
+DROP FUNCTION IF EXISTS public.privacy_requests_are_kept();
