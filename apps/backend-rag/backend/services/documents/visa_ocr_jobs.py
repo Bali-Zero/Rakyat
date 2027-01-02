@@ -40,14 +40,14 @@ _READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
 _ENROLL_EVERY_SECONDS = 600
 # The archive is gone through again for the permits that came, or were refused, in the meantime.
 _ARCHIVE_EVERY_SECONDS = 6 * 3600
-# The files that did not end in time: each one can keep a thread, so once for each process.
+# The files whose reading did not end: each one can keep a thread, so once for each process.
 _STUCK: set[int] = set()
 # What the page says when it does not agree with the card: for a person, never for the card.
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
 _ARCHIVE = "archive_reading"
 # Raise it when the archive reader learns more: what an older one read, or could not, is read again.
-_ARCHIVE_READER = 3
+_ARCHIVE_READER = 4
 
 
 def _key(value: str | None) -> str:
@@ -617,8 +617,16 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     )
     if job is None:
         return None
+    reading = []
+
+    def read(data: bytes) -> dict[str, str]:
+        reading.append(monotonic())
+        page = read_archive_pdf(data)
+        reading.clear()
+        return page
+
     try:
-        page = await asyncio.wait_for(extract(dict(job), read_archive_pdf), timeout=120)
+        page = await asyncio.wait_for(extract(dict(job), read), timeout=120)
         _dates(page)
     except ValueError:
         if job["waits"]:
@@ -627,7 +635,7 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
             return job["id"]
         page = {}  # Not a page the reader knows: once is enough.
     except Exception as exc:
-        if isinstance(exc, TimeoutError):
+        if reading and monotonic() - reading[0] > 60:  # It is the file, not a slow Drive.
             _STUCK.add(job["id"])
         logger.warning("Visa reader unavailable for the archive (%s)", type(exc).__name__)
         return job["id"]

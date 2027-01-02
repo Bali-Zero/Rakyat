@@ -13,7 +13,6 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from backend.services.crm import permit_page
 from backend.services.documents import visa_ocr_jobs as jobs
 from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
 from backend.tests.unit.services.crm.test_permit_page import CARD, READ, printed
@@ -244,7 +243,7 @@ async def archive(pool, monkeypatch):
     async def page(job, reader=None):
         # The strict reader is for the permits that wait, the tolerant one for the archive.
         waits = job.get("attempts") is not None
-        assert reader is (None if waits else permit_page.read_archive_pdf)
+        assert (reader is None) == waits
         read.append(job["id"])
         return dict(STAY, holder_name="ADA EXAMPLE", entry_deadline=None)
 
@@ -286,7 +285,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
     for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
         saved = json.loads(row["ocr_extracted_data"])
         assert saved.pop("archive_reading") == dict(
-            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=3
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=4
         )
         assert saved == ({"note": "kept"} if row["id"] == 3 else {})
     assert (
@@ -383,42 +382,56 @@ async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeyp
     assert saved["archive_reading"] == {
         **{k: v for k, v in READ[CARD].items() if v},
         "file_id": "file-old-permit-1",
-        "reader": 3,
+        "reader": 4,
     }
 
 
+@pytest.mark.parametrize("unreachable", [RuntimeError("drive_unavailable"), TimeoutError()])
 async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
-    pool, archive, monkeypatch
+    pool, archive, monkeypatch, unreachable
 ):
-    for number in (1, 2, 3, 4):
+    for number in range(1, 7):
         await archive(number)
-    tried = []
+    tried, clock = [], [0]
 
-    async def page(job, _reader=None):
+    async def page(job, reader):
         tried.append(job["id"])
         if job["id"] == 2:
             raise ValueError("unsupported_file")
         if job["id"] == 3:
-            raise TimeoutError
+            reader(b"endless")
         if job["id"] == 4:
-            raise RuntimeError("drive_unavailable")
+            reader(b"read")
+            clock.append(61)
+            raise unreachable  # Drive is asked again if the file is still the same.
+        if job["id"] == 5:
+            raise unreachable
+        if job["id"] == 6:
+            reader(b"begun late")
         return dict(STAY)
 
+    def read(data):
+        if data != b"read":
+            clock.append(61 if data == b"endless" else 59)
+            raise TimeoutError
+        return {}
+
     monkeypatch.setattr(jobs, "extract", page)
+    monkeypatch.setattr(jobs, "read_archive_pdf", read)
+    monkeypatch.setattr(jobs, "monotonic", lambda: sum(clock))
     await archive.go()
-    assert tried == [4, 3, 2, 1]
+    assert tried == [6, 5, 4, 3, 2, 1]
     # Drive comes back. The reading that did not end waits for the next start of the worker.
     await archive.go()
-    assert tried == [4, 3, 2, 1, 4]
+    assert tried == [6, 5, 4, 3, 2, 1, 6, 5, 4]
     jobs._STUCK.clear()
     await archive.go()
-    assert tried == [4, 3, 2, 1, 4, 4, 3]
+    assert tried == [6, 5, 4, 3, 2, 1, 6, 5, 4, 6, 5, 4, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
-        {**STAY, "file_id": "file-old-permit-1", "reader": 3},
-        {"file_id": "file-old-permit-2", "reader": 3},
-        None,
-        None,
+        {**STAY, "file_id": "file-old-permit-1", "reader": 4},
+        {"file_id": "file-old-permit-2", "reader": 4},
+        *[None] * 4,
     ]
 
 
@@ -453,9 +466,9 @@ async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, ar
     for number, was in enumerate(
         (
             {"file_id": "file-old-permit-1"},
-            {"file_id": "file-old-permit-2", "reader": 2, "permit_kind": "itk"},
-            {"file_id": "file-old-permit-3", "reader": 3},
-            {"file_id": "file-old-permit-4", "reader": 3, "permit_kind": "itk"},
+            {"file_id": "file-old-permit-2", "reader": 3, "permit_kind": "itk"},
+            {"file_id": "file-old-permit-3", "reader": 4},
+            {"file_id": "file-old-permit-4", "reader": 4, "permit_kind": "itk"},
         ),
         1,
     ):
@@ -465,7 +478,7 @@ async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, ar
     assert await archive.go() == [2, 1]
     for row in await pool.fetch("SELECT ocr_extracted_data d FROM documents WHERE id<3"):
         saved = json.loads(row["d"])
-        assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 3)
+        assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 4)
 
 
 @pytest.mark.parametrize(
