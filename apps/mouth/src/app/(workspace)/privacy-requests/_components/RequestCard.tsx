@@ -142,7 +142,13 @@ export function RequestCard({
           </span>
         )}
         {r.email && (
-          <a className={cn("underline", FOCUS)} href={mailto(r.email)}>
+          // In a new tab: webmail would take the place of this page, and of the words in it.
+          <a
+            className={cn("underline", FOCUS)}
+            href={mailto(r.email)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {r.email}
           </a>
         )}
