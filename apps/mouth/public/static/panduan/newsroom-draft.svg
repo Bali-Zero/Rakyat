@@ -1,14 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh kartu berita di News Room">
   <rect width="640" height="360" fill="#f4f1ea"/>
   <text x="32" y="52" font-family="system-ui, sans-serif" font-size="28" font-weight="600" fill="#16213a">News Room — kurasi berita</text>
-  <rect x="32" y="72" width="576" height="188" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <rect x="32" y="72" width="576" height="176" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
   <rect x="56" y="96" width="128" height="88" rx="8" fill="#e8e2d6"/>
   <text x="120" y="145" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8" text-anchor="middle">sampul</text>
   <text x="204" y="122" font-family="system-ui, sans-serif" font-size="20" font-weight="600" fill="#16213a">Judul berita contoh — rapikan dulu</text>
-  <text x="204" y="150" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Ikon edit → perbaiki → “Save Changes”.</text>
+  <text x="204" y="150" font-family="system-ui, sans-serif" font-size="15" fill="#475372">Ikon edit → judul/isi → “Save Changes”. Sampul: ikon terpisah.</text>
   <rect x="204" y="166" width="88" height="28" rx="4" fill="#ffffff" stroke="#94a3b8"/>
-  <text x="248" y="185" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#475372" text-anchor="middle">QUEUED</text>
-  <text x="204" y="226" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8">Jangan klik “Publish” sendiri.</text>
+  <text x="248" y="185" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#475372" text-anchor="middle">DRAFT</text>
+  <text x="304" y="185" font-family="system-ui, sans-serif" font-size="15" fill="#94a3b8">Belum dikirim — jangan klik “Publish” sendiri.</text>
+  <text x="56" y="228" font-family="system-ui, sans-serif" font-size="15" fill="#d4845a">“Queued” = sudah dikirim, sedang menuju online. Tanpa perintah Zero? Lapor segera.</text>
   <rect x="32" y="280" width="576" height="48" rx="10" fill="#ffffff" stroke="#d4845a"/>
   <text x="56" y="310" font-family="system-ui, sans-serif" font-size="17" font-weight="600" fill="#d4845a">Publikasi HANYA atas perintah Zero. Tanpa perintah, jangan klik.</text>
   <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>

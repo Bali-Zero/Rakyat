@@ -319,7 +319,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
           "Di “Review”, buka dokumen dari antreanmu. Begitu dibuka, dokumen terkunci untukmu selama 15 menit agar tidak dikerjakan dua orang bersamaan.",
           "Kalau kartu cepat muncul (“Whose document is it?”), pilih nama klien lalu klik “Yes, file it”; klik “Someone else” untuk membuka layar lengkap.",
           "Di layar lengkap: lihat dokumen aslinya, perbaiki jenis dan datanya, lalu pilih klien dan proses yang tepat — cek ringkasan “This document will be filed to:”.",
-          "Klik “Approve”. Tidak jelas milik siapa? “Reject” dengan alasan — jangan menebak.",
+          "Klik “Approve” kalau tujuan sudah benar. Tidak jelas milik siapa? Tutup dengan “← Back” (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. “Reject” hanya untuk yang bukan dokumen klien — itu final, tidak bisa dikembalikan.",
         ],
         image: {
           src: "/static/panduan/review-decide.svg",
@@ -346,7 +346,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Dokumen tidak jelas milik siapa.",
-        fix: "“Reject” dengan alasan, atau tanya dulu. Jangan “Approve” ke klien yang salah.",
+        fix: "Tutup dengan “← Back” (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. Jangan “Reject”: itu final dan dokumen tidak bisa dikembalikan ke antrean.",
       },
     ],
   },
@@ -432,12 +432,12 @@ export const DEPARTMENTS: GuideDepartment[] = [
         title: "Kurasi berita di News Room",
         steps: [
           "Di “Intelligence Center”, buka “News Room”.",
-          "Klik ikon edit, rapikan judul, isi, dan sampul, lalu klik “Save Changes”.",
+          "Klik ikon edit, rapikan judul dan isi, lalu klik “Save Changes”. Sampul diganti lewat ikon sampul yang terpisah.",
           "Publikasi (tombol “Publish” / “Publish Article” / “Publish all”) HANYA atas perintah Zero — jangan klik sendiri.",
         ],
         image: {
           src: "/static/panduan/newsroom-draft.svg",
-          alt: "Contoh kartu berita berstatus Queued dengan catatan bahwa publikasi menunggu perintah Zero.",
+          alt: "Contoh kartu berita yang belum dikirim, dengan catatan bahwa publikasi menunggu perintah Zero dan Queued berarti sudah menuju online.",
         },
       },
       {
@@ -462,6 +462,10 @@ export const DEPARTMENTS: GuideDepartment[] = [
       {
         problem: "Berita sudah kedaluwarsa.",
         fix: "Periksa tanggal kejadian, bukan tanggal draf. Jangan angkat berita lama seolah-olah kejadian baru.",
+      },
+      {
+        problem: "Status artikel “Queued”.",
+        fix: "“Queued” berarti artikel sudah dikirim dan sedang menuju online — bukan menunggu. Kalau terjadi tanpa perintah Zero, laporkan ke Zero segera.",
       },
     ],
   },
