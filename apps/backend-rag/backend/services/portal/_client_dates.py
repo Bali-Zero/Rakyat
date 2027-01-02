@@ -18,7 +18,6 @@ from backend.services.crm.client_attention import (
     _usable,
     build_client_attention,
     classify_document,
-    to_enter_with,
     today_wita,
 )
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
@@ -29,8 +28,8 @@ from backend.services.crm.stay_dates import (
     exit_papers,
     fetch_completed_cases,
     of_another,
-    read_all,
     says_a_stay,
+    visas_to_enter,
     with_a_permit,
 )
 from backend.services.portal._document_visibility import (
@@ -156,7 +155,7 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
         # A visit visa that nobody can enter with any more proves no stay of today, when there is no
         # other visa that the person can still enter with: one that a permit followed was used.
         gone = stay.state == "entry" and stay.label == VISIT_LABEL and stay.old_date < today
-        to_enter = any(v.expiry >= today for v in to_enter_with(read_all(documents)))
+        to_enter = any(v.expiry >= today for v in visas_to_enter(documents, today))
         return Stay(None, stay.state == "closed" or (gone and not to_enter), None)
     if stay.document_id is None:
         # The client card. One that was left behind says nothing about today.
