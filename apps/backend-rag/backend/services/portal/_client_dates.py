@@ -150,9 +150,11 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
     """
     documents, _, stay, _ = await _read(conn, client_id, today)
     if stay.end is None:
-        # A visit visa that nobody can enter with any more proves no stay of today.
+        # A visit visa that nobody can enter with any more proves no stay of today, when there is no
+        # e-visa that the person can still enter with.
         gone = stay.state == "entry" and stay.label == VISIT_LABEL and stay.old_date < today
-        return Stay(None, stay.state == "closed" or gone, None)
+        to_enter = any(_says(d)[0] == ENTRY and d["expiry_date"] >= today for d in documents)
+        return Stay(None, stay.state == "closed" or (gone and not to_enter), None)
     if stay.document_id is None:
         # The client card. One that was left behind says nothing about today.
         return Stay(stay.end if stay.end >= today else None, False, None)

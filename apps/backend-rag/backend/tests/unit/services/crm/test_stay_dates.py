@@ -345,6 +345,19 @@ def test_the_kind_that_the_reader_of_documents_says_wins_over_the_index() -> Non
         ([paper(1, "kitas", -295, 70)], (-20, 60), ("known", 60, 10), ("known", 70, 1)),
         ([paper(1, "kitas", -294, 71)], (-20, 60), ("known", 60, 10), ("entry", None, 9)),
         ([paper(1, "kitas", -65, 300)], (-20, -3), ("known", -3, 10), ("entry", None, 9)),
+        # The same limit for the stamp of the visit before.
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 71)],
+            (-20, 60),
+            ("known", 71, 2),
+            ("entry", None, 9),
+        ),
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 70)],
+            (-20, 60),
+            ("known", 70, 2),
+            ("known", 70, 2),
+        ),
         # a visit visa does not replace another: the one that ends last speaks, until its stamp
         ([paper(1, "visit visa", -100, 200)], (-20, 10), ("known", 10, 10), ("entry", None, 1)),
         # given after an e-visa, it is what the person entered with
