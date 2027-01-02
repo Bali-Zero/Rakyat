@@ -616,6 +616,7 @@ describe("AppSidebar per-member rail", () => {
     "/clients",
     "/process",
     "/messages",
+    "/privacy-requests",
     "/partners",
     "https://knowledge.balizero.com",
     "https://mail.zoho.com/zm/",

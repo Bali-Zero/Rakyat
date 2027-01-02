@@ -53,6 +53,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/useClientMessageCount", () => ({
   useClientMessageCount: () => 4,
 }));
+vi.mock("@/hooks/usePrivacyRequestCount", () => ({
+  usePrivacyRequestCount: () => 0,
+}));
 
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ removeQueries: vi.fn() }),
