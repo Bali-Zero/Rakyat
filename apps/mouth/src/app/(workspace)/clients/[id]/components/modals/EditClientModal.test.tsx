@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditClientModal } from "./EditClientModal";
 import type { Client } from "@/lib/api/crm/crm.types";
@@ -95,6 +95,21 @@ describe("EditClientModal — avatar_url update contract", () => {
     expect(payload).not.toHaveProperty("avatar_url");
     // The rest of the edit still goes through.
     expect(payload).toHaveProperty("full_name", "Test Client");
+  });
+
+  it("shows the no-photo picture when the photo cannot be read", () => {
+    render(
+      <EditClientModal
+        client={makeClient({ avatar_url: DATA_URI })}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    fireEvent.error(screen.getByAltText("Avatar preview"));
+
+    expect(screen.queryByAltText("Avatar preview")).not.toBeInTheDocument();
+    expect(screen.getByAltText("Default Lead")).toBeInTheDocument();
   });
 
   it("does not send avatar_url when the client has no avatar (nothing changed)", async () => {
