@@ -1,0 +1,187 @@
+"""The renewals list on a real PostgreSQL: whose clients, which cases, which papers.
+
+The tables live in the transaction of the test and hide the real ones. Invented rows only.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+import pytest_asyncio
+
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.renewals import fetch_renewals
+
+pytestmark = pytest.mark.asyncio
+LEAD = "synthetic-lead"
+
+
+@pytest_asyncio.fixture
+async def book(db_tx):
+    await db_tx.execute("""
+        CREATE TEMP TABLE clients (id int, full_name text, assigned_to text, status text,
+            deleted_at timestamptz, visa_expiry_date date, current_visa_type text, client_type text);
+        CREATE TEMP TABLE practice_types (id int, code text, category text, name text);
+        CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
+            practice_type_id int, practice_type_code text, status text, start_date date,
+            completion_date timestamptz, created_at timestamptz DEFAULT now());
+        CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
+            visa_expiry date, current_visa_type text);
+        CREATE TEMP TABLE documents (id int, client_id int, family_member_id int,
+            document_type text, file_name text, status text DEFAULT 'active',
+            expiry_date date, issue_date date, created_at timestamptz DEFAULT now(),
+            deleted_at timestamptz, is_archived bool DEFAULT false,
+            ocr_extracted_data jsonb DEFAULT '{}'::jsonb);
+        INSERT INTO practice_types VALUES
+            (1, 'kitas_e23', 'kitas', 'Sample KITAS'),
+            (2, 'pt_setup', 'company', 'Sample Company'),
+            (3, 'kitas_born', 'kitas', 'Sample Newborn');
+    """)
+    today = today_wita()
+
+    async def client(
+        number: int,
+        days: int | None = None,
+        *,
+        status: str = "active",
+        assigned_to: str = LEAD,
+        current_visa_type: str | None = None,
+    ) -> None:
+        end = None if days is None else today + timedelta(days=days)
+        await db_tx.execute(
+            "INSERT INTO clients VALUES ($1, $2, $3, $4, NULL, $5, $6, 'individual')",
+            number,
+            f"Sample {number}",
+            assigned_to,
+            status,
+            end,
+            current_visa_type,
+        )
+
+    async def read(owners: list[str] | None = None) -> dict[int, dict[str, Any]]:
+        rows = await fetch_renewals(db_tx, owners, today=today)
+        return {row["client_id"]: row for row in rows if row["relative_id"] is None}
+
+    return db_tx, client, read, today
+
+
+async def test_only_active_clients_in_scope_ordered_nearest_first(book) -> None:
+    _, client, read, _ = book
+    await client(1, 20)
+    await client(2, 10, assigned_to="synthetic-other")
+    await client(3, 10, status="inactive")
+    assert list(await read([LEAD])) == [1]
+    assert await read([]) == {}
+    rows = await read(None)
+    assert list(rows) == [2, 1]
+    assert (rows[1]["owner"], rows[1]["days_left"]) == (LEAD, 20)
+
+
+async def test_an_open_stay_case_is_followed_and_another_case_is_not(book) -> None:
+    conn, client, read, _ = book
+    for number in (1, 2, 3, 4):
+        await client(number, 20)
+    await conn.execute("""
+        INSERT INTO practices (id, client_id, family_member_id, practice_type_id, status) VALUES
+            (10, 1, NULL, 1, 'on_process'),
+            (11, 2, NULL, 2, 'on_process'),
+            (12, 3, 5, 1, 'on_process'),
+            (13, 4, NULL, 1, 'cancelled')
+    """)
+    rows = await read()
+    assert rows[1]["action"] == "follow_case"
+    assert rows[1]["case"] == {"id": 10, "status": "on_process", "name": "Sample KITAS"}
+    assert {rows[n]["action"] for n in (2, 3, 4)} == {"contact"}
+
+
+async def test_a_permit_without_a_date_is_looked_for(book) -> None:
+    conn, client, read, _ = book
+    await client(1)
+    await client(2, current_visa_type="ITAS E28A")
+    await client(3)
+    await client(4)
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, family_member_id, document_type, file_name) VALUES
+            (20, 1, NULL, 'kitas', '2028-02-22 ITAS sample.pdf'),
+            (21, 3, 5, 'kitas', 'child.pdf'),
+            (22, 4, NULL, 'other', 'habitas contract.pdf')
+    """)
+    rows = await read()
+    found = {n: (r["action"], r["document_id"], r["suggested_date"]) for n, r in rows.items()}
+    assert found == {1: ("find_date", 20, date(2028, 2, 22)), 2: ("find_date", None, None)}
+
+
+async def test_a_relative_has_their_own_row_papers_and_cases(book) -> None:
+    conn, client, _, today = book
+    await client(1, 400)
+    await client(2, 20, status="inactive")
+    await client(3, 400, assigned_to="synthetic-other")
+    await conn.execute(
+        """
+        INSERT INTO client_family_members VALUES
+            (1, 1, 'Sample Child', $1, 'E31B'),
+            (5, 1, 'Sample Baby', $1, 'E31B'),
+            (6, 1, 'Sample Wife', NULL, 'ITAS'),
+            (7, 2, 'Of Nobody', $1, 'E31B'),
+            (8, 3, 'Of Another', $1, 'E31B'),
+            (9, 1, 'Sample Son', NULL, NULL)
+        """,
+        today + timedelta(days=50),
+    )
+    await conn.execute(
+        "INSERT INTO documents (id, client_id, family_member_id, document_type, file_name,"
+        " expiry_date, issue_date) VALUES (40, 1, 1, 'kitas', 'a.pdf', $1, $2),"
+        " (41, 1, 6, 'kitas', '2028-02-22 ITAS sample.pdf', NULL, NULL)",
+        today + timedelta(days=30),
+        today - timedelta(days=335),
+    )
+    await conn.execute(
+        "INSERT INTO practices (id, client_id, family_member_id, practice_type_id, status)"
+        " VALUES (50, 1, 1, 1, 'on_process'), (51, 1, NULL, 1, 'on_process'),"
+        " (52, 1, 5, 3, 'on_process')"
+    )
+    rows = await fetch_renewals(conn, [LEAD], today=today)
+    assert [
+        (r["client_id"], r["relative_id"], r["relative_name"], r["action"], r["document_id"])
+        for r in rows
+    ] == [
+        (1, 1, "Sample Child", "follow_case", 40),
+        (1, 5, "Sample Baby", "follow_case", None),
+        (1, 6, "Sample Wife", "find_date", 41),
+    ]
+    assert (rows[0]["case"]["id"], rows[0]["days_left"], rows[0]["owner"]) == (50, 30, LEAD)
+    assert rows[2]["suggested_date"] == date(2028, 2, 22)
+
+
+async def test_visit_visa_without_itk_asks_to_confirm_stamp_not_certain_expiry(book) -> None:
+    conn, client, read, today = book
+    await client(1)
+    await client(2)
+    visa_end = today + timedelta(days=25)
+    itk_end = today + timedelta(days=18)
+    await conn.execute(
+        """
+        INSERT INTO documents (id, client_id, document_type, file_name, issue_date, expiry_date)
+        VALUES
+            (60, 1, 'visit visa', 'visit-1.pdf', $1, $2),
+            (61, 2, 'visit visa', 'visit-2.pdf', $1, $2),
+            (62, 2, 'itk', 'itk-2.pdf', $3, $4)
+        """,
+        visa_end - timedelta(days=90),
+        visa_end,
+        today - timedelta(days=12),
+        itk_end,
+    )
+    rows = await read()
+    assert rows[1]["action"] == "file_stamp"
+    assert rows[1]["date"] is None
+    assert rows[1]["days_left"] is None
+    assert rows[1]["old_date"] == visa_end
+    assert rows[1]["permit"] == "Visit visa"
+    assert rows[1]["document_id"] == 60
+    assert rows[2]["action"] == "contact"
+    assert rows[2]["date"] == itk_end
+    assert rows[2]["days_left"] == 18
+    assert rows[2]["document_id"] == 62
