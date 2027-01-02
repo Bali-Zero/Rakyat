@@ -209,6 +209,9 @@ def test_an_exit_closes_the_stay_before_it_and_not_the_one_after() -> None:
     assert permit([doc(3, "kitas", d(60), issue_date=d(0)), undated]) == told("KITAS", 60)
     assert permit([doc(3, "kitas", d(60), issue_date=d(-25)), undated]) == told("KITAS", 60)
     assert permit([doc(3, "kitas", d(60), issue_date=d(-26)), undated]) is None
+    # A permit of those days is not lost behind an older one that the exit closed and that ends last.
+    older = doc(1, "kitas", d(58), issue_date=d(-200))
+    assert permit([older, doc(3, "kitas", d(50), issue_date=d(-20)), undated]) == told("KITAS", 200)
     # An exit can be given for one day. One given after its own last day was misread.
     new = doc(3, "kitas", d(60), issue_date=d(-3))
     assert permit([kitas, doc(2, "epo", d(-10), issue_date=d(-10)), new]) == told("KITAS", 60)
@@ -238,6 +241,8 @@ def test_the_kind_that_the_reader_of_documents_declares_wins() -> None:
     assert permit([read("itas", 30, -5)]) == told("KITAS", 30)
     assert permit([read("itas", 30, -60)]) == told("KITAS", 30)
     assert permit([read("itap", 30, -5)]) == told("KITAP", 30)
+    named = {**read("evisa", 30, -60), "file_name": "EPO - CLIENT A.pdf"}
+    assert permit([kitas, named]) == told("KITAS", 20)
     visit = doc(1, "visit visa", d(10), issue_date=d(-20))
     assert permit([visit, read("itk", 40, -5)]) == told("Visit visa", 40)
 
@@ -247,6 +252,9 @@ def test_an_old_stamp_filed_late_does_not_end_a_new_visa() -> None:
     visit = doc(1, "visit visa", d(60), issue_date=d(-30))
     assert permit([visit, doc(2, "itk", d(-40), created_at=late)]) == told("Visit visa", 60)
     assert permit([visit, doc(2, "itk", d(20), created_at=late)]) == told("Visit visa", 20)
+    # With no issue date on the visa nothing says that the stamp is the older one.
+    undated = doc(1, "visit visa", d(60), created_at=datetime(2026, 11, 1, tzinfo=timezone.utc))
+    assert permit([undated, doc(2, "itk", d(-40), created_at=late)]) == told("Visit visa", -40)
 
 
 def test_ignored_documents() -> None:

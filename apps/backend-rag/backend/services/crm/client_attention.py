@@ -219,7 +219,7 @@ def classify_document(
     if kind in _DECLARED:
         return (*_DECLARED[kind], cls[2] if cls else None)
     filed = str(doc.get("document_type") or "").lower() in ("visa", "immigration_document")
-    if (cls or filed) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
+    if not kind and (cls or filed) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
         return EPO, "EPO", None
     if cls is None:
         return None
@@ -270,25 +270,29 @@ def given_after(new: _Imm, old: _Imm) -> bool:
 def live_permit(immigration: Sequence[_Imm]) -> _Imm | None:
     """The permit or the exit that speaks for the person; ITK stamps only extend it.
 
-    Nobody has two permits: it is the one given last, or the one that ends last when that cannot be
-    told. Of two visit visas it is always the one that ends last: one for many entries outlives each
-    visit. An e-visa still to enter with is none of them.
+    Nobody has two permits: of the papers that no other one surely replaced, it is the one that ends
+    last. A visit visa does not replace another: one for many entries outlives each visit. An e-visa
+    still to enter with is none of them.
     """
-
-    def ends(i: _Imm) -> tuple[Any, ...]:
-        return i.expiry, i.issue or date.min, i.uploaded, i.bucket == STAY
-
     pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
-    live = max(pool, key=ends, default=None)
-    while live and (newer := [i for i in pool if _replaces(i, live)]):
-        live = max(newer, key=lambda i: (given_on(i), i.bucket != EPO, ends(i)))
-        if live.bucket == VISIT:
-            live = max((i for i in newer if i.bucket == VISIT), key=ends)
-    return live
+    left = [i for i in pool if not any(_replaces(new, i) for new in pool)]
+    return max(
+        left,
+        key=lambda i: (i.expiry, i.issue or date.min, i.uploaded, i.bucket == STAY),
+        default=None,
+    )
 
 
 def _replaces(new: _Imm, old: _Imm) -> bool:
     return not new.bucket == old.bucket == VISIT and given_after(new, old)
+
+
+def to_enter_with(immigration: Sequence[_Imm]) -> _Imm | None:
+    """The limited-stay e-visa that no permit followed: the person can still be about to enter."""
+    entries = [i for i in immigration if i.bucket == ENTRY]
+    entry = max(entries, key=lambda i: (i.expiry, given_on(i), i.uploaded), default=None)
+    permits = [i for i in immigration if i.bucket in (STAY, VISIT)]
+    return None if entry is None or any(given_after(i, entry) for i in permits) else entry
 
 
 def _days(target: date, today: date) -> int:
@@ -389,7 +393,7 @@ def _person_permit_items(
         if live.issue is not None and itk.issue is not None:
             ok = itk.issue >= live.issue
         elif live.uploaded != float("-inf"):
-            # A stamp that ended before the permit was given is of an earlier stay.
+            # A stamp that ended before the issue of the permit is of an earlier stay.
             ok = itk.uploaded > live.uploaded and itk.expiry > (live.issue or date.min)
         else:
             # A permit read from the family member's own fields has no issue or

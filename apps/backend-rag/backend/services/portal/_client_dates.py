@@ -21,6 +21,10 @@ from backend.services.crm.client_attention import (
     _usable,
     build_client_attention,
     classify_document,
+    given_on,
+    live_permit,
+    read_immigration,
+    to_enter_with,
 )
 from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX, CLIENT_DOCUMENT_DATE_MIN
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
@@ -140,16 +144,16 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
     """When the stay of the client ends, however far, and the paper that says it.
 
     kita keeps silent on a permit that is far from its end: asked on the last day there is, the
-    same rule gives the date of every permit. It says nothing when an exit permit (EPO) is the
-    latest paper: the stay is closed, unless an e-visa to enter with runs longer than the exit.
+    same rule gives the date of every permit. It says nothing when an exit permit (EPO) speaks: the
+    stay is closed, unless the exit can be the way back in with an e-visa.
     """
     documents, items = await _read(conn, client_id, CLIENT_DOCUMENT_DATE_MAX)
     item = next((i for i in items if i["kind"] == "permit"), None)
     if item is None:
-        said = [_says(d) for d in documents]
-        leave = max((day for kind, day in said if kind == EPO), default=None)
-        enter = max((day for kind, day in said if kind == ENTRY), default=date.min)
-        return Stay(None, leave is not None and leave >= enter, None)
+        immigration = [i for i in map(read_immigration, documents) if i]
+        live, entry = live_permit(immigration), to_enter_with(immigration)
+        closed = live is not None and live.bucket == EPO
+        return Stay(None, closed and not (entry and given_on(live) <= entry.expiry), None)
     end = date.fromisoformat(item["date"])
     if item["document_id"] is None:
         # The client card. One that was left behind says nothing about today.

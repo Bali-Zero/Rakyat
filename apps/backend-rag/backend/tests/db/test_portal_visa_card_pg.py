@@ -179,6 +179,23 @@ def refused(monkeypatch) -> list[Any]:
             "completed",
             None,
             [("visa", 30, E_VISA), ("epo", 31, {"issue_date": -1})],
+            ("active", MATTER, None),
+        ),
+        # but not after the last day to enter, nor when a permit followed that e-visa
+        (
+            "completed",
+            None,
+            [("visa", -29, {**E_VISA, "issue_date": -119}), ("epo", 6, {"issue_date": -1})],
+            ("none", None, None),
+        ),
+        (
+            "completed",
+            None,
+            [
+                ("visa", 30, E_VISA),
+                ("kitas", 330, {"issue_date": -35}),
+                ("epo", 9, {"issue_date": -1}),
+            ],
             ("none", None, None),
         ),
         (None, None, [("visa", None, DECLARED_RE_ENTRY)], ("none", None, None)),
