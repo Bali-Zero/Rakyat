@@ -1,4 +1,4 @@
-"""A company document is filed alone only on two independent proofs of its own subject."""
+"""A company's own paper is filed alone only when Kita has both its number and its whole name."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -6,105 +6,106 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from backend.services.intake import auto_attach, company_attach, routing
+from backend.services.intake import writer as intake_writer
 from backend.services.intake.company_attach import Company, assess
 
 NIB = "1234567890123"
-NPWP = "0123456789012345"
-ALFA = Company(1, "PT Alfa Sample Studio", NIB, "", ((11, "Ada Example"),))
-BETA = Company(2, "PT. BETA SAMPLE TRADING", "", NPWP, ((22, "Bo Example"),))
-TWIN = Company(3, "Alfa Sample Studio", "", "", ())
+NPWP = "012345678901234"
+ALFA = Company(1, "PT Alfa Sample Studio", NIB, NPWP)
+BETA = Company(2, "PT. BETA SAMPLE TRADING", "", "9876543210987654")
 BOOK = [ALFA, BETA]
+NAME_DIFFERS = "the_name_is_not_this_company_s"
+OTHER = "another_company_is_on_the_paper"
 
 
-def named(name):
-    return {"company_name": {"value": name, "confidence": 0.9, "source_page": 1}}
+REAL_PLAN = intake_writer.plan_commit
+
+
+def paper(name="PT Alfa Sample Studio", **numbers):
+    values = {"company_name": name, **numbers}
+    return {
+        key: {"value": value, "confidence": 0.9, "source_page": 1} for key, value in values.items()
+    }
 
 
 @pytest.mark.parametrize(
-    ("doc_type", "fields", "text", "senders", "proofs"),
+    ("doc_type", "fields"),
     [
-        ("nib", named("PT ALFA SAMPLE STUDIO") | {"nib_number": NIB}, "", set(), "number+name"),
-        ("nib", named("PT ALFA SAMPLE") | {"nib_number": NIB}, "", set(), "number+name"),
-        ("nib", {"nib_number": NIB}, "", {11}, "number+sender"),
-        ("sk_kemenkumham", named("P.T. Alfa Sample Studio"), "", {11, 99}, "name+sender"),
-        (
-            "akta_pendirian",
-            named("PT ALFA SAMPLE STUDIO"),
-            "PT Alfa Sample Studio, Direktur ADA EXAMPLE, PT ALFA SAMPLE STUDIO, PT Bank Sample",
-            set(),
-            "name+owner",
-        ),
+        ("nib", paper(nib_number=NIB)),
+        ("nib", paper("PT. ALFA SAMPLE STUDIO", nib_number="1234 5678 90123", npwp_number=NPWP)),
+        ("npwp", paper(npwp_number="01.234.567.8-901.234")),
+        ("skt", paper(npwp_number="0" + NPWP)),
+        ("npwp", {"npwp_number": NPWP, "name": "Alfa Sample Studio"}),
     ],
 )
-def test_two_proofs_name_the_company(doc_type, fields, text, senders, proofs):
-    company, found, _ = assess(BOOK, doc_type, fields, text, senders)
-    assert company is ALFA
-    assert "+".join(found) == proofs
+def test_the_number_and_the_whole_name_are_the_company(doc_type, fields):
+    text = "PT Alfa Sample Studio, direktur ADA EXAMPLE. PT Alfa Sample Studio."
+    assert assess(BOOK, set(), doc_type, fields, text) == (ALFA, "number_and_name")
 
 
-def test_a_tax_card_names_its_company_under_a_plain_name():
-    fields = {"npwp_number": "01.234.567.8-901.2345", "name": "BETA SAMPLE TRADING"}
-    assert assess(BOOK, "npwp", fields, "", set())[:2] == (BETA, ("number", "name"))
-    assert assess(BOOK, "akta_pendirian", {"name": BETA.name}, "", {22})[2] == "no_known_subject"
-
-
-def test_a_person_with_a_company_like_name_keeps_their_own_tax_card():
-    card = {"npwp_number": "999999999999999", "name": "Alfa Sample Studio"}
-    assert assess(BOOK, "npwp", card, "", {11})[2] == "no_known_subject"
-    card["name"] = "PT Alfa Sample Studio"
-    assert assess(BOOK, "npwp", card, "", {11})[:2] == (ALFA, ("name", "sender"))
-
-
-LESS_NAMED = "another_company_is_named_as_often"
-FOUNDED_BY_ALFA = (
-    "AKTA PENDIRIAN PT GAMMA SAMPLE HOLDING. PT Gamma Sample Holding didirikan oleh "
-    "PT ALFA SAMPLE STUDIO, diwakili ADA EXAMPLE. PT Gamma Sample Holding berkedudukan di Bali"
-)
+@pytest.mark.parametrize("doc_type", ["akta_pendirian", "sk_kemenkumham", "profil_perseroan", None])
+def test_a_paper_that_names_several_companies_is_for_a_person(doc_type):
+    fields = paper(nib_number=NIB, npwp_number=NPWP)
+    assert assess(BOOK, set(), doc_type, fields, "") == (None, "no_number_of_its_own")
 
 
 @pytest.mark.parametrize(
-    ("book", "fields", "text", "senders", "why"),
+    ("doc_type", "fields", "text", "why"),
     [
-        (BOOK, named("PT ALFA SAMPLE STUDIO"), "", set(), "one_proof"),
-        (BOOK, {"nib_number": NIB}, "", set(), "one_proof"),
-        (BOOK, named("PT ALFA SAMPLE STUDIOS"), "", {11}, "no_known_subject"),
-        (BOOK, {}, "PT ALFA SAMPLE STUDIO, ADA EXAMPLE", {11}, "no_known_subject"),
-        (BOOK, {"nib_number": NIB[:-1]}, "", {11}, "no_known_subject"),
-        # The deed of a new company, read as the company that founds it.
-        (BOOK, named("PT ALFA SAMPLE STUDIO"), FOUNDED_BY_ALFA, set(), LESS_NAMED),
-        (BOOK, named("PT ALFA SAMPLE STUDIO"), FOUNDED_BY_ALFA, {11}, LESS_NAMED),
-        # Another company with the same first word is another company.
+        ("nib", paper(), "", "no_number_of_its_own"),
+        ("nib", paper(npwp_number=NPWP), "", "no_number_of_its_own"),
+        ("nib", paper(nib_number="123456789012"), "", "no_number_of_its_own"),
+        ("nib", paper(nib_number="9" * 13), "", "number_in_kita_on_no_companies"),
+        ("nib", {"nib_number": NIB}, "", NAME_DIFFERS),
+        # A subsidiary, a name that is cut, a short name, one wrong letter.
+        ("nib", paper("PT Alfa Sample Studio Bali", nib_number=NIB), "", NAME_DIFFERS),
+        ("nib", paper("PT Alfa Sample", nib_number=NIB), "", NAME_DIFFERS),
+        ("nib", paper("PT Bali", nib_number=NIB), "", NAME_DIFFERS),
+        ("nib", paper("PT Alfa Simple Studio", nib_number=NIB), "", NAME_DIFFERS),
+        ("npwp", paper(npwp_number=NPWP) | {"name": "Ada Example"}, "", NAME_DIFFERS),
+        # The second number on the paper is not this company's.
         (
-            BOOK,
-            named("PT ALFA SAMPLE STUDIO"),
-            "PT Alfa Sample Studio, ADA EXAMPLE. " + "PT Alfa Gamma Holding. " * 3,
-            {11},
-            LESS_NAMED,
-        ),
-        # The same deed read right: the founder alone is known, and is not the subject.
-        (BOOK, named("PT GAMMA SAMPLE HOLDING"), FOUNDED_BY_ALFA, {11}, "no_known_subject"),
-        (
-            BOOK,
-            named("PT ALFA SAMPLE STUDIO"),
-            "PT Alfa Sample Studio dan PT Beta Sample Trading",
-            {11},
-            "more_than_one_company",
-        ),
-        (BOOK, named(BETA.name) | {"nib_number": NIB}, "", {11}, "more_than_one_company"),
-        (
-            BOOK,
-            named("PT GAMMA SAMPLE HOLDING") | {"nib_number": NIB},
+            "nib",
+            paper(nib_number=NIB, npwp_number="9" * 15),
             "",
-            {11},
-            "number_and_name_disagree",
+            "a_second_number_disagrees",
         ),
-        ([ALFA, TWIN], named("PT ALFA SAMPLE STUDIO"), "", {11}, "more_than_one_company"),
-        ([], named("PT ALFA SAMPLE STUDIO"), "", {11}, "no_known_subject"),
+        ("npwp", paper(npwp_number=NPWP, nib_number="9" * 13), "", "a_second_number_disagrees"),
+        # Another company that Kita knows is in the text, by name or by number.
+        ("nib", paper(nib_number=NIB), "Pemegang saham: Pt. Beta\nSample Trading", OTHER),
+        ("nib", paper(nib_number=NIB), "NPWP 9876.5432.1098.7654", OTHER),
     ],
 )
-def test_a_doubt_stays_in_review(book, fields, text, senders, why):
-    company, _, reason = assess(book, "akta_pendirian", fields, text, senders)
-    assert (company, reason) == (None, why)
+def test_any_doubt_stays_in_review(doc_type, fields, text, why):
+    assert assess(BOOK, set(), doc_type, fields, text) == (None, why)
+
+
+def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
+    twin = Company(3, "PT Alfa Sample Studio", NIB, "")
+    fields = paper(nib_number=NIB, npwp_number=NPWP)
+    why = "number_in_kita_on_several_companies"
+    assert assess([*BOOK, twin], set(), "nib", fields, "") == (None, why)
+    why = "a_person_holds_this_number"
+    assert assess(BOOK, {NPWP}, "nib", fields, "") == (None, why)
+
+
+def test_a_persons_tax_card_is_never_a_company_s():
+    # "PT." can be a first name cut short, and the sender can own the company: no number, no file.
+    book = [Company(7, "PT Example Kusuma", "", "")]
+    for fields in (
+        paper("PT. EXAMPLE KUSUMA", npwp_number="9" * 15),
+        {"npwp_number": "9" * 15, "name": "Example Kusuma"},
+    ):
+        assert assess(book, set(), "npwp", fields, "")[0] is None
+
+
+def test_a_parent_in_its_subsidiarys_name_is_not_another_company():
+    parent = Company(3, "PT Alfa Sample", "", "")
+    fields = paper(nib_number=NIB)
+    assert assess([*BOOK, parent], set(), "nib", fields, "PT Alfa Sample Studio")[0] == ALFA
+    longer = Company(4, "PT Alfa Sample Studio Bali", "", "")
+    text = "PT Alfa Sample Studio Bali"
+    assert assess([*BOOK, longer], set(), "nib", fields, text) == (None, OTHER)
 
 
 @pytest.fixture
@@ -119,10 +120,8 @@ def gate(monkeypatch):
         "status": "review_pending",
         "routing": {"doc_type": "nib", "client_id": 11, "company_id": None},
         "entity_resolution": {"decision": "LINK_CANDIDATE"},
-        "sender_phone": None,
-        "source_context": {"chat_type": "direct"},
         "stage_output": {
-            "extract": {"fields": named("PT ALFA SAMPLE STUDIO") | {"nib_number": NIB}},
+            "extract": {"fields": paper("PT ALFA SAMPLE STUDIO", nib_number=NIB)},
             "classify": {"ocr_text_per_page": [{"page": 0, "text": "NIB"}, "page two", None]},
         },
     }
@@ -139,26 +138,24 @@ def gate(monkeypatch):
         commit=AsyncMock(return_value=done),
         deliver=AsyncMock(return_value={"status": "pushed"}),
     )
-    monkeypatch.setattr(company_attach, "_companies", AsyncMock(return_value=BOOK))
-    persons = AsyncMock(return_value=[])
-    monkeypatch.setattr(company_attach, "_match_person_strong", persons)
+    monkeypatch.setattr(company_attach, "_book", AsyncMock(return_value=(BOOK, set())))
     monkeypatch.setattr(company_attach.intake_writer, "plan_commit", calls.plan)
     monkeypatch.setattr(company_attach.intake_writer, "execute_commit", calls.commit)
     monkeypatch.setattr(
         company_attach.intake_crm_delivery, "deliver_committed_to_crm", calls.deliver
     )
-    return SimpleNamespace(row=row, conn=conn, pool=pool, plan=plan, calls=calls, persons=persons)
+    return SimpleNamespace(row=row, conn=conn, pool=pool, plan=plan, calls=calls)
 
 
 async def test_the_document_is_filed_on_the_company_and_on_no_client(gate):
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert verdict["committed"] is True
-    assert (verdict["company_id"], verdict["proofs"]) == (1, ["number", "name"])
+    assert (verdict["company_id"], verdict["status"]) == (1, "auto_routed")
     assert "FOR UPDATE" in gate.conn.fetchrow.await_args.args[0]
     planned = gate.calls.plan.await_args.kwargs
     assert (planned["override_company_id"], planned["company_explicit"]) == (1, True)
     assert (planned["override_client_id"], planned["client_explicit"]) == (None, True)
-    assert gate.plan.payload["company_proofs"] == ["number", "name"]
+    assert (planned["override_practice_id"], planned["practice_explicit"]) == (None, True)
     assert gate.calls.commit.await_args.kwargs == {
         "dry_run": False,
         "advance_from": "review_pending",
@@ -175,7 +172,7 @@ async def test_the_document_is_filed_on_the_company_and_on_no_client(gate):
         ({"INTAKE_WRITER_ENABLED": ""}, {}, "writer_off"),
         ({}, {"status": "review_claimed"}, "not_review_pending"),
         ({}, {"routing": {"doc_type": "passport"}}, "not_a_company_document"),
-        ({}, {"stage_output": {"extract": {"fields": {"nib_number": NIB}}}}, "one_proof"),
+        ({}, {"stage_output": {"extract": {"fields": {"nib_number": NIB}}}}, NAME_DIFFERS),
     ],
 )
 async def test_nothing_is_planned_without_the_switches_or_the_proofs(
@@ -189,13 +186,6 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
     gate.calls.plan.assert_not_awaited()
 
 
-async def test_a_number_that_a_person_holds_too_stays_in_review(gate):
-    gate.persons.return_value = [{"table": "clients", "id": 11, "method": "npwp"}]
-    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
-    assert verdict["skipped"] == "a_person_holds_this_number"
-    gate.calls.plan.assert_not_awaited()
-
-
 async def test_a_blocked_plan_leaves_the_proposal_in_review(gate):
     gate.plan.blocked, gate.plan.block_reasons = True, ["company 1 is deleted"]
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
@@ -204,24 +194,24 @@ async def test_a_blocked_plan_leaves_the_proposal_in_review(gate):
     gate.calls.deliver.assert_not_awaited()
 
 
-async def test_a_group_member_or_a_team_number_is_no_proof(gate, monkeypatch):
-    gate.row["sender_phone"] = "+62 840-0022-0000"
-    gate.row["stage_output"]["extract"]["fields"] = {"nib_number": NIB}
-    match = AsyncMock(return_value=[{"id": 11}])
-    monkeypatch.setattr(company_attach, "_match_sender_phone", match)
-    monkeypatch.setenv("BZ_INTERNAL_PHONE_NUMBERS", "+6284000220000")
-    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
-    assert verdict["skipped"] == "one_proof"
-    match.assert_not_awaited()
-    monkeypatch.setenv("BZ_INTERNAL_PHONE_NUMBERS", "")
-    monkeypatch.setattr(auto_attach, "INTERNAL_PHONE_NUMBERS", ())
-    gate.row["source_context"] = {"chat_type": "group"}
-    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
-    assert verdict["skipped"] == "one_proof"
-    match.assert_not_awaited()
-    gate.row["source_context"] = {"chat_type": "direct"}
-    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
-    assert verdict["proofs"] == ["number", "sender"]
+async def test_the_real_plan_is_not_blocked_by_a_case_of_the_linked_client(gate, monkeypatch):
+    """Routing adds the company's first client and their open case; neither belongs here."""
+    gate.row["routing"] = {"doc_type": "nib", "company_id": 1, "client_id": 11, "practice_id": 77}
+    gate.row |= {"queue_id": 9, "doc_index": 0, "pipeline_version": "v2", "commit_gate": None}
+    gate.row["entity_resolution"] = {"decision": "AUTO_ATTACH", "candidates": []}
+    filed = gate.conn.fetchrow
+
+    async def fetchrow(sql, *args):
+        if "FROM companies" in sql:
+            return {"id": 1, "status": "active"}
+        return await filed(sql, *args) if "FOR UPDATE" in sql else None
+
+    gate.conn.fetchrow = fetchrow
+    monkeypatch.setattr(company_attach.intake_writer, "plan_commit", REAL_PLAN)
+    await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    plan = gate.calls.commit.await_args.args[0]
+    assert (plan.client_id, plan.company_id, plan.practice_id) == (None, 1, None)
+    assert not [why for why in plan.block_reasons if "practice" in why or "client" in why]
 
 
 @pytest.mark.parametrize(
@@ -229,9 +219,10 @@ async def test_a_group_member_or_a_team_number_is_no_proof(gate, monkeypatch):
     [
         ("nib", "LINK_CANDIDATE", 11, True, ["company"]),
         ("nib", "LINK_CANDIDATE", 11, False, ["company", "direct_phone"]),
-        ("nib", "AUTO_ATTACH", None, True, ["company"]),
         ("nib", "NO_MATCH", None, False, ["company"]),
-        ("npwp", "AUTO_ATTACH", 11, True, ["person"]),
+        ("nib", "AUTO_ATTACH", 11, True, ["company"]),
+        ("npwp", "AUTO_ATTACH", 11, False, ["company", "person"]),
+        ("akta_pendirian", "LINK_CANDIDATE", 11, True, ["direct_phone"]),
         ("passport", "LINK_CANDIDATE", 11, True, ["direct_phone"]),
     ],
 )

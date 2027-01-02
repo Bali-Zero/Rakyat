@@ -1,20 +1,17 @@
-"""File a company document on its company when two independent proofs name it.
+"""File a company's own registration paper on the company, when Kita already knows both facts.
 
-The person gates (``auto_attach``) never file a company document: there was no rule for one, so
-each waited for a human. Here the document must state its own SUBJECT, by number (NIB, NPWP) or
-by exact legal name, and a second proof must agree:
+The person gates (``auto_attach``) never file a company document, so each waited for a human.
+This gate takes only the papers an office issues to ONE bearer and that print the bearer's own
+number: the business registration (NIB) and the tax card or letter (NPWP, SKT). It files when
 
-  * ``number``  the subject's NIB or NPWP belongs to this company and to no other;
-  * ``name``    the subject's legal name is this company's, whole, and no other has it;
-  * ``sender``  the sender is a client with an active link to this company;
-  * ``owner``   a client with an active link is named in the text, and this company is the one
-                the text names most.
+  * the bearer's number is in Kita on exactly one company, and on no person; and
+  * the bearer's name is that company's name, whole. A name that is cut, longer or only similar
+    is another name: a parent and its subsidiary differ by one word.
 
-A new company's deed also names the company that founds it, that company's director signs it
-and often sends it. So a subject known by name alone must also be the company the text names
-most. Any other known company in the document, a number that a person's card holds, or a
-subject that reads as something else, and the document stays in review. A name that is only
-similar proves nothing.
+Anything that speaks for somebody else and the paper stays in review: a second number that is
+not this company's, or another known company in the text. Deeds, decrees and company profiles
+are not here on purpose. They name founders, shareholders and counterparties, often more than
+the company they are about, and no rule on the text told them apart safely.
 """
 
 from __future__ import annotations
@@ -23,7 +20,6 @@ import logging
 import os
 import re
 import unicodedata
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,26 +28,16 @@ import asyncpg
 from backend.services.intake import auto_attach
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
-from backend.services.intake.routing import (
-    _field_value,
-    _match_person_strong,
-    _match_sender_phone,
-)
+from backend.services.intake.routing import _field_value
 
 logger = logging.getLogger("zantara.intake.company_attach")
 
 ACTOR = "system:auto-company"
-DOC_TYPES = frozenset(
-    {"nib", "npwp", "skt", "akta_pendirian", "profil_perseroan", "sk_kemenkumham"}
-)
-# Only these print the taxpayer's name, company or person, under a plain "name".
-_TAX_DOC_TYPES = frozenset({"npwp", "skt"})
+# The paper, and the field that holds its bearer's own number.
+OWN_NUMBER = {"nib": "nib", "npwp": "npwp", "skt": "npwp"}
+DOC_TYPES = frozenset(OWN_NUMBER)
 
 _FORM = re.compile(r"\b(?:P\.?\s?T\b\.?|PERSEROAN|TERBATAS|TBK|PMA)")
-# "PT" and the words after it that start with a capital or a digit: prose ends the name. The
-# words are only looked at, so a second "PT" among them is read on its own.
-_NAMED = re.compile(r"\bP\.?\s?T\b[.:,]?[ \t]+(?=((?:[A-Z0-9][\w&.'’\-]*,?[ \t]*){1,8}))")
-_MIN_KEY = 5
 
 
 @dataclass(frozen=True)
@@ -60,7 +46,6 @@ class Company:
     name: str
     nib: str
     npwp: str
-    owners: tuple[tuple[int, str], ...]
 
 
 def enabled() -> bool:
@@ -69,140 +54,82 @@ def enabled() -> bool:
     return auto_attach.auto_attach_enabled() and own not in {"0", "false", "no", "off"}
 
 
-def _ascii(value: object) -> str:
-    return (
-        unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode().upper()
-    )
+def name_words(value: object) -> str:
+    """A legal name, or a text, as plain words between spaces, without the legal form."""
+    plain = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    plain = re.sub(r"['.’]", "", _FORM.sub(" ", plain.upper()))
+    return " ".join(re.sub(r"[^A-Z0-9]", " ", plain).split())
 
 
-def name_key(value: object) -> str:
-    """A legal name without its form and punctuation: equal keys are equal names."""
-    key = re.sub(r"[^A-Z0-9]", "", _FORM.sub(" ", _ascii(value)))
-    return key if len(key) >= _MIN_KEY else ""
-
-
-def _digits(value: object, lengths: tuple[int, ...]) -> str:
+def nib_key(value: object) -> str:
     digits = re.sub(r"[^0-9]", "", str(value or ""))
-    return digits if len(digits) in lengths else ""
+    return digits if len(digits) == 13 else ""
 
 
-def _named_in(text: str, known: dict[str, set[int]]) -> Counter[int]:
-    """How often the text names each known company, by the longest whole name that fits."""
-    found: Counter[int] = Counter()
-    for match in _NAMED.finditer(text):
-        words = match[1].split()
-        for size in range(len(words), 0, -1):
-            if ids := known.get(name_key(" ".join(words[:size]))):
-                found.update(ids)
-                break
-    return found
-
-
-def _words(name: str) -> list[str]:
-    return re.sub(r"[^A-Z0-9 ]", "", _FORM.sub(" ", _ascii(name))).split()
-
-
-def _is_named_most(text: str, target: Company, times: int) -> bool:
-    """The text says this whole name more often than any other "PT <name>", known or not."""
-    own = _words(target.name)
-    others: Counter[tuple[str, ...]] = Counter()
-    for match in _NAMED.finditer(text):
-        words = _words(match[1])
-        # The name itself, or the beginning of it: OCR cuts a line.
-        if words and own[: len(words)] != words[: len(own)]:
-            others[tuple(words[:2])] += 1
-    return times > max(others.values(), default=0)
+def npwp_key(value: object) -> str:
+    """15 digits, or 16. The new form of an old number is the old one after a zero."""
+    digits = re.sub(r"[^0-9]", "", str(value or ""))
+    if len(digits) == 16 and digits[0] == "0":
+        digits = digits[1:]
+    return digits if len(digits) in (15, 16) else ""
 
 
 def assess(
     companies: list[Company],
+    person_npwps: set[str],
     doc_type: str | None,
     fields: dict[str, Any],
     text: str,
-    sender_client_ids: set[int],
-) -> tuple[Company | None, tuple[str, ...], str]:
-    """Pure: (the company, its proofs, why not). A company comes back only with two proofs."""
-    by_name: dict[str, set[int]] = {}
-    by_number: dict[str, set[int]] = {}
+) -> tuple[Company | None, str]:
+    """Pure: the company this paper was issued to, or None and why."""
+    read = {
+        "nib": nib_key(_field_value(fields, "nib_number") or _field_value(fields, "nib")),
+        "npwp": npwp_key(_field_value(fields, "npwp_number") or _field_value(fields, "npwp")),
+    }
+    number = read.get(OWN_NUMBER.get(doc_type or "", ""))
+    if not number:
+        return None, "no_number_of_its_own"
+    if read["npwp"] and read["npwp"] in person_npwps:
+        return None, "a_person_holds_this_number"
+    held = {c.id: {"nib": nib_key(c.nib), "npwp": npwp_key(c.npwp)} for c in companies}
+    kind = OWN_NUMBER[doc_type or ""]
+    owners = [c for c in companies if held[c.id][kind] == number]
+    if len(owners) != 1:
+        return None, "number_in_kita_on_%s_companies" % ("no" if not owners else "several")
+    target = owners[0]
+
+    names = {name_words(_field_value(fields, key)) for key in ("company_name", "name")} - {""}
+    own_name = name_words(target.name)
+    if names != {own_name}:
+        return None, "the_name_is_not_this_company_s"
+    for other_kind, other in read.items():
+        if other and held[target.id][other_kind] not in ("", other):
+            return None, "a_second_number_disagrees"
+
+    words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
     for company in companies:
-        if key := name_key(company.name):
-            by_name.setdefault(key, set()).add(company.id)
-        for number in (_digits(company.nib, (13,)), _digits(company.npwp, (15, 16))):
-            if number:
-                by_number.setdefault(number, set()).add(company.id)
+        if company.id == target.id:
+            continue
+        name = name_words(company.name)
+        if any(key and key in digits for key in held[company.id].values()) or (
+            " " in name and f" {name} " in words and f" {name} " not in f" {own_name} "
+        ):
+            return None, "another_company_is_on_the_paper"
+    return target, "number_and_name"
 
-    raw = _field_value(fields, "company_name")
-    plain = not raw and doc_type in _TAX_DOC_TYPES
-    if plain:
-        raw = _field_value(fields, "name")
-    read = name_key(raw)
-    numbers = (
-        _digits(_field_value(fields, "nib_number"), (13,)),
-        _digits(_field_value(fields, "npwp_number"), (15, 16)),
+
+async def _book(conn: asyncpg.Connection) -> tuple[list[Company], set[str]]:
+    companies = await conn.fetch(
+        "SELECT id, company_name, nib, npwp_company FROM companies"
+        " WHERE COALESCE(status, '') <> 'deleted'"
     )
-    by_id = set().union(*(by_number.get(number, set()) for number in numbers if number))
-    named = by_name.get(read, set()) if read else set()
-    if plain and not by_id and not _FORM.search(_ascii(raw)):
-        named = set()  # the same words without "PT" on a tax card can be a person's name
-    said = _named_in(text, by_name)
-
-    subjects = by_id | named
-    if not subjects:
-        return None, (), "no_known_subject"
-    if len(subjects | set(said)) > 1:
-        return None, (), "more_than_one_company"
-    target = next(company for company in companies if company.id in subjects)
-    key = name_key(target.name)
-    # A number with a name that is neither this one nor a cut of it: two different subjects.
-    if by_id and read and not named and not (key.startswith(read) or read.startswith(key)):
-        return None, (), "number_and_name_disagree"
-
-    # Without its number, a company is the subject only when no other one is named as often: a
-    # new company's deed names the company that founds it, and a founder's owner may send it.
-    most = _is_named_most(text, target, said[target.id])
-    if not by_id and not most and _NAMED.search(text):
-        return None, (), "another_company_is_named_as_often"
-
-    proofs = []
-    if by_id:
-        proofs.append("number")
-    if named or (by_id and read):
-        proofs.append("name")
-    if sender_client_ids & {client_id for client_id, _ in target.owners}:
-        proofs.append("sender")
-    words = f" {' '.join(re.sub(r'[^A-Z ]', ' ', _ascii(text)).split())} "
-    people = (" ".join(re.sub(r"[^A-Z ]", " ", _ascii(name)).split()) for _, name in target.owners)
-    if most and any(len(name.split()) >= 2 and f" {name} " in words for name in people):
-        proofs.append("owner")
-    if len(proofs) < 2:
-        return None, tuple(proofs), "one_proof"
-    return target, tuple(proofs), "two_proofs"
-
-
-async def _companies(conn: asyncpg.Connection) -> list[Company]:
-    rows = await conn.fetch(
-        """
-        SELECT c.id, c.company_name, c.nib, c.npwp_company,
-               array_agg(p.id) FILTER (WHERE p.id IS NOT NULL) AS owner_ids,
-               array_agg(p.full_name) FILTER (WHERE p.id IS NOT NULL) AS owner_names
-        FROM companies c
-        LEFT JOIN client_company_links l
-               ON l.company_id = c.id AND COALESCE(l.status, 'active') = 'active'
-        LEFT JOIN clients p ON p.id = l.client_id AND p.deleted_at IS NULL
-        WHERE COALESCE(c.status, '') <> 'deleted'
-        GROUP BY c.id
-        """
+    people = await conn.fetch(
+        "SELECT npwp FROM clients WHERE npwp IS NOT NULL AND deleted_at IS NULL"
     )
     return [
-        Company(
-            row["id"],
-            row["company_name"] or "",
-            row["nib"] or "",
-            row["npwp_company"] or "",
-            tuple(zip(row["owner_ids"] or (), row["owner_names"] or (), strict=True)),
-        )
-        for row in rows
-    ]
+        Company(r["id"], r["company_name"] or "", r["nib"] or "", r["npwp_company"] or "")
+        for r in companies
+    ], {key for r in people if (key := npwp_key(r["npwp"]))}
 
 
 def _document_text(stage_output: Any) -> str:
@@ -238,7 +165,7 @@ async def try_company_auto_attach(
             """
             SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
                    p.entity_resolution, p.routing, p.commit_gate,
-                   q.sender_phone, q.source_context, q.stage_output
+                   q.stage_output
             FROM document_routing_proposal p
             JOIN intake_queue q ON q.id = p.queue_id
             WHERE p.id = $1
@@ -254,34 +181,27 @@ async def try_company_auto_attach(
         doc_type = (intake_writer._as_dict(locked["routing"]) or {}).get("doc_type")
         if doc_type not in DOC_TYPES:
             return skip("not_a_company_document")
-        # A group member passes on other people's papers: only a direct chat says who it is.
-        context = intake_writer._as_dict(locked["source_context"]) or {}
-        fields = extract.get("fields") or {}
-        if await _match_person_strong(conn, fields):
-            return skip("a_person_holds_this_number")
-        sender = locked["sender_phone"] if context.get("chat_type") == "direct" else None
-        senders: set[int] = set()
-        if sender and not auto_attach._is_internal_sender_phone(sender):
-            senders = {row["id"] for row in await _match_sender_phone(conn, sender)}
-        company, proofs, why = assess(
-            await _companies(conn),
+        companies, person_npwps = await _book(conn)
+        company, why = assess(
+            companies,
+            person_npwps,
             doc_type,
-            fields,
+            extract.get("fields") or {},
             _document_text(locked["stage_output"]),
-            senders,
         )
         if company is None:
-            return skip(why, proofs=list(proofs))
+            return skip(why)
         plan = await intake_writer.plan_commit(
             locked,
             conn,
             committed_by=ACTOR,
             override_client_id=None,
             client_explicit=True,
+            override_practice_id=None,
+            practice_explicit=True,
             override_company_id=company.id,
             company_explicit=True,
         )
-        plan.payload["company_proofs"] = list(proofs)
         advance = (
             {}
             if plan.blocked
@@ -301,17 +221,16 @@ async def try_company_auto_attach(
             pool=pool, queue_id=plan.queue_id, plan=plan, result=result
         )
     logger.info(
-        "company_auto_attach.%s proposal=%s company=%s proofs=%s",
+        "company_auto_attach.%s proposal=%s company=%s",
         "COMMITTED" if committed else result.outcome,
         proposal_id,
         company.id,
-        "+".join(proofs),
     )
     return {
         "committed": committed,
         "outcome": result.outcome,
         "proposal_id": proposal_id,
         "company_id": company.id,
-        "proofs": list(proofs),
+        "status": auto_attach.AUTO_ROUTED_STATUS if committed else None,
         "delivery": delivery or {"status": "not_committed"},
     }

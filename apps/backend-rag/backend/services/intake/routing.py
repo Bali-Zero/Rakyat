@@ -1575,12 +1575,9 @@ async def _try_auto_attach_after_route(
         "routing": proposal["routing"],
         "entity_resolution": proposal["entity_resolution"],
     }
-    routed = proposal["routing"]
-    if routed.get("doc_type") in company_attach.DOC_TYPES and not (
-        decision == DECISION_AUTO_ATTACH and routed.get("client_id") is not None
-    ):
+    if proposal["routing"].get("doc_type") in company_attach.DOC_TYPES:
         # A company's paper belongs on the company, whoever sent it: asked before the gates
-        # that would file it on the sender. An NPWP that is certainly a person's goes on below.
+        # that would file it on the sender. An NPWP that is a person's goes on below.
         company_verdict = await company_attach.try_company_auto_attach(payload, pool)
         if company_verdict.get("committed"):
             return company_verdict
