@@ -1579,9 +1579,11 @@ async def _attempt(
     # For a service quote, recheck the final wording against the public
     # price fields before a completion (including a retry) can reach send.
     frozen = parsed_wire.get("pricing_block")
-    if frozen is not None or has_pricing_intent(question):
+    if frozen is not None or has_pricing_intent(question) or has_pricing_intent(result.text):
         terms = catalogue_query(question)
-        current = get_pricing_service().get_pricing_for_clients(terms) if terms else None
+        # Match the builder's public search. The type dispatcher treats
+        # literal "kitas" and "visa" as requests for entire sections.
+        current = get_pricing_service().search_service(terms) if terms else None
         if not quote_matches_catalogue(result.text, frozen, current):
             return CodexLegResult(reason="finalize:pricing_outside_package")
 

@@ -2993,7 +2993,7 @@ async def test_customer_quote_requires_a_current_public_price(
     monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
     monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
     pricing = MagicMock()
-    pricing.get_pricing_for_clients.return_value = block(current)
+    pricing.search_service.return_value = block(current)
     monkeypatch.setattr(wa_codex_leg, "get_pricing_service", lambda: pricing)
     conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
     result = await _run(conn=conn)
@@ -3022,3 +3022,91 @@ def test_quote_rechecks_the_same_row_and_keeps_only_supported_totals() -> None:
     assert not quote_matches_catalogue("Total 3200000", block, block)
     assert not quote_matches_catalogue("PNBP Rp 750.000", block, block)
     assert quote_matches_catalogue("Do you mean 30 or 60 days in 2027?", None, None)
+
+
+@pytest.mark.asyncio
+async def test_quote_uses_the_builders_search_for_a_service_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+    from backend.services.misc.pricing_intent import catalogue_query
+    from backend.services.rag.agentic.wa_package_builder import _sanitize_pricing_block
+
+    query = "quanto chiedete per il kitas"
+    assert catalogue_query(query) == "kitas"
+    service = wa_codex_leg.get_pricing_service()
+    block = _sanitize_pricing_block(service.search_service("kitas"))
+    assert block
+    price = next(
+        row["price"]
+        for row in block["results"]["kitas_permits"].values()
+        if row.get("price") and wa_codex_leg.catalogue_price_rows(row)
+    )
+    wire = json.loads(_GOOD_WIRE)
+    wire["pricing_block"] = block
+    _wire_stubs(
+        monkeypatch,
+        query=query,
+        consume=f"Prezzo: {price}.",
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    assert price in (result.text or "")
+
+
+@pytest.mark.parametrize(
+    ("reply", "allowed"),
+    [
+        ("PT PMA with KBLI 56101: Rp 750.000.", True),
+        ("Valid to 31.12.2027. Total Rp 750.000.", True),
+        ("Minimum capital is IDR 10 billion.", True),
+        ("Modal minimum Rp 10 miliar.", True),
+        ("Required bank deposit: USD 50,000. Our fee: Rp 750.000.", True),
+        ("Required bank deposit: USD 50,000. Our fee: USD 50,000.", False),
+        ("The cost is 12 M.", False),
+        ("Our service fee is IDR 10 billion for capital registration.", False),
+        ("The price is USD 50,000 including the bank deposit.", False),
+        ("The price is 750,000 IDR, plus a government fee of Rp 750.000.", False),
+    ],
+)
+def test_quote_keeps_non_price_references_separate(reply: str, allowed: bool) -> None:
+    from backend.services.integrations.wa_finalize import quote_matches_catalogue
+
+    block = {"results": {"permits": {"service": {"price": "750.000 IDR"}}}}
+    assert quote_matches_catalogue(reply, block, block) is allowed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "answer", "allowed"),
+    [
+        ("How much capital do I need?", "Minimum capital is IDR 10 billion.", True),
+        ("How much capital do I need?", "Minimum capital is IDR 20 billion.", False),
+        ("What documents are needed?", "Our service fee is IDR 10 billion.", False),
+    ],
+)
+async def test_quote_preserves_grounding_for_capital_only(
+    monkeypatch: pytest.MonkeyPatch, question: str, answer: str, allowed: bool
+) -> None:
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+
+    wire = _GOOD_WIRE.replace("KITAS costs Rp 12.000.000", "Minimum capital is IDR 10 billion.")
+    _wire_stubs(
+        monkeypatch,
+        query=question,
+        consume=answer,
+        build={**_GOOD_BUILD, "package_wire": wire},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    if allowed:
+        assert answer in (result.text or "")
+    else:
+        assert result.text is None and result.reason == "finalize:pricing_outside_package"
