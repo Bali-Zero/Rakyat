@@ -132,12 +132,26 @@ def test_master_prompt_cites_bkpm_7_2026_and_5_2025() -> None:
     assert "2026-11-19" in prompt
     assert "Pasal 26" in prompt
     assert "Pasal 27" in prompt
+    assert "Pasal 26(3)(a)" in prompt
     assert "Pasal 26(3)(b)" in prompt
+    assert "26(3)(c)" in prompt
+    assert "Pasal 26(3)(d)" in prompt
     assert "26(4)" in prompt
     assert "FIRST 2 DIGITS" in prompt
     assert "Pasal 26(5)" in prompt
+    assert "26(6)(a)" in prompt
+    assert "26(6)(b)" in prompt
+    assert "26(7)" in prompt
     assert "Pasal 26(8)" in prompt
     assert "12 months" in prompt or "12-month" in prompt
+    # Also pin guideline #3 and the task-prompt template source for 26(6)(b) accuracy.
+    from pathlib import Path
+
+    router_src = (
+        Path(__file__).resolve().parents[3] / "app" / "routers" / "kbli_notebook_chat.py"
+    ).read_text(encoding="utf-8")
+    assert router_src.count("26(6)(b)") >= 3
+    assert "26(5)/(6)" not in router_src
 
 
 @pytest.mark.asyncio
