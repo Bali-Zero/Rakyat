@@ -24378,7 +24378,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "02119",
-      "mapping_note": "Auto-matched to 02119 (Pemanfaatan kayu hutan tanaman...) score=73%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "This class covers the vegetative production of all plant seeds not included in classes 01301 and 01302, including stem cuttings, pieces, and seedlings for plant propagation or grafting stems. It also includes planting of plants for later replanting, live plants for bulbs and roots, cutting, grafting, mushroom spawn, and plant seedling nurseries except forest nurseries. Chili seeding is included in this class.",
@@ -24610,7 +24610,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 02119 (Pemanfaatan kayu hutan tanaman...) score=73%"
     },
     {
       "kode_kbli_2025": "01411",
@@ -57110,7 +57111,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "03119",
-      "mapping_note": "Auto-matched to 03119 (Penangkapan Biota Air Lainnya ...) score=66%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "Breeding protected aquatic species — crocodiles, mahakam mudskippers, and dugongs. This includes raising endangered fish and other water animals listed in the CITES appendix or local regulations.",
@@ -57316,7 +57317,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 03119 (Penangkapan Biota Air Lainnya ...) score=66%"
     },
     {
       "kode_kbli_2025": "03300",
@@ -106172,7 +106174,7 @@
       "pma_nota": "Tunduk pada ketentuan divestasi dan IUP",
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "07309",
-      "mapping_note": "Auto-matched to 07309 (Pertambangan Bijih Logam Mulia...) score=75%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "This class covers the mining of rare earth metals and their alloys. It includes the lanthanide series elements—lanthanum, cerium, praseodymium, neodymium, promethium, samarium, europium, gadolinium, terbium, dysprosium, holmium, erbium, thulium, ytterbium, lutetium—along with scandium and yttrium.",
@@ -106346,7 +106348,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 07309 (Pertambangan Bijih Logam Mulia...) score=75%"
     },
     {
       "kode_kbli_2025": "08999",
@@ -145355,7 +145358,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "55900",
-      "mapping_note": "Auto-matched to 55900 (Penyediaan Akomodasi Lainnya...) score=70%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -145553,7 +145556,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 55900 (Penyediaan Akomodasi Lainnya...) score=70%"
     },
     {
       "kode_kbli_2025": "13911",
@@ -152389,7 +152393,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -182192,7 +182197,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "22230",
-      "mapping_note": "Auto-matched to 22230 (Industri Pipa Plastik Dan Perl...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "Producing pigments, dyes, opacifiers, glazes, and other coating materials — including printing inks, painting paints, and similar substances. This covers the manufacturing process from raw ingredients to finished products.",
@@ -182377,7 +182382,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 22230 (Industri Pipa Plastik Dan Perl...) score=68%"
     },
     {
       "kode_kbli_2025": "20231",
@@ -186138,7 +186144,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "10392",
-      "mapping_note": "Auto-matched to 10392 (Industri Tahu Kedelai...) score=67%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -186309,7 +186315,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 10392 (Industri Tahu Kedelai...) score=67%"
     },
     {
       "kode_kbli_2025": "20298",
@@ -186450,7 +186457,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "12012",
-      "mapping_note": "Auto-matched to 12012 (Industri Rokok Putih...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -186649,7 +186656,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 12012 (Industri Rokok Putih...) score=68%"
     },
     {
       "kode_kbli_2025": "20299",
@@ -207019,7 +207027,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "20126",
-      "mapping_note": "Auto-matched to 20126 (Industri Pupuk Hara Mikro...) score=71%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -207196,7 +207204,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 20126 (Industri Pupuk Hara Mikro...) score=71%"
     },
     {
       "kode_kbli_2025": "23992",
@@ -207619,7 +207628,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "19291",
-      "mapping_note": "Auto-matched to 19291 (Industri Produk Dari Hasil Kil...) score=69%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -207792,7 +207801,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 19291 (Industri Produk Dari Hasil Kil...) score=69%"
     },
     {
       "kode_kbli_2025": "23999",
@@ -230010,7 +230020,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "23123",
-      "mapping_note": "Auto-matched to 23123 (Industri Kemasan Dari Kaca...) score=69%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -230161,7 +230171,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 23123 (Industri Kemasan Dari Kaca...) score=69%"
     },
     {
       "kode_kbli_2025": "26709",
@@ -268996,7 +269007,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "43292",
-      "mapping_note": "Auto-matched to 43292 (Instalasi Meteorologi, Klimato...) score=73%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -269141,7 +269152,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 43292 (Instalasi Meteorologi, Klimato...) score=73%"
     },
     {
       "kode_kbli_2025": "35111",
@@ -274520,7 +274532,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "79111",
-      "mapping_note": "Auto-matched to 79111 (Aktivitas Agen Perjalanan Wisa...) score=66%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -274669,7 +274681,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 79111 (Aktivitas Agen Perjalanan Wisa...) score=66%"
     },
     {
       "kode_kbli_2025": "36001",
@@ -278751,7 +278764,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "37021",
-      "mapping_note": "Auto-matched to 37021 (Treatment dan Pembuangan Air L...) score=67%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -278881,7 +278894,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 37021 (Treatment dan Pembuangan Air L...) score=67%"
     },
     {
       "kode_kbli_2025": "38221",
@@ -280354,7 +280368,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "78419",
-      "mapping_note": "Auto-matched to 78419 (Pelatihan Kerja Pemerintah Lai...) score=70%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -280504,7 +280518,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 78419 (Pelatihan Kerja Pemerintah Lai...) score=70%"
     },
     {
       "kode_kbli_2025": "39001",
@@ -280818,7 +280833,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "82920",
-      "mapping_note": "Auto-matched to 82920 (Aktivitas Pengepakan...) score=71%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -281009,7 +281024,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 82920 (Aktivitas Pengepakan...) score=71%"
     },
     {
       "kode_kbli_2025": "39009",
@@ -281470,7 +281486,8 @@
           "request": "Governor letter B.27.000/642/PM/DPMPTSP (28 Jan 2026), a request covering all low/medium-low risk PMA and virtual offices",
           "virtual_office": "requested in letter B.27.000/642/PM/DPMPTSP; application not confirmed"
         },
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -284052,7 +284069,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -285325,7 +285343,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -306286,7 +306305,8 @@
         },
         "verdict": "AMBIGUOUS",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -306364,7 +306384,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46201",
@@ -311122,7 +311146,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46327",
@@ -312150,9 +312175,9 @@
       "pp28_sources": [
         "46333"
       ],
-      "pma_status": "TERBUKA",
-      "pma_max_asing": 100,
-      "pma_kondisi": null,
+      "pma_status": "TERBATAS",
+      "pma_max_asing": "special",
+      "pma_kondisi": "Persyaratan Penanaman Modal lainnya (Perpres 49/2021 Pasal 6 ayat (3a) huruf a) — special distribution/import requirements apply; confirm with OSS/BKPM/Kemendag.",
       "pma_prioritas": false,
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
@@ -312273,7 +312298,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -312374,7 +312400,12 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_special": true,
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 49/2021 Pasal 6 ayat (3a) huruf a (p.4, SK No 099395 A, image-verified 2027-01-02): «Perdagangan Besar Minuman Keras/Beralkohol (importir, distributor, dan sub distributor) (KBLI 46333)» is subject to «persyaratan Penanaman Modal lainnya» — NOT a percentage cap and NOT open unconditionally. Same statutory clause as retail 47221 (huruf b) and street retail 47826 (huruf c).",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46334",
@@ -312824,7 +312855,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46339",
@@ -313120,7 +313152,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46411",
@@ -313371,7 +313404,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46412",
@@ -313662,7 +313696,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46413",
@@ -313887,7 +313922,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46414",
@@ -314117,7 +314153,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46415",
@@ -316578,7 +316615,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -316853,7 +316891,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46451",
@@ -317506,7 +317545,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46492",
@@ -317731,7 +317771,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46493",
@@ -318181,7 +318222,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46495",
@@ -318860,7 +318902,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46511",
@@ -319151,7 +319194,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46512",
@@ -319601,7 +319645,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46522",
@@ -320049,7 +320094,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46530",
@@ -321390,7 +321436,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46611",
@@ -329413,7 +329460,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "46447",
-      "mapping_note": "Auto-matched to 46447 (Perdagangan Besar Bahan Farmas...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "Wholesale trading of medical devices and laboratory equipment — diagnostic equipment, surgical instruments, hospital furniture, lab instruments, and medical consumables sold to hospitals, clinics, laboratories, and healthcare distributors.",
@@ -329530,7 +329577,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 46447 (Perdagangan Besar Bahan Farmas...) score=68%"
     },
     {
       "kode_kbli_2025": "46792",
@@ -331167,7 +331215,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "46902",
@@ -331877,7 +331926,8 @@
           "request": "Governor letter B.27.000/642/PM/DPMPTSP (28 Jan 2026), a request covering all low/medium-low risk PMA and virtual offices",
           "virtual_office": "requested in letter B.27.000/642/PM/DPMPTSP; application not confirmed"
         },
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -331955,7 +332005,8 @@
         "adjudicated_at": "2026-07-24"
       },
       "pma_verification_status": "located",
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47112",
@@ -334938,7 +334989,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -335111,7 +335163,8 @@
         "adjudicated_at": "2026-07-24"
       },
       "pma_verification_status": "located",
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47222",
@@ -335330,7 +335383,8 @@
         },
         "verdict": "BLOCKED",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -335414,7 +335468,8 @@
         "adjudicated_at": "2026-07-24"
       },
       "pma_verification_status": "located",
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47230",
@@ -346145,7 +346200,8 @@
             "47994"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -347788,7 +347844,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p.13-14, entry 46 \"Perdagangan eceran:\", sub-row \"Barang dan obat farmasi untuk manusia bukan di apotik\" (KBLI 2020 47722) — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha, no format/surface/place qualifier (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47723",
@@ -351160,7 +351217,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47741",
@@ -361026,7 +361084,8 @@
         },
         "verdict": "AMBIGUOUS",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -361138,7 +361197,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "47909",
@@ -372486,7 +372549,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "50225",
-      "mapping_note": "Auto-matched to 50225 (Angkutan Penyeberangan Perinti...) score=66%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -372631,7 +372694,8 @@
         "adjudicated_at": "2026-07-24"
       },
       "pma_verification_status": "located",
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "mapping_note_legacy_auto": "Auto-matched to 50225 (Angkutan Penyeberangan Perinti...) score=66%"
     },
     {
       "kode_kbli_2025": "50124",
@@ -373055,7 +373119,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "49431",
-      "mapping_note": "Auto-matched to 49431 (Angkutan Bermotor untuk Barang...) score=74%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -373198,7 +373262,8 @@
       "pma_official_basis": "Perpres 49/2021 Lampiran III (Daftar Bidang Usaha dengan Persyaratan Tertentu) entry #16",
       "pma_cap_verified": true,
       "pma_source_vintage": "2021-05-25",
-      "pma_verification_status": "located"
+      "pma_verification_status": "located",
+      "mapping_note_legacy_auto": "Auto-matched to 49431 (Angkutan Bermotor untuk Barang...) score=74%"
     },
     {
       "kode_kbli_2025": "50126",
@@ -374888,7 +374953,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "49429",
-      "mapping_note": "Auto-matched to 49429 (Angkutan Darat Lainnya untuk P...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -375009,7 +375074,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 49429 (Angkutan Darat Lainnya untuk P...) score=68%"
     },
     {
       "kode_kbli_2025": "50141",
@@ -385417,7 +385483,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "49442",
-      "mapping_note": "Auto-matched to 49442 (Angkutan Jalan Rel Wisata...) score=65%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -385557,7 +385623,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 49442 (Angkutan Jalan Rel Wisata...) score=65%"
     },
     {
       "kode_kbli_2025": "52229",
@@ -387177,7 +387244,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "96990",
-      "mapping_note": "Auto-matched to 96990 (Aktivitas Jasa Perorangan Lain...) score=72%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -387267,7 +387334,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-08-13"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 96990 (Aktivitas Jasa Perorangan Lain...) score=72%"
     },
     {
       "kode_kbli_2025": "52240",
@@ -390823,7 +390891,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "49429",
-      "mapping_note": "Auto-matched to 49429 (Angkutan Darat Lainnya untuk P...) score=70%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -390984,7 +391052,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 49429 (Angkutan Darat Lainnya untuk P...) score=70%"
     },
     {
       "kode_kbli_2025": "53100",
@@ -392366,7 +392435,8 @@
             "55110"
           ],
           "scope_qualifier": "building area under 6,000 m²"
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -392744,7 +392814,8 @@
             "55110"
           ],
           "scope_qualifier": "building area under 6,000 m²"
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -393122,7 +393193,8 @@
             "55110"
           ],
           "scope_qualifier": "building area under 6,000 m²"
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -394427,7 +394499,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "80100",
-      "mapping_note": "Auto-matched to 80100 (Aktivitas Keamanan Swasta...) score=66%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "This covers short-term accommodation where the owner lives in the house and rents out part of it to tourists on a daily or weekly basis, enabling guests to experience daily life and interact with the local host.",
@@ -394537,7 +394609,8 @@
           "virtual_office": "requested in letter B.27.000/642/PM/DPMPTSP; application not confirmed"
         },
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -394599,7 +394672,9 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p.15, entry 48, row \"Pondok Wisata\" (ex-KBLI 2020 55130) — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "mapping_note_legacy_auto": "Auto-matched to 80100 (Aktivitas Keamanan Swasta...) score=66%",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "55202",
@@ -394990,7 +395065,8 @@
         "verdict": "NO_BESAR",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -395052,7 +395128,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p.15, entry 48, row \"Vila\" (ex-KBLI 2020 55193) — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "55204",
@@ -395252,7 +395329,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -395506,7 +395584,8 @@
         "verdict": "NO_BESAR",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -396255,7 +396334,8 @@
             "55900"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -396315,7 +396395,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "55909",
@@ -396805,7 +396889,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -396936,7 +397021,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "56102",
@@ -397477,7 +397563,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -397564,7 +397651,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "56290",
@@ -398023,7 +398111,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -398536,7 +398625,8 @@
             "56303"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -398596,7 +398686,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "56304",
@@ -399460,7 +399554,8 @@
             "79990"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -399590,11 +399685,15 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap",
+      "pma_verification_status": "located",
       "_l2_status": "absent_pending_corroboration",
       "absent_probes": [
         "2026-09-11"
-      ]
+      ],
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "58110",
@@ -402283,7 +402382,8 @@
         },
         "verdict": "AMBIGUOUS",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -412143,7 +412243,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "80200",
-      "mapping_note": "Auto-matched to 80200 (Aktivitas Jasa Sistem Keamanan...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -412356,7 +412456,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 80200 (Aktivitas Jasa Sistem Keamanan...) score=68%"
     },
     {
       "kode_kbli_2025": "61201",
@@ -415336,7 +415437,7 @@
       "pma_status": "TERBUKA",
       "pma_max_asing": 100,
       "pma_kondisi": null,
-      "pma_prioritas": false,
+      "pma_prioritas": true,
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "mapping_note": "",
@@ -415412,7 +415513,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -415554,7 +415656,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(a) jo. Perpres 49/2021 Lampiran I (p.26, SK No 054234 C, entry 163, image-verified 2027-01-02): «Aktivitas pengembangan video game» (KBLI 2020 62011). Priority sector — open to 100% foreign investment nationally (no cap or reservation in Lampiran II/III). OSS licensing and zoning apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62191",
@@ -415669,7 +415775,7 @@
       "pma_status": "TERBUKA",
       "pma_max_asing": 100,
       "pma_kondisi": null,
-      "pma_prioritas": false,
+      "pma_prioritas": true,
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "62012",
@@ -415746,7 +415852,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -415830,7 +415937,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(a) jo. Perpres 49/2021 Lampiran I (p.26, SK No 054234 C, entry 164, image-verified 2027-01-02): «Aktivitas pengembangan aplikasi perdagangan melalui internet (e-commerce)» (KBLI 2020 62012). Priority sector — open to 100% foreign investment nationally (no cap or reservation in Lampiran II/III). OSS licensing and zoning apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62192",
@@ -416788,7 +416899,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62199",
@@ -416981,7 +417093,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -417097,7 +417210,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(a) jo. Perpres 49/2021 Lampiran I (p.26, SK No 054234 C, entry 165, image-verified 2027-01-02): «Aktivitas pemrograman komputer lainnya» (KBLI 2020 62019). Priority sector — open to 100% foreign investment nationally (no cap or reservation in Lampiran II/III). OSS licensing and zoning apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62201",
@@ -417308,7 +417425,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -417405,7 +417523,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62202",
@@ -418209,7 +418328,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "62209",
@@ -418944,7 +419064,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -419058,7 +419179,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "63102",
@@ -419188,7 +419310,7 @@
       "pma_status": "TERBUKA",
       "pma_max_asing": 100,
       "pma_kondisi": null,
-      "pma_prioritas": false,
+      "pma_prioritas": true,
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "mapping_note": "",
@@ -419264,7 +419386,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -419472,7 +419595,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(a) jo. Perpres 49/2021 Lampiran I (p.63, SK No 054272 C, entry 201, image-verified 2027-01-02): Bidang Usaha «Ekonomi digital yang mencakup aktivitas pengolahan data, hosting, dan kegiatan yang berhubungan dengan itu», Cakupan Produk «Aktivitas hosting, dan yang berhubungan dengan itu» (KBLI 2020 63112). Priority sector — open to 100% foreign investment nationally (no cap or reservation in Lampiran II/III). OSS licensing and zoning apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "63900",
@@ -419734,7 +419861,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -419801,7 +419929,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "64110",
@@ -420928,7 +421057,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "85451",
-      "mapping_note": "Auto-matched to 85451 (Pendidikan Pesantren Lainnya...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -421056,7 +421185,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 85451 (Pendidikan Pesantren Lainnya...) score=68%"
     },
     {
       "kode_kbli_2025": "64191",
@@ -425146,7 +425276,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "96122",
-      "mapping_note": "Auto-matched to 96122 (Aktivitas SPA (Sante Par Aqua)...) score=69%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "NON_CLASSIFICABILE",
@@ -425230,7 +425360,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-08-13"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 96122 (Aktivitas SPA (Sante Par Aqua)...) score=69%"
     },
     {
       "kode_kbli_2025": "64320",
@@ -425765,7 +425896,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "86902",
-      "mapping_note": "Auto-matched to 86902 (Aktivitas Pelayanan Kesehatan ...) score=69%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "ATTENZIONE_FASCIA_BALI",
@@ -425856,7 +425987,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-08-13"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 86902 (Aktivitas Pelayanan Kesehatan ...) score=69%"
     },
     {
       "kode_kbli_2025": "64930",
@@ -425969,7 +426101,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "80100",
-      "mapping_note": "Auto-matched to 80100 (Aktivitas Keamanan Swasta...) score=67%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "Factoring (anjak piutang) — a financial service where a business sells its accounts receivable (invoices) to a factoring company at a discount in exchange for immediate cash. The factoring company then collects the full invoice amount from the debtor.",
@@ -426077,7 +426209,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 80100 (Aktivitas Keamanan Swasta...) score=67%"
     },
     {
       "kode_kbli_2025": "64940",
@@ -427524,7 +427657,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "88991",
-      "mapping_note": "Auto-matched to 88991 (Aktivitas Sosial Pemerintah Ta...) score=74%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -427664,7 +427797,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 88991 (Aktivitas Sosial Pemerintah Ta...) score=74%"
     },
     {
       "kode_kbli_2025": "64991",
@@ -429854,7 +429988,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -429889,7 +430024,8 @@
       "pma_cap_verified": true,
       "pma_official_basis": "PP 14/2018 Pasal 5(1) jo. PP 3/2020 Pasal I angka 1 (Kepemilikan Asing pada Perusahaan Perasuransian dilarang melebihi 80% dari modal disetor). 'Perusahaan Perasuransian' includes 'perusahaan asuransi' per UU 40/2014 Pasal 1 angka 14. Perpres 10/2021 Pasal 11(2) carves the financial/banking bidang usaha out to sector law — the Perpres 10/2021/49/2021 annexes and residual-open default never applied here.",
       "pma_verification_status": "located",
-      "pma_source_vintage": "2020-01-20"
+      "pma_source_vintage": "2020-01-20",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "65112",
@@ -430260,7 +430396,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -430295,7 +430432,8 @@
       "pma_cap_verified": true,
       "pma_official_basis": "PP 14/2018 Pasal 5(1) jo. PP 3/2020 Pasal I angka 1 (Kepemilikan Asing pada Perusahaan Perasuransian dilarang melebihi 80% dari modal disetor). 'Perusahaan Perasuransian' includes 'perusahaan asuransi' per UU 40/2014 Pasal 1 angka 14. Perpres 10/2021 Pasal 11(2) carves the financial/banking bidang usaha out to sector law — the Perpres 10/2021/49/2021 annexes and residual-open default never applied here.",
       "pma_verification_status": "located",
-      "pma_source_vintage": "2020-01-20"
+      "pma_source_vintage": "2020-01-20",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "65122",
@@ -445198,7 +445336,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "66179",
-      "mapping_note": "Auto-matched to 66179 (Aktivitas Penunjang Perdaganga...) score=68%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "OK_or_HIGHER_RISK",
@@ -445329,7 +445467,8 @@
       "_l2_status": "absent_pending_corroboration",
       "absent_probes": [
         "2026-09-11"
-      ]
+      ],
+      "mapping_note_legacy_auto": "Auto-matched to 66179 (Aktivitas Penunjang Perdaganga...) score=68%"
     },
     {
       "kode_kbli_2025": "66309",
@@ -445700,7 +445839,8 @@
             "68111"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -445783,7 +445923,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "68112",
@@ -445930,7 +446074,8 @@
             "68111"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [],
       "_l1_source": "OSS_RBA_2025_id_version_fff4053d",
@@ -446634,7 +446779,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "82301",
-      "mapping_note": "Auto-matched to 82301 (Jasa Penyelenggara Pertemuan, ...) score=71%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "l4_bali": {
         "status": "ATTENZIONE_FASCIA_BALI",
@@ -446759,7 +446904,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 82301 (Jasa Penyelenggara Pertemuan, ...) score=71%"
     },
     {
       "kode_kbli_2025": "68125",
@@ -447782,7 +447928,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -447867,7 +448014,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "68291",
@@ -448388,7 +448536,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -448458,7 +448607,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "68299",
@@ -450956,7 +451106,8 @@
             "70204"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -451636,7 +451787,8 @@
             "70209"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -452411,7 +452563,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -462927,7 +463080,8 @@
         "adjudicated_at": "2026-07-24"
       },
       "pma_verification_status": "located",
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "73201",
@@ -463165,7 +463319,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "73202",
@@ -463474,7 +463629,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "75000",
-      "mapping_note": "Auto-matched to 75000 (Aktivitas Kesehatan Hewan...) score=73%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "This covers public relations services: advising companies and organisations on communications, managing their public image, and carrying out lobbying or promotional sales representation activities.",
@@ -463606,7 +463761,8 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "declared_gap",
+      "mapping_note_legacy_auto": "Auto-matched to 75000 (Aktivitas Kesehatan Hewan...) score=73%"
     },
     {
       "kode_kbli_2025": "74111",
@@ -464261,7 +464417,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "74113",
@@ -466276,7 +466433,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -466311,7 +466469,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "74192",
@@ -466520,7 +466679,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "74193",
@@ -467296,7 +467456,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "74209",
@@ -467523,7 +467684,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "74300",
@@ -467876,7 +468038,7 @@
       "pma_nota": null,
       "pma_source": "Perpres 10/2021, 49/2021",
       "kbli_2020_source": "86903",
-      "mapping_note": "Auto-matched to 86903 (Aktivitas Pelayanan Penunjang ...) score=65%",
+      "mapping_note": "Legacy fuzzy PP28 source note removed; see official BPS KBLI 2020→2025 crosswalk (bps_2020_ancestors) for verified ancestry.",
       "_source": "BPS_7_2025 + PP28_2025",
       "intel_2026": {
         "whatItMeans": "This activity covers intermediary services for buying and selling patents (patent brokerage) and marketing those rights. It also includes managing copyright revenue, industrial property portfolios like trademarks and franchises, and operating collective rights management organizations.",
@@ -468064,7 +468226,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "mapping_note_legacy_auto": "Auto-matched to 86903 (Aktivitas Pelayanan Penunjang ...) score=65%"
     },
     {
       "kode_kbli_2025": "74991",
@@ -470276,7 +470439,8 @@
             "77100"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -470371,7 +470535,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "77210",
@@ -478339,7 +478507,8 @@
         },
         "bali_closure_proposed": true,
         "bali_closure_note": "Travel agency nationally TERBUKA 100% but Bali Province PMA-closure proposed (Governor letter) — verify before quoting registrable-in-Bali",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -478534,7 +478703,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -479856,7 +480026,8 @@
         "verdict": "NO_BESAR",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -479953,7 +480124,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p.16, entry 56, row \"Jasa pramuwisata\" (ex-KBLI 2020 79921) — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
-      "pma_source_vintage": "2021-05-25"
+      "pma_source_vintage": "2021-05-25",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "79909",
@@ -483009,7 +483181,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "82400",
@@ -483165,7 +483338,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -483271,7 +483445,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "82911",
@@ -490495,7 +490670,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -495648,7 +495824,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -495694,7 +495871,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "85520",
@@ -500979,7 +501157,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -501014,7 +501193,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "85576",
@@ -507285,7 +507465,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -507357,7 +507538,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "85594",
@@ -512863,7 +513045,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -525617,8 +525800,12 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-08-13"
       },
-      "pma_verification_status": "declared_gap",
-      "_l2_source": "OSS_RBA_resiko_2025"
+      "pma_verification_status": "located",
+      "_l2_source": "OSS_RBA_resiko_2025",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "93115",
@@ -526155,7 +526342,8 @@
             "93116"
           ],
           "scope_qualifier": null
-        }
+        },
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -526214,7 +526402,11 @@
         "adjudicated_by": "mechanical-only",
         "adjudicated_at": "2026-07-24"
       },
-      "pma_verification_status": "declared_gap"
+      "pma_verification_status": "located",
+      "pma_cap_verified": true,
+      "pma_source_vintage": "2021-05-25",
+      "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE: over the BPS 2020→2025 crosswalk the code is on no Lampiran I, II, or III row, no body article names it, and no Pasal 11(2) sector-law referral reaches its sector. Open to all Penanam Modal nationally, max foreign 100%. Provincial Bali restrictions (if any, e.g. Bali 18-sector applied closure from the third week of May 2026) and OSS licensing/KKPR zoning rules apply separately.",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "93119",
@@ -526431,7 +526623,8 @@
       "_l2_source": "OSS_RBA_resiko_2025",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "93121",
@@ -540141,7 +540334,8 @@
         "verdict": "NO_BESAR",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -540199,7 +540393,8 @@
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p16, row \"Pangkas rambut/ barber shop\" — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
       "pma_source_vintage": "2021-05-25",
-      "pma_verification_status": "located"
+      "pma_verification_status": "located",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "96220",
@@ -540363,7 +540558,8 @@
         "verdict": "NO_BESAR",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
         "review_basis": "perpres_adjudication_2026_08_03",
-        "verdict_state": "blocked"
+        "verdict_state": "blocked",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -540398,7 +540594,8 @@
       "pma_official_basis": "Perpres 49/2021 Lampiran II (DIALOKASIKAN untuk Koperasi dan UMKM), p16, row \"Salon kecantikan\" — allocated to Koperasi/UMKM per Pasal 3(1)(b) + Pasal 5; the whole 2025 code is the reserved bidang usaha (Pasal 5(5)); max foreign 0%.",
       "pma_cap_verified": true,
       "pma_source_vintage": "2021-05-25",
-      "pma_verification_status": "located"
+      "pma_verification_status": "located",
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "96230",
@@ -540583,7 +540780,8 @@
         },
         "verdict": "OPEN",
         "rule": "per-scala-Besar (OSS risk at scale Besar; PMA is Besar by law)",
-        "verdict_state": "provisional"
+        "verdict_state": "provisional",
+        "verified_at": "2027-01-02"
       },
       "ruang_lingkup": [
         {
@@ -540629,7 +540827,8 @@
       "pma_verification_status": "located",
       "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d) + 3(2) (as amended by Perpres 49/2021): the residual category — «Bidang Usaha yang tidak termasuk dalam huruf a, huruf b, dan huruf c» — «dapat diusahakan oleh semua Penanam Modal». Derived from the instrument by ABSENCE, not from a row that names this code: over the BPS 2020→2025 crosswalk the code is on no Lampiran I (prioritas), Lampiran II (dialokasikan/kemitraan Koperasi-UMKM) or Lampiran III (persyaratan tertentu, foreign-ownership caps included) row — tested against Lampiran III BOTH by code through the crosswalk AND by activity title, because BPS re-scopes numbers between vintages while a cap attaches to the ACTIVITY the annex names — no body article names it (Pasal 2(2) closed list, Pasal 6(3a) alcohol trade) and no Pasal 11(2) sector-law referral reaches its SECTOR — the article's unit is «Bidang Usaha keuangan dan Bidang Usaha perbankan», so the whole of KBLI divisions 64, 65 and 66 is withheld from this lane, not merely the six codes the carve-out artifact enumerates. No instrument maps the 5-digit code; the residual article IS the locator. Open to all Penanam Modal, max foreign 100%. Scope: this is the Perpres investment axis only — sector statutes OUTSIDE the Perpres were not swept per code, and where that gap is load-bearing (divisions 09, 35, 49-53, 61: migas, ketenagalistrikan, pelayaran, penerbangan, pos, telekomunikasi) the codes are withheld from this lane rather than published under it. Four Pasal 2(2) items close an ACTIVITY and name no code (narkotika golongan I; perjudian/kasino; CITES species and koral; industri senjata kimia and bahan perusak lapisan ozon): they are tested here by the state's OWN per-code markers — the licensing requirement for a «Surat Pernyataan tidak memproduksi senjata kimia … Bahan Perusak Ozon/BPO», plus the hand-held exclusions for the alcohol, tobacco, explosives and CITES chains — and none of them reaches a code in this lot. This basis does not clear a closed ACTIVITY carried on under an open code. The OSS licensing gate (risk tier, scale, zoning, and for a PMA the Pasal 7(1) >Rp10bn Usaha Besar test) is a separate question this basis does not answer.",
       "pma_source_vintage": "2021-05-25",
-      "pma_cap_verified": true
+      "pma_cap_verified": true,
+      "pma_verified_at": "2027-01-02"
     },
     {
       "kode_kbli_2025": "96300",

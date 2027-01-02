@@ -392,46 +392,20 @@ describe("real dataset: the gate binds, and v3 actually differentiates", () => {
       (c) => c.pma.status === "open" && c.baliL4?.blocked,
     );
 
-    // SAETTA-20260915 W-J B1 v2 redo (applied onto post-#6596 main): the
-    // applied-closure migration narrowed l4_bali.blocked from 518 to 131
-    // raw-canonical codes, and separately the public disclosure gate
-    // (disclosePmaInfo/discloseBaliL4) exposes `pma.status`/`baliL4` at all
-    // for only ~57 "located" PMA records in the whole 1,559-code catalogue.
-    // Those two narrow sets do not currently intersect: none of the located+
-    // nationally-open codes is also Bali-blocked today. That is a fact about
-    // today's PROVENANCE coverage (which codes happen to have a located PMA
-    // basis), not a defect in the suffix gate — the gate's own composition
-    // logic is already exercised unconditionally by the GUILT/INNOCENCE
-    // fixture tests above ("drops `blocked in Bali`..." / "states `blocked
-    // in Bali`...: HIGH confidence"), which prove the suffix is correct
-    // whether or not any real code currently occupies this intersection. So
-    // this block guards on the real population instead of asserting a false
-    // floor: if it is ever non-empty again the loop below re-activates and
-    // re-enforces the invariant on live data; today it is empty and there is
-    // nothing to protect here that the fixtures above do not already cover.
-    // Asserted explicitly (adversarial review finding, agy-gemini-3.1-pro,
-    // 2026-09-15) rather than a bare early return, so a change that makes
-    // this population non-zero WITHOUT anyone reading this comment still
-    // fails loudly here, instead of the block silently going from "empty on
-    // purpose" to "empty by accident, no one's looking." Re-measured
-    // 2026-09-15 (W-J B1 cure round) against the national-cap-guard fix: the
-    // 4 codes that fix un-blocked-then-re-blocked (10214/16221/95220/95299)
-    // are TERTUTUP/TERBATAS-0%, never `pma.status === "open"`, so they were
-    // never in this intersection and the population is still empty.
-    expect(blockedOpen).toHaveLength(0);
+    // History (SAETTA-20260915 W-J B1 v2 redo): after the applied-closure
+    // migration narrowed l4_bali.blocked from 518 to 131 raw-canonical codes
+    // and the disclosure gate restricted public exposure, this intersection
+    // was temporarily empty (asserted explicitly so it could not drift silently).
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 6 newly promoted
+    // located + TERBUKA + CHIUSO_BALI codes now occupy this intersection
+    // (55901, 56303, 56400, 68111, 77100, 93116): 5 HIGH/needs_review=false
+    // + 56400 MEDIUM/needs_review=false. The real-population assertions below
+    // now execute directly against these 6 records.
+    expect(blockedOpen).toHaveLength(6);
 
-    // MINOR (cure round 2026-09-15): the branch above used to `return` on an
-    // empty population, which made the loops below dead code on every real
-    // run — `stated` and the per-code assertions never executed, so this
-    // "gate binds on the real dataset" test could pass forever without ever
-    // calling kbliMetaTitleSuffix/isBaliL4BlockVerifiedForBareClaim on
-    // anything. The population assertion above is a fact about TODAY's
-    // catalogue; it is not a proof the gate itself still works. So run the
-    // exact same guilt/innocence check unconditionally: on the real
-    // population when it is non-empty, or — since it is empty today — on
-    // synthetic codes built from this file's own makeCode/blockedBali
-    // fixtures (the population-shape contract from GUILT/INNOCENCE above),
-    // so the mechanism fires at least once every single run.
+    // Run the guilt/innocence check unconditionally: on the real population
+    // when non-empty (all 6 real records above as of 2027-01-02), with the
+    // synthetic fixtures retained as fallback if future data empties it again.
     const proofPopulation =
       blockedOpen.length > 0
         ? blockedOpen
@@ -524,7 +498,10 @@ describe("real dataset: the gate binds, and v3 actually differentiates", () => {
     // 821 - 2 = 819 on 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/
     // 93193 carried into lot 1/lot 2 by the compiler itself, same relabel —
     // both were plain neutral codes in this count too.
-    expect(pmaGaps).toBe(819);
+    // 819 - 9 = 810 on 2027-01-02 (agy-pro Top-100 primary-source pass):
+    // 14 codes promoted from declared_gap; 5 already showed "Closed to PT PMA
+    // in Bali (2026)" and 9 left "PMA Eligibility Requires Verification".
+    expect(pmaGaps).toBe(810);
     expect(suffixes).toHaveLength(1559);
   });
 
@@ -672,8 +649,8 @@ describe("inherited PP 28 content withdraws the licence claim, not the risk", ()
 // W-J B1 disclose.
 // =============================================================================
 describe("kbliMetaTitleSuffix — a sourced Bali closure on an unverified national record", () => {
-  it("68111 (HIGH confidence, Residential Property Development) ends the title with 'Closed to PT PMA in Bali (2026)'", () => {
-    const code = getAllCodes().find((c) => c.code === "68111")!;
+  it("55909 (HIGH confidence, unscoped, declared_gap nationally) ends the title with 'Closed to PT PMA in Bali (2026)'", () => {
+    const code = getAllCodes().find((c) => c.code === "55909")!;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4?.confidence).toBe("HIGH");
     expect(kbliMetaTitleSuffix(code)).toBe("Closed to PT PMA in Bali (2026)");
@@ -708,8 +685,8 @@ describe("kbliMetaTitleSuffix — a sourced Bali closure on an unverified nation
 // surfaces, and a fix to one gate must not silently leave the other unfixed.
 // =============================================================================
 describe("kbliMetaDescription — the same sourced-Bali-closure branch as the title suffix", () => {
-  it("68111 (HIGH confidence, unscoped, declared_gap nationally) states the closure in the description", () => {
-    const code = getAllCodes().find((c) => c.code === "68111")!;
+  it("55909 (HIGH confidence, unscoped, declared_gap nationally) states the closure in the description", () => {
+    const code = getAllCodes().find((c) => c.code === "55909")!;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4?.confidence).toBe("HIGH");
     expect(code.baliL4?.closure?.scopeQualifier).toBeFalsy();

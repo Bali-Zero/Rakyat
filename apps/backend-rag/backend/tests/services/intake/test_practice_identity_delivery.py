@@ -309,12 +309,18 @@ async def test_local_delivery_resolves_uuid_under_owner_before_push(local_uuid):
         "phone_normalized": None,
         "whatsapp": None,
     }
-    conn.fetchval.return_value = local_uuid
+    conn.fetchval.side_effect = lambda sql, *_: (
+        local_uuid if "FROM practices" in sql else OTHER_UUID
+    )
+    exact = AsyncMock(return_value={"state": "exact", "id": 98})
     pool = MagicMock()
     pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
     push = AsyncMock(return_value=crm_push.CrmPushResult(ok=True, status="pushed"))
-    with patch.object(crm_push, "push_committed_document", new=push):
+    with (
+        patch.object(crm_push, "push_committed_document", new=push),
+        patch.object(crm_push, "resolve_client_uuid", new=exact),
+    ):
         result = await crm_delivery._resolve_and_push_locked(
             pool=pool,
             plan=SimpleNamespace(client_id=11, practice_id=7, pipeline_version="v1"),
@@ -335,6 +341,8 @@ async def test_local_delivery_resolves_uuid_under_owner_before_push(local_uuid):
         push.assert_not_awaited()
     else:
         assert push.await_args.kwargs["practice_uuid"] == str(local_uuid)
+        assert push.await_args.kwargs["confirmed_kita_client_id"] == 98
+        assert push.await_args.kwargs["confirmed_kita_client_uuid"] == str(OTHER_UUID)
         assert "practice_id" not in push.await_args.kwargs
 
 
@@ -394,6 +402,7 @@ async def test_kitas_delivery_rechecks_both_namespaces_before_upload(
     live.assert_awaited_once_with("Holder Example", "T12345678", service_key=service_key)
     if ok:
         assert push.await_args.kwargs["confirmed_kita_client_id"] == 98
+        assert push.await_args.kwargs["confirmed_kita_client_uuid"] == str(PRACTICE_UUID)
     else:
         expected = (
             "holder_lookup_unavailable" if fresh_state == "unavailable" else "identity_unresolved"

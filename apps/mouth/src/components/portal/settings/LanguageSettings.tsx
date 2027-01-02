@@ -9,6 +9,8 @@ const LABELS: Record<Language, string> = {
   it: "Italiano",
   en: "English",
   id: "Bahasa Indonesia",
+  fr: "Français",
+  ru: "Русский",
 };
 
 /**

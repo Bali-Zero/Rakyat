@@ -6,7 +6,8 @@ import asyncio
 import hashlib
 import logging
 import re
-from datetime import date
+from datetime import UTC, date, datetime
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -22,12 +23,19 @@ from backend.services.crm.permit_authority import (
     later_record,
     summary_agrees,
 )
-from backend.services.crm.permit_label import catalogue_index
+from backend.services.crm.permit_label import catalogue_index, declared_permit_kind
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = logging.getLogger(__name__)
+
+# The type the intake gives to each kind of permit.
+_INTAKE_TYPE = {"itk": "itk", "itas": "kitas", "itap": "itap"}
+# From this moment the permits of the intake that were refused before it are read again, once.
+# Move it past the deploy when the reader learns more.
+_READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
+_ENROLL_EVERY_SECONDS = 600
 
 
 def _key(value: str | None) -> str:
@@ -274,12 +282,16 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     }
     code = index_for(raw, catalogue)
     printed = catalogue_index(str(raw.get("visa_index") or ""), catalogue)
-    if (
-        not code
-        or not printed
-        or not document_agrees(doc["document_type"], kind, printed, catalogue)
-    ):
+    label = doc["document_type"]
+    if not code or not printed:
         return "review", False
+    if not document_agrees(label, kind, printed, catalogue):
+        # A type the intake guessed gives way to the page, when its title and its index say the
+        # same: an E index is a residence, every other one a visit.
+        guessed = doc["guessed"] and {kind, declared_permit_kind(label)} <= _INTAKE_TYPE.keys()
+        if not guessed or (kind == "itk") == code.startswith("E"):
+            return "review", False
+        label = _INTAKE_TYPE[kind]
     for prior in (old, previous):
         if any(
             prior.get(key) is not None and not isinstance(prior[key], str)
@@ -333,13 +345,15 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         """UPDATE documents SET ocr_status=CASE WHEN intake_proposal_id IS NOT NULL AND
            ocr_status='completed' THEN ocr_status ELSE $1 END,ocr_extracted_data=$2::text::jsonb,
            issue_date=coalesce(issue_date,$3),expiry_date=coalesce(expiry_date,$4),
-           ocr_completed_at=coalesce(ocr_completed_at,now()),updated_at=now() WHERE id=$5 AND client_id=$6""",
+           ocr_completed_at=coalesce(ocr_completed_at,now()),document_type=$7,
+           updated_at=now() WHERE id=$5 AND client_id=$6""",
         status,
         to_jsonb(payload),
         issue,
         expiry,
         doc["id"],
         doc["client_id"],
+        label,
     )
     if (
         member is not None
@@ -385,6 +399,9 @@ async def finish(
         doc = await conn.fetchrow(
             """SELECT id,client_id,family_member_id,document_type,content_hash,issue_date,expiry_date,
                ocr_extracted_data,ocr_status,crm_visa_ocr_file(d) AS file_id,crm_visa_ocr_needed(d) AS needed,
+               -- The intake names the file by the type it guessed: another type is a person's.
+               coalesce(intake_idempotency_key LIKE 'ik:%'
+                   AND starts_with(file_name,document_type||'-'),false) AS guessed,
                crm_visa_ocr_snapshot(d) AS snapshot
                FROM documents d WHERE id=$1 AND crm_visa_ocr_candidate(d) AND crm_visa_ocr_bound(d) FOR UPDATE""",
             job["id"],
@@ -486,13 +503,38 @@ async def process_one(
     }
 
 
+async def enroll_intake_permits(pool: Any) -> int:
+    """Queue the permits filed by the intake that were never queued, or refused by an older reader."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """INSERT INTO crm_visa_ocr_jobs AS j (document_id,requested_snapshot)
+            SELECT d.id,CASE WHEN crm_visa_ocr_needed(d) THEN NULL ELSE crm_visa_ocr_snapshot(d) END
+            FROM documents d LEFT JOIN crm_visa_ocr_jobs seen ON seen.document_id=d.id
+            WHERE d.intake_idempotency_key LIKE 'ik:%' AND crm_visa_ocr_candidate(d)
+              AND ((seen.document_id IS NULL AND crm_visa_ocr_needed(d))
+                OR (seen.status='review' AND seen.available_at<$1 AND $1<=now()))
+            ON CONFLICT(document_id) DO UPDATE SET status='pending',attempts=0,available_at=now(),
+                requested_snapshot=excluded.requested_snapshot
+            WHERE j.status='review' AND j.available_at<$1
+            RETURNING document_id""",
+            _READER_LEARNED,
+        )
+    return len(rows)
+
+
 async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
+    look_again = 0.0
     async with asyncpg.create_pool(database_url, min_size=0, max_size=1) as pool:
         while not stop.is_set():
             try:
                 result = await process_one(pool)
                 if result["status"] != "not_claimed":
                     continue
+                if monotonic() >= look_again:
+                    look_again = monotonic() + _ENROLL_EVERY_SECONDS
+                    if enrolled := await enroll_intake_permits(pool):
+                        logger.info("Visa reading: %d permits of the intake queued", enrolled)
+                        continue
             except Exception as exc:
                 logger.warning("CRM visa OCR cycle failed (%s)", type(exc).__name__)
             try:

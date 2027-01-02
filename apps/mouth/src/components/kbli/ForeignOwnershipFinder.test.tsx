@@ -6,7 +6,7 @@ import {
   buildForeignOwnershipIndex,
   toFinderRow,
 } from "@/lib/kbli-foreign-index";
-import { metadata as pageMetadata } from "@/app/kbli/foreign-ownership-index/page";
+import { generateMetadata as generatePageMetadata } from "@/app/kbli/foreign-ownership-index/page";
 import { ForeignOwnershipFinder } from "./ForeignOwnershipFinder";
 
 describe("ForeignOwnershipFinder (1,559-code KBLI 2025 + BPS 2020 crosswalk)", () => {
@@ -39,7 +39,8 @@ describe("ForeignOwnershipFinder (1,559-code KBLI 2025 + BPS 2020 crosswalk)", (
     );
   });
 
-  it("strips unused section and sectionName fields via toFinderRow and exposes OG/Twitter metadata", () => {
+  it("strips unused section and sectionName fields via toFinderRow and exposes OG/Twitter metadata", async () => {
+    const pageMetadata = await generatePageMetadata();
     const row = toFinderRow(featuredEntries[0]);
     expect("section" in row).toBe(false);
     expect("sectionName" in row).toBe(false);

@@ -19,6 +19,15 @@ describe("/privacy disclosures", () => {
     }
   });
 
+  it("lets a person ask about their data from the page itself", () => {
+    const { container, getByRole } = render(<Privacy />);
+    const form = container.querySelector("#request form");
+    expect(form).not.toBeNull();
+    expect(form).toContainElement(
+      getByRole("button", { name: "Send the request" }),
+    );
+  });
+
   it("names the legal person that is the data controller", () => {
     const text = render(<Privacy />).container.textContent ?? "";
     expect(text).toContain(

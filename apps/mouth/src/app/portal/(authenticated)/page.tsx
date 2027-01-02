@@ -41,11 +41,17 @@ import {
   PortalCardSkeleton,
   PortalEmptyState,
   PortalListSkeleton,
+  PracticeHeroCard,
   PracticeRecapCard,
   Term,
 } from "@/components/portal";
-import { daysPhrase, deadlineState } from "@/lib/portal/deadline-days";
+import { deadlineState } from "@/lib/portal/deadline-days";
 import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
+import {
+  formatTemplate,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 import { trackPortalHelp } from "@/lib/portal-analytics";
 import { readPortalUsageContext } from "@/lib/portal-usage-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -55,21 +61,9 @@ import {
   usePortalLoadTimeout,
 } from "@/components/portal/PortalLoadTimeout";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
-import type {
-  DashboardSummary,
-  DashboardSummaryAction,
-  LKPMDraftSummary,
-} from "@/lib/api/portal/portal.types";
-import { DeadlineBadge } from "@balizero/core";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
-import {
-  collectOverdue,
-  lkpmReadState,
-  stillUpcoming,
-  usePortalLkpmHistory,
-  type OverdueItem,
-} from "./_lib/overdue";
+import { lkpmReadState, usePortalLkpmHistory } from "./_lib/overdue";
 
 // ── R19 presentation primitives (page-local, nothing shared is restyled) ──
 const SERIF: React.CSSProperties = {
@@ -111,21 +105,21 @@ function StatePill({ tone, label }: { tone: PillTone; label: string }) {
   );
 }
 
-function Masthead() {
+function Masthead({ copy }: { copy: PortalCopy }) {
   return (
     <section>
       <div
         aria-hidden="true"
-        className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
+        className="w-14 h-[3px] rounded-sm mb-3 bg-[var(--bz-copper)]"
       />
       <h1
-        className="text-[clamp(34px,3.4vw,44px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
+        className="text-[clamp(28px,3.2vw,42px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
         style={SERIF}
       >
-        Welcome back.
+        {copy.home.welcomeTitle}
       </h1>
-      <p className="mt-2 text-[var(--tx-secondary)]">
-        Here is your Bali life overview.
+      <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
+        {copy.home.welcomeSubtitle}
       </p>
     </section>
   );
@@ -157,47 +151,27 @@ function SectionHead({
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-/** The documents a matter waits for, as words; "" when none is named. */
-function stillNeeded(action: DashboardSummaryAction): string {
-  return action.pending_from_client
-    .map((name) => name.replace(/_+/g, " ").trim())
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** practice status codes (inquiry / in_progress / waiting_documents) as words */
-function matterState(status: string | null, needed: string) {
-  if (needed || status === "waiting_documents")
-    return {
-      tone: "you" as PillTone,
-      label: "Needs you",
-      sentence: "Waiting for documents from you.",
-    };
-  if (status === "in_progress")
-    return {
-      tone: "ours" as PillTone,
-      label: "In progress",
-      sentence: "In progress with your team.",
-    };
-  return {
-    tone: "wait" as PillTone,
-    label: "Pending",
-    sentence: "Open with your team.",
-  };
-}
-
 /** Dashboard Tax card sub-label: WITA-day words, 0 is "Due today", never negative. */
 function taxSubLabel(
   nextDeadline: string | null,
   daysToDeadline: number | null,
+  copy: PortalCopy,
 ): string {
+  const fmtDays = (n: number) =>
+    formatTemplate(n === 1 ? copy.home.daySingular : copy.home.daysPlural, {
+      n,
+    });
+  const fmtOverdue = (n: number) =>
+    formatTemplate(n === 1 ? copy.home.dayOverdue : copy.home.daysOverdue, {
+      n,
+    });
   const dl = deadlineState(nextDeadline);
-  if (dl?.kind === "overdue") return `${daysPhrase(dl.days)} overdue`;
-  if (dl?.kind === "today") return "Due today";
-  if (dl) return daysPhrase(dl.days);
-  if (typeof daysToDeadline !== "number") return "None tracked";
-  if (daysToDeadline < 0) return `${daysPhrase(-daysToDeadline)} overdue`;
-  return daysToDeadline === 0 ? "Due today" : daysPhrase(daysToDeadline);
+  if (dl?.kind === "overdue") return fmtOverdue(dl.days);
+  if (dl?.kind === "today") return copy.home.dueToday;
+  if (dl) return fmtDays(dl.days);
+  if (typeof daysToDeadline !== "number") return copy.home.noneTracked;
+  if (daysToDeadline < 0) return fmtOverdue(-daysToDeadline);
+  return daysToDeadline === 0 ? copy.home.dueToday : fmtDays(daysToDeadline);
 }
 
 function getStatusCode(error: unknown): number | undefined {
@@ -216,6 +190,7 @@ function isClientConnectionError(error: unknown): boolean {
 export default function PortalHomePage() {
   const router = useRouter();
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
   const dashboardQuery = usePortalDashboard();
   const summaryQuery = usePortalDashboardSummary();
   const timelineQuery = usePortalTimeline(20);
@@ -251,17 +226,17 @@ export default function PortalHomePage() {
   if (clientConnectionMissing) {
     return (
       <div className="space-y-6 animate-in fade-in duration-500">
-        <Masthead />
+        <Masthead copy={copy} />
 
         <PortalEmptyState
           icon={UserRoundX}
-          title="Client profile connection needed"
-          description="Your portal account is signed in, but it is not connected to an active client profile yet. Contact your Bali Zero team to complete the connection, then try again."
+          title={copy.home.connectionNeededTitle}
+          description={copy.home.connectionNeededDesc}
         />
 
         <Button onClick={retryPortalData}>
           <RefreshCw className="mr-2 h-4 w-4" />
-          Try again
+          {copy.home.tryAgain}
         </Button>
       </div>
     );
@@ -270,7 +245,7 @@ export default function PortalHomePage() {
   if (loadTimeout.timedOut) {
     return (
       <div className="space-y-6">
-        <Masthead />
+        <Masthead copy={copy} />
         <PortalLoadTimeout onRetry={loadTimeout.retry} />
       </div>
     );
@@ -311,20 +286,17 @@ export default function PortalHomePage() {
   if (unexpectedError) {
     return (
       <div className="space-y-6">
-        <Masthead />
+        <Masthead copy={copy} />
 
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Unable to load dashboard</AlertTitle>
-          <AlertDescription>
-            We couldn&apos;t load all of your portal information. Please try
-            again.
-          </AlertDescription>
+          <AlertTitle>{copy.home.unableTitle}</AlertTitle>
+          <AlertDescription>{copy.home.unableDesc}</AlertDescription>
         </Alert>
 
         <Button onClick={retryPortalData}>
           <RefreshCw className="mr-2 h-4 w-4" />
-          Retry
+          {copy.home.retry}
         </Button>
       </div>
     );
@@ -358,14 +330,12 @@ export default function PortalHomePage() {
   };
 
   return (
-    <div className="space-y-9 animate-in fade-in duration-500">
-      {/* 1 · masthead — copper rule + serif headline + the existing subtitle */}
-      <Masthead />
+    <div className="space-y-8 animate-in fade-in duration-500">
+      {/* 1 · masthead — compact so the active practice sits above the fold on mobile */}
+      <Masthead copy={copy} />
 
-      <DailyEditorialBox surface="portal" />
-
-      {/* 2 · matters: one next move + the numbered index of the others */}
-      <HeroCards
+      {/* 2 · active practices: status, next step, handler & missing docs first */}
+      <PracticeHeroCard
         summary={summary}
         lkpm={{
           status: lkpmReadState(lkpmQuery),
@@ -379,8 +349,10 @@ export default function PortalHomePage() {
         onOpenMatter={(id) => router.push(`/portal/matters/${id}`)}
       />
 
-      {/* 3 · the team's recap sentence */}
-      <PracticeRecapCard recap={summary?.recap} />
+      {/* 3 · recap sentence when no open practice hero card already shows it */}
+      {!(summary?.open_practices && summary.open_practices.length > 0) && (
+        <PracticeRecapCard recap={summary?.recap} />
+      )}
 
       {/* 4 · three status columns inside one hairline frame */}
       <section
@@ -390,39 +362,46 @@ export default function PortalHomePage() {
         )}
       >
         <StatusCard
-          title="Immigration"
-          aria-label="Immigration status"
+          title={copy.home.immigration}
+          aria-label={copy.home.immigrationAria}
           status={defaultDashboard.visa.status}
-          label={defaultDashboard.visa.type || "No Visa"}
+          label={defaultDashboard.visa.type || copy.home.noVisa}
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
           notRead={boxNotRead("visa")}
-          emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
+          emptyHint={copy.home.emptyVisaHint}
           emptyAction={{
-            label: "Upload your passport",
+            label: copy.home.emptyVisaAction,
             href: "/portal/vault",
             action: "upload_passport",
           }}
           onClick={() => router.push("/portal/visa")}
         />
         <StatusCard
-          title="Company"
-          aria-label="Company status"
+          title={copy.home.company}
+          aria-label={copy.home.companyAria}
           status={defaultDashboard.company.status}
-          label={defaultDashboard.company.primaryCompanyName || "No Company"}
-          subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
+          label={
+            defaultDashboard.company.primaryCompanyName || copy.home.noCompany
+          }
+          subLabel={formatTemplate(
+            defaultDashboard.company.totalCompanies === 1
+              ? copy.home.companiesSingular
+              : copy.home.companiesPlural,
+            { n: defaultDashboard.company.totalCompanies },
+          )}
           notRead={boxNotRead("company")}
-          emptyHint="When a company is set up or linked for you, it shows here."
+          emptyHint={copy.home.emptyCompanyHint}
           emptyAction={{
-            label: "Upload company documents",
+            label: copy.home.emptyCompanyAction,
             href: "/portal/vault",
             action: "upload_company_documents",
           }}
           onClick={() => router.push("/portal/companies")}
         />
         <StatusCard
-          title="Tax"
-          aria-label="Tax status"
+          title={copy.home.tax}
+          aria-label={copy.home.taxAria}
           status={defaultDashboard.taxes.status}
           label={
             defaultDashboard.taxes.nextDeadline
@@ -430,16 +409,17 @@ export default function PortalHomePage() {
                   month: "short",
                   day: "numeric",
                 })
-              : "No Deadline"
+              : copy.home.noDeadline
           }
           subLabel={taxSubLabel(
             defaultDashboard.taxes.nextDeadline,
             defaultDashboard.taxes.daysToDeadline,
+            copy,
           )}
           notRead={boxNotRead("taxes")}
-          emptyHint="When your team tracks a tax deadline for you, the next one shows here."
+          emptyHint={copy.home.emptyTaxHint}
           emptyAction={{
-            label: "Upload your NPWP",
+            label: copy.home.emptyTaxAction,
             href: "/portal/vault",
             action: "upload_npwp",
           }}
@@ -463,8 +443,12 @@ export default function PortalHomePage() {
               )}
             >
               <FileText className="h-4 w-4 text-[var(--bz-copper)]" />
-              {defaultDashboard.documents.pending} document
-              {defaultDashboard.documents.pending !== 1 ? "s" : ""} pending
+              {formatTemplate(
+                defaultDashboard.documents.pending === 1
+                  ? copy.home.docsPendingSingular
+                  : copy.home.docsPendingPlural,
+                { n: defaultDashboard.documents.pending },
+              )}
             </button>
           )}
           {defaultDashboard.messages.unread > 0 && (
@@ -479,8 +463,12 @@ export default function PortalHomePage() {
               )}
             >
               <MessageCircle className="h-4 w-4 text-[var(--bz-copper)]" />
-              {defaultDashboard.messages.unread} unread message
-              {defaultDashboard.messages.unread !== 1 ? "s" : ""}
+              {formatTemplate(
+                defaultDashboard.messages.unread === 1
+                  ? copy.home.unreadMsgSingular
+                  : copy.home.unreadMsgPlural,
+                { n: defaultDashboard.messages.unread },
+              )}
             </button>
           )}
         </section>
@@ -490,18 +478,27 @@ export default function PortalHomePage() {
       {defaultDashboard.actions.length > 0 && (
         <section>
           <SectionHead
-            title="Action required"
-            linkLabel="All processes"
+            title={copy.home.actionRequired}
+            linkLabel={copy.home.allProcesses}
             href="/portal/process"
           />
           <ol className="flex flex-col gap-2">
             {defaultDashboard.actions.map((action, i) => {
               const priority =
                 action.priority === "high"
-                  ? { tone: "you" as PillTone, label: "Needs you" }
+                  ? {
+                      tone: "you" as PillTone,
+                      label: copy.hero.pills.needsYou,
+                    }
                   : action.priority === "medium"
-                    ? { tone: "ours" as PillTone, label: "Soon" }
-                    : { tone: "wait" as PillTone, label: "Pending" };
+                    ? {
+                        tone: "ours" as PillTone,
+                        label: copy.hero.pills.soon,
+                      }
+                    : {
+                        tone: "wait" as PillTone,
+                        label: copy.hero.pills.pending,
+                      };
               return (
                 <li key={action.id}>
                   <button
@@ -544,8 +541,8 @@ export default function PortalHomePage() {
       {/* 7 · recent activity — hairline spine, one dot per event */}
       <section>
         <SectionHead
-          title="Recent activity"
-          linkLabel="Vault"
+          title={copy.home.recentActivity}
+          linkLabel={copy.home.vault}
           href="/portal/vault"
         />
 
@@ -564,7 +561,7 @@ export default function PortalHomePage() {
 
           {timeline.length === 0 && (
             <div className="py-2 text-[var(--tx-secondary)]">
-              No activity yet. Your journey starts here.
+              {copy.home.noActivity}
             </div>
           )}
         </div>
@@ -578,15 +575,20 @@ export default function PortalHomePage() {
               FOCUS,
             )}
           >
-            Show {timeline.length - TIMELINE_PREVIEW_COUNT} more events
+            {formatTemplate(copy.home.showMore, {
+              n: timeline.length - TIMELINE_PREVIEW_COUNT,
+            })}
           </button>
         )}
       </section>
 
-      {/* 8 · the words this portal uses, each with its definition */}
-      <section aria-label="Words you'll see">
+      {/* 8 · daily editorial moved below client work so it never blocks the fold */}
+      <DailyEditorialBox surface="portal" />
+
+      {/* 9 · the words this portal uses, each with its definition */}
+      <section aria-label={copy.home.wordsYouSee}>
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-2 text-[13px] text-[var(--tx-secondary)]">
-          <span className={EYEBROW}>Words you&apos;ll see</span>
+          <span className={EYEBROW}>{copy.home.wordsYouSee}</span>
           {PORTAL_GLOSSARY_TERMS.map((term) => (
             <Term key={term} term={term} className="text-[var(--tx-primary)]" />
           ))}
@@ -648,28 +650,35 @@ function StatusCard({
   "aria-label"?: string;
 }) {
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
 
   // One vocabulary for the whole portal: four words, four meanings, no fill.
-  const getState = (s: string): { tone: PillTone; label: string } => {
+  const getState = (
+    s: string,
+  ): { tone: PillTone; label: string; isEmpty?: boolean } => {
     switch (s) {
       case "active":
-        return { tone: "ok", label: "Active" };
+        return { tone: "ok", label: copy.hero.pills.active };
       case "warning":
       case "attention":
-        return { tone: "you", label: "Needs you" };
+        return { tone: "you", label: copy.hero.pills.needsYou };
       case "expired":
-        return { tone: "you", label: "Expired" };
+        return { tone: "you", label: copy.hero.pills.expired };
       case "overdue":
-        return { tone: "you", label: "Overdue" };
+        return { tone: "you", label: copy.hero.pills.overdue };
       case "pending":
       case "upcoming":
-        return { tone: "ours", label: "In progress" };
+        return { tone: "ours", label: copy.hero.pills.inProgress };
       default:
-        return { tone: "wait", label: "Nothing tracked" };
+        return {
+          tone: "wait",
+          label: copy.hero.pills.nothingTracked,
+          isEmpty: true,
+        };
     }
   };
   const state = getState(status);
-  const isEmpty = state.label === "Nothing tracked";
+  const isEmpty = Boolean(state.isEmpty);
 
   // Expiry tiers consolidated 4→3 for AA on the day theme (WS3); the copper
   // step carries every "needs you" case — no red on this surface.
@@ -683,21 +692,26 @@ function StatusCard({
     if (daysRemaining !== null && daysRemaining !== undefined) {
       if (daysRemaining < 0)
         return {
-          text: `Expired ${Math.abs(daysRemaining)}d ago`,
+          text: formatTemplate(copy.home.expiredAgo, {
+            n: Math.abs(daysRemaining),
+          }),
           color: "text-[var(--bz-copper-text)]",
         };
       if (daysRemaining === 0)
         return {
-          text: "Expires today",
+          text: copy.home.expiresToday,
           color: "text-[var(--bz-copper-text)]",
         };
       if (daysRemaining <= 90)
         return {
-          text: `${daysRemaining}d left`,
+          text: formatTemplate(copy.home.daysLeft, { n: daysRemaining }),
           color: "text-[var(--bz-copper-text)]",
         };
     }
-    return { text: `Expires ${formatted}`, color: "" };
+    return {
+      text: formatTemplate(copy.home.expiresOn, { date: formatted }),
+      color: "",
+    };
   };
   const expiryInfo = getExpiryInfo();
 
@@ -718,7 +732,7 @@ function StatusCard({
       >
         <span className={EYEBROW}>{title}</span>
         <span className="mt-1 text-[13px] text-[var(--tx-primary)]">
-          We could not check this right now. Please try again later.
+          {copy.home.cannotCheckCard}
         </span>
       </button>
     );
@@ -774,7 +788,7 @@ function StatusCard({
               FOCUS,
             )}
           >
-            Ask the team
+            {copy.home.askTeam}
           </a>
         </span>
       </div>
@@ -819,398 +833,5 @@ function StatusCard({
         <StatePill tone={state.tone} label={state.label} />
       </span>
     </button>
-  );
-}
-
-// ============================================================================
-// V2 Matter-First Hero Cards — next move + numbered index
-// ============================================================================
-
-interface LkpmReadState {
-  status: "checking" | "ready" | "error";
-  history: LKPMDraftSummary[] | undefined;
-  retry: () => void;
-}
-
-function HeroCards({
-  summary,
-  lkpm,
-  retry,
-  retrying,
-  onOpenMatter,
-}: {
-  summary: DashboardSummary | undefined;
-  lkpm: LkpmReadState;
-  retry: () => void;
-  retrying: boolean;
-  onOpenMatter: (id: number | string) => void;
-}) {
-  if (!summary) return null;
-
-  const now = new Date();
-  const overdue = collectOverdue({
-    summaryDeadlines: summary.upcoming_deadlines,
-    lkpmHistory: lkpm.history ?? [],
-    now,
-  });
-  const upcoming = stillUpcoming(summary.upcoming_deadlines, now);
-  // An answer that does not say what it read proves nothing.
-  const notRead = summary.not_read ?? ALL_READINGS;
-  const deadlinesRead = !notRead.includes("upcoming_deadlines");
-
-  // "All caught up" only when nothing is late AND nothing is coming up AND
-  // everything was actually read: unknown is not the same as clear.
-  const empty =
-    lkpm.status === "ready" &&
-    notRead.length === 0 &&
-    overdue.length === 0 &&
-    summary.open_actions.length === 0 &&
-    upcoming.length === 0 &&
-    (summary.unread_messages ?? 0) === 0;
-
-  const nothingElse =
-    overdue.length === 0 &&
-    summary.open_actions.length === 0 &&
-    upcoming.length === 0 &&
-    (summary.unread_messages ?? 0) === 0;
-
-  const notReadNotice = notRead.length > 0 && (
-    <NotReadNotice notRead={notRead} retry={retry} retrying={retrying} />
-  );
-
-  if (nothingElse && !empty) {
-    return (
-      <section
-        className={cn(CARD, "space-y-4 px-6 py-8 text-center")}
-        aria-label="Your matters"
-      >
-        {notReadNotice}
-        {lkpm.status !== "ready" && (
-          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
-        )}
-      </section>
-    );
-  }
-
-  if (empty) {
-    return (
-      <section
-        className={cn(CARD, "px-6 py-8 text-center")}
-        aria-label="Your matters"
-      >
-        <h2
-          className={cn(SECTION_H2, "text-[var(--state-success)]")}
-          style={SERIF}
-        >
-          All caught up
-        </h2>
-        <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
-          Nothing overdue, no open actions, no deadlines in the next 30 days.
-        </p>
-      </section>
-    );
-  }
-
-  const total = summary.open_actions.length;
-  const [lead, ...rest] = summary.open_actions;
-
-  return (
-    <section className="space-y-5" aria-label="Your matters">
-      {notReadNotice}
-      {lkpm.status === "checking" && (
-        <LkpmUnknownNotice status="checking" retry={lkpm.retry} />
-      )}
-      {lkpm.status === "error" && (
-        <LkpmUnknownNotice status="error" retry={lkpm.retry} />
-      )}
-      {overdue.length > 0 && <OverdueBand items={overdue} />}
-
-      {lead && (
-        <article
-          className={cn(
-            CARD,
-            "grid gap-6 p-6 shadow-[0_10px_30px_rgba(29,44,59,0.045)] md:grid-cols-[1fr_auto] md:items-end md:p-7",
-          )}
-        >
-          <div>
-            <p className={EYEBROW}>
-              Your next move · matter{" "}
-              <span className="tabular-nums">{pad2(1)}</span> of{" "}
-              <span className="tabular-nums">{pad2(total)}</span>
-            </p>
-            <h2
-              className="mt-2.5 max-w-[26ch] text-[26px] leading-[1.12] tracking-[-0.02em] text-[var(--tx-pure)] md:text-[30px]"
-              style={SERIF}
-            >
-              {lead.title}
-            </h2>
-            <p className="mt-2.5 max-w-[56ch] text-[var(--tx-secondary)]">
-              {matterState(lead.status, stillNeeded(lead)).sentence}
-              {stillNeeded(lead) ? (
-                <>
-                  {" "}
-                  Still needed from you:{" "}
-                  <b className="font-semibold text-[var(--bz-copper-text)]">
-                    {stillNeeded(lead)}
-                  </b>
-                  .
-                </>
-              ) : null}
-            </p>
-            <p className="mt-3.5 flex flex-wrap gap-x-[18px] gap-y-2 text-xs text-[var(--tx-secondary)]">
-              <span>
-                Ref{" "}
-                <b className="font-semibold tabular-nums text-[var(--tx-pure)]">
-                  {lead.id}
-                </b>
-              </span>
-              {lead.type && (
-                <span>
-                  Type{" "}
-                  <b className="font-semibold text-[var(--tx-pure)]">
-                    {lead.type.replace(/[_-]+/g, " ")}
-                  </b>
-                </span>
-              )}
-            </p>
-          </div>
-          <Button
-            onClick={() => onOpenMatter(lead.id)}
-            className="h-12 rounded px-[22px] text-[13px] font-semibold tracking-[0.02em] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)]/90 md:min-w-[180px]"
-          >
-            Open matter
-          </Button>
-        </article>
-      )}
-
-      {rest.length > 0 && (
-        <ol className="border-t border-[var(--bz-border)]">
-          {rest.map((a, i) => {
-            const needed = stillNeeded(a);
-            const state = matterState(a.status, needed);
-            return (
-              <li key={a.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenMatter(a.id)}
-                  className={cn(
-                    "grid w-full grid-cols-[36px_1fr] items-center gap-3 border-b border-[var(--bz-border)] py-4 text-left md:grid-cols-[44px_1fr_auto] md:gap-4",
-                    FOCUS,
-                  )}
-                >
-                  <span
-                    className="text-[26px] leading-none tabular-nums text-[var(--bz-copper-text)]"
-                    style={SERIF}
-                  >
-                    {pad2(i + 2)}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-[var(--tx-pure)]">
-                      {a.title}
-                    </span>
-                    <span className="block truncate text-[13px] text-[var(--tx-secondary)]">
-                      {needed || state.sentence}
-                    </span>
-                  </span>
-                  <span className="col-start-2 flex items-center justify-between gap-3.5 md:col-start-3 md:justify-end">
-                    <StatePill tone={state.tone} label={state.label} />
-                    <ChevronRight className="h-4 w-4 text-[var(--tx-secondary)]" />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <span className={EYEBROW}>Deadlines · next 30 days</span>
-        {deadlinesRead && (
-          <a
-            href="/api/portal/deadlines/ical"
-            download
-            className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
-          >
-            Export iCal
-          </a>
-        )}
-      </div>
-      {upcoming.length === 0 ? (
-        <p className="text-[13px] text-[var(--tx-secondary)]">
-          {deadlinesRead
-            ? "No upcoming deadlines."
-            : NOT_READ.upcoming_deadlines}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {upcoming.slice(0, 5).map((d) => (
-            <li key={d.id} className="flex items-center gap-2.5 text-[13px]">
-              {d.due_date && <DeadlineBadge date={new Date(d.due_date)} />}
-              <span className="truncate text-[var(--tx-primary)]">
-                {d.label}
-              </span>
-            </li>
-          ))}
-          <li className="text-xs text-[var(--tx-secondary)]">
-            These dates come from our records. If one is not right, or you have
-            already renewed,{" "}
-            <a
-              href="/portal/messages"
-              className={cn(
-                "rounded-sm font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
-                FOCUS,
-              )}
-            >
-              write to your Bali Zero team
-            </a>
-            .
-          </li>
-        </ul>
-      )}
-
-      {(summary.unread_messages ?? 0) > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = "/portal/messages";
-          }}
-          className={cn(
-            "flex w-full items-center justify-between gap-4 border-t border-[var(--bz-border)] pt-4 text-left text-[13px] text-[var(--tx-secondary)]",
-            FOCUS,
-          )}
-        >
-          <span>
-            <b className="font-semibold tabular-nums text-[var(--tx-pure)]">
-              {summary.unread_messages}
-            </b>{" "}
-            unread from your team
-          </span>
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      )}
-    </section>
-  );
-}
-
-const NOT_READ = {
-  upcoming_deadlines: "We could not check your deadlines.",
-  open_actions: "We could not check what we need from you.",
-  unread_messages: "We could not check your messages.",
-};
-
-const ALL_READINGS = Object.keys(NOT_READ) as (keyof typeof NOT_READ)[];
-
-/** A reading that failed is said, never shown as "nothing there". */
-function NotReadNotice({
-  notRead,
-  retry,
-  retrying,
-}: {
-  notRead: NonNullable<DashboardSummary["not_read"]>;
-  retry: () => void;
-  retrying: boolean;
-}) {
-  return (
-    <div role="alert" className="text-sm text-[var(--tx-primary)]">
-      {notRead.map((name) => (
-        <p key={name}>
-          {ALL_READINGS.includes(name)
-            ? NOT_READ[name]
-            : "We could not check this right now."}
-        </p>
-      ))}
-      <button
-        type="button"
-        onClick={retry}
-        disabled={retrying}
-        className={cn(
-          "mt-2 font-semibold text-[var(--bz-copper-text)] underline disabled:opacity-60",
-          FOCUS,
-        )}
-      >
-        Try again
-      </button>
-    </div>
-  );
-}
-
-/** The filing history is not known yet or could not be read: say so. */
-function LkpmUnknownNotice({
-  status,
-  retry,
-}: {
-  status: "checking" | "error";
-  retry: () => void;
-}) {
-  if (status === "checking") {
-    return (
-      <p className="text-sm text-[var(--tx-secondary)]" role="status">
-        Checking your filings…
-      </p>
-    );
-  }
-  return (
-    <div role="alert" className="text-sm text-[var(--tx-secondary)]">
-      <p className="text-[var(--tx-primary)]">
-        We could not check your LKPM filings, so we cannot confirm whether
-        anything is overdue.
-      </p>
-      <button
-        type="button"
-        onClick={retry}
-        className={cn(
-          "mt-2 font-semibold text-[var(--bz-copper-text)] underline",
-          FOCUS,
-        )}
-      >
-        Retry
-      </button>
-    </div>
-  );
-}
-
-/** Late items, worst first. Copper = needs you; no filled danger row. */
-function OverdueBand({ items }: { items: OverdueItem[] }) {
-  const [first] = items;
-  const n = items.length;
-  return (
-    <article
-      className={cn(CARD, "border-[var(--bz-copper)] p-6 md:p-7")}
-      aria-label="Overdue"
-    >
-      <p className={EYEBROW}>
-        {n} action{n !== 1 ? "s" : ""} needed
-      </p>
-      <h2
-        className="mt-2.5 text-[26px] leading-[1.12] tracking-[-0.02em] text-[var(--tx-pure)] md:text-[30px]"
-        style={SERIF}
-      >
-        {n} action{n !== 1 ? "s" : ""} needed — {first.label} overdue
-      </h2>
-      <ul className="mt-4 flex flex-col gap-2">
-        {items.map((item) => (
-          <li key={item.id}>
-            <a
-              href={item.href}
-              className={cn(
-                "flex items-center justify-between gap-4 text-[13px] text-[var(--tx-primary)] hover:text-[var(--tx-pure)]",
-                FOCUS,
-              )}
-            >
-              <span className="min-w-0 truncate">
-                <b className="font-semibold">{item.label}</b> overdue ·{" "}
-                <span className="tabular-nums text-[var(--bz-copper-text)]">
-                  {item.daysLate} day{item.daysLate !== 1 ? "s" : ""} late
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1 font-semibold text-[var(--bz-copper-text)]">
-                {item.href === "/portal/lkpm" ? "Open LKPM" : "Open"}
-                <ChevronRight className="h-4 w-4" />
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </article>
   );
 }

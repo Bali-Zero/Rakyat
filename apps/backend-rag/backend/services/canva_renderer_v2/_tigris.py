@@ -31,11 +31,12 @@ class TigrisError(RuntimeError):
     """Tigris S3 operation failed after retries."""
 
 
-def get_s3_client() -> Any:
+def get_s3_client(config: Any = None) -> Any:
     return boto3.client(
         "s3",
         endpoint_url=ENDPOINT,
         region_name="auto",
+        config=config,
     )
 
 

@@ -15,8 +15,10 @@ from typing import Any
 import pytest
 
 from backend.app.routers import portal_dashboard as home
-from backend.services.crm import client_attention
+from backend.services.crm import client_attention, stay_dates
 from backend.services.crm.client_attention import build_client_attention, today_wita
+from backend.services.crm.stay_dates import fetch_stay_dates
+from backend.services.portal import _client_dates
 
 # days from today, and "now": the clock is read when the row is written, not at collection
 ISSUED = {"issue_date": -5}
@@ -27,13 +29,32 @@ STAMP = {"ocr_extracted_data": '{"raw_response": {"visa_type": "VISIT STAY PERMI
 RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "RE-ENTRY PERMIT"}}'}
 UNPLACED = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
 HIDDEN = {"client_visible": False}
+OTHER_PERSON = {"ocr_extracted_data": '{"raw_response": {"full_name": "SOMEBODY ELSE"}}'}
+OTHER_UNPLACED = {
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY", "holder_name": "ELSE"}}'
+}
+# The last day to enter with a limited-stay e-visa; a re-entry permit with the index of a KITAS.
+E_VISA = {
+    "issue_date": -60,
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "Limited Stay Visa"}}',
+}
+DECLARED_RE_ENTRY = {
+    "issue_date": -5,
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "E28A", "permit_kind": "imk"}}',
+}
+READ_E_VISA = {
+    "issue_date": -60,
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "E28A", "permit_kind": "evisa",'
+    ' "entry_deadline": "2100-01-01"}}',
+}
+EXIT_BY_NAME = {"issue_date": -5, "file_name": "EPO - PERSON ONE.pdf"}
 
 
 @pytest.fixture(autouse=True)
 def one_day(monkeypatch) -> None:
     """One day in Bali for the rows and for the code, also when a test runs over midnight."""
     day = client_attention.today_wita()
-    for module in (client_attention, sys.modules[__name__]):
+    for module in (client_attention, stay_dates, _client_dates, sys.modules[__name__]):
         monkeypatch.setattr(module, "today_wita", lambda: day)
 
 
@@ -54,7 +75,7 @@ async def _client(db_tx, visa: int | None = None, passport: int | None = None) -
     )
 
 
-async def _document(db_tx, client: int, kind: str, ends: int, **columns: Any) -> None:
+async def _document(db_tx, client: int, kind: str, ends: int | None, **columns: Any) -> None:
     row = {
         "client_id": client,
         "document_type": kind,
@@ -136,10 +157,33 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         (9, [("visa", 300, {})], []),
         (9, [("visa", 300, {}), ("document", 12, STAMP)], [("End of stay", 12)]),
         (9, [("kitas", 5, {}), ("visa", 300, {})], [("End of stay", 5)]),
+        (9, [("kitas", 5, {"issue_date": -360}), ("visa", 80, ISSUED)], [("End of stay", 5)]),
         (90, [("visa", 5, {})], [("Visa expiry", 5)]),
         (9, [("visa", 300, RE_ENTRY)], [("Visa expiry", 9)]),
         # and so is one read with words that kita cannot place
         (25, [("visa", 5, UNPLACED)], [("Visa expiry", 5)]),
+        # the last day to enter is no end of stay, on the paper or repeated on the card
+        (None, [("visa", 30, E_VISA)], []),
+        (30, [("visa", 30, E_VISA)], []),
+        (None, [("epo", -35, {"issue_date": -40}), ("itk", 20, ISSUED)], [("End of stay", 20)]),
+        (25, [("visa", 30, E_VISA)], [("Visa expiry", 25)]),
+        (None, [("kitas", 20, {"issue_date": -345}), ("visa", 30, E_VISA)], [("End of stay", 20)]),
+        (
+            None,
+            [
+                ("visit visa", -33, {"issue_date": -123}),
+                ("itk", 16, {"issue_date": -74}),
+                ("visa", 30, E_VISA),
+            ],
+            [("End of stay", 16)],
+        ),
+        # the kind that was read on the paper, and the name that the team gave to the file
+        (
+            None,
+            [("kitas", 20, {"issue_date": -345}), ("visa", 50, DECLARED_RE_ENTRY)],
+            [("End of stay", 20)],
+        ),
+        (None, [("kitas", 20, {"issue_date": -345}), ("visa", 10, EXIT_BY_NAME)], []),
         # a document the client may not see gives no date, unless another one says the same
         (9, [("kitas", 20, HIDDEN)], []),
         (9, [("kitas", 20, HIDDEN), ("kitas", 5, {})], []),
@@ -170,6 +214,111 @@ async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
     await _document(db_tx, client, "kitas", 5, practice_id=1)
     await _document(db_tx, client + 1, "kitas", 6)
     assert await _told(db_tx, client) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("card", "documents", "told"),
+    [
+        (9, [("kitas", 20, OTHER_PERSON)], [("Visa expiry", 9)]),
+        # the date on the client card was copied from it
+        (20, [("kitas", 20, OTHER_PERSON)], []),
+        (None, [("visa", 20, OTHER_UNPLACED)], []),
+        (9, [("kitas", 5, {}), ("kitas", 9, OTHER_PERSON)], [("End of stay", 5)]),
+        (None, [("kitas", 5, {}), ("epo", 3, OTHER_PERSON)], [("End of stay", 5)]),
+        (None, [("visit visa", 20, OTHER_PERSON)], []),
+        # a stamp extends nobody else's visit, and an exit closes nobody else's stay
+        (None, [("visit visa", 5, {}), ("itk", 20, OTHER_PERSON)], [("Visa expiry", 5)]),
+        (20, [("itk", 20, OTHER_PERSON)], []),
+        (9, [("epo", 20, OTHER_PERSON)], [("Visa expiry", 9)]),
+        (20, [("epo", 20, OTHER_PERSON)], []),
+        # the last day to enter of their e-visa, and the day of their re-entry permit
+        (20, [("kitas", 20, {**OTHER_PERSON, "issue_date": -70})], []),
+        (20, [("merp", 20, OTHER_PERSON)], []),
+        (None, [("passport", 20, OTHER_PERSON)], [("Passport expiry", 20)]),
+    ],
+)
+async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, told) -> None:
+    client = await _client(db_tx, visa=card)
+    for kind, ends, columns in documents:
+        await _document(db_tx, client, kind, ends, **columns)
+    assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seen", [True, False])
+async def test_a_passport_is_told_as_before_whatever_name_was_read(db_tx, seen) -> None:
+    client = await _client(db_tx, passport=20)
+    await _document(db_tx, client, "passport", 20, client_visible=seen, **OTHER_PERSON)
+    assert await _told(db_tx, client) == ([("Passport expiry", 20)] if seen else [])
+
+
+@pytest.mark.asyncio
+async def test_the_home_tells_the_card_beside_a_last_day_to_enter(db_tx) -> None:
+    client = await _client(db_tx, visa=25)
+    await _document(db_tx, client, "kitas", 20, issue_date=-70)
+    assert await _told(db_tx, client) == [("Visa expiry", 25)]
+
+
+@pytest.mark.asyncio
+async def test_the_copy_of_a_last_day_to_enter_on_the_card_is_not_told(db_tx) -> None:
+    client = await _client(db_tx, visa=20)
+    reading = READ_E_VISA["ocr_extracted_data"].replace("2100-01-01", _in(20).isoformat())
+    await _document(db_tx, client, "visa", None, **{**READ_E_VISA, "ocr_extracted_data": reading})
+    assert await _told(db_tx, client) == []
+
+
+@pytest.mark.asyncio
+async def test_a_paper_of_somebody_else_does_not_reveal_a_hidden_one(db_tx) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, **HIDDEN)
+    await _document(db_tx, client, "kitas", 5, **OTHER_PERSON)
+    assert await _told(db_tx, client) == []
+
+
+@pytest.mark.asyncio
+async def test_a_company_is_told_the_dates_of_its_people(db_tx) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, **OTHER_PERSON)
+    assert await _told(db_tx, client) == []
+    await db_tx.execute("UPDATE clients SET client_type = 'company' WHERE id = $1", client)
+    assert await _told(db_tx, client) == [("End of stay", 5)]
+
+
+@pytest.mark.asyncio
+async def test_many_clients_are_read_at_once(db_tx) -> None:
+    permit = await _client(db_tx)
+    evisa, gone = [
+        await db_tx.fetchval(
+            "INSERT INTO clients (full_name, deleted_at) VALUES ('Person Two', $1) RETURNING id",
+            deleted,
+        )
+        for deleted in (None, datetime.now(timezone.utc))
+    ]
+    await _document(db_tx, permit, "kitas", 5, issue_date=-360)
+    await _document(db_tx, evisa, "visa", None, **READ_E_VISA)
+    await _document(db_tx, gone, "kitas", 5)
+    # the paper of somebody else gives no date, unless the client is a company
+    wrong, company = [
+        await db_tx.fetchval(
+            "INSERT INTO clients (full_name, client_type) VALUES ('Person Three', $1) RETURNING id",
+            kind,
+        )
+        for kind in ("individual", "company")
+    ]
+    for client in (wrong, company):
+        await _document(db_tx, client, "kitas", 5, **OTHER_PERSON)
+
+    stays = await fetch_stay_dates(db_tx)
+
+    assert {client: (s.state, s.end) for client, s in stays.items()} == {
+        permit: ("known", _in(5)),
+        evisa: ("entry", None),
+        wrong: ("misfiled", None),
+        company: ("known", _in(5)),
+    }
+    assert await fetch_stay_dates(db_tx, [permit]) == {permit: stays[permit]}
+    assert await fetch_stay_dates(db_tx, []) == {}
 
 
 @pytest.mark.asyncio

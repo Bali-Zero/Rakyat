@@ -16,6 +16,7 @@ def _plan() -> CommitPlan:
             "document_type": "passport",
             "document_category": "immigration",
             "file_id": "drive-file",
+            "file_name": "passport-wa-mirror:1",
         },
         ops=[
             WriteOp(
@@ -52,6 +53,8 @@ def test_destination_override_updates_payload_and_write_ops() -> None:
     assert plan.doc_type == "nib"
     assert plan.payload["document_type"] == "nib"
     assert plan.payload["document_category"] == "pma"
+    # The name keeps the type the intake guessed: visa_ocr_jobs tells a person's choice by it.
+    assert plan.payload["file_name"] == "passport-wa-mirror:1"
     assert plan.ops[0].values["document_type"] == "nib"
     assert plan.ops[0].values["document_category"] == "pma"
     assert plan.ops[1].values["name"] == "nib"
