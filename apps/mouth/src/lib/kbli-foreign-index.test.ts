@@ -23,8 +23,8 @@ describe("kbli-foreign-index (canonical dataset, zero mocks)", () => {
 
   it("computes live summary counters across all 1,559 canonical codes", () => {
     expect(index.summary.totalCodes).toBe(1559);
-    expect(index.summary.pmaVerifiedCount).toBe(722);
-    expect(index.summary.pmaUnverifiedCount).toBe(837);
+    expect(index.summary.pmaVerifiedCount).toBe(736);
+    expect(index.summary.pmaUnverifiedCount).toBe(823);
     expect(
       index.summary.pmaVerifiedCount + index.summary.pmaUnverifiedCount,
     ).toBe(1559);

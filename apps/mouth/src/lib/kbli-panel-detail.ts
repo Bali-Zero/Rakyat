@@ -5,6 +5,7 @@ import type {
   KBLIRiskCategory,
   KBLITransition,
 } from "./kbli-types";
+import { primaryPmaRiskEntry } from "./kbli-derive";
 import {
   isLicensingVerificationPending,
   isPmaVerdictVerified,
@@ -69,7 +70,7 @@ export interface KBLIPanelDetail {
 }
 
 export function toPanelDetail(code: KBLICode): KBLIPanelDetail {
-  const primary = code.licensing[0];
+  const primary = primaryPmaRiskEntry(code.licensing);
   const verdictVerified = isPmaVerdictVerified(code);
 
   return {

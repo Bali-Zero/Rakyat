@@ -416,23 +416,30 @@ describe("ReviewPage", () => {
     expect(screen.getByLabelText("Passport number")).toHaveValue("T12345678");
   });
 
-  it("uses the Clients workflow for an unconfirmed complete KITAS identity pair", async () => {
-    await openKitasDetail({
-      extracted_fields: { name: "Holder Example", passport_no: "T12345678" },
-    });
-    expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: /create.*client/i }),
-    ).not.toBeInTheDocument();
-  });
+  it.each(["kitas", "itk", "itap"])(
+    "uses the Clients workflow for an unconfirmed complete %s identity pair",
+    async (docType) => {
+      await openKitasDetail({
+        doc_type: docType,
+        extracted_fields: { name: "Holder Example", passport_no: "T12345678" },
+      });
+      expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /create.*client/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
-    ["2031-07-16", "2031-07-16"],
-    [null, ""],
+    ["kitas", "2031-07-16", "2031-07-16"],
+    ["kitas", null, ""],
+    ["itk", null, ""],
+    ["itap", null, ""],
   ])(
-    "uses only the passport expiry in an incomplete KITAS registration (%s)",
-    async (passportExpiry, expected) => {
+    "uses only the passport expiry in an incomplete %s registration (%s)",
+    async (docType, passportExpiry, expected) => {
       await openKitasDetail({
+        doc_type: docType,
         extracted_fields: {
           name: "Holder Example",
           kitas_no: "PERMIT123",

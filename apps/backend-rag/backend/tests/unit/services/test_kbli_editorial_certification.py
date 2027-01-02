@@ -113,12 +113,15 @@ def test_canonical_certification_partition_is_exact(
     # lot 1/lot 2 by apply_residual_open.py itself (reached by the lot rule,
     # not previously listed) — same compiler, same BASIS prefix, join the
     # same set. 589->591.
+    # 2027-01-02 Top-100 primary-source pass: 9 clean residual-besar-observed
+    # codes promoted with the same BASIS prefix (46100, 47901, 55901, 56303,
+    # 56400, 68111, 77100, 93114, 93116). 591->600.
     residual_lot = {
         code
         for code, record in records.items()
         if str(record.get("pma_official_basis") or "").startswith(RESIDUAL_BASIS_PREFIX)
     }
-    assert len(residual_lot) == 591
+    assert len(residual_lot) == 600
     assert residual_lot.isdisjoint(certified)
     assert all(
         records[code].get("pma_verification_status") == "located"
@@ -173,6 +176,13 @@ def test_canonical_certification_partition_is_exact(
         "55106",
         "13133",
         "50121",
+        # 2027-01-02 Top-100 pass: 46333 (Perpres 49/2021 Pasal 6(3a)a) +
+        # 4 visually verified Lampiran I priority codes.
+        "46333",
+        "62110",
+        "62191",
+        "62199",
+        "63102",
     }
 
 

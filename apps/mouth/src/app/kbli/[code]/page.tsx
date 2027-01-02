@@ -18,6 +18,7 @@ import {
   isPmaVerdictVerified,
 } from "@/lib/kbli-provenance";
 import { kbliMetaDescription, kbliMetaTitle } from "@/lib/kbli-meta";
+import { primaryPmaRiskEntry } from "@/lib/kbli-derive";
 import { isSourcedBaliClosure } from "@/lib/kbli-pma-disclosure";
 import {
   discloseKbliBaliReason,
@@ -524,12 +525,15 @@ export default async function KBLICodePage({
                     kbli.baliL4?.status === "ATTENZIONE_FASCIA_BALI"
                   }
                 />
-                {kbli.licensing[0] && (
-                  <RiskBadge
-                    category={kbli.licensing[0].riskCategory}
-                    verificationPending={isLicensingVerificationPending(kbli)}
-                  />
-                )}
+                {(() => {
+                  const primary = primaryPmaRiskEntry(kbli.licensing);
+                  return primary ? (
+                    <RiskBadge
+                      category={primary.riskCategory}
+                      verificationPending={isLicensingVerificationPending(kbli)}
+                    />
+                  ) : null;
+                })()}
                 <TransitionBadge transition={kbli.transition} />
                 {(pmaVerdictVerified || baliSourcedClosure) && kbli.baliL4 && (
                   <BaliStatusBadge

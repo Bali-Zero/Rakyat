@@ -7,7 +7,7 @@ import {
 
 const VALID_SSR_FIXTURE = [
   '<!DOCTYPE html><html lang="en"><head>',
-  "<title>Bali Visa Agency 2026 | Bali Zero</title>",
+  "<title>Bali Visa Agency 2027 | Bali Zero</title>",
   '<link rel="canonical" href="https://balizero.com/services/visa" />',
   '<meta property="og:url" content="https://balizero.com/services/visa" />',
   '<script id="faq-jsonld" type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Q1","acceptedAnswer":{"@type":"Answer","text":"A1"}}]}</script>',

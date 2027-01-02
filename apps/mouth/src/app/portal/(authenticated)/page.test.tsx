@@ -762,6 +762,50 @@ describe("PortalHomePage", () => {
     },
   );
 
+  it("renders open_practices above the daily editorial box", async () => {
+    mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+    mockGetTimeline.mockResolvedValue({ entries: [] });
+    mockGetDashboardSummary.mockResolvedValue({
+      open_actions: [],
+      open_practices: [
+        {
+          id: 1791,
+          title: "New Company (PT PMA)",
+          type: "company_pt_pma",
+          category: "company",
+          status: "inquiry",
+          baton: "our_turn",
+          progress: 10,
+          pending_from_client: [],
+          missing_docs: [],
+          handler: {
+            name: "Case Example",
+            role: "Consultant",
+            avatar_url: "/static/team/example-avatar.jpg",
+          },
+          next_step_code: "reviewing_request",
+          next_step: "Your team is reviewing your request",
+          filing: null,
+          updated_at: "2027-01-02T00:00:00+00:00",
+        },
+      ],
+      case_officer: null,
+      upcoming_deadlines: [],
+      unread_messages: 0,
+      not_read: [],
+    });
+
+    renderWithQueryClient(<PortalHomePage />);
+
+    const matters = await screen.findByRole("region", { name: "Your matters" });
+    const editorial = screen.getByTestId("daily-editorial-box-portal");
+    expect(
+      matters.compareDocumentPosition(editorial) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(matters).getByText("Case Example")).toBeInTheDocument();
+  });
+
   describe("Tax card sub-label (WITA day basis)", () => {
     // One day for every test, a minute before midnight in Bali.
     const NOW = new Date("2026-01-24T15:59:00Z");
@@ -841,16 +885,40 @@ describe("PortalHomePage", () => {
       expect(within(card).getByText("None tracked")).toBeInTheDocument();
     });
 
-    it("it and id: localised date next to the English words", async () => {
+    it("it and id: localised date and tax copy", async () => {
       mockLang = "it";
-      let card = await taxCardText("2026-01-15T00:00:00+00:00", -9);
+      mockGetDashboard.mockResolvedValue(
+        createMockDashboard({
+          taxes: {
+            status: "attention",
+            nextDeadline: "2026-01-15T00:00:00+00:00",
+            daysToDeadline: -9,
+          },
+        }),
+      );
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      renderWithQueryClient(<PortalHomePage />);
+      let card = await screen.findByLabelText("Stato tasse");
       await waitFor(() => expect(card.textContent).toMatch(/15 gen/));
-      expect(card.textContent).toContain("days overdue");
-      expect(card.textContent).not.toMatch(/-\d+ days/);
+      expect(card.textContent).toContain("giorni di ritardo");
+      expect(card.textContent).not.toMatch(/-\d+/);
+
       mockLang = "id";
       document.body.innerHTML = "";
-      card = await taxCardText("2026-01-15T00:00:00+00:00", -9);
+      mockGetDashboard.mockResolvedValue(
+        createMockDashboard({
+          taxes: {
+            status: "attention",
+            nextDeadline: "2026-01-15T00:00:00+00:00",
+            daysToDeadline: -9,
+          },
+        }),
+      );
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      renderWithQueryClient(<PortalHomePage />);
+      card = await screen.findByLabelText("Status pajak");
       await waitFor(() => expect(card.textContent).toMatch(/15 Jan/));
+      expect(card.textContent).toContain("terlambat");
       mockLang = "en";
     });
   });

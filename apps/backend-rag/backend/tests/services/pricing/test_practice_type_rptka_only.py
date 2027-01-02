@@ -74,13 +74,14 @@ def test_the_answers_of_the_site_name_the_imta_only_to_say_that_it_is_gone():
     faqs = (_MOUTH / "src" / "data" / "services_data.ts").read_text(encoding="utf-8")
     assert re.findall(r"[^.;\"]*IMTA[^.;\"]*", faqs) == [" the IMTA is no longer a separate permit"]
     investor = next(
-        line for line in faqs.splitlines() if "Investor KITAS (E28), a director" in line
+        line for line in faqs.splitlines() if "Investor KITAS (E28A), residency as an investor" in line
     )
-    # never a flat exemption: the shareholding of the law, its article, and the check with us
+    # never a flat exemption: UU 27/2026 pending implementing regulations and Kemnaker case check
     for part in (
-        "can be exempt when they hold the shareholding that the law requires",
-        "34/2021, art. 19",
-        "we check your case first",
+        "separate from operational employment authorization",
+        "UU 27/2026",
+        "PP 34/2021",
+        "we verify every director or commissioner case with Kemnaker before advising",
     ):
         assert part in investor
 

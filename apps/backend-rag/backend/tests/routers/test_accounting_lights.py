@@ -500,11 +500,11 @@ def test_an_invoice_beyond_the_twenty_the_panel_shows_is_never_suggested(mock_db
     with patch.object(accounting_module, "link_outcome", side_effect=only_the_first_id) as check:
         (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
     assert (item["light"], item["suggestion"], item["recorded_strong"]) == ("yellow", None, 21)
-    assert [c.kwargs["invoice_id"] for c in check.await_args_list] == list(range(2, 22))
+    check.assert_not_awaited()
 
 
 @pytest.mark.parametrize("allowed", [True, False])
-def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
+def test_recorded_inbox_requires_one_allowed_link(mock_db_pool, allowed):
     tx = _tx(1, 4_000_000, "TRF Contoh Klien")
     invoices = [_inv(i, "Contoh Klien") for i in (3, 2, 1)]
     _inbox_conn(mock_db_pool, [tx], [], invoices)
@@ -520,11 +520,48 @@ def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
     else:
         assert suggestion is None
     assert item["recorded_candidates"] == item["recorded_strong"] == 3
-    checked = (1, 2) if allowed else (1, 2, 3)
+    checked = (1, 2, 3)
     assert check.await_args_list == [
         call(mock_db_pool[1], invoice_id=i, practice_id=i * 10, transfer_idr=4_000_000)
         for i in checked
     ]
+
+
+@pytest.mark.parametrize("count", [2, 20, 21])
+def test_recorded_inbox_does_not_pick_between_possible_links(mock_db_pool, count):
+    txns = [_tx(i, 4_000_000, "TRF Contoh Klien") for i in (2, 1)]
+    invoices = [_inv(i, "Contoh Klien") for i in range(count, 0, -1)]
+    _inbox_conn(mock_db_pool, txns, [], invoices)
+    with patch.object(
+        accounting_module, "link_outcome", return_value=SimpleNamespace(allowed=True)
+    ) as check:
+        response = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox")
+    assert response.status_code == 200
+    assert [(r["light"], r["suggestion"], r["recorded_strong"]) for r in response.json()] == [
+        ("yellow", None, count),
+        ("yellow", None, count),
+    ]
+    # The second eligible link proves ambiguity. Never infer uniqueness from a cut list.
+    assert check.await_count == (0 if count > 20 else 2)
+
+
+@pytest.mark.parametrize("count", [20, 21])
+def test_one_linkable_invoice_requires_the_whole_strong_list(mock_db_pool, count):
+    _inbox_conn(
+        mock_db_pool,
+        [_tx(1, 4_000_000, "TRF Contoh Klien")],
+        [],
+        [_inv(i, "Contoh Klien") for i in range(1, count + 1)],
+    )
+    outcomes = [SimpleNamespace(allowed=i == 1) for i in range(1, count + 1)]
+    with patch.object(accounting_module, "link_outcome", side_effect=outcomes) as check:
+        (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    if count == 20:
+        assert item["light"] == "recorded" and item["suggestion"]["invoice_id"] == 1
+        assert check.await_count == 20
+    else:
+        assert (item["light"], item["suggestion"]) == ("yellow", None)
+        check.assert_not_awaited()
 
 
 def test_inbox_handler_issues_only_selects_and_asks_for_credits_unmatched_newest_first(
@@ -1596,6 +1633,7 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
     assert [(r["light"], r["suggestion"]["invoice_id"]) for r in rows] == [("green", 11)] * 2
     assert all(reason in r["suggestion"]["reasons"] for r in rows)
     history_query = conn.fetch.await_args_list[-1].args[0]
+    assert conn.fetch.await_args_list[-1].args == (history_query, True)
     assert "bt.matched_practice_id" in history_query
     assert conn.fetch.await_count == 4
 
@@ -1613,7 +1651,7 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
             12: False,
         }
         assert conn.fetch.await_count == len(reads)
-        assert conn.fetch.await_args_list[-1].args == (history_query,)
+        assert conn.fetch.await_args_list[-1].args == (history_query, False)
 
 
 def test_invoice_search_leaves_out_an_invoice_settled_net_of_its_recorded_pph(mock_db_pool):
@@ -1674,3 +1712,71 @@ def test_invoice_search_paginates_once_after_ranking_both_groups(mock_db_pool):
     result = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"}).json()
     assert [row["invoice_id"] for row in result["results"]] == [2, 1, 3, *range(23, 6, -1)]
     assert result["more"] == 3
+
+
+def test_inbox_counts_distinct_set_asides_and_clients_without_changing_the_light(mock_db_pool):
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    history = [
+        {"bank_txn_id": i, "description": memo, "client_id": cid}
+        for i, cid in [(3, None), (3, None), (4, None), (5, 10), (5, 11)]
+    ]
+    _, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[[_tx(1, 4_000_000, memo)], [], [], history])
+    item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
+    assert item["review"] == {"reason": "sender", "clients": 2, "set_aside": 2}
+    assert (item["light"], item["suggestion"]) == ("red", None)
+    assert conn.fetch.await_count == 4
+    assert "set_aside" in conn.fetch.await_args_list[-1].args[0]
+    conn.execute.assert_not_called()
+
+
+def test_asides_never_train_the_matcher_and_one_alone_is_silent():
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    review = {}
+    one = (3, memo, None)
+    assert build_payer_memory([one, one, (5, memo, 10)], review=review) == {}
+    assert review == {}
+    evidence = [one, (4, memo, None), (5, memo, 10), (6, memo, 10)]
+    assert build_payer_memory(evidence, review=review) == {"pt example base": 10}
+    assert review == {"pt example base": {"reason": "sender", "clients": 1, "set_aside": 2}}
+
+
+def test_inbox_bank_lines_are_clues_only_and_require_the_full_description(mock_db_pool):
+    refund = "EMPN BILLING REFUND 820260101000001"
+    txns = [
+        _tx(1, 4_000_000, refund),
+        {**_tx(2, 4_000_000, "PENDAPATAN BUNGA"), "kind": "interest"},
+        _tx(3, 4_000_000, "PENDAPATAN BUNGA"),
+        _tx(4, 4_000_000, refund + " TRF"),
+        {**_tx(5, 4_000_000, refund), "applied_idr": 250_000},
+    ]
+    _inbox_conn(mock_db_pool, txns, [], [])
+    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert [r.get("review") for r in items] == [
+        {"reason": "refund"},
+        {"reason": "interest"},
+        None,
+        None,
+        None,
+    ]
+    assert all(r["suggestion"] is None and r["light"] == "red" for r in items)
+
+
+def test_inbox_lesser_amount_with_a_compact_reference_is_only_a_clue(mock_db_pool):
+    memo = "TRF INV 20260600077"
+    invoice = {**_inv(1, "Example One"), "invoice_number": "INV-202606-00077"}
+    txns = [
+        _tx(1, 2_500_000, memo),
+        _tx(2, 2_500_000, memo + " INV-202606-00022"),
+        _tx(3, 2_500_000, memo + "4"),
+        _tx(4, 2_500_000, memo, account=None),
+        _tx(5, 2_500_000, memo, day=date(2026, 6, 19)),
+        _tx(6, 2_500_000, "X" * 256 + memo),
+        _tx(7, 4_000_000, "TRF Example One"),
+    ]
+    _inbox_conn(mock_db_pool, txns, [invoice], [])
+    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert items[0]["review"] == {"reason": "less", "number": invoice["invoice_number"]}
+    assert (items[0]["light"], items[0]["suggestion"]) == ("red", None)
+    assert all("review" not in row for row in items[1:])
+    assert items[-1]["suggestion"]["invoice_id"] == 1

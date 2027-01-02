@@ -24,6 +24,11 @@ describe("localeTagFor", () => {
     expect(localeTagFor("id")).toBe("id-ID");
   });
 
+  it("maps fr to fr-FR and ru to ru-RU", () => {
+    expect(localeTagFor("fr")).toBe("fr-FR");
+    expect(localeTagFor("ru")).toBe("ru-RU");
+  });
+
   it("maps null/undefined to undefined (browser default)", () => {
     expect(localeTagFor(null)).toBeUndefined();
     expect(localeTagFor(undefined)).toBeUndefined();

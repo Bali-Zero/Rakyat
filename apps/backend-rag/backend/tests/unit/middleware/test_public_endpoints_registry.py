@@ -240,6 +240,7 @@ class TestHelperFunctions:
         }
         assert route_auth_prefixes == {
             "/api/crm/clients/resolve-kitas-holder",
+            "/api/crm/clients/resolve-uuid",
             "/api/workspace-marketing/capabilities",
             "/api/workspace-marketing/news/pending",
             "/api/workspace-marketing/news/import",
