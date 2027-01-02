@@ -15,14 +15,14 @@
  *   3. Outgoings — every bank debit, to justify or justified (justify, undo the same day).
  *
  * The default period is everything since 1 November 2026 by bank or cash movement
- * date, so each new month shows without touching the select. October 2026 shows
- * that one month; All dates reopens the full history. The shared Sheets export
+ * date. Single months from October 2026 use the Bali calendar.
+ * All dates reopens the full history. The shared Sheets export
  * always covers all dates.
  *
  * RBAC is enforced server-side (403 → error boundary). Money is IDR.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Loader2,
   Wallet,
@@ -37,11 +37,13 @@ import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import {
   AccountingPeriodContext,
-  OCTOBER,
+  accountingMonths,
+  monthEnd,
   OCTOBER_PERIOD,
   SINCE_NOVEMBER,
   useAccountingPeriod,
 } from "./_components/accountingPeriod";
+import { witaToday } from "./_components/DoneTodaySection";
 import { ReconciliationInbox } from "./_components/ReconciliationInbox";
 import { PaidInvoiceReview } from "./_components/PaidInvoiceReview";
 import { PaymentProofs } from "./_components/PaymentProofs";
@@ -273,11 +275,17 @@ const EXPORT_TOO_MANY =
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
+type Choice = PeriodChoice | `month-${string}`;
+
 export default function AccountingPage() {
-  const [choice, setChoice] = useState<PeriodChoice>("since-november");
+  const [choice, setChoice] = useState<Choice>("since-november");
   const [view, setView] = useState<View>("centre");
-  const period =
-    choice === "october" ? OCTOBER_PERIOD : choice === "since-november" ? SINCE_NOVEMBER : undefined;
+  const period = useMemo(() => {
+    if (choice === "october") return OCTOBER_PERIOD;
+    if (choice === "since-november") return SINCE_NOVEMBER;
+    if (choice === "archive") return undefined;
+    return { month: choice.slice("month-".length) + "-01" };
+  }, [choice]);
   return (
     <AccountingPeriodContext.Provider value={period}>
       <AccountingWorkspace
@@ -299,10 +307,21 @@ function AccountingWorkspace({
 }: {
   view: View;
   setView: (view: View) => void;
-  choice: PeriodChoice;
-  onChoice: (choice: PeriodChoice) => void;
+  choice: Choice;
+  onChoice: (choice: Choice) => void;
 }) {
   const period = useAccountingPeriod();
+  const [months, setMonths] = useState(() =>
+    choice.startsWith("month-") ? accountingMonths(witaToday()) : [],
+  );
+  // Populate after hydration. Reopening the selector also picks up a new Bali month.
+  const refreshMonths = useCallback(() => {
+    const today = witaToday();
+    setMonths((previous) =>
+      previous[0]?.value === `month-${today.slice(0, 7)}` ? previous : accountingMonths(today),
+    );
+  }, []);
+  useEffect(refreshMonths, [refreshMonths]);
   const { success, error } = useToast();
   const [summary, setSummary] = useState<CashbookSummary | null>(null);
   const [cashout, setCashout] = useState<CashoutRow[]>([]);
@@ -338,7 +357,7 @@ function AccountingWorkspace({
           period?.since
             ? { periodStart: period.since }
             : period?.month
-              ? { periodStart: OCTOBER.start, periodEnd: OCTOBER.end }
+              ? { periodStart: period.month, periodEnd: monthEnd(period.month) }
               : undefined,
         ),
         accountingApi.getCashout({ limit: CASH_BOOK_LIMIT, period }),
@@ -454,9 +473,13 @@ function AccountingWorkspace({
           <select
             className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1 max-sm:min-h-11 max-sm:text-base"
             value={choice}
-            onChange={(event) => onChoice(event.target.value as PeriodChoice)}
+            onFocus={refreshMonths}
+            onChange={(event) => onChoice(event.target.value as Choice)}
           >
             <option value="since-november">From November 2026</option>
+            {months.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
             <option value="october">October 2026</option>
             <option value="archive">All dates (history)</option>
           </select>
@@ -485,7 +508,10 @@ function AccountingWorkspace({
             onDone={(movementDate) => {
               void loadCashout();
               setOutsideDate(
-                periodChoiceFor(movementDate) === choice || choice === "archive"
+                choice === "archive" ||
+                (period?.month
+                  ? movementDate.slice(0, 7) === period.month.slice(0, 7)
+                  : periodChoiceFor(movementDate) === choice)
                   ? null
                   : movementDate,
               );

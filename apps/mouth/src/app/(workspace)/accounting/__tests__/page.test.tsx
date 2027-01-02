@@ -6,6 +6,7 @@
 import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import AccountingPage from "../page";
+import { monthEnd } from "../_components/accountingPeriod";
 import {
   accountingApi,
   type CashoutRow,
@@ -232,11 +233,11 @@ describe("AccountingPage", () => {
     }
   });
 
-  it("opens on everything since November and offers the three periods in order", async () => {
+  it("opens on everything since November and keeps the original shortcuts", async () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     const select = screen.getByLabelText("Period") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+    expect(Array.from(select.options).filter((o) => !o.value.startsWith("month-")).map((o) => o.textContent)).toEqual([
       "From November 2026",
       "October 2026",
       "All dates (history)",
@@ -248,6 +249,45 @@ describe("AccountingPage", () => {
     expect(api.getCompanies).toHaveBeenCalledWith(since);
     expect(api.getCashout).toHaveBeenCalledWith({ limit: 200, period: since });
     expect(api.getSummary).toHaveBeenCalledWith({ periodStart: "2026-11-01" });
+  });
+
+  it.each([
+    ["2027-02-01", "2027-02-28"],
+    ["2028-02-01", "2028-02-29"],
+    ["2026-12-01", "2026-12-31"],
+  ])("ends the summary on the last day of %s", (start, end) => {
+    expect(monthEnd(start)).toBe(end);
+  });
+
+  it("offers the Bali month at the year boundary and scopes the whole cash book", async () => {
+    vi.setSystemTime(new Date("2026-12-31T16:01:00Z"));
+    try {
+      render(<AccountingPage />);
+      await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+      const select = screen.getByLabelText("Period") as HTMLSelectElement;
+      expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+        "From November 2026", "January 2027", "December 2026", "November 2026",
+        "October 2026", "All dates (history)",
+      ]);
+      for (const [month, end] of [["2026-12", "31"], ["2026-11", "30"]]) {
+        fireEvent.change(screen.getByLabelText("Period"), {
+          target: { value: `month-${month}` },
+        });
+        await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+        const period = { month: `${month}-01` };
+        expect(api.getReconciliationInbox).toHaveBeenLastCalledWith(1000, period);
+        expect(api.getCompanies).toHaveBeenLastCalledWith(period);
+        expect(api.getDoneToday).toHaveBeenLastCalledWith(period);
+        expect(api.getCashout).toHaveBeenLastCalledWith({ limit: 200, period });
+        expect(api.countCashout).toHaveBeenLastCalledWith({ period });
+        expect(api.getSummary).toHaveBeenLastCalledWith({
+          periodStart: `${month}-01`,
+          periodEnd: `${month}-${end}`,
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("October sends that one month and All dates sends no period", async () => {
