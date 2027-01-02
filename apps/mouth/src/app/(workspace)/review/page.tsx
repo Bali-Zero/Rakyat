@@ -245,7 +245,7 @@ function fieldToString(v: unknown): string {
 
 /** Permits whose holder Kita confirms; the same list as PERMIT_DOC_TYPES in the backend. */
 function isStayPermit(docType: string): boolean {
-  return ["kitas", "itas", "kitas_card", "itap", "itk"].includes(
+  return ["kitas", "itas", "kitas_card", "itap", "itk", "merp"].includes(
     docType?.toLowerCase(),
   );
 }
