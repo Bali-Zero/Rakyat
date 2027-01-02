@@ -283,13 +283,15 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     code = index_for(raw, catalogue)
     printed = catalogue_index(str(raw.get("visa_index") or ""), catalogue)
     label = doc["document_type"]
-    # The intake only guessed which stay permit it is: the page says it, by its title and its
-    # index. An E index is a residence, every other one a visit.
-    guessed = doc["from_intake"] and {kind, declared_permit_kind(label)} <= _INTAKE_TYPE.keys()
-    if guessed and code and (kind == "itk") != code.startswith("E"):
-        label = _INTAKE_TYPE[kind]
-    if not code or not printed or not document_agrees(label, kind, printed, catalogue):
+    if not code or not printed:
         return "review", False
+    if not document_agrees(label, kind, printed, catalogue):
+        # A type the intake guessed gives way to the page, when its title and its index say the
+        # same: an E index is a residence, every other one a visit.
+        guessed = doc["guessed"] and {kind, declared_permit_kind(label)} <= _INTAKE_TYPE.keys()
+        if not guessed or (kind == "itk") == code.startswith("E"):
+            return "review", False
+        label = _INTAKE_TYPE[kind]
     for prior in (old, previous):
         if any(
             prior.get(key) is not None and not isinstance(prior[key], str)
@@ -397,7 +399,9 @@ async def finish(
         doc = await conn.fetchrow(
             """SELECT id,client_id,family_member_id,document_type,content_hash,issue_date,expiry_date,
                ocr_extracted_data,ocr_status,crm_visa_ocr_file(d) AS file_id,crm_visa_ocr_needed(d) AS needed,
-               coalesce(intake_idempotency_key LIKE 'ik:%',false) AS from_intake,
+               -- The intake names the file by the type it guessed: another type is a person's.
+               coalesce(intake_idempotency_key LIKE 'ik:%'
+                   AND starts_with(file_name,document_type||'-'),false) AS guessed,
                crm_visa_ocr_snapshot(d) AS snapshot
                FROM documents d WHERE id=$1 AND crm_visa_ocr_candidate(d) AND crm_visa_ocr_bound(d) FOR UPDATE""",
             job["id"],

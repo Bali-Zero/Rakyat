@@ -197,8 +197,11 @@ async def dispatch_ocr_by_folder(
         "telex",
         "evisa",
     ]
-    # The intake names a file by its type and source: "itk-...". A name alone is no proof of an ITK.
-    if any(kw in fn_lower for kw in visa_keywords) or declared_permit_kind(document_type):
+    # A file named "itk-..." says it by its declared type: the name alone is no proof of an ITK.
+    company_paper = any(kw in fn_lower for kw in ("nib", "berusaha", "oss", "npwp"))
+    if any(kw in fn_lower for kw in visa_keywords) or (
+        declared_permit_kind(document_type) and not company_paper
+    ):
         logger.info("OCR dispatch: visa detected for client %s, file %s", client_id, filename)
         ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id)
         await _kg_link_after_ocr(

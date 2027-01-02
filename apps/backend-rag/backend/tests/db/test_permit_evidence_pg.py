@@ -191,6 +191,7 @@ async def test_permits_of_the_intake_are_queued_and_read_again_once(pool, monkey
               (14,42,'kitas','file-read-14','completed','ik:14'),
               (15,42,'kitas','file-issued-15','review','issued-stay:15')"""
     )
+    await pool.execute("UPDATE documents SET file_name=document_type||'-wa-mirror:1'")
     await pool.execute(
         """INSERT INTO crm_visa_ocr_jobs(document_id,status,attempts,available_at)
         SELECT id,CASE id WHEN 14 THEN 'completed' ELSE 'review' END,3,
@@ -293,31 +294,42 @@ async def test_conflicting_declared_type_never_saves_a_stay(pool, label, kind):
 
 
 @pytest.mark.parametrize(
-    ("key", "label", "kind", "index", "saved"),
+    ("key", "guess", "label", "kind", "index", "saved"),
     [
-        ("ik:0001", "kitas", "itk", "D122B15", "itk"),
-        ("ik:0001", "itk", "itk", "D122B15", "itk"),
-        ("ik:0001", "itap", "itas", "E28A", "kitas"),
+        ("ik:0001", "kitas", "kitas", "itk", "D122B15", "itk"),
+        ("ik:0001", "itk", "itk", "itk", "D122B15", "itk"),
+        ("ik:0001", "itap", "itap", "itas", "E28A", "kitas"),
+        ("ik:0001", "itk", "itk", "itas", "E28A", "kitas"),
         # No other writer guesses: a person, a case delivery, an issued permit.
-        (None, "kitas", "itk", "D122B15", None),
-        ("case-delivery:1", "kitas", "itk", "D122B15", None),
+        (None, "kitas", "kitas", "itk", "D122B15", None),
+        ("case-delivery:1", "kitas", "kitas", "itk", "D122B15", None),
+        # A type that is no longer the guess is a person's, even when it is a wrong one.
+        ("ik:0001", "kitas", "itk", "itas", "E28A", None),
+        ("ik:0001", "kitas", "KITAP", "itas", "E28A", None),
+        ("ik:0001", "kitas", "KITAS E28A", "itk", "D122B15", None),
+        ("ik:0001", "itk", "KITAS E28A", "itas", "E28A", "KITAS E28A"),
+        ("ik:0001", "itk", "ITAS 2 years", "itas", "E28A", "ITAS 2 years"),
+        ("ik:0001", None, "kitas", "itk", "D122B15", None),
         # Only between stay permits, and only when the page names its kind.
-        ("ik:0001", "visa", "itas", "E28A", "visa"),
-        ("ik:0001", "evisa", "itk", "D122B15", None),
-        ("ik:0001", "imk", "itas", "E28A", None),
-        ("ik:0001", "kitas", "imk", "E28A", None),
-        ("ik:0001", "kitas", None, "D122B15", None),
+        ("ik:0001", "visa", "visa", "itas", "E28A", "visa"),
+        ("ik:0001", "evisa", "evisa", "itk", "D122B15", None),
+        ("ik:0001", "imk", "imk", "itas", "E28A", None),
+        ("ik:0001", "kitas", "kitas", "imk", "E28A", None),
+        ("ik:0001", "kitas", "kitas", None, "D122B15", None),
         # The index has to say the same as the title.
-        ("ik:0001", "kitas", "itk", "E28A", None),
-        ("ik:0001", "itk", "itas", "D122B15", None),
-        ("ik:0001", "itk", "itas", "E28A", "kitas"),
+        ("ik:0001", "kitas", "kitas", "itk", "E28A", None),
+        ("ik:0001", "itk", "itk", "itas", "D122B15", None),
     ],
 )
-async def test_the_permit_corrects_the_type_the_intake_guessed(
-    pool, key, label, kind, index, saved
+async def test_the_permit_corrects_only_the_type_the_intake_guessed(
+    pool, key, guess, label, kind, index, saved
 ):
     await pool.execute(
-        "UPDATE documents SET document_type=$1,intake_idempotency_key=$2 WHERE id=1", label, key
+        """UPDATE documents SET document_type=$1,intake_idempotency_key=$2,file_name=$3
+        WHERE id=1""",
+        label,
+        key,
+        guess and f"{guess}-wa-mirror:0001",
     )
     job = await jobs.claim(pool)
     fields = dict(STAY, permit_kind=kind, visa_type=index, visa_index=index)

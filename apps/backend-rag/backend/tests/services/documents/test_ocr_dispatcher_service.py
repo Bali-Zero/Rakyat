@@ -64,6 +64,8 @@ async def test_dispatch_visa():
         ("scan_001.pdf", "ITK 60 days", True),
         ("itk-wa-mirror-0001", "misc", False),
         ("nib-wa-mirror-0001", "nib", False),
+        ("nib-scan.pdf", "kitas", False),
+        ("npwp.pdf", "itk", False),
     ],
 )
 async def test_the_declared_type_starts_a_permit_reading(filename, document_type, read):
@@ -74,6 +76,7 @@ async def test_the_declared_type_starts_a_permit_reading(filename, document_type
     with (
         patch("backend.app.routers.crm_enhanced._auto_ocr_visa", done),
         patch("backend.app.routers.crm_enhanced._auto_ocr_nib", AsyncMock(return_value={})),
+        patch("backend.app.routers.crm_enhanced._auto_ocr_npwp", AsyncMock(return_value={})),
         patch("backend.app.routers.crm_enhanced._auto_classify_content", unknown),
     ):
         await dispatch_ocr_by_folder(
