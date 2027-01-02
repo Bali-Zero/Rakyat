@@ -113,7 +113,7 @@ describe("QuickReview", () => {
     await show();
     tap(/Client Two/);
     expect(
-      screen.getByText("File it on Client Two's card?"),
+      screen.getByText("File this bank statement on Client Two's card?"),
     ).toBeInTheDocument();
     expect(sent()).toEqual([]);
     list = { total: 1, items: [SECOND] };
@@ -243,12 +243,84 @@ describe("QuickReview", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("a new notice is brought into view, an old one is not", async () => {
-    const seen: string[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-      seen.push(this.textContent ?? "");
-    };
-    try {
+  describe("what is brought into view", () => {
+    let seen: string[];
+    beforeEach(() => {
+      seen = [];
+      Element.prototype.scrollIntoView = function (this: Element) {
+        seen.push(this.textContent ?? "");
+      };
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    });
+
+    it("the next document after a decision or a skip, not the one being decided", async () => {
+      const shown = await show();
+      tap(/Client Two/);
+      tap("Back");
+      expect(seen).toEqual([]);
+      tap("Skip for now");
+      expect(seen).toEqual(["2 documents to settlepassport"]);
+      list = { total: 1, items: [FIRST] };
+      await file(/Client Two/);
+      expect(seen).toEqual([
+        "2 documents to settlepassport",
+        "Done: the passport is on Client Two's card. This is the next one.1 document to settlebank statement",
+      ]);
+      // Not when the same document is read again, or the editor closes.
+      shown.rerender(view(7));
+      shown.rerender(view());
+      expect(seen).toHaveLength(2);
+    });
+
+    it("the document that takes the place of one somebody else settled", async () => {
+      const THIRD = { ...SECOND, proposal_id: 3 };
+      list = { total: 3, items: [FIRST, SECOND, THIRD] };
+      await show();
+      let late = (_: unknown) => {};
+      apiMock.get.mockImplementation((url: string) =>
+        url.includes("/ready")
+          ? new Promise((resolve) => (late = resolve))
+          : new Promise(() => {}),
+      );
+      await file(/Client One/);
+      tap(/Client Two/);
+      wait();
+      expect(button("Yes, file it")).toBeInTheDocument();
+      expect(seen).toHaveLength(1);
+      await act(async () => late({ total: 1, items: [THIRD] }));
+      // The question about the other document is gone, and the screen says why.
+      expect(screen.queryByText("Yes, file it")).toBeNull();
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toContain(
+        "The document that was here is no longer in this list. This is the next one.",
+      );
+      expect(document.activeElement).toHaveAccessibleName(
+        `passport ${THIRD.why}`,
+      );
+      expect(sent().map(([url]) => url)).toEqual(["1/claim", "1/approve"]);
+    });
+
+    it("not the empty place below a notice that is still open", async () => {
+      answer = async () => ({
+        outcome: "committed",
+        status: "x",
+        dry_run: false,
+      });
+      await show();
+      list = { total: 1, items: [SECOND] };
+      await file(/Client One/);
+      list = { total: 0, items: [] };
+      await file(/Client Two/);
+      expect(screen.getAllByRole("alert")).toHaveLength(2);
+      const before = seen.length;
+      tap(screen.getAllByRole("button", { name: "Close" })[0]);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(seen).toHaveLength(before);
+    });
+
+    it("a new notice, not an old one", async () => {
       answer = async () => ({
         outcome: "blocked",
         status: "x",
@@ -260,13 +332,11 @@ describe("QuickReview", () => {
       expect(seen[0]).toContain("bank statement for Client One: not filed.");
       tap("Skip for now");
       await file(/Client Two/);
-      expect(seen).toHaveLength(2);
-      expect(seen[1]).toContain("passport for Client Two: not filed.");
+      expect(seen).toHaveLength(3);
+      expect(seen[2]).toContain("passport for Client Two: not filed.");
       tap(screen.getAllByRole("button", { name: "Close" })[0]);
-      expect(seen).toHaveLength(2);
-    } finally {
-      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-    }
+      expect(seen).toHaveLength(3);
+    });
   });
 
   it("a notice is closed by hand", async () => {
@@ -321,11 +391,64 @@ describe("QuickReview", () => {
   it("a question left open is not asked again after the editor", async () => {
     const shown = await show();
     tap(/Client One/);
-    expect(screen.getByText(/File it on/)).toBeInTheDocument();
+    expect(screen.getByText(/^File this/)).toBeInTheDocument();
     shown.rerender(view(2));
     shown.rerender(view());
-    expect(screen.queryByText(/File it on/)).toBeNull();
+    // The editor may have decided it: nothing is asked before the list is read again.
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+    await settle();
+    expect(screen.queryByText(/^File this/)).toBeNull();
     expect(button(/Client One/)).toBeInTheDocument();
+  });
+
+  it("a read that ends while the editor is open brings nothing back when it closes", async () => {
+    let late = (_: unknown) => {};
+    apiMock.get.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    const shown = render(view());
+    shown.rerender(view(1));
+    await act(async () => late({ total: 2, items: [FIRST, SECOND] }));
+    apiMock.get.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    shown.rerender(view());
+    await settle();
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+    await act(async () => late({ total: 1, items: [SECOND] }));
+    expect(screen.getByText(SECOND.why)).toBeInTheDocument();
+  });
+
+  it("a list that cannot be read after the editor leaves the last one", async () => {
+    const shown = await show();
+    shown.rerender(view(2));
+    apiMock.get.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    shown.rerender(view());
+    await settle();
+    expect(button(/Client One/)).toBeInTheDocument();
+  });
+
+  it("says what the last decision did, until the next one starts", async () => {
+    await show();
+    list = { total: 1, items: [SECOND] };
+    await file(/Client One/);
+    expect(
+      screen.getByText(
+        "Done: the bank statement is on Client One's card. This is the next one.",
+      ),
+    ).toBeInTheDocument();
+    // What a screen reader hears when the focus lands on the next document.
+    expect(document.activeElement).toHaveAccessibleName(
+      `passport ${SECOND.why}`,
+    );
+    tap("Not a client document");
+    expect(screen.queryByText(/^Done/)).toBeNull();
+    list = { total: 0, items: [] };
+    wait();
+    tap("Yes, remove it");
+    await settle();
+    expect(
+      screen.getByText("Done: the passport is out of the queue."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
   });
 
   it("a card without a name is called so", async () => {
@@ -334,17 +457,21 @@ describe("QuickReview", () => {
     await show();
     tap(/Client without a name/);
     expect(
-      screen.getByText("File it on Client without a name's card?"),
+      screen.getByText(
+        "File this bank statement on Client without a name's card?",
+      ),
     ).toBeInTheDocument();
   });
 
   it("two cards with one name show their number", async () => {
-    const twin = { client_id: 23, full_name: "Client One " };
+    const twin = { client_id: 23, full_name: "Client  One " };
     list = { total: 1, items: [{ ...FIRST, clients: [ONE, twin] }] };
     await show();
     tap(/Client One \(card 23\)/);
     expect(
-      screen.getByText("File it on Client One (card 23)'s card?"),
+      screen.getByText(
+        "File this bank statement on Client One (card 23)'s card?",
+      ),
     ).toBeInTheDocument();
   });
 

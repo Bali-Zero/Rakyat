@@ -117,6 +117,12 @@ async def test_r3_6_and_gate_11_enforce_giallo_hold() -> None:
     assert item_g11.bucket == batch_triage.GIALLO
     assert item_g11.reason_code == "gate_11_id_unverified"
 
+    row = _synthetic_row(4, decision="AUTO_ATTACH")
+    row["commit_gate"]["same_type_on_profile"] = True
+    item_same_type, _ = await batch_triage.classify_proposal_row(row)
+    assert item_same_type.bucket == batch_triage.GIALLO
+    assert item_same_type.reason_code == "same_type_on_profile"
+
 
 @pytest.mark.asyncio
 async def test_live_classify_per_page_ocr_and_source_path_reclassify() -> None:
@@ -964,9 +970,21 @@ async def test_apply_triage_plan_locks_both_p_and_q_and_never_rereads_unlocked_q
             "_strong_id_still_owned",
             new=AsyncMock(return_value=(True, "ok")),
         ),
+        patch.object(
+            auto_attach, "_same_type_on_profile", new=AsyncMock(side_effect=[True, False])
+        ) as second,
         patch.object(writer, "execute_commit", side_effect=_fake_execute_commit),
         patch.object(crm_delivery, "deliver_committed_to_crm", deliver_mock),
     ):
+        # Filed since the plan was approved: a second document of the type is for a person.
+        res = await batch_triage.apply_triage_plan(
+            pool,
+            apply=True,
+            max_apply=10,
+            confirm_plan_sha256=summary.plan_sha256,
+        )
+        assert (res["committed_count"], captured_plans) == (0, [])
+        seen_lock_sql.clear()
         res = await batch_triage.apply_triage_plan(
             pool,
             apply=True,
@@ -974,6 +992,7 @@ async def test_apply_triage_plan_locks_both_p_and_q_and_never_rereads_unlocked_q
             confirm_plan_sha256=summary.plan_sha256,
         )
 
+    assert [call.args[1:] for call in second.await_args_list] == [(11, "passport")] * 2
     assert len(seen_lock_sql) == 1
     assert "JOIN intake_queue q ON q.id = p.queue_id" in seen_lock_sql[0]
     assert "LEFT JOIN" not in seen_lock_sql[0]

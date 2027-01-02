@@ -172,8 +172,8 @@ def test_actual_endpoint_returns_six_native_rows_separately_from_legacy_licenses
     assert body["scope_rows_source"]["rows_sha256"] == ROWS_SHA
     assert body["scope_rows_source"]["source"] == "OSS_RBA_resiko_2025"
     assert str(body["scope_rows_source"]["kbli_vintage"]) == "2025"
-    # The KG view keeps its old obligations meaning; the scoped view gets its own source.
-    assert body["risk_profile"] == "Menengah Rendah"
+    # The KG licenses keep their legacy entries; risk_profile prefers canonical OSS-native Usaha Besar risk.
+    assert body["risk_profile"] == "Menengah Tinggi"
     assert body["licenses"] == [
         {
             "type": "Izin Usaha Industri",
@@ -227,7 +227,7 @@ def test_actual_endpoint_returns_six_native_rows_separately_from_legacy_licenses
 def test_wrong_code_in_cache_is_a_miss_before_binding_native_rows(make_endpoint):
     client, store, conn = make_endpoint()
     assert client.get(INSPECT + "55201").status_code == 200
-    store["kbli_inspect_v9_55106"] = store["kbli_inspect_v9_55201"]
+    store["kbli_inspect_v11_55106"] = store["kbli_inspect_v11_55201"]
     response = client.get(INSPECT + "55106")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -256,7 +256,7 @@ def test_current_native_rows_override_cached_pending_until_source_is_lost(
     assert verified["scope_rows_status"] == "available"
     assert verified["licensing_status"] == "REGULATED"
     assert verified["licenses"] == [] and len(verified["scope_rows"]) == 8
-    assert cache["kbli_inspect_v9_85510"]["licensing_status"] == "PENDING_REGULATION"
+    assert cache["kbli_inspect_v11_85510"]["licensing_status"] == "PENDING_REGULATION"
     with monkeypatch.context() as gap:
         gap.setattr(
             kbli_notebook,
@@ -284,7 +284,7 @@ def test_42995_uses_full_oss_description_without_changing_legacy_cache(make_endp
     body = response.json()
     assert body["description"] == expected and body["scope_rows_status"] == "available"
     assert "_canonical_description" not in body
-    assert cache["kbli_inspect_v9_42995"]["description"] == truncated
+    assert cache["kbli_inspect_v11_42995"]["description"] == truncated
     assert client.get(path).json() == body
     with monkeypatch.context() as gap:
         gap.setattr(

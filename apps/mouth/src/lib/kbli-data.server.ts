@@ -365,6 +365,7 @@ function transformCode(
     intel,
     // L4 — Bali sovereign-local status (national PMA openness != Bali registrability)
     baliL4,
+    licensingVerifiedAt: raw.licensing_verified_at?.trim() || null,
     provenance,
     riskDispute: riskDispute(code) ?? undefined,
     // Same dual-reader discipline as riskDispute above — set in BOTH
