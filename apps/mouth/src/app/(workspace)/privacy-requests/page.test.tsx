@@ -24,11 +24,12 @@ import { timeLeft, type PrivacyRequest } from "./_components/RequestCard";
 import { useSteps } from "./_components/useSteps";
 import PrivacyRequestsPage from "./page";
 
-const { ask, take, still, session } = vi.hoisted(() => ({
+const { ask, take, still, session, team } = vi.hoisted(() => ({
   ask: vi.fn(),
   take: vi.fn(),
   still: vi.fn(),
   session: { sub: "u-1", changed: () => {} },
+  team: { options: [] as { value: string; label: string }[] },
 }));
 vi.mock("@/lib/auth/session-identity", () => ({
   readSessionIdentity: () => session.sub && { sub: session.sub },
@@ -45,12 +46,7 @@ vi.mock("@/lib/crm/privacy-requests", () => ({
 }));
 vi.mock("./_components/settle", () => ({ settle: () => still() }));
 vi.mock("@/hooks/useTeamMembers", () => ({
-  useTeamMemberOptions: () => ({
-    options: [
-      { value: "dewi@example.test", label: "Dewi" },
-      { value: "budi@example.test", label: "Budi" },
-    ],
-  }),
+  useTeamMemberOptions: () => team,
 }));
 
 const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
@@ -110,6 +106,10 @@ const comeBack = () => {
 
 beforeEach(() => {
   session.sub = "u-1";
+  team.options = [
+    { value: "dewi@example.test", label: "Dewi" },
+    { value: "budi@example.test", label: "Budi" },
+  ];
   ask.mockReset();
   take.mockReset().mockImplementation(async (path: string) => ({
     reference: path.split("/")[1],
@@ -502,6 +502,16 @@ describe("The steps of a request", () => {
         ).not.toContain(holder),
       );
     }
+    expect(choice).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Pass it on" })).toBeDisabled();
+  });
+
+  it("passes on to nobody when the one chosen has left the list", async () => {
+    await show(request());
+    const choice = screen.getByLabelText("Colleague to pass it to");
+    fireEvent.change(choice, { target: { value: "budi@example.test" } });
+    team.options = team.options.slice(0, 1);
+    write("Called.");
     expect(choice).toHaveValue("");
     expect(screen.getByRole("button", { name: "Pass it on" })).toBeDisabled();
   });
