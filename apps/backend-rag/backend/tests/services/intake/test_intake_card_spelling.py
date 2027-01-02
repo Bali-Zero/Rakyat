@@ -134,6 +134,7 @@ async def test_a_number_read_wrong_does_not_bind_who_corrects_it(pool, card, mon
     plan = SimpleNamespace(
         doc_type="itk",
         client_id=card["id"],
+        committed_by="tester",
         original_fields=_read(card, passport_no="T7654321"),
         payload={"extracted_fields": _read(card)},
     )
