@@ -1340,6 +1340,7 @@ export function ClientDetailClient({
               onOpenFamilyTab={() => handleTabChange("family")}
               onOpenRemoved={openRemovedDocuments}
               day={profileDay!}
+              stay={profile?.stay}
             />
           )}
 
