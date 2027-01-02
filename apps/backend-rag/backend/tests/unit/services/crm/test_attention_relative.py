@@ -114,7 +114,7 @@ KITAS_CASE = done(-90, began=-120, to_reside=True)
         ([paper(1, "kitas", -400, -10)], []),  # their own, over
         ([], [KITAS_CASE]),
         # they left, and a new stay case is done since: the KITAS of before is over
-        ([paper(1, "kitas", -400, -50), paper(2, "epo", -52, -45)], [done(-30)]),
+        ([paper(1, "kitas", -400, -50)], [done(-52, closes=True), done(-30, number=8)]),
     ],
 )
 def test_a_kitas_typed_on_the_relative_does_not_give_way_to_what_is_older(papers, cases) -> None:
