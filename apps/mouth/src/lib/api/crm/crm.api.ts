@@ -6,6 +6,7 @@ import {
 import type { IApiClient } from "../types/api-client.types";
 import { ApiError } from "../error-handler";
 import { isClientMessages, isMailboxLink } from "./client-messages";
+import { isRenewals } from "./renewals";
 import type {
   Practice,
   Interaction,
@@ -44,6 +45,7 @@ import type {
   ClientOutboundDraftLanguage,
   ClientOutboundDraftList,
   ClientMessages,
+  Renewals,
   ClientRecap,
   WaCaseIntelligenceResponse,
   WorkspaceAiAutoApproveResult,
@@ -1694,6 +1696,11 @@ export class CrmApi {
   /** The messages waiting for `sub`, written from today's facts. */
   async getClientMessages(sub: string): Promise<ClientMessages> {
     return this.readAs(sub, "/api/crm/client-messages", isClientMessages);
+  }
+
+  /** Whose stay ends, and what `sub` should do about it. */
+  async getRenewals(sub: string): Promise<Renewals> {
+    return this.readAs(sub, "/api/crm/renewals", isRenewals);
   }
 
   /** Where `sub` goes to connect their own mailbox. */

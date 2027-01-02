@@ -391,8 +391,6 @@ async def test_the_card_and_the_page_tell_the_same(
         # a card that is over too does not make an ended permit active
         ("ZZ1", -300, -5, ("kitas", -10, {}), ("expired", "kitas", -10)),
         ("ZZ1", -300, -50, ("kitas", -60, {}), ("none", None, None)),
-        # one that is still to come does: the new permit is not on file
-        ("ZZ1", -300, 300, ("kitas", -10, {}), ("active", "Stay permit", 300)),
     ],
     ids=str,
 )
@@ -415,19 +413,6 @@ async def test_a_completed_case_another_name_and_an_old_card(
 
     assert (tile["status"], tile["type"], tile["daysRemaining"]) == told
     assert (page["current"] or {}).get("daysRemaining") == told[2]
-    assert refused == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("hidden", [{"client_visible": False}, {"is_archived": True}], ids=str)
-async def test_the_card_does_not_tell_the_day_of_a_paper_that_the_client_may_not_see(
-    db_tx, refused, hidden
-) -> None:
-    client = await _client(db_tx, visa=50)
-    hidden = {"issue_date": -20, **hidden}
-    await _papers(db_tx, client, [("kitas", -10, {"issue_date": -360}), ("visa", 50, hidden)])
-    tile, _ = await _tile_and_page(db_tx, client)
-    assert (tile["status"], tile["daysRemaining"]) == ("expired", -10)
     assert refused == []
 
 

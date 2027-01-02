@@ -42,7 +42,7 @@ def permits(
 
 def answer(*papers, cases=()) -> StayDate:
     relative = {"full_name": "Person Two", "visa_expiry_date": None}
-    return decide_stay(relative, papers, cases, today=TODAY, with_deleted=True)
+    return decide_stay(relative, papers, cases, today=TODAY)
 
 
 def test_the_item_is_of_the_paper_that_the_rule_names() -> None:
