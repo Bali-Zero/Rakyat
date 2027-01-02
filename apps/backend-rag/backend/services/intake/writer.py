@@ -1286,6 +1286,7 @@ async def execute_commit(
     dry_run: bool = True,
     advance_from: str = "review_claimed",
     advance_to: str = "routed",
+    enrich: bool = True,
 ) -> CommitResult:
     """Execute (or simulate) the commit plan.
 
@@ -1394,7 +1395,7 @@ async def execute_commit(
         # skips archive-only (client_id None), unknown doc_types, and absent fields.
         enriched: dict[str, Any] = {}
         # A relative's paper says nothing of the client: none of it goes on the card.
-        if plan.client_id is not None and plan.payload.get("family_member_id") is None:
+        if plan.client_id is not None and enrich and plan.payload.get("family_member_id") is None:
             try:
                 async with conn.transaction():
                     enriched = await enrich_client_from_extracted_fields(
