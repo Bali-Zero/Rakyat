@@ -69,6 +69,10 @@ export const navigation: NavSection[] = [
         access: "intelligence",
       },
       {
+        title: "Playbook 2027",
+        href: "/layanan",
+      },
+      {
         title: "Knowledge",
         href: "https://knowledge.balizero.com",
         external: true,
@@ -202,6 +206,7 @@ export const routeTitles: Record<string, string> = {
   "/admin/related-subjects": "Related Subjects",
   "/admin/assistants": "Assistants",
   "/intelligence/analytics": "Intelligence Analytics",
+  "/layanan": "Playbook Layanan 2027",
   "/settings": "Settings",
   // Portal routes
   "/portal": "Dashboard",
