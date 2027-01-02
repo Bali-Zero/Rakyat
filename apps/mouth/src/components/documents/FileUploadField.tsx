@@ -122,12 +122,13 @@ export const FileUploadField = React.memo(function FileUploadField({
   );
 
   const clearFile = useCallback(() => {
+    if (disabled) return;
     setInternalFile(null);
     onFileSelect(null, null);
     // Reset input
     const input = document.getElementById(id) as HTMLInputElement;
     if (input) input.value = "";
-  }, [id, onFileSelect]);
+  }, [disabled, id, onFileSelect]);
 
   if (compact) {
     return (
@@ -141,7 +142,8 @@ export const FileUploadField = React.memo(function FileUploadField({
             </span>
             <button
               onClick={clearFile}
-              className="p-1 hover:bg-destructive/10 rounded"
+              disabled={disabled}
+              className="p-1 hover:bg-destructive/10 rounded disabled:opacity-50"
               type="button"
             >
               <X className="w-4 h-4 text-destructive" />
@@ -205,7 +207,8 @@ export const FileUploadField = React.memo(function FileUploadField({
           </div>
           <button
             onClick={clearFile}
-            className="p-2 hover:bg-destructive/10 rounded-lg transition-colors"
+            disabled={disabled}
+            className="p-2 hover:bg-destructive/10 rounded-lg transition-colors disabled:opacity-50"
             type="button"
           >
             <X className="w-4 h-4 text-destructive" />
@@ -240,7 +243,11 @@ export const FileUploadField = React.memo(function FileUploadField({
             id={id}
             type="file"
             accept={accept}
-            onChange={handleChange}
+            disabled={disabled}
+            onChange={(e) => {
+              handleChange(e);
+              e.target.value = "";
+            }}
             className="hidden"
           />
         </label>

@@ -40,9 +40,9 @@ describe("PracticeHeroCard", () => {
             },
           ],
           handler: {
-            name: "Sari Team",
+            name: "Handler Example",
             role: "Team Leader",
-            avatar_url: "/static/team/sari.jpg",
+            avatar_url: "/static/team/example-avatar.jpg",
           },
           next_step_code: "upload_documents",
           next_step: "Upload the requested documents",
@@ -60,7 +60,7 @@ describe("PracticeHeroCard", () => {
           pending_from_client: [],
           missing_docs: [],
           handler: {
-            name: "Budi Consultant",
+            name: "Advisor Example",
             role: "Consultant",
             avatar_url: null,
           },
@@ -92,10 +92,10 @@ describe("PracticeHeroCard", () => {
     expect(
       screen.getByText("Upload the requested documents"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Sari Team")).toBeInTheDocument();
+    expect(screen.getByText("Handler Example")).toBeInTheDocument();
     expect(screen.getByText("Team Leader")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Message Sari/i }),
+      screen.getByRole("link", { name: /Message Handler/i }),
     ).toHaveAttribute("href", "/portal/messages?practice_id=1791");
     fireEvent.click(screen.getByRole("button", { name: /^Upload$/i }));
     const dialog = screen.getByRole("dialog", { name: "Passport copy" });
@@ -108,7 +108,7 @@ describe("PracticeHeroCard", () => {
     const secondRow = screen.getByText("KITAS Renewal").closest("button");
     expect(secondRow).not.toBeNull();
     expect(within(secondRow as HTMLElement).getByText("02")).toBeInTheDocument();
-    expect(within(secondRow as HTMLElement).getByText(/Budi/)).toBeInTheDocument();
+    expect(within(secondRow as HTMLElement).getByText(/Advisor/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Open matter" }));
     expect(onOpenMatter).toHaveBeenCalledWith(1791);
@@ -118,15 +118,15 @@ describe("PracticeHeroCard", () => {
     render(
       <HandlerAvatar
         handler={{
-          name: "Sari Example",
+          name: "Member Example",
           role: "Consultant",
-          avatar_url: "/static/team/missing.jpg",
+          avatar_url: "/static/team/example-missing.jpg",
         }}
       />,
     );
-    const img = screen.getByRole("img", { name: "Sari Example" });
+    const img = screen.getByRole("img", { name: "Member Example" });
     fireEvent.error(img);
-    expect(screen.getByText("SE")).toBeInTheDocument();
+    expect(screen.getByText("ME")).toBeInTheDocument();
   });
 
   it("shows case officer inside All caught up when no open practices exist", () => {
@@ -134,7 +134,7 @@ describe("PracticeHeroCard", () => {
       open_actions: [],
       open_practices: [],
       case_officer: {
-        name: "Samira Example",
+        name: "Officer Example",
         role: "Supervisor",
         avatar_url: null,
       },
@@ -152,9 +152,9 @@ describe("PracticeHeroCard", () => {
       />,
     );
     expect(screen.getByText("All caught up")).toBeInTheDocument();
-    expect(screen.getByText("Samira Example")).toBeInTheDocument();
+    expect(screen.getByText("Officer Example")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Message Samira/i }),
+      screen.getByRole("link", { name: /Message Officer/i }),
     ).toHaveAttribute("href", "/portal/messages");
   });
 
@@ -264,27 +264,27 @@ describe("PracticeHeroCard", () => {
     const { rerender } = render(
       <HandlerAvatar
         handler={{
-          name: "Sari Example",
+          name: "Member Example",
           role: "Consultant",
-          avatar_url: "/static/team/bad.jpg",
+          avatar_url: "/static/team/example-bad.jpg",
         }}
       />,
     );
-    fireEvent.error(screen.getByRole("img", { name: "Sari Example" }));
-    expect(screen.getByText("SE")).toBeInTheDocument();
+    fireEvent.error(screen.getByRole("img", { name: "Member Example" }));
+    expect(screen.getByText("ME")).toBeInTheDocument();
 
     rerender(
       <HandlerAvatar
         handler={{
-          name: "Sari Example",
+          name: "Member Example",
           role: "Consultant",
-          avatar_url: "/static/team/good.jpg",
+          avatar_url: "/static/team/example-good.jpg",
         }}
       />,
     );
     expect(
-      screen.getByRole("img", { name: "Sari Example" }),
-    ).toHaveAttribute("src", "/static/team/good.jpg");
+      screen.getByRole("img", { name: "Member Example" }),
+    ).toHaveAttribute("src", "/static/team/example-good.jpg");
   });
 
   it("gives the standalone Export iCal link a 44px touch target", () => {

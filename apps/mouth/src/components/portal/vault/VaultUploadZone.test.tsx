@@ -215,4 +215,34 @@ describe("VaultUploadZone", () => {
       documentType: "other",
     });
   });
+
+  it("cancels stale photo optimization when practiceId changes mid-conversion", async () => {
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+    const { rerender } = render(<VaultUploadZone practiceId={19} />);
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    const webp = sized("cam.webp", 250 * 1024, "image/webp");
+    Object.defineProperty(cameraInput, "files", { value: [webp] });
+    fireEvent.change(cameraInput);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+    expect(screen.getByLabelText(/what is this document\?/i)).toBeDisabled();
+    expect(
+      screen.getByLabelText(/what is this document for/i),
+    ).toBeDisabled();
+
+    rerender(<VaultUploadZone practiceId={20} />);
+    resolveShrink(sized("cam.jpg", 120 * 1024, "image/jpeg"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(screen.queryByText("Optimizing photo…")).not.toBeInTheDocument();
+  });
 });

@@ -38,6 +38,9 @@ export function QuickUploadSheet({
 }: QuickUploadSheetProps) {
   const titleId = useId();
   const queryClient = useQueryClient();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const optimizeRunRef = useRef(0);
@@ -72,17 +75,52 @@ export function QuickUploadSheet({
     }
   }, [open, reset]);
 
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    return () => {
+      previousFocusRef.current?.focus?.();
+      previousFocusRef.current = null;
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        handleClose();
+        handleCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusables = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href]:not([aria-disabled="true"]), button:not([disabled]), input:not([disabled]):not(.sr-only), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (active === first || !root.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !root.contains(active))) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, handleClose]);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (state.status !== "done") {
@@ -134,6 +172,7 @@ export function QuickUploadSheet({
         onClick={handleClose}
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -155,6 +194,7 @@ export function QuickUploadSheet({
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={handleClose}
             disabled={isBusy}
@@ -309,11 +349,18 @@ export function QuickUploadSheet({
           <Link
             href={vaultHref}
             prefetch={false}
-            onClick={() => {
-              if (!isBusy) onClose();
+            aria-disabled={isBusy || undefined}
+            tabIndex={isBusy ? -1 : undefined}
+            onClick={(e) => {
+              if (isBusy) {
+                e.preventDefault();
+                return;
+              }
+              handleClose();
             }}
             className={cn(
               "inline-flex min-h-11 items-center text-xs font-semibold text-[var(--bz-copper-text)] hover:underline",
+              isBusy && "pointer-events-none opacity-50",
               FOCUS,
             )}
           >

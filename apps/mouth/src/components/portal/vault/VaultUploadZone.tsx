@@ -32,6 +32,8 @@ export function VaultUploadZone({
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const optimizeRunRef = useRef(0);
+  const latestDisabledRef = useRef(disabled);
+  latestDisabledRef.current = disabled;
   const [dragOver, setDragOver] = useState(false);
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [purpose, setPurpose] = useState("");
@@ -53,6 +55,11 @@ export function VaultUploadZone({
       setDocumentType(initialDocumentType);
     }
   }, [initialDocumentType]);
+
+  useEffect(() => {
+    optimizeRunRef.current += 1;
+    setIsOptimizing(false);
+  }, [practiceId, disabled]);
 
   useEffect(() => {
     return () => {
@@ -86,7 +93,7 @@ export function VaultUploadZone({
       void shrinkImage(file, MAX_SIZE_BYTES)
         .catch(() => null)
         .then((smaller) => {
-          if (optimizeRunRef.current !== run) return;
+          if (optimizeRunRef.current !== run || latestDisabledRef.current) return;
           setIsOptimizing(false);
           upload(smaller ?? file, options);
         });
@@ -107,8 +114,9 @@ export function VaultUploadZone({
         <select
           id="vault-upload-document-type"
           value={documentType}
+          disabled={disabled || isOptimizing}
           onChange={(e) => setDocumentType(e.target.value)}
-          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] focus:border-[var(--bz-focus-ring)] focus:outline-none"
+          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] focus:border-[var(--bz-focus-ring)] focus:outline-none disabled:opacity-60"
         >
           {DOCUMENT_TYPE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -129,9 +137,10 @@ export function VaultUploadZone({
           type="text"
           value={purpose}
           maxLength={500}
+          disabled={disabled || isOptimizing}
           onChange={(e) => setPurpose(e.target.value)}
           placeholder="e.g. Passport for KITAS renewal"
-          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-3)] focus:border-[var(--bz-focus-ring)] focus:outline-none"
+          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-3)] focus:border-[var(--bz-focus-ring)] focus:outline-none disabled:opacity-60"
         />
       </div>
       <div

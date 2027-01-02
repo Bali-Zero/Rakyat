@@ -146,5 +146,31 @@ describe("QuickUploadSheet", () => {
     const busy = renderSheet();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(busy.onClose).not.toHaveBeenCalled();
+
+    const vaultLink = screen.getByRole("link", { name: "Open full Vault" });
+    expect(vaultLink).toHaveAttribute("aria-disabled", "true");
+    const clickEvent = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+    });
+    vaultLink.dispatchEvent(clickEvent);
+    expect(clickEvent.defaultPrevented).toBe(true);
+    expect(busy.onClose).not.toHaveBeenCalled();
+  });
+
+  it("moves focus into the dialog on open and restores it on close", () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "Trigger";
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { unmount } = renderSheet();
+    expect(
+      screen.getByRole("button", { name: "Close upload sheet" }),
+    ).toHaveFocus();
+
+    unmount();
+    expect(trigger).toHaveFocus();
+    trigger.remove();
   });
 });
