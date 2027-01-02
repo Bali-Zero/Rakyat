@@ -253,7 +253,7 @@ def read_immigration(
     """
     expiry = _as_date(doc.get("expiry_date"))
     cls = classify_document(doc, catalogue)
-    if expiry is None and cls and cls[0] == ENTRY:
+    if expiry is None and cls and cls[0] in (ENTRY, VISIT):
         expiry = _as_date(_read(doc).get("entry_deadline"))
     if expiry is None or cls is None:
         return None

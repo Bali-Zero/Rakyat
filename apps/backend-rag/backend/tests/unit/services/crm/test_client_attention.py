@@ -13,6 +13,7 @@ import pytest
 
 from backend.services.crm.client_attention import (
     ENTRY,
+    VISIT,
     build_client_attention,
     classify_immigration,
     read_immigration,
@@ -545,7 +546,7 @@ def test_an_older_reading_titled_vtt_says_a_last_day_to_enter(text: str) -> None
     assert read(88) is read(91) is None
 
 
-def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay() -> None:
+def test_the_last_day_to_enter_in_its_own_field_is_read_for_a_visa_to_enter_with() -> None:
     def read(kind: str | None, text: str) -> Any:
         reading = {"visa_type": text, "permit_kind": kind, "entry_deadline": d(40).isoformat()}
         raw = {"raw_response": reading}
@@ -553,7 +554,8 @@ def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay(
 
     for text in ("E31B", "VTT"):
         assert (read("evisa", text).bucket, read("evisa", text).expiry) == (ENTRY, d(40))
-    assert read("evisa", "D12") is read(None, "D12") is read("itas", "E31B") is None
+    assert (read("evisa", "D12").bucket, read("evisa", "D12").expiry) == (VISIT, d(40))
+    assert read("itas", "E31B") is None  # a permit says its own end
 
 
 def test_a_stamp_uploaded_with_its_visa_extends_the_visit_when_it_ends_later() -> None:

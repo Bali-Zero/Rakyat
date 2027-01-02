@@ -179,14 +179,18 @@ def test_an_exit_before_the_last_day_to_enter_can_be_the_way_back_in() -> None:
 
 @pytest.mark.parametrize(
     ("title", "read_as", "state"),
-    [("E28A", "evisa", "entry"), ("B211A", "evisa", "unknown"), ("E28A", "itas", "unknown")],
+    [("E28A", "evisa", "entry"), ("B211A", "evisa", "entry"), ("E28A", "itas", "unknown")],
 )
 def test_the_reader_keeps_the_last_day_to_enter_in_its_own_field(title, read_as, state) -> None:
     read = {**paper(1, "visa", -5, 0, title=title, read_as=read_as), "expiry_date": None}
     read["ocr_extracted_data"]["raw_response"]["entry_deadline"] = day(85).isoformat()
     assert read["expiry_date"] is None
-    told = stay(as_paper(read))
-    assert (told.state, told.old_date) == (state, day(85) if state == "entry" else None)
+    for card in (None, 85):  # the card that repeats it is not told either
+        told = stay(as_paper(read), card=card if state == "entry" else None)
+        assert (told.state, told.old_date) == (state, day(85) if state == "entry" else None)
+    if title == "B211A":
+        assert stay(as_paper(read), paper(2, "itk", -2, 58)).end == day(58)
+        assert stay(as_paper(read), paper(2, "kitas", -360, 5)).end == day(5)
 
 
 def test_the_way_back_in_is_for_the_stay_that_the_exit_closed() -> None:
