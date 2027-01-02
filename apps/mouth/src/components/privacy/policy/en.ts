@@ -175,6 +175,10 @@ export const en: Policy = {
               ],
               ["Google Analytics data tied to a visitor", "At most 14 months"],
               ["Temporary copies", "From a few seconds to 7 days"],
+              [
+                "Messages passing through our internal queues",
+                "7 days in the queue that prepares answers, and 30 days after reading in the queue that passes events on. The other queues have no period yet",
+              ],
               ["Technical records with the IP address", "90 days"],
               [
                 "Safety copies of our database and search index",
@@ -189,7 +193,8 @@ export const en: Policy = {
             "Messages, once the 5 years are over",
             "The text read from documents, and the documents in Dropbox",
             "Client files we have moved to our archive",
-            "Some of the messages in our internal queues, and old working copies",
+            "Messages in our other internal queues, and messages in a queue that were never read",
+            "The copy of our client list on our own computers, and old working copies",
             "The answers you give to the Visa on Arrival check",
             "Questions put to our AI assistant, with its answers and notes",
             "Our records of emails sent, sign-ins, requests about personal data and changes to a file",

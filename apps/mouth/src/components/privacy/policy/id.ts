@@ -187,6 +187,10 @@ export const id: Policy = {
                 "Paling lama 14 bulan",
               ],
               ["Salinan sementara", "Dari beberapa detik hingga 7 hari"],
+              [
+                "Pesan yang melewati antrean internal kami",
+                "7 hari di antrean yang menyiapkan jawaban, dan 30 hari setelah dibaca di antrean yang meneruskan kejadian. Antrean lainnya belum memiliki jangka waktu",
+              ],
               ["Catatan teknis dengan alamat IP", "90 hari"],
               [
                 "Salinan cadangan basis data dan indeks pencarian kami",
@@ -201,7 +205,8 @@ export const id: Policy = {
             "Pesan, setelah 5 tahun itu lewat",
             "Teks yang dibaca dari dokumen, dan dokumen di Dropbox",
             "Berkas klien yang sudah kami pindahkan ke arsip",
-            "Sebagian pesan dalam antrean internal kami, dan salinan kerja lama",
+            "Pesan dalam antrean internal kami yang lain, dan pesan dalam antrean yang tidak pernah dibaca",
+            "Salinan daftar klien di komputer kami sendiri, dan salinan kerja lama",
             "Jawaban Anda pada pemeriksaan Visa on Arrival",
             "Pertanyaan kepada asisten AI kami beserta jawaban dan catatannya",
             "Catatan kami tentang email yang terkirim, login, permintaan tentang data pribadi, dan perubahan berkas",

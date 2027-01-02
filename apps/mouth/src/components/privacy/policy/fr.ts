@@ -190,6 +190,10 @@ export const fr: Policy = {
                 "14 mois au plus",
               ],
               ["Copies temporaires", "De quelques secondes à 7 jours"],
+              [
+                "Messages de passage dans nos files d'attente internes",
+                "7 jours dans la file qui prépare les réponses, et 30 jours après lecture dans celle qui transmet les événements. Les autres files n'ont pas encore de durée",
+              ],
               ["Traces techniques avec l'adresse IP", "90 jours"],
               [
                 "Copies de sauvegarde de la base de données et de l'index de recherche",
@@ -204,7 +208,8 @@ export const fr: Policy = {
             "Les messages, une fois les 5 ans passés",
             "Le texte lu dans les documents, et les documents dans Dropbox",
             "Les dossiers clients que nous avons mis en archive",
-            "Une partie des messages dans nos files d'attente internes et les anciennes copies de travail",
+            "Les messages dans nos autres files d'attente internes, et ceux d'une file qui n'ont jamais été lus",
+            "La copie de la liste de nos clients sur nos propres ordinateurs, et les anciennes copies de travail",
             "Vos réponses au contrôle du visa à l'arrivée",
             "Les questions posées à notre assistante IA, avec ses réponses et ses notes",
             "Nos registres des e-mails envoyés, des connexions, des demandes sur les données personnelles et des modifications d'un dossier",

@@ -191,6 +191,10 @@ export const it: Policy = {
                 "Al massimo 14 mesi",
               ],
               ["Copie temporanee", "Da pochi secondi a 7 giorni"],
+              [
+                "Messaggi di passaggio nelle nostre code interne",
+                "7 giorni nella coda che prepara le risposte e 30 giorni dopo la lettura nella coda che inoltra gli eventi. Le altre code non hanno ancora una durata",
+              ],
               ["Registri tecnici con l'indirizzo IP", "90 giorni"],
               [
                 "Copie di sicurezza del database e dell'indice di ricerca",
@@ -205,7 +209,8 @@ export const it: Policy = {
             "I messaggi, passati i 5 anni",
             "Il testo letto dai documenti e i documenti in Dropbox",
             "Le schede cliente che abbiamo spostato in archivio",
-            "Una parte dei messaggi nelle nostre code interne e le vecchie copie di lavoro",
+            "I messaggi nelle altre code interne e quelli di una coda che non sono mai stati letti",
+            "La copia dell'elenco clienti sui nostri computer e le vecchie copie di lavoro",
             "Le risposte al controllo del visto all'arrivo",
             "Le domande alla nostra assistente AI, con le sue risposte e i suoi appunti",
             "I registri delle email inviate, degli accessi, delle richieste sui dati personali e delle modifiche alle schede",
