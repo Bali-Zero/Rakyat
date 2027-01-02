@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePortalUnreadMessages } from "@/hooks/usePortalUnreadMessages";
+import { usePortalCopy } from "@/lib/portal/i18n";
 
 interface PortalBottomNavProps {
   readonly variant?: "client" | "partner";
@@ -21,12 +22,13 @@ interface PortalBottomNavProps {
 export function PortalBottomNav({ variant = "client" }: PortalBottomNavProps) {
   const pathname = usePathname();
   const { data: unreadCount } = usePortalUnreadMessages(variant === "client");
+  const copy = usePortalCopy();
 
   const tabs =
     variant === "partner"
       ? [
           {
-            name: "Home",
+            name: copy.nav.home,
             href: "/portal/partner/dashboard",
             icon: Home,
           },
@@ -41,27 +43,27 @@ export function PortalBottomNav({ variant = "client" }: PortalBottomNavProps) {
             icon: CircleDollarSign,
           },
           {
-            name: "Profile",
+            name: copy.nav.profile,
             href: "/portal/partner/profile",
             icon: User,
           },
         ]
       : [
-          { name: "Home", href: "/portal", icon: Home },
-          { name: "Vault", href: "/portal/vault", icon: FolderOpen },
+          { name: copy.nav.home, href: "/portal", icon: Home },
+          { name: copy.nav.vault, href: "/portal/vault", icon: FolderOpen },
           {
-            name: "Messages",
+            name: copy.nav.messages,
             href: "/portal/messages",
             icon: MessageCircle,
             badge: unreadCount,
           },
-          { name: "Profile", href: "/portal/profile", icon: User },
+          { name: copy.nav.profile, href: "/portal/profile", icon: User },
         ];
 
   // Only show on mobile
   return (
     <nav
-      aria-label="Main navigation"
+      aria-label={copy.nav.ariaLabel}
       className="fixed bottom-0 left-0 right-0 border-t border-[var(--bz-border)] bg-[var(--bz-bottom-nav-bg)] backdrop-blur-[20px] md:hidden z-50 safe-area-bottom"
     >
       <div className="flex items-center justify-around h-16">

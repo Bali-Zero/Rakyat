@@ -4,14 +4,15 @@ import { Camera, Loader2, Upload } from "lucide-react";
 import { useVaultUpload } from "@/hooks/useVaultUpload";
 import {
   MAX_SIZE_BYTES,
+  MAX_SIZE_MB_LABEL,
   UPLOAD_ACCEPT,
-  UPLOAD_FORMAT_LABEL,
 } from "@/lib/vault/uploadLimits";
 import {
   needsClientImageConversion,
   shrinkImage,
 } from "@/lib/vault/shrinkImage";
 import { DOCUMENT_TYPE_OPTIONS } from "@/lib/types/required-documents";
+import { formatTemplate, usePortalCopy } from "@/lib/portal/i18n";
 
 interface Props {
   practiceId?: number | string | null;
@@ -29,6 +30,7 @@ export function VaultUploadZone({
   disabled = false,
   disabledReason,
 }: Props) {
+  const copy = usePortalCopy();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const optimizeRunRef = useRef(0);
@@ -109,7 +111,7 @@ export function VaultUploadZone({
           htmlFor="vault-upload-document-type"
           className="block text-[10px] uppercase tracking-[2px] text-[var(--bz-text-3)] mb-1"
         >
-          What is this document?
+          {copy.upload.docTypeLabel}
         </label>
         <select
           id="vault-upload-document-type"
@@ -130,7 +132,7 @@ export function VaultUploadZone({
           htmlFor="vault-upload-purpose"
           className="block text-[10px] uppercase tracking-[2px] text-[var(--bz-text-3)] mb-1"
         >
-          What is this document for? (optional)
+          {copy.upload.purposeLabel}
         </label>
         <input
           id="vault-upload-purpose"
@@ -139,7 +141,7 @@ export function VaultUploadZone({
           maxLength={500}
           disabled={disabled || isOptimizing}
           onChange={(e) => setPurpose(e.target.value)}
-          placeholder="e.g. Passport for KITAS renewal"
+          placeholder={copy.upload.purposePlaceholder}
           className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-3)] focus:border-[var(--bz-focus-ring)] focus:outline-none disabled:opacity-60"
         />
       </div>
@@ -170,13 +172,15 @@ export function VaultUploadZone({
           className="w-6 h-6 mx-auto text-[var(--bz-accent-warm)] mb-2"
         />
         <p className="text-sm text-[var(--bz-text-2)] mb-3">
-          Drag & drop here, or
+          {copy.upload.dragAndDrop}
         </p>
         <p
           id="vault-upload-formats"
           className="text-xs text-[var(--bz-text-3)] mb-3"
         >
-          {UPLOAD_FORMAT_LABEL}
+          {formatTemplate(copy.upload.formatLabel, {
+            limit: MAX_SIZE_MB_LABEL,
+          })}
         </p>
         <div className="flex flex-col justify-center gap-2.5 sm:flex-row">
           <button
@@ -186,7 +190,7 @@ export function VaultUploadZone({
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[var(--state-success)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--state-success)]/90 disabled:opacity-60"
           >
             <Camera className="h-4 w-4" aria-hidden="true" />
-            Take photo
+            {copy.upload.takePhoto}
           </button>
           <button
             type="button"
@@ -194,7 +198,7 @@ export function VaultUploadZone({
             onClick={() => inputRef.current?.click()}
             className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[var(--bz-copper)] px-4 text-xs font-semibold uppercase tracking-[2px] text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)] disabled:opacity-60"
           >
-            Choose file
+            {copy.upload.chooseFile}
           </button>
         </div>
         <input
@@ -208,7 +212,7 @@ export function VaultUploadZone({
             e.target.value = "";
           }}
           disabled={disabled || isOptimizing}
-          aria-label="Take photo to upload"
+          aria-label={copy.upload.takePhotoAria}
           aria-describedby="vault-upload-formats"
         />
         <input
@@ -221,7 +225,7 @@ export function VaultUploadZone({
             e.target.value = "";
           }}
           disabled={disabled || isOptimizing}
-          aria-label="Choose file to upload"
+          aria-label={copy.upload.chooseFileAria}
           aria-describedby="vault-upload-formats"
         />
         {disabled && disabledReason && (
@@ -235,12 +239,14 @@ export function VaultUploadZone({
             className="mt-3 flex items-center justify-center gap-2 text-xs text-[var(--bz-text-2)]"
           >
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Optimizing photo…
+            {copy.upload.optimizingPhoto}
           </p>
         )}
         {state.status === "uploading" && (
           <p role="status" className="text-xs text-[var(--bz-text-2)] mt-3">
-            Uploading… {Math.round(state.progress)}%
+            {formatTemplate(copy.upload.uploading, {
+              n: Math.round(state.progress),
+            })}
           </p>
         )}
         {!isOptimizing && state.status === "error" && (
@@ -254,14 +260,16 @@ export function VaultUploadZone({
                 onClick={retry}
                 className="text-xs font-medium text-[var(--bz-copper-text)] underline underline-offset-2"
               >
-                Retry upload
+                {copy.upload.retryUpload}
               </button>
             )}
           </div>
         )}
         {state.status === "done" && (
           <p role="status" className="text-xs text-[var(--state-success)] mt-3">
-            Uploaded: {state.file.name}
+            {formatTemplate(copy.upload.uploadedPrefix, {
+              name: state.file.name,
+            })}
           </p>
         )}
       </div>

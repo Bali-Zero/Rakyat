@@ -45,8 +45,13 @@ import {
   PracticeRecapCard,
   Term,
 } from "@/components/portal";
-import { daysPhrase, deadlineState } from "@/lib/portal/deadline-days";
+import { deadlineState } from "@/lib/portal/deadline-days";
 import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
+import {
+  formatTemplate,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 import { trackPortalHelp } from "@/lib/portal-analytics";
 import { readPortalUsageContext } from "@/lib/portal-usage-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -100,7 +105,7 @@ function StatePill({ tone, label }: { tone: PillTone; label: string }) {
   );
 }
 
-function Masthead() {
+function Masthead({ copy }: { copy: PortalCopy }) {
   return (
     <section>
       <div
@@ -111,10 +116,10 @@ function Masthead() {
         className="text-[clamp(28px,3.2vw,42px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
         style={SERIF}
       >
-        Welcome back.
+        {copy.home.welcomeTitle}
       </h1>
       <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
-        Here is your Bali life overview.
+        {copy.home.welcomeSubtitle}
       </p>
     </section>
   );
@@ -150,14 +155,23 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 function taxSubLabel(
   nextDeadline: string | null,
   daysToDeadline: number | null,
+  copy: PortalCopy,
 ): string {
+  const fmtDays = (n: number) =>
+    formatTemplate(n === 1 ? copy.home.daySingular : copy.home.daysPlural, {
+      n,
+    });
+  const fmtOverdue = (n: number) =>
+    formatTemplate(n === 1 ? copy.home.dayOverdue : copy.home.daysOverdue, {
+      n,
+    });
   const dl = deadlineState(nextDeadline);
-  if (dl?.kind === "overdue") return `${daysPhrase(dl.days)} overdue`;
-  if (dl?.kind === "today") return "Due today";
-  if (dl) return daysPhrase(dl.days);
-  if (typeof daysToDeadline !== "number") return "None tracked";
-  if (daysToDeadline < 0) return `${daysPhrase(-daysToDeadline)} overdue`;
-  return daysToDeadline === 0 ? "Due today" : daysPhrase(daysToDeadline);
+  if (dl?.kind === "overdue") return fmtOverdue(dl.days);
+  if (dl?.kind === "today") return copy.home.dueToday;
+  if (dl) return fmtDays(dl.days);
+  if (typeof daysToDeadline !== "number") return copy.home.noneTracked;
+  if (daysToDeadline < 0) return fmtOverdue(-daysToDeadline);
+  return daysToDeadline === 0 ? copy.home.dueToday : fmtDays(daysToDeadline);
 }
 
 function getStatusCode(error: unknown): number | undefined {
@@ -176,6 +190,7 @@ function isClientConnectionError(error: unknown): boolean {
 export default function PortalHomePage() {
   const router = useRouter();
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
   const dashboardQuery = usePortalDashboard();
   const summaryQuery = usePortalDashboardSummary();
   const timelineQuery = usePortalTimeline(20);
@@ -211,17 +226,17 @@ export default function PortalHomePage() {
   if (clientConnectionMissing) {
     return (
       <div className="space-y-6 animate-in fade-in duration-500">
-        <Masthead />
+        <Masthead copy={copy} />
 
         <PortalEmptyState
           icon={UserRoundX}
-          title="Client profile connection needed"
-          description="Your portal account is signed in, but it is not connected to an active client profile yet. Contact your Bali Zero team to complete the connection, then try again."
+          title={copy.home.connectionNeededTitle}
+          description={copy.home.connectionNeededDesc}
         />
 
         <Button onClick={retryPortalData}>
           <RefreshCw className="mr-2 h-4 w-4" />
-          Try again
+          {copy.home.tryAgain}
         </Button>
       </div>
     );
@@ -230,7 +245,7 @@ export default function PortalHomePage() {
   if (loadTimeout.timedOut) {
     return (
       <div className="space-y-6">
-        <Masthead />
+        <Masthead copy={copy} />
         <PortalLoadTimeout onRetry={loadTimeout.retry} />
       </div>
     );
@@ -271,20 +286,17 @@ export default function PortalHomePage() {
   if (unexpectedError) {
     return (
       <div className="space-y-6">
-        <Masthead />
+        <Masthead copy={copy} />
 
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Unable to load dashboard</AlertTitle>
-          <AlertDescription>
-            We couldn&apos;t load all of your portal information. Please try
-            again.
-          </AlertDescription>
+          <AlertTitle>{copy.home.unableTitle}</AlertTitle>
+          <AlertDescription>{copy.home.unableDesc}</AlertDescription>
         </Alert>
 
         <Button onClick={retryPortalData}>
           <RefreshCw className="mr-2 h-4 w-4" />
-          Retry
+          {copy.home.retry}
         </Button>
       </div>
     );
@@ -320,7 +332,7 @@ export default function PortalHomePage() {
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
       {/* 1 · masthead — compact so the active practice sits above the fold on mobile */}
-      <Masthead />
+      <Masthead copy={copy} />
 
       {/* 2 · active practices: status, next step, handler & missing docs first */}
       <PracticeHeroCard
@@ -350,39 +362,46 @@ export default function PortalHomePage() {
         )}
       >
         <StatusCard
-          title="Immigration"
-          aria-label="Immigration status"
+          title={copy.home.immigration}
+          aria-label={copy.home.immigrationAria}
           status={defaultDashboard.visa.status}
-          label={defaultDashboard.visa.type || "No Visa"}
+          label={defaultDashboard.visa.type || copy.home.noVisa}
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
           notRead={boxNotRead("visa")}
-          emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
+          emptyHint={copy.home.emptyVisaHint}
           emptyAction={{
-            label: "Upload your passport",
+            label: copy.home.emptyVisaAction,
             href: "/portal/vault",
             action: "upload_passport",
           }}
           onClick={() => router.push("/portal/visa")}
         />
         <StatusCard
-          title="Company"
-          aria-label="Company status"
+          title={copy.home.company}
+          aria-label={copy.home.companyAria}
           status={defaultDashboard.company.status}
-          label={defaultDashboard.company.primaryCompanyName || "No Company"}
-          subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
+          label={
+            defaultDashboard.company.primaryCompanyName || copy.home.noCompany
+          }
+          subLabel={formatTemplate(
+            defaultDashboard.company.totalCompanies === 1
+              ? copy.home.companiesSingular
+              : copy.home.companiesPlural,
+            { n: defaultDashboard.company.totalCompanies },
+          )}
           notRead={boxNotRead("company")}
-          emptyHint="When a company is set up or linked for you, it shows here."
+          emptyHint={copy.home.emptyCompanyHint}
           emptyAction={{
-            label: "Upload company documents",
+            label: copy.home.emptyCompanyAction,
             href: "/portal/vault",
             action: "upload_company_documents",
           }}
           onClick={() => router.push("/portal/companies")}
         />
         <StatusCard
-          title="Tax"
-          aria-label="Tax status"
+          title={copy.home.tax}
+          aria-label={copy.home.taxAria}
           status={defaultDashboard.taxes.status}
           label={
             defaultDashboard.taxes.nextDeadline
@@ -390,16 +409,17 @@ export default function PortalHomePage() {
                   month: "short",
                   day: "numeric",
                 })
-              : "No Deadline"
+              : copy.home.noDeadline
           }
           subLabel={taxSubLabel(
             defaultDashboard.taxes.nextDeadline,
             defaultDashboard.taxes.daysToDeadline,
+            copy,
           )}
           notRead={boxNotRead("taxes")}
-          emptyHint="When your team tracks a tax deadline for you, the next one shows here."
+          emptyHint={copy.home.emptyTaxHint}
           emptyAction={{
-            label: "Upload your NPWP",
+            label: copy.home.emptyTaxAction,
             href: "/portal/vault",
             action: "upload_npwp",
           }}
@@ -423,8 +443,12 @@ export default function PortalHomePage() {
               )}
             >
               <FileText className="h-4 w-4 text-[var(--bz-copper)]" />
-              {defaultDashboard.documents.pending} document
-              {defaultDashboard.documents.pending !== 1 ? "s" : ""} pending
+              {formatTemplate(
+                defaultDashboard.documents.pending === 1
+                  ? copy.home.docsPendingSingular
+                  : copy.home.docsPendingPlural,
+                { n: defaultDashboard.documents.pending },
+              )}
             </button>
           )}
           {defaultDashboard.messages.unread > 0 && (
@@ -439,8 +463,12 @@ export default function PortalHomePage() {
               )}
             >
               <MessageCircle className="h-4 w-4 text-[var(--bz-copper)]" />
-              {defaultDashboard.messages.unread} unread message
-              {defaultDashboard.messages.unread !== 1 ? "s" : ""}
+              {formatTemplate(
+                defaultDashboard.messages.unread === 1
+                  ? copy.home.unreadMsgSingular
+                  : copy.home.unreadMsgPlural,
+                { n: defaultDashboard.messages.unread },
+              )}
             </button>
           )}
         </section>
@@ -450,18 +478,27 @@ export default function PortalHomePage() {
       {defaultDashboard.actions.length > 0 && (
         <section>
           <SectionHead
-            title="Action required"
-            linkLabel="All processes"
+            title={copy.home.actionRequired}
+            linkLabel={copy.home.allProcesses}
             href="/portal/process"
           />
           <ol className="flex flex-col gap-2">
             {defaultDashboard.actions.map((action, i) => {
               const priority =
                 action.priority === "high"
-                  ? { tone: "you" as PillTone, label: "Needs you" }
+                  ? {
+                      tone: "you" as PillTone,
+                      label: copy.hero.pills.needsYou,
+                    }
                   : action.priority === "medium"
-                    ? { tone: "ours" as PillTone, label: "Soon" }
-                    : { tone: "wait" as PillTone, label: "Pending" };
+                    ? {
+                        tone: "ours" as PillTone,
+                        label: copy.hero.pills.soon,
+                      }
+                    : {
+                        tone: "wait" as PillTone,
+                        label: copy.hero.pills.pending,
+                      };
               return (
                 <li key={action.id}>
                   <button
@@ -504,8 +541,8 @@ export default function PortalHomePage() {
       {/* 7 · recent activity — hairline spine, one dot per event */}
       <section>
         <SectionHead
-          title="Recent activity"
-          linkLabel="Vault"
+          title={copy.home.recentActivity}
+          linkLabel={copy.home.vault}
           href="/portal/vault"
         />
 
@@ -524,7 +561,7 @@ export default function PortalHomePage() {
 
           {timeline.length === 0 && (
             <div className="py-2 text-[var(--tx-secondary)]">
-              No activity yet. Your journey starts here.
+              {copy.home.noActivity}
             </div>
           )}
         </div>
@@ -538,7 +575,9 @@ export default function PortalHomePage() {
               FOCUS,
             )}
           >
-            Show {timeline.length - TIMELINE_PREVIEW_COUNT} more events
+            {formatTemplate(copy.home.showMore, {
+              n: timeline.length - TIMELINE_PREVIEW_COUNT,
+            })}
           </button>
         )}
       </section>
@@ -547,9 +586,9 @@ export default function PortalHomePage() {
       <DailyEditorialBox surface="portal" />
 
       {/* 9 · the words this portal uses, each with its definition */}
-      <section aria-label="Words you'll see">
+      <section aria-label={copy.home.wordsYouSee}>
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-2 text-[13px] text-[var(--tx-secondary)]">
-          <span className={EYEBROW}>Words you&apos;ll see</span>
+          <span className={EYEBROW}>{copy.home.wordsYouSee}</span>
           {PORTAL_GLOSSARY_TERMS.map((term) => (
             <Term key={term} term={term} className="text-[var(--tx-primary)]" />
           ))}
@@ -611,28 +650,35 @@ function StatusCard({
   "aria-label"?: string;
 }) {
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
 
   // One vocabulary for the whole portal: four words, four meanings, no fill.
-  const getState = (s: string): { tone: PillTone; label: string } => {
+  const getState = (
+    s: string,
+  ): { tone: PillTone; label: string; isEmpty?: boolean } => {
     switch (s) {
       case "active":
-        return { tone: "ok", label: "Active" };
+        return { tone: "ok", label: copy.hero.pills.active };
       case "warning":
       case "attention":
-        return { tone: "you", label: "Needs you" };
+        return { tone: "you", label: copy.hero.pills.needsYou };
       case "expired":
-        return { tone: "you", label: "Expired" };
+        return { tone: "you", label: copy.hero.pills.expired };
       case "overdue":
-        return { tone: "you", label: "Overdue" };
+        return { tone: "you", label: copy.hero.pills.overdue };
       case "pending":
       case "upcoming":
-        return { tone: "ours", label: "In progress" };
+        return { tone: "ours", label: copy.hero.pills.inProgress };
       default:
-        return { tone: "wait", label: "Nothing tracked" };
+        return {
+          tone: "wait",
+          label: copy.hero.pills.nothingTracked,
+          isEmpty: true,
+        };
     }
   };
   const state = getState(status);
-  const isEmpty = state.label === "Nothing tracked";
+  const isEmpty = Boolean(state.isEmpty);
 
   // Expiry tiers consolidated 4→3 for AA on the day theme (WS3); the copper
   // step carries every "needs you" case — no red on this surface.
@@ -646,21 +692,26 @@ function StatusCard({
     if (daysRemaining !== null && daysRemaining !== undefined) {
       if (daysRemaining < 0)
         return {
-          text: `Expired ${Math.abs(daysRemaining)}d ago`,
+          text: formatTemplate(copy.home.expiredAgo, {
+            n: Math.abs(daysRemaining),
+          }),
           color: "text-[var(--bz-copper-text)]",
         };
       if (daysRemaining === 0)
         return {
-          text: "Expires today",
+          text: copy.home.expiresToday,
           color: "text-[var(--bz-copper-text)]",
         };
       if (daysRemaining <= 90)
         return {
-          text: `${daysRemaining}d left`,
+          text: formatTemplate(copy.home.daysLeft, { n: daysRemaining }),
           color: "text-[var(--bz-copper-text)]",
         };
     }
-    return { text: `Expires ${formatted}`, color: "" };
+    return {
+      text: formatTemplate(copy.home.expiresOn, { date: formatted }),
+      color: "",
+    };
   };
   const expiryInfo = getExpiryInfo();
 
@@ -681,7 +732,7 @@ function StatusCard({
       >
         <span className={EYEBROW}>{title}</span>
         <span className="mt-1 text-[13px] text-[var(--tx-primary)]">
-          We could not check this right now. Please try again later.
+          {copy.home.cannotCheckCard}
         </span>
       </button>
     );
@@ -737,7 +788,7 @@ function StatusCard({
               FOCUS,
             )}
           >
-            Ask the team
+            {copy.home.askTeam}
           </a>
         </span>
       </div>

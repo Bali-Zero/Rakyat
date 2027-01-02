@@ -52,7 +52,12 @@ import asyncpg
 from backend.services.intake import client_enricher
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
-from backend.services.intake.routing import _match_sender_phone, normalize_sender_phone
+from backend.services.intake.routing import (
+    _match_sender_phone,
+    client_already_has_doc_type,
+    names_of_type,
+    normalize_sender_phone,
+)
 
 logger = logging.getLogger("zantara.intake.auto_attach")
 
@@ -328,6 +333,24 @@ def _matched_value_is_valid(method: str, value: str) -> bool:
     return bool(norm) and norm == value
 
 
+async def _same_type_on_profile(
+    conn: asyncpg.Connection, client_id: int, doc_type: str | None
+) -> bool:
+    """A second document of a type is for a person: it can be the same one again, or a child's.
+
+    Asked inside the commit TX. Two copies can reach the gates side by side: while one is being
+    filed the other is a second document too. The lock is tried and never waited for, so it cannot
+    deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
+    """
+    if not (doc_type or "").strip():
+        return True
+    alone = await conn.fetchval(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+        f"intake-file:{client_id}:{names_of_type(doc_type)[0]}",
+    )
+    return not alone or await client_already_has_doc_type(conn, client_id, doc_type)
+
+
 async def _strong_id_still_owned(
     conn: asyncpg.Connection,
     entity_resolution: dict[str, Any],
@@ -491,12 +514,21 @@ _COMMON_WORDS = frozenset(
 _SEVERAL_NAMES = re.compile(r"[\[{&;|\n•]|//|\band\b|\S\s+dan\s", re.I)
 
 
+# Latin letters that do not come apart into a letter and an accent, as passports spell them.
+_LETTERS = {"ł": "l", "ø": "oe", "œ": "oe", "æ": "ae", "đ": "d", "ð": "d", "þ": "th", "ß": "ss"}
+_LATIN = str.maketrans(_LETTERS | {k.upper(): v for k, v in _LETTERS.items() if k != "ß"})
+
+
+def _plain(value: object) -> str:
+    return unicodedata.normalize("NFKD", str(value or "").translate(_LATIN))
+
+
 def _name_tokens(value: object) -> frozenset[str]:
     """The words of a name, lowercase, without accents, titles and single letters.
 
     Order does not count: passports and tickets put the family name first.
     """
-    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    text = _plain(value).encode("ascii", "ignore").decode()
     words = _NAME_NOISE.sub(" ", text.lower()).split()
     return frozenset(word for word in words if len(word) >= 2 and word not in _TITLES)
 
@@ -514,29 +546,35 @@ def _several_people(name: object) -> bool:
 
 def _in_another_alphabet(name: object) -> bool:
     """A letter that the comparison would lose: it could be another name, or another person."""
-    plain = unicodedata.normalize("NFKD", str(name or ""))
-    return any(char.isalpha() and not char.isascii() for char in plain)
+    return any(char.isalpha() and not char.isascii() for char in _plain(name))
+
+
+def _extracted_field(stage_output: Any, name: str) -> Any:
+    """One value the reader found, out of its {"value", "confidence", "source_page"} wrapping."""
+    extract = intake_writer._as_dict(intake_writer._as_dict(stage_output).get("extract"))
+    value = intake_writer._as_dict(extract.get("fields")).get(name)
+    return value.get("value") if isinstance(value, dict) else value
 
 
 def _extracted_subject_name(stage_output: Any) -> str | None:
-    """Pull the OCR-extracted subject name from a queue row's ``stage_output``.
+    """The name on the document (passport, kitas, birth_certificate), or None when none was read.
 
-    Path: ``stage_output.extract.fields.name`` (present for passport / kitas /
-    birth_certificate; absent for ktp / bank_statement / payment_receipt). Returns
-    None when missing — the gate then abstains because the subject is unverifiable.
+    Without it the gate abstains, because the subject is unverifiable.
     """
-    so = intake_writer._as_dict(stage_output)
-    if not so:
-        return None
-    fields = intake_writer._as_dict((intake_writer._as_dict(so.get("extract")) or {}).get("fields"))
-    name = fields.get("name") if fields else None
-    if isinstance(name, dict):
-        # FASE-3 stores every extracted field as {"value": X, "confidence": ..,
-        # "source_page": ..} (extract.py:252). Unwrap like every other consumer
-        # (routing._field_value, client_enricher._unwrap) — str() on the raw dict
-        # would tokenize {"value", "confidence", ...} noise into the name compare.
-        name = name.get("value")
-    return str(name).strip() if name and str(name).strip() else None
+    return str(_extracted_field(stage_output, "name") or "").strip() or None
+
+
+async def _born_on_another_day(
+    conn: asyncpg.Connection, client_id: int, stage_output: Any
+) -> bool:
+    """The document and the card both have a birth date, and not the same one.
+
+    A phone and a name do not tell a father from the son named after him. A date that cannot be
+    compared (a list, a month in letters) is not the same one.
+    """
+    read = _extracted_field(stage_output, "dob")
+    card = await conn.fetchval("SELECT date_of_birth FROM clients WHERE id = $1", client_id)
+    return bool(read and card and client_enricher._to_date(read) != card)
 
 
 def _name_conflict(extracted_name: object, client_name: object) -> str | None:
@@ -786,6 +824,22 @@ async def evaluate_nameid_concordance(
     }
 
 
+async def _lock_queue_row(conn: asyncpg.Connection, proposal_id: int) -> None:
+    """The queue row first, then the proposal: the order of every script that locks both.
+
+    Not ``FOR UPDATE``: a person's approval holds the proposal and then writes rows that point to
+    the queue row, which that lock would stop.
+    """
+    await conn.execute(
+        """
+        SELECT 1 FROM intake_queue
+        WHERE id = (SELECT queue_id FROM document_routing_proposal WHERE id = $1)
+        FOR NO KEY UPDATE
+        """,
+        proposal_id,
+    )
+
+
 async def try_auto_attach(
     proposal: dict[str, Any] | asyncpg.Record,
     pool: asyncpg.Pool,
@@ -850,6 +904,7 @@ async def _try_auto_attach_inner(
         async with conn.transaction():
             # Re-read FOR UPDATE so a human who claimed/approved it meanwhile wins
             # the race (we must NOT auto-commit a proposal already being handled).
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -857,7 +912,7 @@ async def _try_auto_attach_inner(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -917,6 +972,13 @@ async def _try_auto_attach_inner(
                     "committed": False,
                     "skipped": "strong_id_stale",
                     "reason": own_reason,
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 
@@ -996,6 +1058,7 @@ async def try_direct_phone_auto_attach(
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -1004,7 +1067,7 @@ async def try_direct_phone_auto_attach(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -1043,6 +1106,20 @@ async def try_direct_phone_auto_attach(
                     "committed": False,
                     "skipped": "not_concordant",
                     "reason": verdict["reason"],
+                    "proposal_id": proposal_id,
+                }
+
+            if await _born_on_another_day(conn, routing["client_id"], locked["stage_output"]):
+                return {
+                    "committed": False,
+                    "skipped": "birth_date_differs",
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, routing["client_id"], routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 
@@ -1154,6 +1231,7 @@ async def _try_nameid_auto_attach_inner(
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -1162,7 +1240,7 @@ async def _try_nameid_auto_attach_inner(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -1224,6 +1302,13 @@ async def _try_nameid_auto_attach_inner(
                     "committed": False,
                     "skipped": "strong_id_stale",
                     "reason": own_reason,
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, locked_client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 

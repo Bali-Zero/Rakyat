@@ -141,6 +141,31 @@ describe("ReviewPage approve (decide)", () => {
     expect(screen.queryByText(/is still being sent/)).toBeNull();
   });
 
+  it("a notice of the quick review goes when its document opens in the editor", async () => {
+    const listed = apiMock.get.getMockImplementation()!;
+    const clients = [{ client_id: 21, full_name: "Client One" }];
+    const waiting = { proposal_id: 1, doc_type: "nib", why: "Why.", clients };
+    apiMock.get.mockImplementation(async (endpoint: string) =>
+      endpoint.includes("/ready")
+        ? { items: [waiting], total: 1 }
+        : listed(endpoint),
+    );
+    approveImpl = async () => ({
+      outcome: "blocked",
+      status: "review_claimed",
+      dry_run: false,
+    });
+    render(<ReviewPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Client One" }));
+    const yes = screen.getByRole("button", { name: "Yes, file it" });
+    await waitFor(() => expect(yes).toBeEnabled(), { timeout: 2000 });
+    fireEvent.click(yes);
+    expect(await screen.findByRole("alert")).toHaveTextContent("not filed.");
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    await screen.findByRole("button", { name: "Approve" });
+    expect(screen.queryByText(/not filed\./)).toBeNull();
+  });
+
   it("(a) approves with claim_token, client_id, practice_id null and no final_fields", async () => {
     await openDetail();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));

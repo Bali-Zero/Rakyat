@@ -1,18 +1,17 @@
-"""Dedup wall (LEVA 3) is version-preserving for ``recovery-v1``.
+"""Dedup wall (LEVA 3): only the very same file is parked as 'duplicate'.
 
-The type-level wall parks the second document of a type as 'duplicate'. The
-client-document-recovery producer publishes successive VERSIONS of one type (an expired
-and a renewed passport, a draft and its signed final), so for its tag the wall compares
-BYTES: a different version of the same type is kept for review, a byte-identical blob is
-still parked. GUILT: the same bytes are still caught. INNOCENCE: a new version is not,
-and every other tag, near-misses included, keeps the type-level rule.
+GUILT: the same bytes, already filed on the client, are parked. INNOCENCE: a renewed passport, an
+e-visa that prints the passport's number, the successive versions the client-document-recovery
+producer publishes are kept for a person, and no attach gate files a second document of a type.
 
-The last tests pin the bypass's one dependency: a recovery-v1 row it admits (review_pending,
-the state auto-attach reads) must stay out of every attach gate, switches armed.
+The last tests pin one more rule for that producer: its rows (review_pending, the state
+auto-attach reads) must stay out of every attach gate, switches armed.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import os
 import uuid
@@ -28,10 +27,9 @@ from backend.services.intake import auto_attach
 from backend.services.intake import writer as intake_writer
 from backend.services.intake.enqueue import enqueue
 from backend.services.intake.routing import (
-    VERSION_PRESERVING_PIPELINE_VERSIONS,
-    _pipeline_version_preserves_versions,
     _pipeline_version_suppressed,
     client_already_has_blob,
+    client_already_has_doc_type,
     route_stage,
 )
 
@@ -42,28 +40,8 @@ _DB_URL = os.environ.get(
 
 
 # --------------------------------------------------------------------------- #
-# The tag policy and the predicate's short-circuits, DB-free
+# The predicate's short-circuits, DB-free
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize(
-    ("tag", "expected"),
-    [
-        ("recovery-v1", True),
-        ("recovery-v1:cdr-batch-20261103", True),
-        # innocence (guard family #3): exact-or-separator, never a bare prefix
-        ("recovery-v10", False),
-        ("recovery-v1-other", False),
-        ("xrecovery-v1", False),
-        ("RECOVERY-V1", False),
-        ("intake-v1", False),
-        ("v2.3-drive-autocreate", False),
-        ("", False),
-        (None, False),
-    ],
-)
-def test_version_preserving_tag_policy(tag: str | None, expected: bool):
-    assert _pipeline_version_preserves_versions(tag) is expected
-
-
 class _FakeConn:
     def __init__(self, row: object) -> None:
         self.row, self.calls = row, []
@@ -94,7 +72,7 @@ async def test_blob_predicate_short_circuits_without_querying(client_id, doc_typ
 async def test_blob_predicate_binds_client_type_and_hash_in_order():
     conn = _FakeConn(row={"?column?": 1})
     assert await client_already_has_blob(conn, 7, "passport", "b" * 64) is True
-    assert conn.calls[0][1:] == (7, "passport", "b" * 64)
+    assert conn.calls[0][1:] == (7, ["passport"], "b" * 64)
     assert await client_already_has_blob(_FakeConn(row=None), 7, "passport", "b" * 64) is False
 
 
@@ -234,10 +212,11 @@ async def _file_on_profile(
 
 
 RECOVERY_TAGS = ["recovery-v1", "recovery-v1:cdr-batch-20261103"]
+TAGS = [*RECOVERY_TAGS, "intake-v1"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tag", RECOVERY_TAGS)
+@pytest.mark.parametrize("tag", TAGS)
 async def test_byte_identical_blob_is_still_parked_as_duplicate(pool, client, tag):
     blob = _pdf()
     proposal_id, status, _ = await _route(pool, client, tag, blob)
@@ -252,7 +231,7 @@ async def test_byte_identical_blob_is_still_parked_as_duplicate(pool, client, ta
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tag", RECOVERY_TAGS)
+@pytest.mark.parametrize("tag", TAGS)
 async def test_a_different_version_of_the_same_type_is_kept_for_review(pool, client, tag):
     proposal_id, _, _ = await _route(pool, client, tag, _pdf())
     await _file_on_profile(pool, client, proposal_id)
@@ -294,16 +273,120 @@ async def test_the_type_still_scopes_the_wall_for_identical_bytes(pool, client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tag", ["intake-v1", "recovery-v10", "recovery-v1-other"])
-async def test_every_other_tag_keeps_the_type_level_wall(pool, client, tag):
-    proposal_id, _, _ = await _route(pool, client, tag, _pdf())
+async def test_the_gate_files_one_document_of_a_type_and_no_more(pool, client, monkeypatch):
+    """Two copies that arrive together: the gate files one, and sees it before the other."""
+    for name in ("WRITER", "AUTO_ATTACH", "NAMEID_AUTO_ATTACH"):
+        monkeypatch.setenv(f"INTAKE_{name}_ENABLED", "true")
+    monkeypatch.setenv("INTAKE_DEDUP_WALL_ENABLED", "false")
+    twins = await asyncio.gather(
+        *(_route_full(pool, client, "intake-v1", _pdf()) for _ in range(2))
+    )
+    said = [result["auto_attach"] for result, _, _ in twins]
+    assert sorted(bool(one["committed"]) for one in said) == [False, True]
+    result, status, _ = await _route_full(pool, client, "intake-v1", _pdf())
+    assert status == "review_pending"
+    again = await auto_attach.try_nameid_auto_attach({"id": result["proposal_id"]}, pool)
+    assert again["skipped"] == "same_type_on_profile"
+    async with pool.acquire() as conn:
+        filed = await conn.fetchval(
+            "SELECT count(*) FROM documents WHERE client_id = $1", client["id"]
+        )
+    assert filed == 1
+
+
+@pytest.mark.asyncio
+async def test_a_permit_filed_under_the_name_of_the_crm_is_one_of_the_same_type(pool, client):
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "INSERT INTO documents (client_id, document_type, file_name) VALUES ($1, 'itas', 'x')",
+            client["id"],
+        )
+        for doc_type, second in (("kitas", True), ("itap", False), (None, True)):
+            assert await auto_attach._same_type_on_profile(conn, client["id"], doc_type) is second
+
+
+@pytest.mark.asyncio
+async def test_while_one_document_is_being_filed_the_next_of_its_type_waits(pool, client):
+    second = auto_attach._same_type_on_profile
+    async with pool.acquire() as one, pool.acquire() as other:
+        async with one.transaction():
+            assert await second(one, client["id"], "itas") is False
+            async with other.transaction():
+                assert await second(other, client["id"], "kitas") is True
+                assert await second(other, client["id"], "passport") is False
+                assert await second(other, client["id"] + 1, "kitas") is False
+        async with other.transaction():
+            assert await second(other, client["id"], "kitas") is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("already_there", [False, True])
+@pytest.mark.parametrize(
+    ("gate", "question"),
+    [
+        ("try_auto_attach", "evaluate_concordance"),
+        ("try_nameid_auto_attach", "evaluate_nameid_concordance"),
+        ("try_direct_phone_auto_attach", "evaluate_direct_phone_concordance"),
+    ],
+)
+async def test_every_gate_leaves_a_second_document_of_a_type_to_a_person(
+    pool, client, monkeypatch, gate, question, already_there
+):
+    """A renewed passport or a child's: phone, number and name agree, and still no gate files it."""
+    result, status, _ = await _route_full(pool, client, "intake-v1", _pdf())
+    assert status == "review_pending"
+    if already_there:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO documents (client_id, document_type, file_name) "
+                "VALUES ($1, 'passport', 'staff-upload.pdf')",
+                client["id"],
+            )
+    for switch in ATTACH_SWITCHES:
+        monkeypatch.setenv(switch, "true")
+    monkeypatch.setenv("INTAKE_CRM_PUSH_ENABLED", "0")
+
+    async def agrees(*_, **__):
+        return {"concordant": True, "reason": "test", "phone_client_id": None}
+
+    monkeypatch.setattr(auto_attach, question, agrees)
+    asked = {
+        "try_auto_attach": {"sender_phone": "0812"},
+        "try_direct_phone_auto_attach": {"sender_phone": "0812", "source_context": {}},
+    }.get(gate, {})
+    said = await getattr(auto_attach, gate)({"id": result["proposal_id"]}, pool, **asked)
+    assert said["committed"] is not already_there, said
+    assert said.get("skipped") == ("same_type_on_profile" if already_there else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wall", ["true", "false"])
+async def test_the_same_number_on_another_file_is_for_a_person(pool, client, monkeypatch, wall):
+    """An e-visa prints the passport's number: nobody would see it among the duplicates."""
+    monkeypatch.setenv("INTAKE_DEDUP_WALL_ENABLED", wall)
+    proposal_id, _, gate = await _route(pool, client, "intake-v1", _pdf())
+    assert gate["same_type_on_profile"] is False
     await _file_on_profile(pool, client, proposal_id)
+    _, status, gate = await _route(pool, client, "intake-v1", _pdf())
+    assert status == "review_pending"
+    assert (gate["dedup_already_on_profile"], gate["same_type_on_profile"]) == (False, True)
 
-    _, status, gate = await _route(pool, client, tag, _pdf())  # other bytes, same type
 
-    assert status == "duplicate"  # as before: the type alone parks it
-    assert gate["dedup_already_on_profile"] is True
-    assert "dedup_basis" not in gate  # the commit gate of an ordinary row is unchanged
+@pytest.mark.asyncio
+async def test_the_same_file_is_known_under_the_other_name_of_its_type(pool, client):
+    content = _pdf()
+    proposal_id, _, _ = await _route(pool, client, "intake-v1", content)
+    await _file_on_profile(pool, client, proposal_id, "itas")
+    blob_hash = hashlib.sha256(content).hexdigest()
+    async with pool.acquire() as conn:
+        for doc_type, known in (("kitas", True), ("itap", False)):
+            found = await client_already_has_blob(conn, client["id"], doc_type, blob_hash)
+            assert found is known
+        # On somebody else's card it proves nothing: that one could be the wrong filing.
+        other = client["id"] + 1
+        assert await client_already_has_blob(conn, other, "kitas", blob_hash) is False
+        assert await client_already_has_doc_type(conn, client["id"], "kitas") is True
+        assert await client_already_has_doc_type(conn, other, "kitas") is False
 
 
 @pytest.mark.asyncio
@@ -320,11 +403,10 @@ async def test_a_disarmed_wall_parks_nothing_even_for_identical_bytes(pool, clie
 
 
 # --------------------------------------------------------------------------- #
-# The bypass depends on auto-attach suppression - pinned in the live worker's posture
+# The recovery producer's rows stay out of auto-attach - in the live worker's posture
 # --------------------------------------------------------------------------- #
-# The bypass admits a new version of a type already on the profile as review_pending, the one
-# state auto-attach reads. recovery-v1 stays out of the attach gates only through
-# AUTO_ATTACH_SUPPRESSED_PIPELINE_VERSIONS; the tests below fail if that coupling is lost.
+# They are review_pending, the one state auto-attach reads, and stay out of the attach gates only
+# through AUTO_ATTACH_SUPPRESSED_PIPELINE_VERSIONS; the tests below fail if that is lost.
 ATTACH_SWITCHES = (
     "INTAKE_WRITER_ENABLED",
     "INTAKE_AUTO_ATTACH_ENABLED",
@@ -334,10 +416,8 @@ ATTACH_SWITCHES = (
 ATTACH_GATES = ("try_auto_attach", "try_direct_phone_auto_attach", "try_nameid_auto_attach")
 
 
-def test_every_version_preserving_tag_is_also_auto_attach_suppressed():
-    for tag in VERSION_PRESERVING_PIPELINE_VERSIONS:
-        assert _pipeline_version_suppressed(tag)
-        assert _pipeline_version_suppressed(f"{tag}:batch")
+def test_the_recovery_tags_are_auto_attach_suppressed():
+    assert all(_pipeline_version_suppressed(tag) for tag in RECOVERY_TAGS)
 
 
 def _arm_like_the_live_worker(monkeypatch) -> list[str]:
@@ -375,7 +455,7 @@ async def _footprint(pool: asyncpg.Pool, client_id: int) -> tuple[int, int]:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tag", RECOVERY_TAGS)
 @pytest.mark.parametrize("decision", ["AUTO_ATTACH", "LINK_CANDIDATE"])
-async def test_a_row_admitted_by_the_bypass_never_reaches_an_attach_gate(
+async def test_a_recovery_row_never_reaches_an_attach_gate(
     pool, client, monkeypatch, tag, decision
 ):
     first_proposal, _, _ = await _route(pool, client, tag, _pdf())
@@ -388,7 +468,7 @@ async def test_a_row_admitted_by_the_bypass_never_reaches_an_attach_gate(
     result, status, gate = await _route_full(pool, client, tag, _pdf(), fields)
 
     assert result["decision"] == decision  # the row takes the path this case is about
-    assert gate["dedup_already_on_profile"] is False  # admitted by the bypass, not parked
+    assert gate["dedup_already_on_profile"] is False  # kept for a person, not parked
     assert entered == []  # no attach gate was consulted
     assert result["auto_attach"]["skipped"] == "suppressed_pipeline_version"
     assert status == "review_pending"
