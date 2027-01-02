@@ -15,7 +15,7 @@ from backend.app.routers import kbli_notebook
 from backend.core import cache as cache_module
 
 DATASET = Path(__file__).resolve().parents[6] / "data/source_documents/KBLI_2025_FINAL_CLEAN.json"
-DATASET_SHA = "b0a83edc73a56f98e838927cd43a8a70f40d83d3f2f6f96d85b7a2402a036c30"
+DATASET_SHA = "b0a83edc73a56f98e838927cd43a8a70f40d83d3f2f6f96d85b7a2402a036c30"  # pragma: allowlist secret
 ROWS_SHA = "eda9f92d5f0fc28aa612f29a9e51967dcf1b08e6104ba99c65297591ba3fc14c"
 INSPECT = "/api/v1/kbli-notebook/inspect/"
 ATTESTED_COUNTS = {
