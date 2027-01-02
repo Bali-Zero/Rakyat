@@ -25,6 +25,7 @@ from backend.tests.db.test_portal_home_dates_pg import (
     E_VISA,
     EXIT_BY_NAME,
     HIDDEN,
+    OTHER_PERSON,
     RE_ENTRY,
     STAMP,
     UNPLACED,
@@ -237,6 +238,17 @@ def refused(monkeypatch) -> list[Any]:
         ("completed", None, [("kitas", -1, HIDDEN), ("kitas", -20, {})], ("none", None, None)),
         (None, None, [("visa", 60, {}), ("itk", 90, HIDDEN)], ("none", None, None)),
         (None, None, [("kitas", 40, HIDDEN), ("visa", None, {})], ("active", "visa", None)),
+        # the paper of another person gives no day, no number and no sponsor
+        (None, None, [("kitas", 40, OTHER_PERSON)], ("none", None, None)),
+        ("completed", 40, [("kitas", 40, OTHER_PERSON)], ("active", MATTER, None)),
+        (None, None, [("kitas", 40, OTHER_PERSON), ("kitas", 20, {})], ("warning", "kitas", 20)),
+        # and the e-visa of another person is no way back in after an exit
+        (
+            "completed",
+            None,
+            [("epo", -33, {}), ("kitas", 57, {**OTHER_PERSON, "issue_date": -33})],
+            ("none", None, None),
+        ),
         # a re-entry permit says nothing of the stay; an exit permit closes it
         (None, 40, [("visa", 5, RE_ENTRY)], ("warning", "Stay permit", 40)),
         (None, 40, [("re-entry visa", 5, {})], ("warning", "Stay permit", 40)),
