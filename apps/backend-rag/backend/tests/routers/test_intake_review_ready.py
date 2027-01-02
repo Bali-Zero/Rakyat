@@ -275,11 +275,23 @@ def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
     assert asked[0].args[2] is True
 
 
-def test_a_second_document_of_a_type_says_so(monkeypatch):
+@pytest.mark.parametrize(
+    ("gate", "client_id", "said"),
+    [
+        ({"same_type_on_profile": True}, 1, ", a document of this type is already on the card"),
+        # Routing looked at another card, one that is not offered any more; or it says something odd.
+        ({"same_type_on_profile": True}, 9, ""),
+        ({"same_type_on_profile": True}, None, ""),
+        ({"same_type_on_profile": "false"}, 1, ""),
+        (None, 1, ""),
+    ],
+)
+def test_a_second_document_of_a_type_is_said_of_its_own_card(monkeypatch, gate, client_id, said):
     user = {"email": "boss@example.invalid", "role": "admin"}
-    row = WAITING | {"commit_gate": {"same_type_on_profile": True}}
-    body, _ = ask(monkeypatch, user, [row], [CARD])
+    row = WAITING | {"commit_gate": gate, "routing": {"client_id": client_id}}
+    row["entity_resolution"] = entity(hit(1, "sender_phone"), hit(2, "passport_number"))
+    body, _ = ask(monkeypatch, user, [row], [CARD, CARD | {"id": 2, "full_name": "Bo Example"}])
     assert body["items"][0]["why"] == (
-        "Read on it: name Ada Example. There is already a document of this type on the card: look "
-        "if it is the same. Ada Example: the WhatsApp number is this client's."
+        f"Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's{said}. "
+        "Bo Example: same passport number."
     )

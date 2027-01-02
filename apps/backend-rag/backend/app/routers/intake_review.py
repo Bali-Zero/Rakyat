@@ -518,8 +518,10 @@ async def list_ready(
                   AND p.created_at > now() - make_interval(days => $4)
             ), ready AS (
                 SELECT r.*, count(*) OVER () AS total, NOT jsonb_path_exists(
-                           q.stage_output,
-                           '$.extract.fields.*.value ? (@ != null && @ != "")') AS blank
+                           jsonb_build_array(r.routing->'fields',
+                                             q.stage_output->'extract'->'fields',
+                                             q.stage_output->'route'->'fields'),
+                           '$[*].*.value ? (@ != null && @ != "")') AS blank
                 FROM recent r
                 JOIN intake_queue q ON q.id = r.queue_id
                 WHERE EXISTS (
@@ -560,14 +562,16 @@ async def list_ready(
 
     items = []
     for row, entity, routing, ids in pages:
-        twin = bool(_as_dict(row["commit_gate"]).get("same_type_on_profile"))
+        # Routing looked at one card only: the one it found.
+        gate = _as_dict(row["commit_gate"])
+        full = routing.get("client_id") if gate.get("same_type_on_profile") is True else None
         names = names_read(_extracted_fields(_as_dict(row["stage_output"]), routing))
         clients = [known[client_id] for client_id in ids if client_id in known]
         items.append(
             {
                 "proposal_id": row["id"],
                 "doc_type": routing.get("doc_type"),
-                "why": explain(entity, clients, names, same_type_on_card=twin),
+                "why": explain(entity, clients, names, has_this_type=full),
                 "clients": [
                     {key: c[key] for key in ("client_id", "full_name", "phone", "nationality")}
                     for c in clients

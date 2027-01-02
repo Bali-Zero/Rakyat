@@ -104,11 +104,11 @@ def explain(
     clients: list[dict[str, Any]],
     names: dict[str, list[str]],
     *,
-    same_type_on_card: bool = False,
+    has_this_type: int | None = None,
 ) -> str:
     """``clients`` are the live candidates the reviewer can choose, ``names`` those read.
 
-    ``same_type_on_card``: routing found the client, and a document of this type already there.
+    ``has_this_type``: the client on whose card routing saw a document of this type already.
     """
     said = []
     if names:
@@ -118,8 +118,6 @@ def explain(
     holder = reason.get("kita_holder") if isinstance(reason, dict) else None
     if isinstance(holder, dict) and holder.get("state") in _KITA:
         said.append(_KITA[holder["state"]])
-    if same_type_on_card:
-        said.append("There is already a document of this type on the card: look if it is the same.")
 
     found = [c for c in _list(entity_resolution.get("candidates")) if isinstance(c, dict)]
     people = {client["client_id"]: client["full_name"] for client in clients}
@@ -132,5 +130,8 @@ def explain(
             twin = list(cards.values()).count(name) > 1
             marks = ", ".join(filter(None, [kind, f"card {card_id}" if twin else ""]))
             card = (name or nameless) + (f" ({marks})" if marks else "")
-            said.append(f"{card}: {_in_common(found, table, card_id)}.")
+            facts = _in_common(found, table, card_id)
+            if table == "clients" and card_id == has_this_type:
+                facts += ", a document of this type is already on the card"
+            said.append(f"{card}: {facts}.")
     return " ".join(said)
