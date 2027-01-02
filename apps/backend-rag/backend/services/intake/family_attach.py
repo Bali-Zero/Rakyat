@@ -31,13 +31,17 @@ from backend.phone_lock import phone_core
 from backend.services.intake import auto_attach, client_enricher, routing
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
+from backend.services.intake.extract import _LOW_CONFIDENCE_THRESHOLD
 
 logger = logging.getLogger("zantara.intake.family_attach")
 
 ACTOR = "system:auto-family"
 DOC_TYPES = frozenset({"passport", "itk", "kitas", "itap", "visa"})
 CARD_ACTOR = "system:auto-birth"
-CARD_TYPES = DOC_TYPES | {"ktp", "birth_certificate"}
+CARD_TYPES = DOC_TYPES | {"ktp"}  # a birth certificate prints the names and dates of three people
+
+# How a candidate was found, never its score: an identical name scores 1 too.
+_BY_NUMBER = frozenset(auto_attach._STRONG_ID_REVALIDATORS) | {"nib", "npwp_company"}
 
 # One permit under four names: the reader calls an ITAS "itap" often enough.
 _STAY_PERMITS = ("kitas", "itas", "itap", "kitap", "kitas_card")
@@ -162,6 +166,16 @@ def _people(rows: list[asyncpg.Record]) -> list[Relative]:
     ]
 
 
+def _birth_date(fields: dict[str, Any]) -> date | None:
+    """A birth date that tells people apart: read with confidence, and not the first of January."""
+    read = fields.get("dob")
+    sure = read.get("confidence", 1) if isinstance(read, dict) else 1
+    if not sure or sure < _LOW_CONFIDENCE_THRESHOLD:
+        return None
+    born = client_enricher._to_date(routing._field_value(fields, "dob") or "")
+    return born if born and (born.month, born.day) != (1, 1) else None
+
+
 async def _find(
     conn: asyncpg.Connection, doc_type: str | None, fields: dict[str, Any], a_number_decides: bool
 ) -> tuple[Relative | None, str]:
@@ -169,7 +183,7 @@ async def _find(
     relatives, numbers = await _book(conn)
     person, why = assess(relatives, numbers, doc_type, fields)
     none_has_it = ("not_a_family_document", "no_passport_number", "number_of_no_relative")
-    born = client_enricher._to_date(routing._field_value(fields, "dob") or "")
+    born = _birth_date(fields)
     if person or why not in none_has_it or a_number_decides or not born:
         return person, why
     return assess_card(_people(await conn.fetch(_CARDS, born)), numbers, doc_type, fields)
@@ -266,8 +280,11 @@ async def _file(
         doc_type = intake_writer._as_dict(locked["routing"]).get("doc_type")
         extract = intake_writer._as_dict(locked["stage_output"]).get("extract") or {}
         fields = extract.get("fields") or {}
-        # A tax or permit number that names a card is for the gates of the numbers.
-        by_number = resolution.get("decision") == routing.DECISION_AUTO_ATTACH
+        # A tax or permit number that is on a card, or on two, is for the gates of the numbers.
+        by_number = any(
+            candidate.get("method") in _BY_NUMBER
+            for candidate in resolution.get("candidates") or []
+        )
         relative, why = await _find(conn, doc_type, fields, by_number)
         if relative is not None:
             # The number, then the two rows: the order of every writer that takes this lock.
@@ -304,6 +321,11 @@ async def _file(
             names + [f"relative:{name}" for name in names],
         ):
             return skip("the_relative_has_one" if relative.id else "the_card_has_one")
+        # The gates of the numbers lock the same card under the kind that was read.
+        if not relative.id and await auto_attach._same_type_on_profile(
+            conn, relative.client_id, doc_type
+        ):
+            return skip("the_card_has_one")
         if not await conn.fetchval(_HAS_HASH):
             return skip("the_book_has_no_fingerprints")
         if digest is None or locked["blob_path"] != path:

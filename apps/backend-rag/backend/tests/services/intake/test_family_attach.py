@@ -10,7 +10,13 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from backend.services.intake import client_enricher, crm_push, family_attach, routing
+from backend.services.intake import (
+    auto_attach,
+    client_enricher,
+    crm_push,
+    family_attach,
+    routing,
+)
 from backend.services.intake import writer as intake_writer
 from backend.services.intake.family_attach import Relative, assess
 
@@ -431,6 +437,7 @@ EVE = Relative(None, 11, "Eve Example", "TEST11111", date(1985, 3, 4), True)
         ([EVE], "passport", paper("EXAMPLE, EVE", "TEST54321"), "name_and_birth_date"),
         ([EVE], "ktp", paper("Eve Middle Example", None), "name_and_birth_date"),
         ([EVE], "npwp", paper("Eve Example"), "not_a_paper_of_a_person"),
+        ([EVE], "birth_certificate", paper("Eve Example"), "not_a_paper_of_a_person"),
         ([EVE], "passport", paper("Eve Example", "test 99999"), "a_client_card_holds_this_number"),
         (
             [EVE],
@@ -454,6 +461,13 @@ EVE = Relative(None, 11, "Eve Example", "TEST11111", date(1985, 3, 4), True)
 def test_the_client_by_name_and_birth_date(cards, doc_type, fields, why):
     person = EVE if why == "name_and_birth_date" else None
     assert family_attach.assess_card(cards, {"TEST99999"}, doc_type, fields) == (person, why)
+
+
+_A_NUMBER_ON = """UPDATE document_routing_proposal SET entity_resolution = jsonb_build_object(
+    'decision', '{}', 'candidates', jsonb_build_array(jsonb_build_object('table', 'clients',
+    'id', 999, 'method', '{}', 'score', {})))"""
+_READ_BIRTH = """UPDATE intake_queue SET stage_output = jsonb_set(stage_output,
+    '{{extract,fields,dob}}', jsonb_build_object('value', '{}', 'confidence', {}))"""
 
 
 @pytest_asyncio.fixture
@@ -520,10 +534,10 @@ async def test_the_clients_own_paper_is_filed_and_the_card_keeps_its_number(own,
             "UPDATE client_family_members SET passport_number = 'TEST54321'",
             "the_name_does_not_agree",
         ),
-        (
-            'UPDATE document_routing_proposal SET entity_resolution = \'{"decision": "AUTO_ATTACH"}\'',
-            "number_of_no_relative",
-        ),
+        (_A_NUMBER_ON.format("LINK_CANDIDATE", "kitas_number", 0.99), "number_of_no_relative"),
+        (_A_NUMBER_ON.format("AMBIGUOUS", "npwp", 0.99), "number_of_no_relative"),
+        (_READ_BIRTH.format("1985-03-04", 0.42), "number_of_no_relative"),
+        (_READ_BIRTH.format("1985-03-04", 0), "number_of_no_relative"),
     ],
 )
 async def test_the_clients_own_paper_waits(own, change, why):
@@ -538,3 +552,26 @@ async def test_the_clients_own_permit_waits_unless_kita_knows_no_holder(own, sta
     await own["permit"]()
     own["lookup"].return_value = {"state": state}
     assert (await own["attach"]())["skipped"] == "plan_blocked"
+
+
+async def test_the_first_of_january_tells_nobody_apart(own):
+    await own["sql"]("UPDATE clients SET date_of_birth = '1903-01-01'")
+    await own["sql"](_READ_BIRTH.format("1903-01-01", 0.85))
+    assert (await own["attach"]())["skipped"] == "number_of_no_relative"
+
+
+async def test_a_name_that_only_looks_like_the_card_is_no_number(own):
+    await own["sql"](_A_NUMBER_ON.format("LINK_CANDIDATE", "fuzzy_full_name", 1.0))
+    assert (await own["attach"]())["committed"] is True
+
+
+@pytest.mark.parametrize("kind", ["passport", "kitas"])
+async def test_it_waits_for_the_gates_of_the_numbers(own, kind):
+    """They lock the card and the kind while they file."""
+    await own["sql"](
+        "UPDATE document_routing_proposal SET routing = routing || jsonb_build_object('doc_type', $1::text)",
+        kind,
+    )
+    async with own["pool"].acquire() as conn, conn.transaction():
+        assert not await auto_attach._same_type_on_profile(conn, own["client"], kind)
+        assert (await own["attach"]())["skipped"] == "the_card_has_one"
