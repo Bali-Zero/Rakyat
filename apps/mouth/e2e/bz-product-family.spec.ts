@@ -835,3 +835,36 @@ test.describe("Bali Zero product-family noqata page Page", () => {
     await expectNoBlockingA11y(page);
   });
 });
+
+test("@offline WhatsApp outage is visible on the Kita dashboard with the bell closed", async ({
+  page,
+}) => {
+  await seedSyntheticPortalSession(page, tokenFor("ui-test-client"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  let status = "fail";
+  await page.route("**/api/channels/whatsapp/health", (route) =>
+    route.fulfill({
+      json: {
+        channel: "whatsapp",
+        status,
+        queue_depth: 0,
+        last_event_seen_at: null,
+        ts: Date.now() / 1000,
+      },
+    }),
+  );
+  await page.goto(`${KITA_ORIGIN}/dashboard`, {
+    waitUntil: "domcontentloaded",
+  });
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "WhatsApp replies may have stopped" });
+  await expect(alert).toBeVisible({ timeout: 30000 });
+  await expect(alert.getByRole("link")).toHaveAttribute("href", "/bot");
+  await expectNoHorizontalOverflow(page);
+  status = "ok";
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(alert).toHaveCount(0);
+});

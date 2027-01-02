@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import { Header } from "@/components/workspace/Header";
+import { WhatsAppAlert } from "@/components/workspace/WhatsAppAlert";
 import { ToastProvider } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api";
 import type { GateStatus } from "@/lib/api";
@@ -584,6 +585,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
               mobileMenuToggleRef={mobileMenuToggleRef}
             />
 
+            <WhatsAppAlert />
             <main
               id="main-content"
               aria-labelledby="bz-page-title"
