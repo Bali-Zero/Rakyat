@@ -59,7 +59,7 @@ python-magic>=0.4.27  # MIME type detection from file content
 # Note: PyMuPDF (fitz) is already included above for PDF processing
 
 # LangChain Ecosystem
-langgraph>=1.2.14
+langgraph>=1.3.6
 langgraph-checkpoint-postgres>=3.1.3  # PostgreSQL checkpointing for stateful workflows
 # ^ floor is 3.1.1, not 2.0.0: CVE-2026-71433 affects 3.1.0 and pip-audit fails the
 #   build on it. The constraint belongs HERE and not only in the lock — a lock regen
