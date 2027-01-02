@@ -170,7 +170,9 @@ def _ocr_provider() -> str:
     if provider in {"apple_vision", "apple-vision", "vision"}:
         return "apple_vision"
     if provider in _LEGACY_CLOUD_OCR_PROVIDERS:
-        logger.warning("INTAKE_OCR_PROVIDER=%s: cloud Gemini OCR is retired; using local ollama", provider)
+        logger.warning(
+            "INTAKE_OCR_PROVIDER=%s: cloud Gemini OCR is retired; using local ollama", provider
+        )
     return "ollama"
 
 
@@ -399,7 +401,8 @@ async def _apple_vision_text(png: bytes, idx: int) -> str:
         # Reading the answer is part of the engine's work: a malformed one falls through to
         # Ollama like any other failure (CancelledError is a BaseException and still propagates).
         observations = await kitas_holder.recheck_portal_passport(
-            png, result["observations"],
+            png,
+            result["observations"],
             lambda crop: apple_vision_ocr.recognize(crop, _apple_vision_timeout()),
         )
         text = apple_vision_ocr.group_rows(observations)
@@ -501,7 +504,10 @@ async def ocr_pages(pages: list[Any]) -> list[dict[str, Any]]:
 
         # Legacy INTAKE_OCR_PROVIDER=gemini* fail-closed audit signal: cloud Gemini OCR
         # is permanently disabled; the page proceeds to the local Ollama cascade.
-        if not text and os.getenv("INTAKE_OCR_PROVIDER", "").strip().lower() in _LEGACY_CLOUD_OCR_PROVIDERS:
+        if (
+            not text
+            and os.getenv("INTAKE_OCR_PROVIDER", "").strip().lower() in _LEGACY_CLOUD_OCR_PROVIDERS
+        ):
             _note_cloud_ocr_blocked("intake.classify.ocr_pages")
 
         # (a) resolved primary: prefer response, salvage thinking (no-op for
@@ -873,8 +879,13 @@ _E_PERMIT = re.compile(
 _INDEX_CLASS = re.compile(r"[a-z\d]*2([bcde])\d\d")
 _KIND_OF_CLASS = {"b": "itk", "e": "itk", "c": "itas", "d": "itap"}
 # The re-entry permit has the same form and the index of the stay, but another date: not a stay.
-_RE_ENTRY = re.compile(r"\bre-?\s?entry\s+permit\s+expiry\b")
-_STAY_ENDS = re.compile(r"\bstay\s+permit\s+expiry\b")
+# A stay that allows to come back prints both words in one line, and ends in many ways.
+_RE_ENTRY = re.compile(r"^[^\w\n]*re-?\s?entry\s+permit\s+expiry\b", re.M)
+_STAY_ENDS = re.compile(
+    r"\bstay\b[^\n]{0,40}\bexpiry\b|\bmultiple\s+(?:entries|re-?\s?entry)\s+permit\s+expiry\b"
+    r"|^[^\w\n]*(?:permit\s+expiry|date\s+of\s+expiry)\b",
+    re.M,
+)
 
 
 def _stay_permit_subtype(text: str) -> str | None:

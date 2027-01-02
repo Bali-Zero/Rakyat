@@ -281,7 +281,10 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         # The index of the electronic permit, whose title is a drawing. The foot is on every kind.
         (_PERMIT.format("2C2C2D41") + _FOOT, "itap"),
         (_PERMIT.format("2D412D41") + _FOOT, "itap"),
-        (_PERMIT.format("D122B15") + "can be converted it into limited stay permit." + _FOOT, "itk"),
+        (
+            _PERMIT.format("D122B15") + "can be converted it into limited stay permit." + _FOOT,
+            "itk",
+        ),
         (_PERMIT.format("C12B14").replace("E0", "00EB0") + _FOOT, "itk"),
         (_PERMIT.format("B12E11") + _FOOT, "itk"),
         (_PERMIT.format("2A222C22") + "VISIT STAY PERMIT", "itas"),
@@ -294,6 +297,15 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         (_PERMIT.format("2D412D41").replace("STAY PERMIT E", "RE-ENTRY PERMIT E") + _FOOT, "merp"),
         ("STAY PERMIT INDEX 2C22\nRE ENTRY PERMIT EXPIRY UNLIMITED" + _NOTE, "merp"),
         (_PERMIT.format("2C2C2C22") + "RE-ENTRY PERMIT EXPIRY 1\nSTAY PERMIT EXPIRY 1", "itas"),
+        # A stay that allows to come back, in the ways that its end is printed.
+        ("STAY/MULTIPLE RE-ENTRY PERMIT EXPIRY : 1\nSTAY PERMIT INDEX\n2C22" + _FOOT, "itas"),
+        ("STAY PERMIT INDEX 2C22\nPERMIT EXPIRY 1\nMULTIPLE RE-ENTRY PERMIT EXPIRY 1", "itas"),
+        (
+            _PERMIT.format("2D412D41").replace("STAY PERMIT EXPIRY", "Date of Expiry")
+            + "RE-ENTRY PERMIT EXPIRY 1",
+            "itap",
+        ),
+        ("STAY/MULTIPLE ENTRIES PERMIT EXPIRY 1" + _FOOT + "\nRE-ENTRY PERMIT EXPIRY 1", "itas"),
     ],
 )
 def test_the_conversion_note_is_not_the_kind_of_the_permit(text, kind):
@@ -704,6 +716,6 @@ def test_topology_ocr_vision_role_matches_invariant():
     agree with the S9 invariant -- guards a config-side regression that the
     hardcoded-default test above cannot see."""
     if not (model_roles._topology_path().exists()):
-        pytest.skip('MODEL_TOPOLOGY.json not in Rakyat')
+        pytest.skip("MODEL_TOPOLOGY.json not in Rakyat")
     topo = json.loads(model_roles._topology_path().read_text())
     assert topo["roles"]["ocr_vision"] == "qwen2.5vl:7b"
