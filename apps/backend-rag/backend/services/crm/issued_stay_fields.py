@@ -25,8 +25,8 @@ _HEADERS = {
 # Limited stay editions whose title is only artwork: indexing only, never issuance.
 _CRM_HEADERS = {
     **_HEADERS,
-    "02500950bc34fa48827d6d9a86c718b1267023d38d7eeaf2b10e278bc5aecadd": "itas",
-    "afd717a9d13dacaecfe82c4cdd5e2ea1f9d60941c4dab2544f0e33d40fe03ab8": "itas",
+    "02500950bc34fa48827d6d9a86c718b1267023d38d7eeaf2b10e278bc5aecadd": "itas",  # pragma: allowlist secret
+    "afd717a9d13dacaecfe82c4cdd5e2ea1f9d60941c4dab2544f0e33d40fe03ab8": "itas",  # pragma: allowlist secret
 }
 _TITLES = {
     "LIMITED STAY PERMIT": "itas",

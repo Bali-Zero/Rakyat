@@ -23,18 +23,18 @@ from backend.services.crm.permit_label import catalogue_index, permit_families
 # The printed legal notes, one digest per exact wording (list numbers aside): they
 # differ by permit type and year. The variable issue date stays in a typed slot.
 _STAY_NOTES = {
-    "862e450ad199594d88bcaf0f79bbcb543442c8c517f9c7662dc969b9ed3e9d4d",
-    "34ff16977dd1b500cf7de9ddf39d02f5fdd120ffedc50318f9371a881b4316b5",
-    "e78cef9957146d36e99ca57e4681ee0655f09da428dde646eda4beffb527b434",
-    "c08ea46298972c9a3e3cf88becb31a9c807eb83bb5a6d7cb98cb0a4ae2b54b6f",
-    "ee00d413a37624ee0aa59d54fe08e8361e8b8e69ac36c3355ec4c4bb71a38f41",
-    "155ca89b4d76e07b16ac5c14941831c21e76314d3806b706504e088d5eb09899",
-    "a238327987df9ebe8c52901a937b3f5ffd2265c55f6328cb9f2107a85c4bd351",
-    "d5e0fb4d8fb4c0cb671921a0488baef023d8d190a9a1638b547219e85df6e30b",
-    "da9f491de9051bc360d10aa66b93d0b0ad3cc6d07da464cf328a5079d00891f7",
-    "583268c293d54b3868df18f28b6c644410b3c2bd2c0c61bc4c2a7df40af10a23",
-    "7f2bc2d919ad93f7c47784cc1a2894961a8b13af14eb03ea4f653ee9d1bd5218",
-    "5750781e30595f05edd46c7334e6a084a9d1d24b93e70c26e80d7c49a9f5bbd5",
+    "862e450ad199594d88bcaf0f79bbcb543442c8c517f9c7662dc969b9ed3e9d4d",  # pragma: allowlist secret
+    "34ff16977dd1b500cf7de9ddf39d02f5fdd120ffedc50318f9371a881b4316b5",  # pragma: allowlist secret
+    "e78cef9957146d36e99ca57e4681ee0655f09da428dde646eda4beffb527b434",  # pragma: allowlist secret
+    "c08ea46298972c9a3e3cf88becb31a9c807eb83bb5a6d7cb98cb0a4ae2b54b6f",  # pragma: allowlist secret
+    "ee00d413a37624ee0aa59d54fe08e8361e8b8e69ac36c3355ec4c4bb71a38f41",  # pragma: allowlist secret
+    "155ca89b4d76e07b16ac5c14941831c21e76314d3806b706504e088d5eb09899",  # pragma: allowlist secret
+    "a238327987df9ebe8c52901a937b3f5ffd2265c55f6328cb9f2107a85c4bd351",  # pragma: allowlist secret
+    "d5e0fb4d8fb4c0cb671921a0488baef023d8d190a9a1638b547219e85df6e30b",  # pragma: allowlist secret
+    "da9f491de9051bc360d10aa66b93d0b0ad3cc6d07da464cf328a5079d00891f7",  # pragma: allowlist secret
+    "583268c293d54b3868df18f28b6c644410b3c2bd2c0c61bc4c2a7df40af10a23",  # pragma: allowlist secret
+    "7f2bc2d919ad93f7c47784cc1a2894961a8b13af14eb03ea4f653ee9d1bd5218",  # pragma: allowlist secret
+    "5750781e30595f05edd46c7334e6a084a9d1d24b93e70c26e80d7c49a9f5bbd5",  # pragma: allowlist secret
 }
 _STAY_OFFICE = r"KANTOR IMIGRASI KELAS I{1,3}(?: KHUSUS)?(?: NON)?(?: TPI)?(?: [A-Z]+){1,3}"
 _OFFICE_ADDRESSES = {
