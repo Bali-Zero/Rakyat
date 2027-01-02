@@ -286,6 +286,11 @@ async def test_no_match(pool, seeded):
 
 @pytest.mark.asyncio
 async def test_company_auto_attach_resolves_owner_and_practice(pool, seeded):
+    await pool.executemany(
+        "INSERT INTO practices (client_id, practice_type_code, title, status, created_at) "
+        "VALUES ($1,'other',$2,$3, now() + interval '1 minute')",
+        [(seeded["c_owner"], f"{TAG} {status}", status) for status in ("cancelled", "completed")],
+    )
     q = await _seed_queue(
         pool, "nib", {"nib_number": "9900000010002", "company_name": f"{TAG} PT Maju Auto"}
     )

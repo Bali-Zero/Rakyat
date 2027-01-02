@@ -71,6 +71,7 @@ def _classify(queue_depth: int) -> str:
 async def channel_health(
     name: str,
     db_pool: Any = Depends(get_optional_database_pool),
+    quote_check: bool = False,
 ) -> dict[str, Any]:
     """Return current health for a known channel name.
 
@@ -111,14 +112,20 @@ async def channel_health(
                     except (TimeoutError, OSError):
                         replies_ok = False
 
+    metadata: dict[str, Any] = {
+        "thresholds": {"ok": _OK_CEILING, "degraded": _DEGRADED_CEILING},
+        "window_minutes": 60,
+    }
+    if name == "whatsapp" and quote_check:
+        from backend.services.integrations.wa_price_evidence import quote_self_check
+
+        metadata["quote_check"] = quote_self_check()
+
     return {
         "status": _classify(queue_depth) if replies_ok else "fail",
         "ts": time.time(),
         "channel": name,
         "queue_depth": queue_depth,
         "last_event_seen_at": last_event_seen_at,
-        "metadata": {
-            "thresholds": {"ok": _OK_CEILING, "degraded": _DEGRADED_CEILING},
-            "window_minutes": 60,
-        },
+        "metadata": metadata,
     }
