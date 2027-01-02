@@ -11,8 +11,8 @@ import { statusChip } from "./kbli-og-status-chip";
 // module may only export route handlers/config, so `statusChip` moved to
 // `kbli-og-status-chip.ts` and this test moved with it.
 describe("statusChip — the Bali closure's own scope/conservative-reading caveat", () => {
-  it("68111 (unscoped, HIGH confidence, declared_gap nationally): bare 'BALI: CLOSED TO PMA'", () => {
-    const kbli = getCode("68111") as KBLICode;
+  it("55909 (unscoped, HIGH confidence, declared_gap nationally): bare 'BALI: CLOSED TO PMA'", () => {
+    const kbli = getCode("55909") as KBLICode;
     expect(kbli.provenance?.pma.status).toBe("declared_gap");
     expect(kbli.baliL4?.confidence).toBe("HIGH");
     expect(kbli.baliL4?.closure?.scopeQualifier).toBeFalsy();
