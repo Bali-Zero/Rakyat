@@ -36,7 +36,13 @@ function parseReading(body: Reading & { channel: string }): Reading {
   return body;
 }
 
-export default function BotStatus() {
+export default function BotStatus({
+  children,
+  onRefresh,
+}: {
+  children?: React.ReactNode;
+  onRefresh?: () => void;
+}) {
   const [reading, setReading] = useState<Reading | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -98,7 +104,10 @@ export default function BotStatus() {
         actions={
           <button
             type="button"
-            onClick={() => refresh((n) => n + 1)}
+            onClick={() => {
+              refresh((n) => n + 1);
+              onRefresh?.();
+            }}
             disabled={busy}
             className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--tx-pure)] disabled:opacity-60"
           >
@@ -121,6 +130,7 @@ export default function BotStatus() {
                 ? "No fault reported. Confirm delivery in the conversation before closing a case."
                 : "Checking the channel…"}
       </Notice>
+      {children}
       <dl className="my-7 divide-y divide-[var(--bz-border)] border-y border-[var(--bz-border)] text-sm">
         {[
           ["Last check", reading && clock.format(reading.ts * 1000)],
@@ -144,13 +154,6 @@ export default function BotStatus() {
           </div>
         ))}
       </dl>
-      <h2 className="text-base font-semibold text-[var(--tx-pure)]">
-        When a person is needed
-      </h2>
-      <p className="mt-2 max-w-prose text-sm leading-6 text-[var(--tx-secondary)]">
-        Check the Kita bell for assigned conversations. A new number may have no
-        client record. Check the WhatsApp inbox for those messages too.
-      </p>
     </div>
   );
 }

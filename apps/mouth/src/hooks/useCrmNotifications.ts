@@ -126,7 +126,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     queryKey: ["crm", "notifications", "all", { unreadOnly }],
     queryFn: async () => {
       let clientAlertsFailed = false;
-      const [alerts, portalAlerts] = await Promise.all([
+      const [alerts, portalAlerts, whatsapp] = await Promise.all([
         api.crm.getExpiryAlerts({ limit: 50 }),
         api.crm
           .request<CrmAlert[]>(
@@ -135,6 +135,15 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
           .catch(() => {
             clientAlertsFailed = true;
             return [] as CrmAlert[];
+          }),
+        api.crm
+          .request<{ pending: number; latest_at: string | null }>(
+            "/api/crm/notifications/whatsapp?summary=true",
+            { cache: "no-store" },
+          )
+          .catch(() => {
+            clientAlertsFailed = true;
+            return null;
           }),
       ]);
 
@@ -174,6 +183,28 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
           metadata: { clientId: alert.client_id },
         }),
       );
+
+      // Keep a single doorway to the desk, including cases with no CRM
+      // record. Acknowledging this item never clears the underlying work.
+      if (
+        whatsapp &&
+        Number.isSafeInteger(whatsapp.pending) &&
+        whatsapp.pending > 0 &&
+        whatsapp.latest_at &&
+        Number.isFinite(Date.parse(whatsapp.latest_at))
+      ) {
+        const n = whatsapp.pending;
+        portalNotifs.unshift({
+          id: "wa-followups",
+          type: "portal_upload",
+          title: `WhatsApp · ${n} ${n === 1 ? "conversation" : "conversations"}`,
+          message: "Review drafts awaiting a confirmed staff reply.",
+          severity: "medium",
+          createdAt: whatsapp.latest_at,
+          read: false,
+          actionUrl: "/bot",
+        });
+      }
 
       // Merge and sort by date (newest first)
       const items = [...expiryNotifs, ...portalNotifs].sort(

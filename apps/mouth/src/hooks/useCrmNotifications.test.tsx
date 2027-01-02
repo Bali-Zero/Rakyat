@@ -426,3 +426,46 @@ describe("useCrmNotifications on a paper's last day", () => {
     },
   );
 });
+
+describe("WhatsApp follow-up desk", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    mockedExpiry.mockResolvedValue([] as never);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("links one staff summary to the desk and rearms on a new question", async () => {
+    let latest_at = "2026-12-15T02:00:00Z";
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true") ? { pending: 2, latest_at } : [],
+    );
+    const { hook, poll } = setup();
+    await waitFor(() => expect(hook.result.current.unreadCount).toBe(1));
+    const [item] = hook.result.current.notifications;
+    expect(item.actionUrl).toBe("/bot");
+    expect(item.title).toContain("2 conversations");
+    act(() => hook.result.current.markAsRead(item.id));
+    await poll();
+    expect(hook.result.current.unreadCount).toBe(0);
+    latest_at = "2026-12-15T02:04:00Z";
+    await poll();
+    await waitFor(() => expect(hook.result.current.unreadCount).toBe(1));
+    expect(hook.result.current.notifications).toHaveLength(1);
+  });
+
+  it("keeps existing alerts if the WhatsApp summary is unavailable", async () => {
+    mockedRequest.mockImplementation(async (path) => {
+      if (path.endsWith("whatsapp?summary=true")) throw new Error("Offline");
+      return [portal(12)];
+    });
+    const { hook } = setup();
+    await waitFor(() =>
+      expect(hook.result.current.notifications).toHaveLength(1),
+    );
+    expect(hook.result.current.notifications[0].actionUrl).toBe(
+      "/clients/900112",
+    );
+    expect(hook.result.current.clientAlertsFailed).toBe(true);
+  });
+});
