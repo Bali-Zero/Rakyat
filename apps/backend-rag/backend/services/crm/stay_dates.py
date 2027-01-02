@@ -44,11 +44,6 @@ the place of a missing stamp and, beside a permit that is over, when it repeats 
 card date still to come is ``known`` whatever the cases say: nothing proves that it is older than they
 are. One that is over is ``renewed`` or ``closed`` when the last case was completed near it or later.
 
-The date typed on a relative has a type, which the client card has not. One of a KITAS or KITAP, still
-to come, that repeats no paper, gives way to an exit and to a dated KITAS or KITAP that still runs,
-not to a visit nor to a completed stay case, which are older than it. One of a re-entry permit says
-nothing of the stay.
-
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
 
@@ -76,7 +71,6 @@ from backend.services.crm.client_attention import (
     _usable,
     _visa_text,
     classify_document,
-    classify_immigration,
     given_after,
     given_on,
     live_permit,
@@ -98,6 +92,14 @@ _RENEWAL_WINDOW = timedelta(days=90)
 #: unless somebody closed it late: two days are enough for a visit of 30 days.
 _SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
+_STAY_CATEGORIES = (
+    "visa",
+    "kitas",
+    "kitap",
+    "single_entry_visa",
+    "multiple_entry_visa",
+    "visa_extension",
+)
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
 #: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
 PERMIT_IN_HAND = re.compile(
@@ -296,18 +298,6 @@ def _is_on_a_paper(day: date, documents: Iterable[Mapping[str, Any]]) -> bool:
     )
 
 
-def _permit_kind(typed: str | None) -> str | None:
-    """KITAS or KITAP, when the type typed beside a date says one of the two."""
-    read = classify_immigration("visa", typed)
-    return read[1] if read and read[0] == STAY else None
-
-
-def _a_permit_speaks(told: StayDate, today: date) -> bool:
-    """A dated KITAS or KITAP that still runs, whatever the rule says of it."""
-    day = told.end or told.old_date
-    return bool(told.document_id and told.label in ("KITAS", "KITAP") and day >= today)
-
-
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
@@ -317,44 +307,12 @@ def decide_stay(
     with_deleted: bool = False,
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
-    company, ``client_type``; the documents and the cases are of that one person. For a relative the
-    date typed on the relative plays the part of the client card, and ``card_type`` is the type typed
-    beside it.
+    company, ``client_type``; the documents and the cases are the client's own, not of a relative.
 
     ``with_deleted``: the deleted papers are among ``documents``. Only then can the card speak beside
     a permit that is over, because its date can be the one of a paper that somebody deleted.
     """
     today = today or today_wita()
-    typed = client.get("card_type")
-    if typed and _is_re_entry({"document_type": "visa", **_reading(typed)}):
-        client = {**client, "visa_expiry_date": None}
-    told = _by_the_papers(client, documents, cases, today, with_deleted)
-    card = _as_date(client["visa_expiry_date"])
-    kind = _permit_kind(typed)
-    if (
-        with_deleted
-        and kind
-        and card
-        and card >= today
-        and told.state != "closed"
-        and not _a_permit_speaks(told, today)
-        and not _is_on_a_paper(card, documents)
-    ):
-        return StayDate("known", card, kind)
-    return told
-
-
-def _reading(visa_type: str) -> dict[str, Any]:
-    return {"ocr_extracted_data": {"raw_response": {"visa_type": visa_type}}}
-
-
-def _by_the_papers(
-    client: Mapping[str, Any],
-    documents: Sequence[Mapping[str, Any]],
-    cases: Sequence[Case],
-    today: date,
-    with_deleted: bool,
-) -> StayDate:
     card = _as_date(client["visa_expiry_date"])
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
     misfiled = [d for d in dated if of_another(d, client)]
@@ -429,14 +387,14 @@ async def fetch_stay_dates(
 ) -> dict[int, StayDate]:
     """``decide_stay`` for these clients, or for every client on the books.
 
-    With ``relatives``, for the relatives of those clients instead, by the id of the relative.
+    With ``relatives``, for the relatives of those clients instead, by the id of the relative: from
+    their papers and their cases only, with no date typed on them.
     """
     today = today or today_wita()
     person, about = _whose(relatives)
     cards = await conn.fetch(
         """
-        SELECT fm.id, fm.full_name, fm.visa_expiry AS visa_expiry_date,
-               fm.current_visa_type AS card_type
+        SELECT fm.id, fm.full_name, NULL::date AS visa_expiry_date
         FROM client_family_members fm JOIN clients c ON c.id = fm.client_id
         WHERE c.deleted_at IS NULL AND ($1::bigint[] IS NULL OR fm.client_id = ANY($1::bigint[]))
         """
@@ -513,16 +471,38 @@ async def fetch_completed_cases(
         WHERE p.status = 'completed'
           AND (p.completion_date AT TIME ZONE 'Asia/Makassar')::date <= $3
           AND p.family_member_id {about} AND (p.family_member_id IS NOT NULL OR t.code <> 'kitas_born')
-          AND (t.code = ANY($2::text[])
-               OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
-                                 'multiple_entry_visa', 'visa_extension'))
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($5::text[]))
           AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
         """,
         client_ids,
         list(_CLOSING_CASES),
         today,
         PERMIT_IN_HAND.pattern,
+        list(_STAY_CATEGORIES),
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["person"]].append(case)
     return cases
+
+
+async def fetch_open_cases(
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+) -> dict[int, dict[str, Any]]:
+    """The newest case under way for the client's own next stay, or exit, when there is one."""
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT ON (p.client_id) p.client_id, p.id, p.status, t.name
+        FROM practices p
+        JOIN practice_types t ON t.id = p.practice_type_id
+          OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
+        WHERE p.status NOT IN ('completed', 'cancelled', 'expired', 'renewed', 'declined')
+          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($3::text[]))
+          AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
+        ORDER BY p.client_id, p.created_at DESC, p.id DESC
+        """,
+        client_ids,
+        list(_CLOSING_CASES),
+        list(_STAY_CATEGORIES),
+    )
+    return {row["client_id"]: dict(row) for row in rows}

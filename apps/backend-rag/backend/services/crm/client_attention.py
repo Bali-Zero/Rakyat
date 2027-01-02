@@ -678,7 +678,7 @@ def build_client_attention(
     ``stay`` is the answer of ``stay_dates`` for the client in person, ``relative_stays`` its answers
     for the relatives, by their id. With an answer the permit item of that person tells that day and
     no other. When no day is true there is none, but for the request of the stamp that a visit visa
-    is waiting for.
+    is waiting for. The answer for a relative with a date typed on them is not read.
 
     ``documents`` rows carry ``document_type``, ``file_name``, ``status``, ``expiry_date``,
     ``issue_date``, ``fiscal_year``, ``family_member_id``, ``created_at``,
@@ -713,7 +713,12 @@ def build_client_attention(
                 issue, uploaded = max(given, key=lambda g: (g[0] or date.min, g[1]))
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, issue, uploaded, None))
         permit = _person_permit_items(subject, subject_id, name, immigration, today)
-        answer = stay if subject == "client" else (relative_stays or {}).get(fm_id)
+        if subject == "client":
+            answer = stay
+        elif row.get("visa_expiry") is None:
+            answer = (relative_stays or {}).get(fm_id)
+        else:  # a date typed on the relative: their papers are read with it, as above
+            answer = None
         if answer is not None:
             no_stamp = answer.state == "entry" and answer.label == VISIT_LABEL
             day = answer.old_date if no_stamp else answer.end

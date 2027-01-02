@@ -86,7 +86,9 @@ async def pool() -> AsyncGenerator[asyncpg.Pool, None]:
                 _DB_URL, min_size=1, max_size=2, server_settings={"search_path": schema}
             )
             try:
-                await db_pool.execute("CREATE TABLE clients (id INTEGER PRIMARY KEY)")
+                await db_pool.execute(
+                    "CREATE TABLE clients (id INTEGER PRIMARY KEY, deleted_at TIMESTAMPTZ)"
+                )
                 await db_pool.execute(_alerts_ddl())
                 await db_pool.execute("INSERT INTO clients (id) VALUES ($1)", CLIENT)
                 yield db_pool
@@ -116,7 +118,7 @@ class _Pricing:
 
 
 async def _today(pool: asyncpg.Pool) -> date:
-    return await pool.fetchval("SELECT CURRENT_DATE")
+    return await pool.fetchval("SELECT (now() AT TIME ZONE 'Asia/Makassar')::date")
 
 
 def _forecast(
@@ -276,7 +278,9 @@ async def test_a_deadline_of_today_has_not_passed(pool: asyncpg.Pool) -> None:
     assert dispatcher.sent == []
 
 
-async def test_an_earlier_open_deadline_keeps_its_alert(pool: asyncpg.Pool) -> None:
+async def test_an_earlier_open_deadline_keeps_its_alert_and_takes_the_new_day(
+    pool: asyncpg.Pool,
+) -> None:
     today = await _today(pool)
     await _store(pool, deadline=today + timedelta(days=10))
     engine, dispatcher = _engine(pool)
@@ -286,7 +290,7 @@ async def test_an_earlier_open_deadline_keeps_its_alert(pool: asyncpg.Pool) -> N
     assert alert.alert_id == STORED
     rows = await _rows(pool, VISA_KEY)
     assert set(rows) == {STORED}
-    assert rows[STORED]["deadline"] == today + timedelta(days=10)
+    assert rows[STORED]["deadline"] == today + timedelta(days=200)
     assert dispatcher.sent == []
 
 
@@ -447,7 +451,7 @@ async def test_the_replacement_is_returned_as_stored(pool: asyncpg.Pool) -> None
 # ── what does not change ────────────────────────────────────────────────────────────
 
 
-async def test_the_same_severity_changes_nothing_and_sends_nothing(pool: asyncpg.Pool) -> None:
+async def test_the_same_severity_corrects_the_day_and_sends_nothing(pool: asyncpg.Pool) -> None:
     today = await _today(pool)
     await _store(pool, deadline=today + timedelta(days=20))
     engine, dispatcher = _engine(pool, {"kitas.renewal": 9_000_000})
@@ -458,9 +462,23 @@ async def test_the_same_severity_changes_nothing_and_sends_nothing(pool: asyncpg
 
     row = (await _rows(pool, VISA_KEY))[STORED]
     assert (row["severity"], row["upgrade_count"]) == ("info", 0)
-    assert row["deadline"] == today + timedelta(days=20)
-    assert row["message_en"] == "stored text"
+    assert (row["deadline"], row["days_until"]) == (today + timedelta(days=6), 6)
+    assert _says(row, 6)
     assert row["estimated_cost_idr"] == 1_000
+    assert dispatcher.sent == []
+
+
+async def test_the_same_severity_on_the_same_day_changes_nothing(pool: asyncpg.Pool) -> None:
+    today = await _today(pool)
+    await _store(pool, deadline=today + timedelta(days=20))
+    before = (await _rows(pool, VISA_KEY))[STORED]
+    engine, dispatcher = _engine(pool, {"kitas.renewal": 9_000_000})
+
+    await engine.generate_alerts(
+        [_forecast(today, expiry=today + timedelta(days=20), pricing_key="kitas.renewal")]
+    )
+
+    assert (await _rows(pool, VISA_KEY))[STORED] == before
     assert dispatcher.sent == []
 
 
@@ -692,6 +710,10 @@ class _Run(AlertRepository):
     async def replace_passed(self, stored_alert_id: str, row: AlertRow) -> AlertRow | None:
         await self._write("replace_passed")
         return await super().replace_passed(stored_alert_id, row)
+
+    async def correct_deadline(self, alert_id: str, **values: Any) -> AlertRow | None:
+        await self._write("correct_deadline")
+        return await super().correct_deadline(alert_id, **values)
 
     async def insert(self, row: AlertRow) -> AlertRow:
         await self._write("insert")
@@ -933,10 +955,10 @@ async def test_a_replacement_first_refuses_the_promotion_of_the_alert_it_closed(
 @pytest.mark.parametrize(
     ("second_urgency", "second_writes", "ends"),
     [
-        ("info", ["replace_passed"], ("pending", "urgent", 6, 1)),
+        ("info", ["replace_passed", "correct_deadline"], ("pending", "info", 60, 1)),
         ("critical", ["replace_passed", "promote"], ("pending", "critical", 60, 2)),
     ],
-    ids=["lower-returns-it", "higher-promotes-it"],
+    ids=["lower-corrects-it", "higher-promotes-it"],
 )
 async def test_a_promotion_first_leaves_nothing_to_replace(
     pool: asyncpg.Pool,
@@ -970,7 +992,7 @@ async def test_a_promotion_first_leaves_nothing_to_replace(
         assert _says(rows[STORED], 60)
     else:
         assert second.sent == []
-        assert rows[STORED]["message_en"] == "stored text"
+        assert _says(rows[STORED], 60)
 
 
 async def test_an_alert_closed_after_the_second_read_is_not_promoted_and_nothing_is_inserted(
@@ -1012,7 +1034,7 @@ async def test_a_key_taken_after_the_second_read_is_answered_with_the_alert_that
     assert repo.writes == ["replace_passed", "insert"]
 
 
-async def test_a_nearer_more_severe_alert_stays_against_a_later_milder_forecast(
+async def test_a_later_milder_forecast_corrects_a_nearer_alert_without_sending(
     pool: asyncpg.Pool,
 ) -> None:
     today = await _today(pool)
@@ -1025,10 +1047,10 @@ async def test_a_nearer_more_severe_alert_stays_against_a_later_milder_forecast(
 
     row = (await _rows(pool, VISA_KEY))[urgent.alert_id]
     assert alert.alert_id == urgent.alert_id
-    assert _values(row) == ("pending", "urgent", today + timedelta(days=6), 6, 0)
-    assert _says(row, 6)
+    assert _values(row) == ("pending", "info", today + timedelta(days=60), 60, 0)
+    assert _says(row, 60)
     assert later_sent.sent == []
-    assert later_repo.writes == ["replace_passed"]
+    assert later_repo.writes == ["replace_passed", "correct_deadline"]
 
 
 @pytest.mark.parametrize(
@@ -1075,3 +1097,159 @@ async def test_an_e33_guarantee_alert_is_never_replaced_only_promoted_in_place(
     assert rows[STORED]["upgrade_count"] == upgrades
     assert [a.severity for a in dispatcher.sent] == ([urgency] if upgrades else [])
     assert repo.writes == writes
+
+
+# ── correcting the day of an open alert ───────────────────────────────────────────────────
+
+
+NEW_TEXTS = dict.fromkeys(("message_it", "message_en", "message_id", "suggested_action"), "new")
+
+
+@pytest.mark.parametrize("status", ["pending", "sent", "acknowledged"])
+async def test_the_statement_corrects_an_open_alert(pool: asyncpg.Pool, status: str) -> None:
+    today = await _today(pool)
+    await _store(pool, deadline=today + timedelta(days=20), status=status)
+
+    corrected = await AlertRepository(pool).correct_deadline(
+        STORED,
+        stored=today + timedelta(days=20),
+        deadline=today + timedelta(days=50),
+        days_until=50,
+        severity="warning",
+        **NEW_TEXTS,
+    )
+
+    row = (await _rows(pool, VISA_KEY))[STORED]
+    assert corrected is not None
+    assert corrected.deadline == row["deadline"] == today + timedelta(days=50)
+    assert _values(row) == (status, "warning", today + timedelta(days=50), 50, 0)
+    assert {name: row[name] for name in NEW_TEXTS} == NEW_TEXTS
+
+
+async def test_the_statement_leaves_an_alert_that_another_run_has_changed(
+    pool: asyncpg.Pool,
+) -> None:
+    today = await _today(pool)
+    await _store(pool, deadline=today + timedelta(days=50), severity="urgent")
+
+    corrected = await AlertRepository(pool).correct_deadline(
+        STORED,
+        stored=today + timedelta(days=20),  # what this run had read
+        deadline=today + timedelta(days=50),
+        days_until=50,
+        severity="info",
+        **NEW_TEXTS,
+    )
+
+    assert corrected is None
+    assert (await _rows(pool, VISA_KEY))[STORED]["severity"] == "urgent"
+
+
+async def test_a_concurrent_promotion_at_the_same_deadline_is_not_overwritten(
+    pool: asyncpg.Pool,
+) -> None:
+    today = await _today(pool)
+    day = today + timedelta(days=20)
+    await _store(pool, deadline=day, severity="info")
+    repo = AlertRepository(pool)
+
+    # First run promotes info -> critical on the SAME deadline (upgrade_count: 0 -> 1).
+    promoted = await repo.promote(
+        STORED,
+        new_severity="critical",
+        new_days_until=20,
+        deadline=day,
+        estimated_cost_idr=None,
+    )
+    assert promoted is not None
+    assert (promoted.severity, promoted.deadline, promoted.upgrade_count) == ("critical", day, 1)
+
+    # Second run still holds the stale snapshot (info, day, upgrade_count=0).
+    corrected = await repo.correct_deadline(
+        STORED,
+        stored=day,
+        stored_severity="info",
+        stored_upgrade_count=0,
+        deadline=day + timedelta(days=30),
+        days_until=50,
+        severity="info",
+        **NEW_TEXTS,
+    )
+
+    assert corrected is None
+    row = (await _rows(pool, VISA_KEY))[STORED]
+    assert _values(row) == ("pending", "critical", day, 20, 1)
+
+
+@pytest.mark.parametrize("status", ["resolved", "expired"])
+async def test_the_statement_never_corrects_a_closed_alert(pool: asyncpg.Pool, status: str) -> None:
+    today = await _today(pool)
+    await _store(pool, deadline=today + timedelta(days=20))
+    await pool.execute(
+        "UPDATE compliance_alerts SET status = $2 WHERE alert_id = $1", STORED, status
+    )
+    before = (await _rows(pool, VISA_KEY))[STORED]
+
+    corrected = await AlertRepository(pool).correct_deadline(
+        STORED,
+        stored=today + timedelta(days=20),
+        deadline=today + timedelta(days=50),
+        days_until=50,
+        severity="warning",
+        **NEW_TEXTS,
+    )
+
+    assert corrected is None
+    assert (await _rows(pool, VISA_KEY))[STORED] == before
+
+
+# ── after a scan no open stay alert keeps a day that is not true ─────────────────────────
+
+
+@pytest.mark.parametrize("status", ["pending", "sent", "acknowledged"])
+@pytest.mark.parametrize(("ends_in", "after"), [(None, "expired"), (50, "expired"), (20, None)])
+async def test_a_stay_alert_with_a_day_that_is_not_true_is_closed(
+    pool, status, ends_in, after
+) -> None:
+    today = await _today(pool)
+    await _store(pool, deadline=today + timedelta(days=20), status=status)
+    engine, dispatcher = _engine(pool)
+
+    closed = await engine.close_untrue_stays(
+        {CLIENT: None if ends_in is None else today + timedelta(days=ends_in), 1: None}
+    )
+
+    row = (await _rows(pool, VISA_KEY))[STORED]
+    assert (closed, row["status"]) == (1 if after else 0, after or status)
+    assert row["deadline"] == today + timedelta(days=20)
+    assert dispatcher.sent == []
+
+
+async def test_only_open_stay_alerts_of_the_clients_that_were_read_are_closed(pool) -> None:
+    today = await _today(pool)
+    day = today + timedelta(days=20)
+    await _store(
+        pool, deadline=day, alert_id="passport", key=PASSPORT_KEY, category="document_expiry"
+    )
+    await _store(pool, deadline=day, alert_id="done", status="resolved")
+    await _store(pool, deadline=day)
+    engine, _ = _engine(pool)
+
+    assert await engine.close_untrue_stays({}) == 0
+    assert await engine.close_untrue_stays({CLIENT + 1: None}) == 0
+    assert await engine.close_untrue_stays({CLIENT: None}) == 1
+
+    kept = await pool.fetch("SELECT alert_id, status FROM compliance_alerts ORDER BY alert_id")
+    assert [tuple(r) for r in kept] == [
+        (STORED, "expired"),
+        ("done", "resolved"),
+        ("passport", "pending"),
+    ]
+
+
+async def test_the_stay_alert_of_a_deleted_client_is_closed(pool) -> None:
+    await _store(pool, deadline=await _today(pool) + timedelta(days=20))
+    engine, _ = _engine(pool)
+    assert await engine.close_untrue_stays({CLIENT + 1: None}) == 0
+    await pool.execute("UPDATE clients SET deleted_at = now()")
+    assert await engine.close_untrue_stays({CLIENT + 1: None}) == 1

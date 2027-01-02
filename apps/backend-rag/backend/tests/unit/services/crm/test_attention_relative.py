@@ -40,12 +40,8 @@ def permits(
     ]
 
 
-def answer(*papers, typed=None, title=None, cases=()) -> StayDate:
-    relative = {
-        "full_name": "Person Two",
-        "visa_expiry_date": None if typed is None else day(typed),
-        "card_type": title,
-    }
+def answer(*papers, cases=()) -> StayDate:
+    relative = {"full_name": "Person Two", "visa_expiry_date": None}
     return decide_stay(relative, papers, cases, today=TODAY, with_deleted=True)
 
 
@@ -82,81 +78,35 @@ def test_a_stamp_with_no_visa_on_file_says_the_end_of_the_visit() -> None:
     ]
 
 
-@pytest.mark.parametrize(("ends", "state"), [(60, "urgent"), (200, None), (-1, "expired")])
-def test_a_date_typed_on_the_relative_keeps_its_type(ends, state) -> None:
-    told = answer(typed=ends, title="E28A Investor KITAS")
-    expected = [("KITAS", state, day(ends).isoformat(), None, None)] if state else []
-    assert permits(told=told, typed=ends, title="E28A Investor KITAS") == expected
-
-
-def test_a_date_typed_with_no_type_is_told_like_the_client_card() -> None:
-    told = answer(typed=60)
-    assert permits(typed=60) == []
-    assert permits(told=told, typed=60) == [
-        ("Stay permit", "upcoming", day(60).isoformat(), None, None)
-    ]
+def imk(ends: int) -> dict[str, Any]:
+    return paper(2, "merp", -200, ends, read_as="imk")
 
 
 OLD_STAMP = paper(1, "itk", -160, -100)
-OLD_VISA = paper(1, "visit visa", -300, -210)
-KITAS_CASE = done(-90, began=-120, to_reside=True)
+BESIDE_A_TYPED_DATE = {
+    "nothing": ([], []),
+    "an old stamp": ([OLD_STAMP], []),
+    "a visit visa": ([paper(1, "visit visa", -300, -210)], []),
+    "an e-visa to enter": ([OLD_STAMP, paper(2, "kitas", -20, 70)], []),
+    "a re-entry permit of the same day": ([paper(1, "kitas", -400, -10), imk(60)], []),
+    "a KITAS over": ([paper(1, "kitas", -400, -10)], []),
+    "a KITAS running": ([paper(1, "kitas", -300, 80)], []),
+    "an exit": ([paper(1, "kitas", -400, -50), paper(2, "epo", -52, -45)], []),
+    "a completed stay case": ([OLD_STAMP], [done(-90, began=-120, to_reside=True)]),
+    "a completed exit": ([], [done(-3, closes=True)]),
+}
 
 
 @pytest.mark.parametrize(
-    ("papers", "cases"),
-    [
-        ([OLD_STAMP], []),
-        ([OLD_VISA], []),
-        ([OLD_STAMP], [KITAS_CASE]),
-        ([paper(1, "itk", -20, 40)], []),  # a visit that still runs
-        ([paper(1, "visit visa", -30, 50)], []),  # a visa that waits for its stamp
-        ([paper(1, "kitas", -285, 80, holder="SOMEBODY ELSE")], []),
-        ([paper(1, "kitas", -400, -10)], []),  # their own, over
-        ([], [KITAS_CASE]),
-        # they left, and a new stay case is done since: the KITAS of before is over
-        ([paper(1, "kitas", -400, -50)], [done(-52, closes=True), done(-30, number=8)]),
-    ],
+    ("typed", "title"), [(60, "E31B"), (-1, "E31B"), (40, None), (200, "E31B")]
 )
-def test_a_kitas_typed_on_the_relative_does_not_give_way_to_what_is_older(papers, cases) -> None:
-    told = answer(*papers, typed=60, title="E31B", cases=cases)
-    assert told == StayDate("known", day(60), "KITAS")
-    [item] = permits(*papers, told=told, typed=60, title="E31B")
-    assert item[:3] == ("KITAS", "urgent", day(60).isoformat())
-
-
-@pytest.mark.parametrize(
-    ("papers", "cases", "state", "end"),
-    [
-        ([paper(1, "kitas", -300, 65)], [], "known", 65),  # a dated permit that still runs
-        ([paper(1, "kitas", -300, 65)], [done(-3, to_reside=True)], "renewed", None),
-        ([paper(1, "kitas", -400, -50), paper(2, "epo", -52, -45)], [], "closed", None),
-        ([OLD_STAMP], [done(-3, closes=True)], "closed", None),
-        ([paper(1, "visit visa", -30, 60)], [], "entry", None),  # the typed day is the visa's
-    ],
-)
-def test_a_typed_kitas_gives_way_to_a_running_permit_an_exit_and_its_own_paper(
-    papers, cases, state, end
-) -> None:
-    told = answer(*papers, typed=60, title="E31B", cases=cases)
-    assert (told.state, told.end) == (state, None if end is None else day(end))
-
-
-def test_a_typed_kitas_that_is_over_gives_way_to_the_papers() -> None:
-    assert answer(OLD_STAMP, typed=-1, title="E31B") == answer(OLD_STAMP)
-
-
-@pytest.mark.parametrize("title", ["ITK", None])
-def test_a_typed_day_that_the_rule_says_is_known_has_its_item(title) -> None:
-    told = answer(typed=40, title=title)
-    assert permits(told=told, typed=40, title=title) == [
-        ("Stay permit", "upcoming", day(40).isoformat(), None, None)
-    ]
-
-
-def test_a_typed_re_entry_permit_says_no_end_of_a_stay() -> None:
-    told = answer(typed=40, title="MERP")
-    assert told == StayDate("unknown")
-    assert permits(told=told, typed=40, title="MERP") == []
+@pytest.mark.parametrize("beside", BESIDE_A_TYPED_DATE)
+def test_a_relative_with_a_typed_date_is_read_as_with_no_answer(beside, typed, title) -> None:
+    papers, cases = BESIDE_A_TYPED_DATE[beside]
+    told = answer(*papers, cases=cases)
+    assert permits(*papers, told=told, typed=typed, title=title) == permits(
+        *papers, typed=typed, title=title
+    )
 
 
 def test_a_newborn_case_brings_the_permit_to_the_relative() -> None:

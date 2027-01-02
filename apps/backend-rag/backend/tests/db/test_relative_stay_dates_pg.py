@@ -20,7 +20,7 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
         CREATE TEMP TABLE clients (id int, full_name text, client_type text,
             visa_expiry_date date, deleted_at timestamptz);
         CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
-            visa_expiry date, current_visa_type text);
+            visa_expiry date);
         CREATE TEMP TABLE practice_types (id int, code text, category text);
         CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
             practice_type_id int, practice_type_code text, status text, start_date date,
@@ -50,7 +50,6 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
         own,
         card,
     )
-    await db_tx.execute("UPDATE client_family_members SET current_visa_type = 'E31B' WHERE id = 6")
     # An exit of relative 7, the birth of relative 8, and an exit of the client, not of a relative.
     await db_tx.execute(
         "INSERT INTO practices (id, client_id, family_member_id, practice_type_id, status,"
@@ -63,7 +62,7 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
 
     assert sorted(stays) == [5, 6, 7, 8]
     assert stays[5] == StayDate("known", own, "KITAS", 20)
-    assert stays[6] == StayDate("known", typed, "KITAS")
+    assert stays[6] == StayDate("unknown")  # a date typed on a relative is not asked of the rule
     assert (stays[7].state, stays[7].case_id) == ("closed", 30)
     # the birth case of a relative is theirs, and gives a permit that is not on file
     assert (stays[8].state, stays[8].case_id) == ("renewed", 31)
