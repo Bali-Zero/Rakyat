@@ -8,6 +8,7 @@ interface AvatarWithFallbackProps {
   alt: string;
   /** className applied to the rendered <img>. */
   className?: string;
+  loading?: "lazy";
   /**
    * What to show when there is no usable image (no src, or the src 404s).
    * Render a same-sized initials/icon placeholder here so the layout never shifts.
@@ -28,6 +29,7 @@ export function AvatarWithFallback({
   src,
   alt,
   className,
+  loading,
   fallback,
 }: AvatarWithFallbackProps) {
   const [errored, setErrored] = useState(false);
@@ -46,6 +48,7 @@ export function AvatarWithFallback({
       src={src}
       alt={alt}
       className={className}
+      loading={loading}
       onError={() => setErrored(true)}
     />
   );
