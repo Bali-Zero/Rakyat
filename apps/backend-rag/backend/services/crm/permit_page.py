@@ -41,7 +41,8 @@ _END = r"(?![A-Z0-9/.-])"
 _INDEX = r"(?<![A-Z0-9])(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])(?![A-Z0-9])"
 # The index of a stay: E33F2C22, 2C12, or the older "III B".
 _STAY_INDEX = re.compile(
-    r"PERMIT INDEX ?:? ?([IVX]{1,4} [A-E]|(?=[A-Z]*[0-9])[A-Z0-9]{3,12})(?![A-Z0-9])"
+    r"PERMIT INDEX ?:? ?([IVX]{1,4} [A-E]|[A-F][0-9]{1,2}[A-Z]? [0-9][BC][0-9]{2}|"
+    r"(?=[A-Z]*[0-9])[A-Z0-9]{3,12})(?![A-Z0-9])"
 )
 
 
@@ -88,13 +89,20 @@ _TITLES = {"PERMANENT STAY": "itap", "VISIT STAY": "itk", "LIMITED STAY": "itas"
 _TITLE = re.compile(
     r"(?:(?:ELECTRONIC|SINGLE|MULTIPLE) )*(PERMANENT STAY|VISIT STAY|LIMITED STAY|RE-?ENTRY) PERMIT"
 )
+# The letter at the end of an index, as in E33F2C22, C8A2B14 and B12E21. The re-entry permit has the
+# index of a stay, the end of the stay and the notes of a visit: only its number says M, as in
+# E33F2M11EB000111, and its title is artwork.
+_LETTERS = {"B": "itk", "C": "itas", "D": "itap", "E": "itk", "M": "imk"}
+_RE_ENTRY = re.compile(r"(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])?[0-9]M[0-9]{2}")
 # The captions that only a permit has.
-_LOOKS = re.compile(r"PERMIT EXPIRY|\bVISA NO\.|NOMOR E-?VISA")
+_LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
 _HEADING = re.compile(
     r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
     r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]"
 )
+# A row of only these words is no name either. It does not prove that the name before it is over.
+_CAPTION = re.compile(r"(?:\b(?:FULL|NAME|NAMA|LENGKAP|GOVERNMENT|OF|REPUBLIK|INDONESIA)\b[ /]*)+")
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
 
@@ -132,15 +140,20 @@ def _name(rows: Iterable[str]) -> str | None:
 
 def _card_name(rows: list[str]) -> str | None:
     """The name by its caption, or above the number of the permit. None when it can be longer."""
-    for row, below in zip(rows, [*rows[1:], ":"], strict=True):
-        if full := re.match(r"(?:FULL )?NAME ?: ?(.+)", row):
-            return _name([full[1]]) if ":" in below or _HEADING.search(below) else None
+    captions = [i for i, row in enumerate(rows) if re.match(r"(?:FULL )?NAME ?:", row)]
+    if captions:
+        row, below = (*rows, ":")[captions[0] : captions[0] + 2]
+        whole = len(captions) == 1 and (":" in below or _HEADING.search(below))
+        return _name([row.partition(":")[2].strip()]) if whole else None
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
     above: list[str] = []
-    while at and len(above) < 3 and not _HEADING.search(rows[at - 1]):
+    while at and len(above) < 3:
         at -= 1
+        if _HEADING.search(rows[at]) or _CAPTION.fullmatch(rows[at]):
+            break
         above.insert(0, rows[at])
-    return _name(above) if len(above) < 3 else None
+    # A name goes on in a second row only when the first one is full: none seen is under 19.
+    return _name(above) if len(above) < 2 or (len(above) == 2 and len(above[0]) > 18) else None
 
 
 def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
@@ -165,13 +178,25 @@ def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
     names = [row for row in greeting if row]
     if rows[at].startswith("YTH"):
         # The address follows the name, and its numbers are no index. Two rows of bare words can be
-        # one name.
+        # one name. This letter prints the name once: another one is a design that nobody knows.
+        if any(re.search(r"^NAMA\b|\bNAMA(?: LENGKAP)? ?:", row) for row in rows):
+            return None, None
         codes = {row for row in rows[at + 1 : to] if re.fullmatch(_INDEX, row)}
         codes |= set(re.findall(_INDEX, rows[at]))
         if _name(names[1:2]) and not re.search(r",|^(?:JL|JLN|JALAN)\b", names[1]):
             return None, None
         names = names[:1]
+    elif not _greets(names, " ".join(rows)):
+        return None, None
     return _name(names), codes.pop() if len(codes) == 1 else None
+
+
+def _greets(names: list[str], flat: str) -> bool:
+    """The letter greets the person whose name is in its table, and nobody and nothing else."""
+    row = re.search(r"\bNAME(?: NAMA)? ?: ?(.+?) REFERENCE NO\b", flat)
+    rest = re.search(r"\bNAMA ([^:]+?) NOMOR REFERENSI\b", flat)
+    table = " ".join(m[1] for m in (row, rest) if m).split()
+    return sorted(table) == sorted(" ".join(names).split())
 
 
 def parse_page(text: str) -> dict[str, str] | None:
@@ -193,10 +218,11 @@ def parse_page(text: str) -> dict[str, str] | None:
             _PLACE_DAY.findall(notes[2]) if notes[1] else (),
             _ISSUED.findall(flat),
         )
-        # Without title and notes, the end of the index tells: E33F2C22 is a limited stay, C8A2B14
-        # a visit.
-        if not kinds and (end := re.search(r"[0-9]([BC])[0-9]{2}$", page["visa_index"] or "")):
-            kinds = {"itk" if end[1] == "B" else "itas"}
+        # The index says the kind too, and has to agree with the words.
+        if end := re.search(r"[0-9]([BCDEM])[0-9]{2}$", page["visa_index"] or ""):
+            kinds.add(_LETTERS[end[1]])
+        if "imk" in kinds or _RE_ENTRY.match(page["visa_number"] or ""):
+            kinds = {"imk"}
         kind = kinds.pop() if len(kinds) == 1 else None
     else:
         name, page["visa_index"] = _visa_name(rows)
@@ -233,10 +259,23 @@ def agreed(first: dict[str, str] | None, second: dict[str, str] | None) -> dict[
 
 
 def latest(pages: list[dict[str, str]]) -> dict[str, str]:
-    """The permit that a file shows: of more permits of one passport, the last one issued."""
+    """The permit that a file shows: of more permits of one passport, the last one issued.
+
+    On the same day the stay comes after its visa; two stays, or two visas, are a doubt. A re-entry
+    permit goes with a stay, and speaks only when it is alone.
+    """
     if not pages or len({page["passport_number"] for page in pages}) > 1:
         raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
-    return max(pages, key=lambda page: page["issue_date"])
+
+    def when(page: dict[str, str]) -> tuple[str, bool]:
+        return page["issue_date"], "expiry_date" in page
+
+    pages = [page for page in pages if page["permit_kind"] != "imk"] or pages
+    last = max(map(when, pages))
+    found = [page for page in pages if when(page) == last]
+    if any(page != found[0] for page in found):
+        raise NotAPermit("two_permits_of_one_day")
+    return found[0]
 
 
 def read_archive_pdf(data: bytes) -> dict[str, str]:
@@ -256,12 +295,14 @@ def read_archive_pdf(data: bytes) -> dict[str, str]:
     def scanned(page: pypdfium2.PdfPage) -> bool:
         """The text of a scan, hidden or under the picture, is what a machine guessed."""
         width, height = page.get_size()
+        covered = 0.0  # A scan can be cut in strips.
         for obj in page.get_objects():
             if obj.type == api.FPDF_PAGEOBJ_IMAGE:
                 # What is outside the sheet covers nothing.
                 left, bottom, right, top = obj.get_bounds()
                 wide, high = min(right, width) - max(left, 0), min(top, height) - max(bottom, 0)
-                if wide > 0 and high > 0 and wide * high > width * height / 2:
+                covered += max(wide, 0) * max(high, 0)
+                if covered > width * height / 2:
                     return True
             elif (
                 obj.type == api.FPDF_PAGEOBJ_TEXT
