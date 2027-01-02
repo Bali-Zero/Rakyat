@@ -1,25 +1,35 @@
 """The day a client's stay ends: one answer for whoever has to tell it.
 
-``client_attention`` picks the paper that speaks (``live_permit``). In this order, the first that
-holds:
+``client_attention`` picks the paper that speaks (``live_permit``). This module adds the completed
+cases and the papers of somebody else. In this order, the first that holds:
 
 1. A paper that names another person is not read (``paper_holder``), and neither is a card date that
    repeats it. ``misfiled``: no other paper and no card date is left.
-2. ``closed``: the last paper is an exit (a dated EPO or TSP), which closes every paper given before
-   it. A permit given on that day or later comes after it.
-3. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
+2. ``closed``: the last thing that happened is an exit: a dated EPO or TSP paper, or a completed EPO
+   or TSP case, which count the same. It closes every paper given before it. What can come after it,
+   on that day or later: a permit, a completed stay case. A case is often closed weeks after the
+   fact: a permit given since an exit case began came after that exit.
+3. ``renewed``: a stay case whose permit is not on file was completed near the end of the date that 4
+   or 5 would give or, when an exit left nothing to tell, after that exit. The old date is no longer
+   true. The permit of a case is on file when one was given since it began: a case closed late does
+   not renew the permit it gave. For a KITAS or KITAP case, the visit visas and stamps given before it
+   was completed are of the visit that it replaces. An e-visa to enter with is no permit. Near the
+   end: in the second half of the paper, for a KITAS or KITAP also in its last 90 days.
+4. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
    permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
    that day was the way back in, and a permit that is over gives way while the person can still enter.
-4. ``known``: the end of the permit that speaks, or of the stamp (ITK) that extends a visit. A stamp
+5. ``known``: the end of the permit that speaks, or of the stamp (ITK) that extends a visit. A stamp
    given after a KITAS or KITAP was over, or after an exit, is of a new visit, also when the visa of
    that visit is not on file.
-5. ``unknown``: nothing gives a date.
+6. ``unknown``: nothing gives a date. ``case_id`` is then our last completed case for a stay, whose
+   permit was never filed.
 
 A file kept as a "visa" whose text kita cannot place may be of another country, or an e-visa to enter
-with. It is read, as a visit visa, only when no permit that kita can place speaks.
+with. It is read, as a visit visa, only when no permit that kita can place speaks: only then can it be
+the permit of a case too.
 
-The date on the client card is ``known`` when 2 and 4 say nothing, unless it repeats the last day to
-enter of an e-visa, or is over and the person can still enter with one.
+The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats the last day to
+enter of an e-visa, or is over and the person can still enter with one. The cases do not touch it yet.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -28,7 +38,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal, NamedTuple
 
 import asyncpg
@@ -58,9 +68,22 @@ from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX
 from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 
-State = Literal["known", "closed", "entry", "misfiled", "unknown"]
+State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 
+#: A KITAS renewal is completed at most this long before the old permit ends.
+_RENEWAL_WINDOW = timedelta(days=90)
+_CLOSING_CASES = ("other_epo", "other_erp")
 _DATES = ("issue_date", "expiry_date", "created_at")
+
+
+class Case(NamedTuple):
+    """A completed immigration case of the client."""
+
+    id: int
+    began_on: date
+    completed_on: date  # the day somebody closed it, which can be weeks after its permit was given
+    closes: bool  # an exit, not a new stay
+    to_reside: bool = False  # for a KITAS or KITAP
 
 
 class StayDate(NamedTuple):
@@ -71,6 +94,7 @@ class StayDate(NamedTuple):
     label: str | None = None  # KITAS, KITAP or Visit visa; EPO when misfiled
     document_id: int | None = None  # the paper that says it; None: the client card, or nothing
     old_date: date | None = None  # the day of that paper, when it is not the end of the stay
+    case_id: int | None = None  # the completed case that is newer than what is on file
 
 
 def with_a_permit(documents: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
@@ -82,7 +106,7 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]]) -> list[Mapping[str, A
     rows = list(documents)
     live = live_permit(_read_all(rows))
     if live is None or live.bucket == EPO:
-        rows = [{**d, "document_type": "visit visa"} if _is_unread_visa(d) else d for d in rows]
+        rows = [_as_a_visit(d) for d in rows]
         live = live_permit(_read_all(rows))
     stamped = [
         {**{key: d.get(key) for key in _DATES}, "document_type": "visit visa"}
@@ -129,6 +153,15 @@ def _is_unread_visa(document: Mapping[str, Any]) -> bool:
     )
 
 
+def _as_a_visit(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {**document, "document_type": "visit visa"} if _is_unread_visa(document) else document
+
+
+def _last(cases: Iterable[Case]) -> Case | None:
+    """On one day the exit comes before a new stay."""
+    return max(cases, key=lambda c: (c.completed_on, not c.closes, c.id), default=None)
+
+
 def _end_of(live: _Imm, rows: Sequence[Mapping[str, Any]]) -> tuple[date, int | None]:
     """The last day of this stay and the paper that says it; None for the client card."""
     if live.bucket != VISIT:
@@ -157,14 +190,61 @@ def says_a_stay(document: Mapping[str, Any]) -> bool:
     return bool(classify_document(document)) or _is_unread_visa(document)
 
 
+def _given(rows: Iterable[Mapping[str, Any]]) -> list[_Imm]:
+    """The permits and stamps with the day they were given. An e-visa to enter with is not the
+    permit of a case."""
+    return [i for i in _read_all(rows) if i.issue and i.bucket not in (EPO, ENTRY)]
+
+
+def exit_papers(
+    cases: Iterable[Case], documents: Iterable[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """A completed exit, as the exit paper that it gave.
+
+    It is of the day that the case was completed, unless a permit was given since the case began: that
+    one came after the exit, and the case was closed late.
+    """
+    given = [i.issue for i in _given(map(_as_a_visit, documents))]
+    days = [
+        c.began_on if any(c.began_on <= day <= c.completed_on for day in given) else c.completed_on
+        for c in cases
+        if c.closes
+    ]
+    return [{"document_type": "epo", "issue_date": d, "expiry_date": d} for d in days]
+
+
+def _still_to_file(cases: Iterable[Case], rows: Iterable[Mapping[str, Any]]) -> list[Case]:
+    """The completed stay cases whose permit is not on file: none was given since the case began."""
+    given = _given(rows)
+
+    def since(case: Case, paper: _Imm) -> date:
+        # The stamps of a visit can be given while the KITAS that replaces it is under way.
+        of_the_visit = case.to_reside and paper.bucket in (VISIT, ITK)
+        return case.completed_on if of_the_visit else case.began_on
+
+    return [c for c in cases if not c.closes and not any(i.issue >= since(c, i) for i in given)]
+
+
+def _renewed_by(cases: Iterable[Case], said: _Imm, end: date) -> Case | None:
+    """The last of these cases that is newer than the paper that gives ``end``, or None."""
+    # A case can be opened after its permit was given, and a permit can have no issue date: only the
+    # second half of the paper's life can hold its renewal.
+    since = given_on(said)
+    renews_from = since + (end - since) / 2
+    if said.bucket in (STAY, ENTRY):
+        renews_from = max(renews_from, end - _RENEWAL_WINDOW)
+    return _last(c for c in cases if c.completed_on > renews_from)
+
+
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
+    cases: Sequence[Case] = (),
     *,
     today: date | None = None,
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
-    company, ``client_type``; the documents are the client's own, not of a relative."""
+    company, ``client_type``; the documents and the cases are the client's own, not of a relative."""
     today = today or today_wita()
     card = _as_date(client["visa_expiry_date"])
     dated = [
@@ -180,20 +260,44 @@ def decide_stay(
         if card not in copied and not (entry and card < today <= entry.expiry):
             return StayDate("known", card)
     if live is None and entry is None:
+        last = _last(cases)
+        if last and last.closes:
+            return StayDate("closed", case_id=last.id)
         rows = with_a_permit(misfiled)
         if wrong := next(filter(None, _speaks(rows)), None):
             end, document_id = _end_of(wrong, rows)
             return StayDate("misfiled", None, wrong.label, document_id, end)
-        return StayDate("unknown")
+        return StayDate("unknown", case_id=last and last.id)
 
+    # What an exit closes; an exit paper speaks for itself.
+    old = live or entry
+    closed = (None, old.document_id, None)
+    if old.bucket != EPO:
+        closed = (old.label, *reversed(_end_of(old, rows)))
+    rows = with_a_permit([*papers, *exit_papers(cases, papers)])
+    renewals = _still_to_file(cases, rows)
+    live, entry = _speaks(rows)
     if live and live.bucket == EPO:
         if entry is None or given_on(live) > entry.expiry:
-            return StayDate("closed", document_id=live.document_id)
+            last = _last(
+                c for c in cases if c.completed_on >= given_on(live) and (c.closes or c in renewals)
+            )
+            if last is None or last.closes:
+                return StayDate("closed", None, *closed, last and last.id)
+            if all((classify_document(d) or (None,))[0] == EPO for d in papers):
+                return StayDate("unknown", case_id=last.id)  # no stay on file had a day
+            return StayDate("renewed", None, *closed, last.id)
         live = None  # the exit is the way back in with the e-visa
+
     if live:
         end, document_id = _end_of(live, rows)
     if entry and (live is None or end < today <= entry.expiry):
-        return StayDate("entry", None, entry.label, entry.document_id, entry.expiry)
+        live, end, document_id = entry, entry.expiry, entry.document_id
+    said = next(i for i in _read_all(rows) if i.document_id == document_id)
+    if case := _renewed_by(renewals, said, end):
+        return StayDate("renewed", None, live.label, document_id, end, case.id)
+    if live is entry:
+        return StayDate("entry", None, live.label, document_id, end)
     return StayDate("known", end, live.label, document_id)
 
 
@@ -239,4 +343,38 @@ async def fetch_stay_dates(
         client_ids,
     ):
         documents[row["client_id"]].append(as_paper(row))
-    return {c["id"]: decide_stay(c, documents[c["id"]], today=today) for c in cards}
+    cases = await fetch_completed_cases(conn, client_ids)
+    return {
+        c["id"]: decide_stay(c, documents[c["id"]], cases.get(c["id"], ()), today=today)
+        for c in cards
+    }
+
+
+async def fetch_completed_cases(
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+) -> dict[int, list[Case]]:
+    """The client's own completed cases that gave a stay or closed one (Bali calendar day)."""
+    cases: dict[int, list[Case]] = defaultdict(list)
+    for row in await conn.fetch(
+        """
+        SELECT p.client_id, p.id, t.code = ANY($2::text[]) AS closes,
+               t.category IN ('kitas', 'kitap') AS to_reside,
+               LEAST(p.start_date::date,
+                     (p.created_at AT TIME ZONE 'Asia/Makassar')::date,
+                     (p.completion_date AT TIME ZONE 'Asia/Makassar')::date) AS began_on,
+               (p.completion_date AT TIME ZONE 'Asia/Makassar')::date AS completed_on
+        FROM practices p
+        JOIN practice_types t ON t.id = p.practice_type_id
+        WHERE p.status = 'completed' AND p.completion_date IS NOT NULL
+          AND p.family_member_id IS NULL
+          AND (t.code = ANY($2::text[])
+               OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
+                                 'multiple_entry_visa', 'visa_extension'))
+          AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
+        """,
+        client_ids,
+        list(_CLOSING_CASES),
+    ):
+        case = Case(**{field: row[field] for field in Case._fields})
+        cases[row["client_id"]].append(case)
+    return cases

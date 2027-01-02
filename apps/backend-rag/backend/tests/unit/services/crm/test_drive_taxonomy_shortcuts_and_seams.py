@@ -6,12 +6,13 @@ Unit tests for the 4-Model Consensus (Astra, Fable, Qwen, Muse) Seams:
 """
 
 from datetime import date
+
+from backend.services.crm.client_attention import build_client_attention
 from backend.services.integrations.drive.drive_operations import (
     _FOLDER_MIME_TYPE,
     _SHORTCUT_MIME_TYPE,
     _normalize_drive_file,
 )
-from backend.services.crm.client_attention import build_client_attention
 
 
 def test_seam1_normalize_drive_file_resolves_folder_shortcut():

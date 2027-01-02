@@ -311,17 +311,34 @@ async def test_the_card_and_the_page_tell_the_same(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("card", "paper", "told"),
+    ("code", "completed", "card", "paper", "told"),
     [
-        (5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("ZZ1", -300, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
+        # the case, or the exit before it, was closed weeks after this permit was given
+        ("ZZ1", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("other_epo", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("ZZ1", -2, None, ("kitas", 5, {}), ("active", MATTER, None)),  # renewed
+        ("other_epo", -2, None, ("kitas", 5, {}), ("none", None, None)),  # left
+        ("ZZ1", -300, 5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("other_epo", -2, None, ("kitas", 5, OTHER_PERSON), ("none", None, None)),
         # a card that is over too does not make an ended permit active
-        (-5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -50, ("kitas", -60, {}), ("none", None, None)),
     ],
     ids=str,
 )
-async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -> None:
+async def test_a_completed_case_another_name_and_an_old_card(
+    db_tx, refused, code, completed, card, paper, told
+) -> None:
     client = await _client(db_tx, visa=card)
     await _matter(db_tx, client, "completed")
+    noon_in_bali = datetime(*_in(completed).timetuple()[:3], 4, tzinfo=timezone.utc)
+    await db_tx.execute(
+        "UPDATE practices SET completion_date = $1, start_date = $2",
+        noon_in_bali,
+        noon_in_bali.replace(tzinfo=None) - timedelta(days=45),
+    )
+    await db_tx.execute("UPDATE practice_types SET code = $1", code)
     kind, ends, columns = paper
     await _papers(db_tx, client, [(kind, ends, {"issue_date": -360, **columns})])
 
