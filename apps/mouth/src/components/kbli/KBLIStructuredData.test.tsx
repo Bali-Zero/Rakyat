@@ -155,8 +155,10 @@ describe("structured data — a sourced Bali closure on an unverified national r
   // never be appended a second time after the Bali clause — the exact
   // rendered `pmaLabel` is pinned here, not just a loose substring, so a
   // regression that trails or duplicates the attribution fails this test.
-  it("68111 (unscoped, HIGH confidence): pmaAttribution sits right after 'nationally', once, and the Bali clause names no qualifier", () => {
-    const code = getCode("68111") as KBLICode;
+  it("55909 (unscoped, HIGH confidence): pmaAttribution sits right after 'nationally', once, and the Bali clause names no qualifier", () => {
+    // 68111 moved declared_gap→located in the 2027-01-02 Top-100 pass; 55909
+    // keeps declared_gap + CHIUSO_BALI (HIGH confidence, unscoped).
+    const code = getCode("55909") as KBLICode;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4).toMatchObject({ status: "CHIUSO_BALI", blocked: true });
     expect(code.baliL4?.confidence).toBe("HIGH");

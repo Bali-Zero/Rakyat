@@ -45,11 +45,16 @@ describe("KBLITransitionSources — BPS-authoritative transition disclosure", ()
     expect(container.textContent).not.toContain("Match:");
   });
 
-  it("guilt: 55201 never leaks internal pipeline mapping_note strings (score=, Auto-matched, Agent mapping)", () => {
-    const code = getCode("55201")!;
-    expect(code.transition.mappingNote).toContain("score=");
+  it("guilt: never leaks internal pipeline mapping_note strings (score=, Auto-matched, Agent mapping) and 55201 is cleaned", () => {
+    const live = getCode("55201")!;
+    expect(live.transition.mappingNote ?? "").not.toContain("Auto-matched");
+    expect(live.transition.mappingNote ?? "").not.toContain("score=");
+    const synthetic: KBLITransition = {
+      ...live.transition,
+      mappingNote: "Auto-matched to 80100 (fixture) score=66%",
+    };
     const { container } = render(
-      <KBLITransitionSources transition={code.transition} />,
+      <KBLITransitionSources transition={synthetic} />,
     );
     expect(container.textContent).not.toContain("score=");
     expect(container.textContent).not.toContain("Auto-matched");
