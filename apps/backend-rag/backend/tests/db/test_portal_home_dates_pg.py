@@ -256,11 +256,21 @@ async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, to
         ("other", "other_epo", -400, [("End of stay", 5)]),  # left before this stay
         ("other", "any", -2, [("End of stay", 5)]),  # a case that gives no stay
         ("kitas", "any", -300, [("End of stay", 5)]),  # the case that gave this very permit
+        ("kitas", "any", 2, [("End of stay", 5)]),  # not completed yet, whatever was typed
+        ("other", "other_epo", 2, [("End of stay", 5)]),
+        ("kitas", "kitas_born", -2, [("End of stay", 5)]),  # of a newborn, not of the parent
     ],
 )
-@pytest.mark.parametrize("seen", [True, False])  # a case that the client may not see counts too
+@pytest.mark.parametrize(
+    ("seen", "type_id"),
+    [
+        (True, 1),
+        (False, 1),  # a case that the client may not see counts too
+        (True, None),  # an old case has the code of its type only
+    ],
+)
 async def test_a_completed_case_newer_than_the_permit_silences_it(
-    db_tx, category, code, completed, told, seen
+    db_tx, category, code, completed, told, seen, type_id
 ) -> None:
     client = await _client(db_tx)
     await _document(db_tx, client, "kitas", 5, issue_date=-360)
@@ -275,9 +285,12 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
     )
     await db_tx.execute(
         "INSERT INTO practices"
-        " (id, client_id, practice_type_id, status, completion_date, client_visible)"
-        " VALUES (1, $1, 1, 'completed', $2, $3)",
+        " (id, client_id, status, practice_type_id, practice_type_code, completion_date,"
+        "  client_visible)"
+        " VALUES (1, $1, 'completed', $2, $3, $4, $5)",
         client,
+        type_id,
+        code,
         datetime.now(timezone.utc) + timedelta(days=completed),
         seen,
     )

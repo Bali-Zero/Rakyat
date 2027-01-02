@@ -81,7 +81,7 @@ _DATES = ("issue_date", "expiry_date", "created_at")
 
 
 class Case(NamedTuple):
-    """A completed immigration case of the client."""
+    """An immigration case of the client, completed by the day on which the rule is asked."""
 
     id: int
     began_on: date
@@ -358,7 +358,7 @@ async def fetch_stay_dates(
         client_ids,
     ):
         documents[row["client_id"]].append(as_paper(row))
-    cases = await fetch_completed_cases(conn, client_ids)
+    cases = await fetch_completed_cases(conn, client_ids, today=today)
     return {
         c["id"]: decide_stay(c, documents[c["id"]], cases.get(c["id"], ()), today=today)
         for c in cards
@@ -366,9 +366,13 @@ async def fetch_stay_dates(
 
 
 async def fetch_completed_cases(
-    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None, *, today: date
 ) -> dict[int, list[Case]]:
-    """The client's own completed cases that gave a stay or closed one (Bali calendar day)."""
+    """The client's own cases that gave a stay or closed one, completed by ``today`` in Bali.
+
+    An old case can have the code of its type and not its id. The KITAS of a newborn is not of the
+    parent, also when nobody linked its case to the child.
+    """
     cases: dict[int, list[Case]] = defaultdict(list)
     for row in await conn.fetch(
         """
@@ -380,8 +384,10 @@ async def fetch_completed_cases(
                (p.completion_date AT TIME ZONE 'Asia/Makassar')::date AS completed_on
         FROM practices p
         JOIN practice_types t ON t.id = p.practice_type_id
-        WHERE p.status = 'completed' AND p.completion_date IS NOT NULL
-          AND p.family_member_id IS NULL
+          OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
+        WHERE p.status = 'completed'
+          AND (p.completion_date AT TIME ZONE 'Asia/Makassar')::date <= $3
+          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
           AND (t.code = ANY($2::text[])
                OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
                                  'multiple_entry_visa', 'visa_extension'))
@@ -389,6 +395,7 @@ async def fetch_completed_cases(
         """,
         client_ids,
         list(_CLOSING_CASES),
+        today,
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["client_id"]].append(case)

@@ -100,7 +100,7 @@ async def _read(
         client_id,
     )
     documents = [d for d in map(as_paper, rows) if _usable(d) and d["expiry_date"]]
-    cases = (await fetch_completed_cases(conn, [client_id])).get(client_id, [])
+    cases = (await fetch_completed_cases(conn, [client_id], today=today)).get(client_id, [])
     stay = decide_stay(card, documents, cases, today=today)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
     own = [d for d in documents if not of_another(d, card)]
