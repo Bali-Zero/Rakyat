@@ -239,11 +239,14 @@ class AlertRepository(BaseRepository):
         message_en: str,
         message_id: str,
         suggested_action: str,
+        stored_severity: str | None = None,
+        stored_upgrade_count: int | None = None,
     ) -> AlertRow | None:
         """Give an open alert the true day, with its severity and texts.
 
         None when it is no longer as the caller read it (closed, or another run has changed its
-        ``stored`` day): that run knew as much, and may have raised and sent it.
+        ``stored`` day, severity, or upgrade count): that run knew as much, and may have raised
+        and sent it.
         """
         record = await self._exec(
             "fetchrow",
@@ -252,6 +255,8 @@ class AlertRepository(BaseRepository):
                SET deadline = $3::date, days_until = $4, severity = $5, message_it = $6,
                    message_en = $7, message_id = $8, suggested_action = $9
              WHERE alert_id = $1 AND deadline = $2::date
+               AND ($10::text IS NULL OR severity = $10)
+               AND ($11::int IS NULL OR upgrade_count = $11)
                AND status IN ('pending','sent','acknowledged')
             RETURNING *
             """,
@@ -264,6 +269,8 @@ class AlertRepository(BaseRepository):
             message_en,
             message_id,
             suggested_action,
+            stored_severity,
+            stored_upgrade_count,
         )
         return _row_to_alert(record) if record else None
 

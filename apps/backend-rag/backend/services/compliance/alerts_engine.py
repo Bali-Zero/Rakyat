@@ -224,15 +224,23 @@ class AlertsEngine:
                 # true. The alert is corrected, and nothing is sent for it.
                 # Without its texts it is not corrected.
                 texts = self._render(fc, category, reporting_period, lang)
-                corrected = texts and await self._repo.correct_deadline(
-                    existing.alert_id,
-                    stored=existing.deadline,
-                    deadline=fc.expiry_date,
-                    days_until=fc.days_until_expiry,
-                    severity=new_severity_str,
-                    **texts,
+                corrected = (
+                    await self._repo.correct_deadline(
+                        existing.alert_id,
+                        stored=existing.deadline,
+                        stored_severity=existing.severity,
+                        stored_upgrade_count=existing.upgrade_count,
+                        deadline=fc.expiry_date,
+                        days_until=fc.days_until_expiry,
+                        severity=new_severity_str,
+                        **texts,
+                    )
+                    if texts
+                    else existing
                 )
-                return corrected or existing
+                if corrected is None:
+                    return await self._repo.find_active_by_dedup_key(dedup_key) or existing
+                return corrected
             # Same/lower severity → return existing, no dispatch.
             return existing
 

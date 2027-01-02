@@ -41,12 +41,18 @@ def _forecast() -> ComplianceForecast:
     )
 
 
-async def _run(stored_day: date, corrected: object) -> tuple[list, object, AsyncMock, AsyncMock]:
-    stored = SimpleNamespace(alert_id="alert_stored", severity="info", deadline=stored_day)
+async def _run(
+    stored_day: date, corrected: object, *, refreshed: object = None
+) -> tuple[list, object, AsyncMock, AsyncMock]:
+    stored = SimpleNamespace(
+        alert_id="alert_stored", severity="info", deadline=stored_day, upgrade_count=0
+    )
     dispatcher = AsyncMock()
     engine = AlertsEngine(MagicMock(), pricing=MagicMock(), dispatcher=dispatcher)
     engine._repo = AsyncMock()
-    engine._repo.find_active_by_dedup_key.return_value = stored
+    engine._repo.find_active_by_dedup_key.side_effect = (
+        [stored, refreshed] if refreshed is not None else [stored, stored]
+    )
     # A later day asks for a replacement first: the stored deadline has not passed.
     engine._repo.replace_passed.return_value = None
     engine._repo.correct_deadline.return_value = corrected
@@ -64,6 +70,8 @@ async def test_another_day_corrects_the_alert_and_sends_nothing(days_off: int) -
     assert repo.correct_deadline.await_args.args == ("alert_stored",)
     written = repo.correct_deadline.await_args.kwargs
     assert written["stored"] == END + timedelta(days=days_off)
+    assert written["stored_severity"] == "info"
+    assert written["stored_upgrade_count"] == 0
     assert (written["deadline"], written["days_until"], written["severity"]) == (END, 120, "info")
     repo.insert.assert_not_awaited()
     repo.promote.assert_not_awaited()
@@ -75,6 +83,17 @@ async def test_the_same_day_leaves_the_alert_untouched() -> None:
 
     assert alerts == [stored]
     repo.correct_deadline.assert_not_awaited()
+    dispatcher.dispatch.assert_not_awaited()
+
+
+async def test_a_refused_correction_returns_the_fresh_active_alert() -> None:
+    promoted = SimpleNamespace(
+        alert_id="alert_stored", severity="critical", deadline=END + timedelta(days=30)
+    )
+    alerts, _, repo, dispatcher = await _run(END + timedelta(days=30), None, refreshed=promoted)
+
+    assert alerts == [promoted]
+    assert repo.find_active_by_dedup_key.await_count == 2
     dispatcher.dispatch.assert_not_awaited()
 
 

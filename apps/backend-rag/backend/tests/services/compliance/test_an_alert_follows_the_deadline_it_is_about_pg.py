@@ -1145,6 +1145,42 @@ async def test_the_statement_leaves_an_alert_that_another_run_has_changed(
     assert (await _rows(pool, VISA_KEY))[STORED]["severity"] == "urgent"
 
 
+async def test_a_concurrent_promotion_at_the_same_deadline_is_not_overwritten(
+    pool: asyncpg.Pool,
+) -> None:
+    today = await _today(pool)
+    day = today + timedelta(days=20)
+    await _store(pool, deadline=day, severity="info")
+    repo = AlertRepository(pool)
+
+    # First run promotes info -> critical on the SAME deadline (upgrade_count: 0 -> 1).
+    promoted = await repo.promote(
+        STORED,
+        new_severity="critical",
+        new_days_until=20,
+        deadline=day,
+        estimated_cost_idr=None,
+    )
+    assert promoted is not None
+    assert (promoted.severity, promoted.deadline, promoted.upgrade_count) == ("critical", day, 1)
+
+    # Second run still holds the stale snapshot (info, day, upgrade_count=0).
+    corrected = await repo.correct_deadline(
+        STORED,
+        stored=day,
+        stored_severity="info",
+        stored_upgrade_count=0,
+        deadline=day + timedelta(days=30),
+        days_until=50,
+        severity="info",
+        **NEW_TEXTS,
+    )
+
+    assert corrected is None
+    row = (await _rows(pool, VISA_KEY))[STORED]
+    assert _values(row) == ("pending", "critical", day, 20, 1)
+
+
 @pytest.mark.parametrize("status", ["resolved", "expired"])
 async def test_the_statement_never_corrects_a_closed_alert(pool: asyncpg.Pool, status: str) -> None:
     today = await _today(pool)
