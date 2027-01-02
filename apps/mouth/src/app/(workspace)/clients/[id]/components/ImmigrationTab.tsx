@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { ClientDocument } from "@/lib/api/crm/crm.types";
+import type { ClientDocument, ClientStay } from "@/lib/api/crm/crm.types";
 import { extractDriveFileId } from "./utils";
 import {
   isImmigrationDocument,
@@ -36,6 +36,8 @@ import {
   Numeral,
 } from "@/components/workspace/r19";
 import { ValidityTrack } from "./ValidityTrack";
+import { daysUntil } from "./overview-brief";
+import { stayEnd, staySource, stayWords } from "./stay";
 import {
   isSamePermit,
   isStayPermitType,
@@ -71,6 +73,13 @@ export function isRenewable(doc: ClientDocument, day: string): boolean {
       doc.document_type?.toLowerCase().includes("kitap") ||
       doc.document_type?.toLowerCase().includes("visa"),
     )
+  );
+}
+
+function isRenewableDocType(doc: ClientDocument): boolean {
+  const t = doc.document_type?.toLowerCase();
+  return Boolean(
+    t && (t.includes("kitas") || t.includes("kitap") || t.includes("visa")),
   );
 }
 
@@ -186,6 +195,7 @@ export function ImmigrationTab({
   onOpenFamilyTab,
   onOpenRemoved,
   day: dayProp,
+  stay,
 }: {
   clientId: number;
   documents: ClientDocument[];
@@ -199,6 +209,8 @@ export function ImmigrationTab({
   onOpenRemoved?: () => void;
   /** The card's day (`YYYY-MM-DD`, the payload's `as_of`). */
   day?: string;
+  /** The end of stay as the server decides it; absent or null: the paper's own date. */
+  stay?: ClientStay | null;
 }) {
   const router = useRouter();
   const day = resolveCardDay(dayProp);
@@ -332,9 +344,12 @@ export function ImmigrationTab({
 
   // Row actions shared by the history, the compact lists and the panel. The
   // file name is only ever the download button's title/aria-label.
-  const rowActions = (doc: ClientDocument, withRenew = true) => (
+  const rowActions = (
+    doc: ClientDocument,
+    canRenew = isRenewable(doc, day),
+  ) => (
     <div className="flex items-center justify-end gap-0.5 px-2.5">
-      {withRenew && isRenewable(doc, day) && (
+      {canRenew && (
         <Button
           variant="ghost"
           size="icon"
@@ -508,11 +523,36 @@ export function ImmigrationTab({
   const historyRows = [...(actualVisa ? [actualVisa] : []), ...previousVisas];
 
   const currentValidity = actualVisa ? documentValidity(actualVisa, day) : null;
-  const expiryTone = actualVisa
-    ? isUrgent(actualVisa, day)
+  // The current-permit panel tells the server's end of stay when there is one.
+  const serverEnd = stay ? stayEnd(stay) : null;
+  const end = stay ? serverEnd : (currentValidity?.expiry ?? null);
+  const daysLeft = !stay
+    ? (currentValidity?.daysLeft ?? null)
+    : serverEnd
+      ? daysUntil(serverEnd, day)
+      : null;
+  const passed = stay
+    ? daysLeft !== null && daysLeft <= 0
+    : currentValidity?.state === "expired";
+  const words = stay && !serverEnd ? stayWords(stay, formatDate) : null;
+  const expiryTone =
+    (stay
+      ? daysLeft !== null && daysLeft <= URGENT_WINDOW_DAYS
+      : actualVisa
+        ? isUrgent(actualVisa, day)
+        : false)
       ? "text-[var(--state-warning)]"
-      : "text-[var(--tx-pure)]"
-    : "text-[var(--tx-secondary)]";
+      : actualVisa || serverEnd
+        ? "text-[var(--tx-pure)]"
+        : "text-[var(--tx-secondary)]";
+  const canRenewCurrent = actualVisa
+    ? stay
+      ? isLive(actualVisa) &&
+        daysLeft !== null &&
+        daysLeft <= URGENT_WINDOW_DAYS &&
+        isRenewableDocType(actualVisa)
+      : isRenewable(actualVisa, day)
+    : false;
 
   return (
     <div className="space-y-6">
@@ -531,7 +571,7 @@ export function ImmigrationTab({
         </Button>
       </div>
 
-      {actualVisa && (
+      {actualVisa ? (
         <div className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -596,7 +636,8 @@ export function ImmigrationTab({
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-7">
-            {parseCalendarDate(actualVisa.issue_date) && (
+            {parseCalendarDate(actualVisa.issue_date) &&
+              stay?.state !== "closed" && (
               <div>
                 <Numeral
                   n={Math.max(
@@ -613,32 +654,37 @@ export function ImmigrationTab({
                 </p>
               </div>
             )}
-            {currentValidity && currentValidity.daysLeft !== null && (
+            {daysLeft !== null && (
               <div>
                 <Numeral
-                  n={
-                    currentValidity.state === "expired"
-                      ? -currentValidity.daysLeft
-                      : currentValidity.daysLeft
-                  }
+                  n={passed ? Math.abs(daysLeft) : daysLeft}
                   size="kpi"
                   tone="wait"
                   className={expiryTone}
                 />
                 <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
-                  {currentValidity.state === "expired"
-                    ? "Days past expiry"
-                    : "Days to expiry"}
+                  {passed ? "Days past expiry" : "Days to expiry"}
                 </p>
               </div>
             )}
           </div>
 
-          <ValidityTrack
-            issueDate={actualVisa.issue_date}
-            expiryDate={actualVisa.expiry_date}
-            day={day}
-          />
+          {words ? (
+            <p className="mt-3 text-[15px] font-semibold text-[var(--tx-pure)]">
+              {words.text}
+              {words.was ? (
+                <span className="ml-2 text-[12.5px] font-normal text-[var(--tx-secondary)]">
+                  {words.was}
+                </span>
+              ) : null}
+            </p>
+          ) : !stay || stay.document_id === actualVisa.id ? (
+            <ValidityTrack
+              issueDate={actualVisa.issue_date}
+              expiryDate={stay ? serverEnd : actualVisa.expiry_date}
+              day={day}
+            />
+          ) : null}
 
           <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)]">
             {parseCalendarDate(actualVisa.issue_date) && (
@@ -649,16 +695,16 @@ export function ImmigrationTab({
                 </b>
               </span>
             )}
-            {currentValidity?.expiry && currentValidity.daysLeft !== null && (
+            {end && daysLeft !== null && (
               <span>
                 Expires{" "}
                 <b className={cn("font-semibold", expiryTone)}>
-                  {formatDate(currentValidity.expiry)} ·{" "}
-                  {expiryWording(currentValidity.daysLeft)}
+                  {formatDate(end)} · {expiryWording(daysLeft)}
                 </b>
+                {stay ? ` · ${staySource(stay)}` : null}
               </span>
             )}
-            {actualVisa.multiple_reentry_expiry && (
+            {actualVisa.multiple_reentry_expiry && !words && (
               <span>
                 Multiple re-entry valid until{" "}
                 <b>{formatDate(actualVisa.multiple_reentry_expiry)}</b>
@@ -715,7 +761,7 @@ export function ImmigrationTab({
             </div>
           )}
 
-          {isRenewable(actualVisa, day) && (
+          {canRenewCurrent && (
             <Button
               variant="outline"
               size="sm"
@@ -732,7 +778,58 @@ export function ImmigrationTab({
             </Button>
           )}
         </div>
-      )}
+      ) : stay && stay.state !== "unknown" ? (
+        <div
+          className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-5"
+          data-testid="immigration-stay"
+        >
+          <p className="mb-2 text-[10px] font-[650] uppercase tracking-[0.14em] text-[var(--tx-secondary)]">
+            Current permit
+          </p>
+          <span
+            className="inline-flex items-center rounded-[6px] bg-[var(--bz-kita-ink-fill)] px-3 py-1.5 text-[19px] font-medium text-[var(--bz-base)]"
+            style={{ fontFamily: "var(--font-serif)" }}
+          >
+            {stay.label || "Stay permit"}
+          </span>
+          {daysLeft !== null && (
+            <div className="mt-4 flex flex-wrap items-end gap-7">
+              <div>
+                <Numeral
+                  n={passed ? Math.abs(daysLeft) : daysLeft}
+                  size="kpi"
+                  tone="wait"
+                  className={expiryTone}
+                />
+                <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
+                  {passed ? "Days past expiry" : "Days to expiry"}
+                </p>
+              </div>
+            </div>
+          )}
+          {words ? (
+            <p className="mt-3 text-[15px] font-semibold text-[var(--tx-pure)]">
+              {words.text}
+              {words.was ? (
+                <span className="ml-2 text-[12.5px] font-normal text-[var(--tx-secondary)]">
+                  {words.was}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
+          {end && daysLeft !== null && (
+            <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)]">
+              <span>
+                Expires{" "}
+                <b className={cn("font-semibold", expiryTone)}>
+                  {formatDate(end)} · {expiryWording(daysLeft)}
+                </b>
+                {` · ${staySource(stay)}`}
+              </span>
+            </div>
+          )}
+        </div>
+      ) : null}
 
       {previousVisas.length > 0 && (
         <LedgerSection
@@ -843,7 +940,14 @@ export function ImmigrationTab({
                     >
                       {expiresText}
                     </span>
-                    {rowActions(doc)}
+                    {rowActions(
+                      doc,
+                      stay
+                        ? current
+                          ? canRenewCurrent
+                          : false
+                        : isRenewable(doc, day),
+                    )}
                   </HairlineRow>
                 );
               })}
