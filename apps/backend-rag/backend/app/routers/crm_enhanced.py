@@ -32,6 +32,7 @@ from backend.services.crm.admin_document_visibility import admin_document_not_te
 from backend.services.crm.client_attention import build_client_attention, today_wita
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.stay_dates import StayDate, fetch_stay_dates
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.documents.passport_ocr_jobs import READER_UNAVAILABLE
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -1099,6 +1100,8 @@ async def get_client_profile(
                 """,
                 client_id,
             )
+            stays = await fetch_stay_dates(conn, [client_id], today=today)
+            stay = stays.get(client_id)  # None for a client who is not on the books
             attention_payload = build_client_attention(
                 client=dict(client),
                 family_members=[dict(fm) for fm in family_members],
@@ -1108,8 +1111,11 @@ async def get_client_profile(
                 lkpm_reports=[dict(r) for r in lkpm_rows],
                 catalogue=visa_catalogue,
                 today=today,
+                # Fail closed: a missing stay result must never fall back to raw doc dates.
+                stay=stay if stay is not None else StayDate("unknown"),
             )
             attention_payload["attention_error"] = None
+            attention_payload["stay"] = stay and stay._asdict()
         except Exception as exc:
             # The exception text can echo a client field value; log the type only.
             logger.warning("client attention build failed: %s", type(exc).__name__)
@@ -1117,6 +1123,7 @@ async def get_client_profile(
                 "attention": [],
                 "attention_stats": {"expired": 0, "urgent": 0, "upcoming": 0, "done": 0},
                 "attention_error": "attention_build_failed",
+                "stay": None,
             }
 
         return {
