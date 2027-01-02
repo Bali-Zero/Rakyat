@@ -252,9 +252,13 @@ async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, to
     ("category", "code", "completed", "told"),
     [
         ("kitas", "kitas_x_extend", -2, []),  # renewed: the old date is no longer true
+        ("visa_extension", "ext_x", -2, []),
+        ("kitap", "kitap_x_merp", -2, []),
         ("kitas", "kitas_x_offshore", -2, [("End of stay", 5)]),  # an e-visa: still here until then
+        ("kitas", "kitas_x_onshore", -2, [("End of stay", 5)]),  # an e-visa: the permit comes later
         ("single_entry_visa", "visa_x", -2, [("End of stay", 5)]),
         ("other", "other_epo", -2, []),  # left
+        ("other", "other_erp", -2, []),
         ("other", "other_epo", -400, [("End of stay", 5)]),  # left before this stay
         ("other", "any", -2, [("End of stay", 5)]),  # a case that gives no stay
         ("kitas", "kitas_x_extend", -300, [("End of stay", 5)]),  # the case that gave this permit
@@ -302,6 +306,45 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
         seen,
     )
     assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+async def test_every_type_of_case_that_gives_or_ends_a_stay_is_read(db_tx) -> None:
+    client = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    types = {  # closes, to_reside, to_enter: None when the case is not read
+        ("kitas", "kitas_x_offshore"): (False, True, True),
+        ("kitas", "kitas_x_onshore"): (False, True, True),
+        ("kitas", "kitas_x_extend"): (False, True, False),
+        ("kitap", "kitap_x_merp"): (False, True, False),
+        ("visa", "visa"): (False, False, True),
+        ("single_entry_visa", "visa_x"): (False, False, True),
+        ("multiple_entry_visa", "visa_x_1yr"): (False, False, True),
+        ("visa_extension", "ext_x"): (False, False, False),
+        ("other", "other_epo"): (True, False, True),
+        ("other", "other_erp"): (True, False, True),
+        ("other", "other_epassport"): None,
+        ("tax", "tax_x"): None,
+        ("kitas", "kitas_born"): None,
+    }
+    for number, (category, code) in enumerate(types, 1):
+        await db_tx.execute(
+            "INSERT INTO practice_types (id, code, name, category) VALUES ($1, $2, 'Type', $3)",
+            number,
+            code,
+            category,
+        )
+        await db_tx.execute(
+            "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+            " VALUES ($1, $2, $1, 'completed', now() - interval '2 days')",
+            number,
+            client,
+        )
+    cases = (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]
+    assert {case.id: (case.closes, case.to_reside, case.to_enter) for case in cases} == {
+        number: of for number, of in enumerate(types.values(), 1) if of
+    }
 
 
 @pytest.mark.asyncio

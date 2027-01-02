@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from backend.services.crm import delivery_catalog, stay_dates
-from backend.services.crm.stay_dates import DONE_HERE, Case, StayDate, decide_stay
+from backend.services.crm.stay_dates import PERMIT_IN_HAND, Case, StayDate, decide_stay
 from backend.tests.unit.services.crm.test_stay_dates import TODAY, at, day, paper
 
 
@@ -229,7 +229,9 @@ def test_a_visa_to_come_back_with_does_not_hide_the_stay_that_goes_on(papers, en
     told = stay(*here, *evisa, cases=[case])
     assert told == stay(*here)
     assert (told.state, told.end) == ("known", day(ends))
-    # a stay given to somebody who is here takes the place of the old one at once
+    # the permit of a change of stay, when it comes, is the stay
+    assert stay(*here, *evisa, paper(10, "kitas", -1, 729), cases=[case]).end == day(729)
+    # a case that is completed with the new permit in hand takes the place of the old stay at once
     assert stay(*here, *evisa, cases=[case._replace(to_enter=False)]).state == "renewed"
     # an exit ends the stay that goes on
     left = done(-1, closes=True, number=8)
@@ -247,20 +249,21 @@ def test_a_visa_to_come_back_with_counts_once_the_old_stay_is_over() -> None:
 def test_what_a_case_gives_is_what_the_delivery_catalogue_says() -> None:
     with (Path(stay_dates.__file__).parent / "delivery_catalog.csv").open() as catalogue:
         given = {
-            row.pop("service_code"): " ".join(map(str, row.values()))
+            row["service_code"]: row["bonus_trigger"]
             for row in csv.DictReader(catalogue)
+            if row["service_code"].startswith(("visa", "ext", "kita"))
         }
-    stays = {code: text for code, text in given.items() if code.startswith(("visa", "ext", "kita"))}
-    stays.pop("kitas_born")  # never read: of a newborn
-    after_entry = {
-        code
-        for code, text in stays.items()
-        if "after confirmed entry" in text or "after entry" in text
-    }
-    assert len(after_entry) > 20 and len(stays) - len(after_entry) > 15
-    assert {code for code in stays if not DONE_HERE.search(code)} == after_entry
+    given.pop("kitas_born")  # never read: of a newborn
+    by_evisa = {code for code, proof in given.items() if proof == "electronic_visa_issued"}
+    assert len(by_evisa) > 30 and len(given) - len(by_evisa) > 10
+    assert {code for code in given if not PERMIT_IN_HAND.search(code)} == by_evisa
     for old, code in delivery_catalog._LEGACY_CODES.items():
-        assert bool(DONE_HERE.search(old)) == bool(DONE_HERE.search(code)), old
+        assert bool(PERMIT_IN_HAND.search(old)) == bool(PERMIT_IN_HAND.search(code)), old
+    # the types of before the catalogue: what does not say that it extends may be an e-visa
+    assert all(
+        map(PERMIT_IN_HAND.search, ("extension_visa", "extension_kitas", "kitap_application"))
+    )
+    assert not any(map(PERMIT_IN_HAND.search, ("visa", "kitas")))
 
 
 def test_a_stamp_dated_after_today_is_not_the_permit_of_a_case() -> None:

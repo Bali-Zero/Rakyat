@@ -15,9 +15,9 @@ cases and the papers of somebody else. In this order, the first that holds:
    not renew the permit it gave. For a KITAS or KITAP case, the visit visas and stamps given before it
    was completed are of the visit that it replaces. An e-visa to enter with is no permit. Near the
    end: after the middle of the paper, for a KITAS or KITAP also less than 90 days before its end.
-   A case done abroad (an offshore KITAS, a visit visa) is completed by an e-visa to enter with, and
-   the person can still be here on the stay that they have, which ends on its day until they leave.
-   So such a case says nothing before that day is over.
+   Many cases are completed by an e-visa, and the new stay comes later: on arrival for an offshore
+   KITAS or a visit visa, days later and here for a change of stay (onshore). Until then the person
+   is on the stay that they have. So such a case says nothing before the last day of that is over.
 4. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
    permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
    that day was the way back in, and a permit that is over gives way while the person can still enter.
@@ -81,9 +81,9 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
 _CLOSING_CASES = ("other_epo", "other_erp")
-#: The cases that give the next stay to somebody who is here: an extension, a change of stay, a KITAP.
-#: The others are completed by an e-visa to enter with (``delivery_catalog.csv``).
-DONE_HERE = re.compile(r"^(ext|extension|kitap)_|_(extend|extension|onshore)$|^visa_bridging$")
+#: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
+#: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
+PERMIT_IN_HAND = re.compile(r"^(ext|extension|kitap)_|_(extend|extension)$|^visa_bridging$")
 _DATES = ("issue_date", "expiry_date", "created_at")
 
 
@@ -95,7 +95,7 @@ class Case(NamedTuple):
     completed_on: date  # the day somebody closed it, which can be weeks after its permit was given
     closes: bool  # an exit, not a new stay
     to_reside: bool = False  # for a KITAS or KITAP
-    to_enter: bool = False  # done abroad: completed by an e-visa to enter with
+    to_enter: bool = False  # completed by an e-visa: the new stay is still to come
 
 
 class StayDate(NamedTuple):
@@ -407,7 +407,7 @@ async def fetch_completed_cases(
         client_ids,
         list(_CLOSING_CASES),
         today,
-        DONE_HERE.pattern,
+        PERMIT_IN_HAND.pattern,
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["client_id"]].append(case)
