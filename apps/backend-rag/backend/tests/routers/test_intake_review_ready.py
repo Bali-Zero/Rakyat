@@ -264,7 +264,7 @@ def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
     )
     assert asked[1].args[1] == [1, 9]
     # A document on which nothing was read comes last, on the page and in the query behind it.
-    assert re.findall(r"ORDER BY (.*)", asked[0].args[0])[1:] == [
+    assert re.findall(r"ORDER BY (.*)", asked[0].args[0])[-2:] == [
         "blank, r.created_at DESC, r.id DESC",
         "r.blank, r.created_at DESC, r.id DESC",
     ]
@@ -342,7 +342,8 @@ CREATE TEMP TABLE intake_queue (id bigint, source text, received_by text, blob_h
   stage_output jsonb);
 CREATE TEMP TABLE document_routing_proposal (id bigint, queue_id bigint, doc_index int, status text,
   entity_resolution jsonb, routing jsonb, commit_gate jsonb, created_at timestamptz);
-CREATE TEMP TABLE intake_commit_audit (proposal_id bigint, client_id int, outcome text, dry_run bool);
+CREATE TEMP TABLE intake_commit_audit (id serial, proposal_id bigint, client_id int, outcome text,
+  dry_run bool, plan jsonb);
 INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
 """
 
@@ -357,6 +358,8 @@ INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
         ([("a", [1]), ("a", [1, 2])], [2, 1]),
         # An archived client is nobody: the same doubt again, and no doubt left to settle.
         ([("a", [1]), ("a", [1, 3]), ("b", [3])], [2]),
+        # Another type was read on one copy.
+        ([("a", [1]), ("a", [1], {"doc_type": "visa"})], [2, 1]),
         # Two documents in one file.
         ([("a", [1]), ("a", [1], {"doc_index": 1})], [2, 1]),
         # A copy is filed on one of the possible clients, or on somebody else.
@@ -369,6 +372,12 @@ INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
         ([("a", [1]), ("a", [1], {"filed": 1, "dry_run": True})], [1]),
         ([("a", [1]), ("a", [1], {"filed": 1, "outcome": "failed"})], [1]),
         ([("a", [1]), ("a", [1], {"filed": 1, "status": "rejected"})], [1]),
+        # It was filed here and never reached Kita.
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": {"status": "rejected"}})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": None})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": {"status": "already_delivered"}})], []),
+        # It was filed on one client, taken back, and filed on another.
+        ([("a", [1]), ("b", [2]), ("a", [1, 2], {"before": 1, "filed": 2})], [2, 1]),
         # A copy in a chat this person does not see stands for nothing.
         ([("a", [1]), ("a", [1], {"received_by": "other@example.invalid"})], [1]),
     ],
@@ -392,20 +401,23 @@ def test_a_file_that_came_twice_is_shown_once(monkeypatch, copies, shown):
                 )
                 await conn.execute(
                     "INSERT INTO document_routing_proposal"
-                    " VALUES ($1, $1, $2, $3, $4, '{}', '{}', now() + $5 * interval '1 second')",
+                    " VALUES ($1, $1, $2, $3, $4, $6, '{}', now() + $5 * interval '1 second')",
                     i,
                     more.get("doc_index", 0),
                     more.get("status", "routed" if filed else "review_pending"),
                     json.dumps(entity(*(hit(c, "sender_phone") for c in clients))),
                     i,
+                    json.dumps({"doc_type": more.get("doc_type", "passport")}),
                 )
-                if filed:
+                for client in filter(None, (more.get("before"), filed)):
                     await conn.execute(
-                        "INSERT INTO intake_commit_audit VALUES ($1, $2, $3, $4)",
+                        "INSERT INTO intake_commit_audit (proposal_id, client_id, outcome,"
+                        " dry_run, plan) VALUES ($1, $2, $3, $4, $5)",
                         i,
-                        filed,
+                        client,
                         more.get("outcome", "committed"),
                         more.get("dry_run", False),
+                        json.dumps({"crm_push": more.get("push", {"status": "pushed"})}),
                     )
             rows = await conn.fetch(*asked[0].args)
             assert all(row["total"] == len(rows) for row in rows)

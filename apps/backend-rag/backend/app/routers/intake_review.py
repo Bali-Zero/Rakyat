@@ -498,8 +498,8 @@ async def list_ready(
     """Recent waiting documents that have a possible client, with the doubt in words.
 
     Newest first, and last the ones on which nothing was read: only the picture can tell there.
-    A file that came in several chats is shown once for the same possible clients, and not at all
-    when a copy of it was filed on one of them. ``/queue`` still has every copy.
+    A file that came in several chats is shown once for the same type and possible clients, and not
+    at all when a copy of it is in Kita on one of them. ``/queue`` still has every copy.
     Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
     whole backlog, and no OCR text and no email address leaves this endpoint.
     """
@@ -519,14 +519,17 @@ async def list_ready(
                   AND ($2::boolean OR lower(q.received_by) = $3)
                   AND p.created_at > now() - make_interval(days => $4)
             ), filed AS MATERIALIZED (
-                SELECT q.blob_hash, p.doc_index, a.client_id
+                -- The last filing of each proposal; it can have failed to reach Kita.
+                SELECT DISTINCT ON (p.id) q.blob_hash, p.doc_index, a.client_id,
+                       a.plan->'crm_push'->>'status' IN ('pushed', 'already_delivered') AS in_kita
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 JOIN intake_commit_audit a ON a.proposal_id = p.id
                 WHERE p.status IN ('routed', 'auto_routed')
                   AND a.outcome = 'committed' AND NOT a.dry_run
+                ORDER BY p.id, a.id DESC
             ), single AS (
-                SELECT DISTINCT ON (r.blob_hash, r.doc_index, c.ids) r.*
+                SELECT DISTINCT ON (r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids) r.*
                 FROM recent r
                 CROSS JOIN LATERAL (
                     SELECT array_agg(DISTINCT c.id) AS ids
@@ -542,9 +545,10 @@ async def list_ready(
                   AND NOT EXISTS (
                     SELECT 1 FROM filed f
                     WHERE (f.blob_hash, f.doc_index) = (r.blob_hash, r.doc_index)
-                      AND f.client_id = ANY(c.ids)
+                      AND f.client_id = ANY(c.ids) AND f.in_kita
                   )
-                ORDER BY r.blob_hash, r.doc_index, c.ids, r.created_at DESC, r.id DESC
+                ORDER BY r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids,
+                         r.created_at DESC, r.id DESC
             ), ready AS (
                 -- blank: the fields are the ones _extracted_fields would show.
                 SELECT r.*, count(*) OVER () AS total, NOT coalesce(jsonb_path_exists(
