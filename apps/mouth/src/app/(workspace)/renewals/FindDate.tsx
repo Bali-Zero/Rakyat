@@ -69,27 +69,33 @@ export function FindDate({ row }: { row: Renewal }) {
           </div>
         </>
       ) : (
-        <div className="flex flex-wrap items-end gap-2">
-          {paper}
-          <label className="text-[var(--tx-secondary)]">
-            Expiry date
-            <input
-              type="date"
-              value={typed}
-              disabled={busy}
-              onChange={(e) => setTyped(e.target.value)}
-              className={cn(FIELD, "block h-11 w-44")}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !typed}
-            onClick={() => void save(typed)}
-            className={ACTION}
-          >
-            Save
-          </button>
-        </div>
+        <>
+          <p className="mb-2 text-[var(--tx-pure)]">
+            Check the name on the paper first: it may be of a relative or of
+            someone else. If it is not under Immigration, look in Documents.
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            {paper}
+            <label className="text-[var(--tx-secondary)]">
+              Expiry date
+              <input
+                type="date"
+                value={typed}
+                disabled={busy}
+                onChange={(e) => setTyped(e.target.value)}
+                className={cn(FIELD, "block h-11 w-44")}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy || !typed}
+              onClick={() => void save(typed)}
+              className={ACTION}
+            >
+              Save
+            </button>
+          </div>
+        </>
       )}
       {state === "saved" && (
         <p role="status" className="mt-2 text-[var(--state-success)]">

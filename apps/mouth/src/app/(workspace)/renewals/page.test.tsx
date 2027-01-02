@@ -271,6 +271,35 @@ describe("Renewals", () => {
     });
   });
 
+  it("asks to check the name before a day is typed on a paper with no suggested date", async () => {
+    crm.updateDocument.mockResolvedValueOnce({ success: true });
+    show([
+      row({
+        client_id: 21,
+        client_name: "Doubt Example",
+        action: "find_date",
+        document_id: 56,
+        suggested_date: null,
+        ...undated,
+      }),
+    ]);
+
+    expect(
+      await screen.findByText(/Check the name on the paper first/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Expiry date"), {
+      target: { value: "2027-06-01" },
+    });
+    fireEvent.click(save);
+    expect(await screen.findByText("Saved.")).toBeVisible();
+    expect(crm.updateDocument).toHaveBeenCalledWith(21, 56, {
+      expiry_date: "2027-06-01",
+    });
+  });
+
   it("rejects malformed responses and resets state when operator session changes", async () => {
     for (const bad of [
       row({ message: null }),
