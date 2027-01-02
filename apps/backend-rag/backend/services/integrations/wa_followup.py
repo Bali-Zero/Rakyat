@@ -87,15 +87,21 @@ WITH numbers AS (
       AND coalesce(b.error,'') <> 'superseded_by_coalescing'
       AND coalesce(o.generation_fall_off_reason,'') <> 'superseded_by_coalescing'
 ), open_turns AS (
-    SELECT t.*, CASE WHEN h.confirmed IS NOT TRUE THEN t.cause END AS reason,
-           coalesce(h.awaiting, false) AS staff_pending
-    FROM turns t LEFT JOIN LATERAL (
-        SELECT bool_or(status IN ('read','delivered')) AS confirmed,
-               bool_or(status IN ('queued','sending','sent','generating')) AS awaiting
-        FROM meta_inbox_messages
-        WHERE thread_id=t.thread_id AND direction='outbound' AND sender_role='human'
-          AND (created_at,id) > (t.created_at,t.id)
-    ) h ON t.cause IS NOT NULL
+    -- Confirmations close only earlier questions. A staff send in
+    -- flight belongs to the entire thread, even before the latest turn.
+    SELECT t.*,
+           CASE WHEN t.cause IS NOT NULL AND NOT EXISTS (
+               SELECT 1 FROM meta_inbox_messages h
+               WHERE h.thread_id=t.thread_id AND h.direction='outbound'
+                 AND h.sender_role='human' AND h.status IN ('read','delivered')
+                 AND (h.created_at,h.id) > (t.created_at,t.id)
+           ) THEN t.cause END AS reason,
+           EXISTS (
+               SELECT 1 FROM meta_inbox_messages h
+               WHERE h.thread_id=t.thread_id AND h.direction='outbound'
+                 AND h.sender_role='human' AND h.status IN ('queued','sending','sent','generating')
+           ) AS staff_pending
+    FROM turns t
 )
 """
 

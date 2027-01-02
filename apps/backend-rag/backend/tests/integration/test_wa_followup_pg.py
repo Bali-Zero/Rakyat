@@ -120,3 +120,26 @@ async def test_stable_message_error_wins_over_a_late_fall_off_write(
     row = await db_conn.fetchrow(fixture + " SELECT * FROM (" + DESK + ") x", *args)
     assert row["reason"] == ("manual" if manual else "failed")
     assert row["automatic"] is not manual
+
+
+# A new customer message after the staff send must still show that a
+# reply is in flight, independent of earlier questions and their outcome.
+_LATER_TURN = """
+ UNION ALL SELECT 26,1,now()-interval '10 minutes','outbound','human',NULL,NULL,
+                  'sent',NULL,now()-interval '9 minutes'
+ UNION ALL SELECT 27,1,now()-interval '1 minute','inbound','customer','text',
+                  'Later question','received',NULL,NULL
+"""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_turn", ["confirmed", "automatic"])
+async def test_in_flight_is_per_thread_even_when_no_older_turn_is_open(db_conn, first_turn):
+    fixture = _FIXTURE.replace("\n ),\n wa_outbox", _LATER_TURN + "\n ),\n wa_outbox")
+    if first_turn == "automatic":
+        fixture = fixture.replace("'support_abstain'", "'codex'")
+    args = "owner", True, sorted(TEAM_ROLES), ["owner"], "delivered"
+    rows = await db_conn.fetch(fixture + " SELECT * FROM (" + DESK + ") x", *args)
+    later = next(r for r in rows if r["id"] == 27)
+    assert later["reason"] == "manual" and later["staff_pending"] is True
+    assert all(not row["staff_pending"] for row in rows if row["thread_id"] != 1)
