@@ -63,11 +63,14 @@ RERANK_INSTRUCTION = (
 MERGE_WEIGHTS = (4.0, 1.0)
 MERGE_K = 10
 # `own`: the service reads the first OWN_DEPTH hits of the merged pool, each cut at OWN_CHARS, and
-# answers their new order; the hits behind them keep their places.
+# answers their new order; the hits behind them keep their places. The time limit only interrupts
+# waiting, so the work around the request is small: the certificates are read once, here, and the
+# answer is taken unencoded and up to OWN_ANSWER_BYTES.
 OWN_DEPTH = 30
 OWN_CHARS = 2400
 OWN_TIMEOUT_SECONDS = 3.5
 OWN_ANSWER_BYTES = 4096  # thirty places are about 100 bytes
+_OWN_TLS = httpx.create_ssl_context()
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
@@ -268,9 +271,13 @@ def _own_client(cfg: Any) -> httpx.AsyncClient:
         raise lex_v1.LexError("own reranker is not configured")
     return httpx.AsyncClient(  # golden-rule-10-exempt: the caller enters it with async with
         base_url=url,
-        headers={"Authorization": "Bearer " + token.get_secret_value()},
+        headers={
+            "Authorization": "Bearer " + token.get_secret_value(),
+            "Accept-Encoding": "identity",
+        },
         timeout=OWN_TIMEOUT_SECONDS,
         follow_redirects=False,
+        verify=_OWN_TLS,
     )
 
 
@@ -278,14 +285,15 @@ async def _own_order(question: str, pool: list, cfg: Any) -> list[int]:
     head = pool[:OWN_DEPTH]
     texts = [(hit.payload or {}).get("text", "")[:OWN_CHARS] for hit in head]
     body = b""
-    # A new client reads the certificate store from disk: on a thread, so the deadline holds.
     async with (
-        await asyncio.to_thread(_own_client, cfg) as api,
+        _own_client(cfg) as api,
         api.stream(
             "POST", "/v1/rerank", json={"question": question, "documents": texts}
         ) as response,
     ):
         response.raise_for_status()
+        if "content-encoding" in response.headers:
+            raise ValueError("encoded answer")
         async for part in response.aiter_bytes():
             body += part
             if len(body) > OWN_ANSWER_BYTES:

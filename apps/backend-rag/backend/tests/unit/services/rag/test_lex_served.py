@@ -3,11 +3,13 @@
 import asyncio
 import copy
 import functools
+import gzip
 import hashlib
 import inspect
 import json
 import logging
 import re
+import ssl
 import threading
 from datetime import date
 
@@ -898,6 +900,11 @@ OWN_FAILURES = {
     "text_place": _raw('{"order": [0, "1", 2, 3, 4, 5, 6, 7]}'),
     "too_long": _raw('{"order": [7, 6, 5, 4, 3, 2, 1, 0]}' + " " * 5000),
     "too_deep": _raw("[" * 4000),
+    "compressed": lambda body: httpx.Response(
+        200,
+        headers={"content-encoding": "gzip"},
+        content=gzip.compress(b'{"order": [7, 6, 5, 4, 3, 2, 1, 0]}'),
+    ),
 }
 
 
@@ -949,26 +956,16 @@ async def test_a_slow_own_reranker_serves_merge_inside_the_callers_budget(
     assert (hits, "none") == await lex_scope.fetch(QUESTION, 5)
 
 
-async def test_a_slow_certificate_store_does_not_hold_the_loop_or_the_deadline(
-    db, own, monkeypatch, caplog
-):
-    world(db)
-    monkeypatch.setattr(lex_served, "OWN_TIMEOUT_SECONDS", 0.1)
-    real, release, threads = lex_served._own_client, threading.Event(), []
+async def test_the_own_client_reads_no_certificates_when_it_is_built(own, monkeypatch):
+    def read_again(*args, **kwargs):
+        raise AssertionError("certificates read on the request path")
 
-    def slow(cfg):
-        threads.append(threading.current_thread())
-        release.wait(5)
-        return real(cfg)
-
-    monkeypatch.setattr(lex_served, "_own_client", slow)
-    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
-        hits = await asyncio.wait_for(search(), 2)
-    release.set()
-    assert threads and threads[0] is not threading.main_thread()
-    assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
-    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
-    assert hits == await search()
+    monkeypatch.setattr(httpx, "AsyncClient", REAL_ASYNC_CLIENT)
+    monkeypatch.setattr(ssl, "create_default_context", read_again)
+    async with lex_served._own_client(settings) as client:
+        assert client.headers["accept-encoding"] == "identity"
+    with pytest.raises(AssertionError):
+        REAL_ASYNC_CLIENT()  # a plain client does read them
 
 
 def test_the_own_token_is_left_out_of_dumps_and_repr(own):
