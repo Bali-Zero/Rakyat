@@ -671,6 +671,19 @@ def _human_handoff_unreachable_text(language: str) -> str:
     )
 
 
+def _price_sources(parsed_wire: dict[str, Any]) -> list[str]:
+    """Keep the frozen evidence separate from the customer's own price suggestion.
+
+    The builder echoes the question in pricing_block.search_query. Only
+    results belong to the catalogue. Do not change the sealed wire itself.
+    """
+    sources = [str(chunk.get("text", "")) for chunk in parsed_wire.get("chunks", [])]
+    block = parsed_wire.get("pricing_block")
+    if isinstance(block, dict) and isinstance(block.get("results"), dict):
+        sources.append(json.dumps(block["results"], ensure_ascii=False, sort_keys=True))
+    return sources
+
+
 async def _stub_unsupported(
     *,
     parsed_wire: dict[str, Any],
@@ -702,13 +715,7 @@ async def _stub_unsupported(
     legs never carry another claim's package reference — I83, unchanged by
     this PR).
     """
-    price_sources: list[str] = [
-        str(chunk.get("text", "")) for chunk in parsed_wire.get("chunks", [])
-    ]
-    if parsed_wire.get("pricing_block") is not None:
-        price_sources.append(
-            json.dumps(parsed_wire["pricing_block"], ensure_ascii=False, sort_keys=True)
-        )
+    price_sources = _price_sources(parsed_wire)
     stub_result = await finalize_wa_answer(
         data={
             "answer": "",
@@ -1522,13 +1529,7 @@ async def _attempt(
     # zantara-codex sandbox and the same values arrive here as the
     # WA_CODEX_CANARY_TOKENS Fly secret — the pattern half of the scan is
     # armed regardless of whether any canaries are configured.
-    price_sources: list[str] = [
-        str(chunk.get("text", "")) for chunk in parsed_wire.get("chunks", [])
-    ]
-    if parsed_wire.get("pricing_block") is not None:
-        price_sources.append(
-            json.dumps(parsed_wire["pricing_block"], ensure_ascii=False, sort_keys=True)
-        )
+    price_sources = _price_sources(parsed_wire)
 
     # `phone` and `_tell` are defined once, above, right after `evidence_inputs`
     # is parsed — reused here unchanged (moved up in B2.1 so the support-
