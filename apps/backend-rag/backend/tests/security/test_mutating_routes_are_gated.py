@@ -476,6 +476,14 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/public/privacy-requests",
+        "A person asks about their own data (PP 33/2026 Art. 20-25): the law wants an easy "
+        "channel, also for who has no account. Writes one row for the team, reads nothing back, "
+        "never says who is a client; 10 per minute per address, text caps in-router. "
+        "Covered by tests/routers/test_privacy_requests.py.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/funnel/session/touch",
         "Pre-auth lead cookie touch — anonymous UUID, no PII.",
     ),
