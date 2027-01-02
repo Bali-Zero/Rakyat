@@ -17,7 +17,7 @@ import pytest
 from backend.app.routers import portal_dashboard as home
 from backend.services.crm import client_attention, stay_dates
 from backend.services.crm.client_attention import build_client_attention, today_wita
-from backend.services.crm.stay_dates import fetch_stay_dates
+from backend.services.crm.stay_dates import fetch_completed_cases, fetch_stay_dates
 from backend.services.portal import _client_dates
 
 # days from today, and "now": the clock is read when the row is written, not at collection
@@ -214,8 +214,10 @@ async def test_the_documents_say_the_date_before_the_card(db_tx, card, documents
 @pytest.mark.asyncio
 async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
     client = await _client(db_tx)
-    await db_tx.execute("CREATE TEMP TABLE practices (id int, client_id int, client_visible bool)")
-    await db_tx.execute("INSERT INTO practices VALUES (1, $1, false)", client)
+    await db_tx.execute("CREATE TEMP TABLE practices (LIKE public.practices INCLUDING DEFAULTS)")
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, client_visible) VALUES (1, $1, false)", client
+    )
     await _document(db_tx, client, "kitas", 5, practice_id=1)
     await _document(db_tx, client + 1, "kitas", 6)
     assert await _told(db_tx, client) == []
@@ -248,6 +250,191 @@ async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, to
     for kind, ends, columns in documents:
         await _document(db_tx, client, kind, ends, **columns)
     assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category", "code", "completed", "told"),
+    [
+        ("kitas", "kitas_x_extend", -2, []),  # renewed: the old date is no longer true
+        ("visa_extension", "ext_x", -2, []),
+        ("kitap", "kitap_x_merp", -2, []),
+        ("kitas", "kitas_x_offshore", -2, [("End of stay", 5)]),  # an e-visa: still here until then
+        ("kitas", "kitas_x_onshore", -2, [("End of stay", 5)]),  # an e-visa: the permit comes later
+        ("single_entry_visa", "visa_x", -2, [("End of stay", 5)]),
+        ("other", "other_epo", -2, []),  # left
+        ("other", "other_erp", -2, []),
+        ("other", "other_epo", -400, [("End of stay", 5)]),  # left before this stay
+        ("other", "any", -2, [("End of stay", 5)]),  # a case that gives no stay
+        ("kitas", "kitas_x_extend", -300, [("End of stay", 5)]),  # the case that gave this permit
+        (
+            "kitas",
+            "kitas_x_extend",
+            2,
+            [("End of stay", 5)],
+        ),  # not completed yet, whatever was typed
+        ("other", "other_epo", 2, [("End of stay", 5)]),
+        ("kitas", "kitas_born", -2, [("End of stay", 5)]),  # of a newborn, not of the parent
+    ],
+)
+@pytest.mark.parametrize(
+    ("seen", "type_id"),
+    [
+        (True, 1),
+        (False, 1),  # a case that the client may not see counts too
+        (True, None),  # an old case has the code of its type only
+    ],
+)
+async def test_a_completed_case_newer_than_the_permit_silences_it(
+    db_tx, category, code, completed, told, seen, type_id
+) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, issue_date=-360)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    # production keeps the moment with its time zone, the schema of the tests without
+    await db_tx.execute("ALTER TABLE practices ALTER completion_date TYPE timestamptz")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', $2)",
+        code,
+        category,
+    )
+    await db_tx.execute(
+        "INSERT INTO practices"
+        " (id, client_id, status, practice_type_id, practice_type_code, completion_date,"
+        "  client_visible)"
+        " VALUES (1, $1, 'completed', $2, $3, $4, $5)",
+        client,
+        type_id,
+        code,
+        datetime.now(timezone.utc) + timedelta(days=completed),
+        seen,
+    )
+    assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+async def test_a_visit_after_an_exit_that_is_only_a_case_has_the_day_of_its_stamp(db_tx) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 200, issue_date=-200)
+    await _document(db_tx, client, "itk", 20, issue_date=-10)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category)"
+        " VALUES (1, 'other_epo', 'Type', 'other')"
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+        " VALUES (1, $1, 1, 'completed', now() - interval '40 days')",
+        client,
+    )
+    assert await _told(db_tx, client) == [("End of stay", 20)]
+
+
+@pytest.mark.asyncio
+async def test_every_type_of_case_that_gives_or_ends_a_stay_is_read(db_tx) -> None:
+    client = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    types = {  # closes, to_reside, to_enter: None when the case is not read
+        ("kitas", "kitas_x_offshore"): (False, True, True),
+        ("kitas", "kitas_x_onshore"): (False, True, True),
+        ("kitas", "kitas_x_extend"): (False, True, False),
+        ("kitap", "kitap_x_merp"): (False, True, False),
+        ("visa", "visa"): (False, False, True),
+        ("single_entry_visa", "visa_x"): (False, False, True),
+        ("multiple_entry_visa", "visa_x_1yr"): (False, False, True),
+        ("visa_extension", "ext_x"): (False, False, False),
+        ("other", "other_epo"): (True, False, True),
+        ("other", "other_erp"): (True, False, True),
+        ("other", "other_epassport"): None,
+        ("tax", "tax_x"): None,
+        ("kitas", "kitas_born"): None,
+    }
+    for number, (category, code) in enumerate(types, 1):
+        await db_tx.execute(
+            "INSERT INTO practice_types (id, code, name, category) VALUES ($1, $2, 'Type', $3)",
+            number,
+            code,
+            category,
+        )
+        await db_tx.execute(
+            "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+            " VALUES ($1, $2, $1, 'completed', now() - interval '2 days')",
+            number,
+            client,
+        )
+    cases = (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]
+    assert {case.id: (case.closes, case.to_reside, case.to_enter) for case in cases} == {
+        number: of for number, of in enumerate(types.values(), 1) if of
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["kitas_x_extend", "other_epo"])
+@pytest.mark.parametrize(
+    ("status", "relative", "before_midnight", "told"),
+    [
+        ("completed", None, 1, []),  # the last second of today in Bali
+        ("completed", None, 86_399, []),  # the first one: in UTC it is still yesterday
+        ("completed", None, 0, [("End of stay", 5)]),  # already tomorrow there, not in UTC
+        ("cancelled", None, 1, [("End of stay", 5)]),
+        ("on_process", None, 1, [("End of stay", 5)]),
+        ("completed", 7, 1, [("End of stay", 5)]),  # of a relative
+    ],
+)
+async def test_only_the_client_own_cases_completed_by_today_in_bali_are_read(
+    db_tx, code, status, relative, before_midnight, told
+) -> None:
+    await db_tx.execute("SET LOCAL timezone TO 'UTC'")  # as in production
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, issue_date=-360)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    for moment in ("completion_date", "created_at", "inquiry_date"):
+        await db_tx.execute(f"ALTER TABLE practices ALTER {moment} TYPE timestamptz")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', 'kitas')",
+        code,
+    )
+    await db_tx.execute(
+        "INSERT INTO practices"
+        " (id, client_id, practice_type_id, status, family_member_id, completion_date)"
+        " VALUES (1, $1, 1, $2, $3, ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Makassar'"
+        "  - $5 * interval '1 second')",
+        client,
+        status,
+        relative,
+        today_wita(),
+        before_midnight,
+    )
+    assert await _told(db_tx, client) == told
+    for case in (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]:
+        assert (case.began_on, case.completed_on) == (today_wita(), today_wita())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["start_date", "inquiry_date", "created_at", "completion_date"])
+async def test_a_case_begins_on_the_first_day_that_it_has(db_tx, first) -> None:
+    """A permit given after that day came after an exit that was closed late."""
+    client = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category)"
+        " VALUES (1, 'other_epo', 'Type', 'other')"
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, start_date,"
+        " inquiry_date, created_at, completion_date)"
+        " VALUES (1, $1, 1, 'completed', now() - interval '3 days', now() - interval '3 days',"
+        " now() - interval '3 days', now() - interval '3 days')",
+        client,
+    )
+    await db_tx.execute(f"UPDATE practices SET {first} = now() - interval '60 days'")
+    cases = (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]
+    assert abs((today_wita() - cases[0].began_on).days - 60) <= 1  # the schema here has no zone
 
 
 @pytest.mark.asyncio
@@ -293,6 +480,8 @@ async def test_a_company_is_told_the_dates_of_its_people(db_tx) -> None:
 @pytest.mark.asyncio
 async def test_many_clients_are_read_at_once(db_tx) -> None:
     permit = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
     evisa, gone = [
         await db_tx.fetchval(
             "INSERT INTO clients (full_name, deleted_at) VALUES ('Person Two', $1) RETURNING id",
@@ -313,6 +502,9 @@ async def test_many_clients_are_read_at_once(db_tx) -> None:
     ]
     for client in (wrong, company):
         await _document(db_tx, client, "kitas", 5, **OTHER_PERSON)
+    # the permit of a relative is not the client's
+    await _document(db_tx, permit, "kitas", 300, family_member_id=1, issue_date=-1)
+    await _document(db_tx, evisa, "kitas", 300, family_member_id=2, issue_date=-1)
 
     stays = await fetch_stay_dates(db_tx)
 
@@ -323,6 +515,20 @@ async def test_many_clients_are_read_at_once(db_tx) -> None:
         company: ("known", _in(5)),
     }
     assert await fetch_stay_dates(db_tx, [permit]) == {permit: stays[permit]}
+
+    # a completed extension reaches the rule, for the clients that are asked for and for all
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category)"
+        " VALUES (1, 'kitas_x_extend', 'Zz extension', 'kitas')"
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+        " VALUES (1, $1, 1, 'completed', now() - interval '2 days')",
+        permit,
+    )
+    for clients in (None, [permit]):
+        renewed = (await fetch_stay_dates(db_tx, clients))[permit]
+        assert (renewed.state, renewed.end, renewed.case_id) == ("renewed", None, 1)
     assert await fetch_stay_dates(db_tx, []) == {}
 
 

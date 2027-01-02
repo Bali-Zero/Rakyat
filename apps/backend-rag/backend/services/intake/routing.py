@@ -1365,7 +1365,7 @@ async def _resolve_routing_target(
             SELECT id, practice_type_code, status
             FROM practices
             WHERE client_id = $1
-              AND status NOT IN ('completed')
+              AND status NOT IN ('completed', 'cancelled')
             ORDER BY created_at DESC
             LIMIT 1
             """,

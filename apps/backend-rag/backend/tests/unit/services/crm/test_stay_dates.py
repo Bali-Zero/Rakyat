@@ -206,6 +206,14 @@ def test_the_way_back_in_is_for_the_stay_that_the_exit_closed() -> None:
     assert stay(evisa, visit, paper(3, "epo", -60, -53)).end == day(40)
 
 
+def test_a_stamp_dated_in_the_future_does_not_hide_the_end_of_a_kitas() -> None:
+    kitas = paper(1, "kitas", -345, 20)
+    assert stay(kitas, paper(2, "itk", 25, 85)) == stay(kitas)
+    assert stay(kitas).end == day(20)
+    # one given today, after a KITAS that was over yesterday, is of a new visit
+    assert stay(paper(1, "kitas", -345, -1), paper(2, "itk", 0, 60)).end == day(60)
+
+
 def test_a_stamp_keeps_the_day_of_somebody_who_has_an_e_visa_to_enter_with() -> None:
     evisa, stamp = paper(1, "kitas", -10, 80), paper(3, "itk", -75, 15)
     visit = paper(2, "visit visa", -120, -30)
@@ -337,6 +345,19 @@ def test_the_kind_that_the_reader_of_documents_says_wins_over_the_index() -> Non
         ([paper(1, "kitas", -295, 70)], (-20, 60), ("known", 60, 10), ("known", 70, 1)),
         ([paper(1, "kitas", -294, 71)], (-20, 60), ("known", 60, 10), ("entry", None, 9)),
         ([paper(1, "kitas", -65, 300)], (-20, -3), ("known", -3, 10), ("entry", None, 9)),
+        # The same limit for the stamp of the visit before.
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 71)],
+            (-20, 60),
+            ("known", 71, 2),
+            ("entry", None, 9),
+        ),
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 70)],
+            (-20, 60),
+            ("known", 70, 2),
+            ("known", 70, 2),
+        ),
         # a visit visa does not replace another: the one that ends last speaks, until its stamp
         ([paper(1, "visit visa", -100, 200)], (-20, 10), ("known", 10, 10), ("entry", None, 1)),
         # given after an e-visa, it is what the person entered with
