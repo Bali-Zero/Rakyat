@@ -1357,7 +1357,7 @@ export default function ReviewPage() {
         ))}
 
       <QuickReview
-        editorOpen={detail !== null || busy !== null}
+        inEditor={detail?.proposal_id ?? busy}
         onOpen={(id) => void openDetail(id)}
         onDecided={dropRow}
         onBusy={(sending) => {

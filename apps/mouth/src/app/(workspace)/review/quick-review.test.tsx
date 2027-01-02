@@ -48,9 +48,9 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const tap = (target: string | RegExp | HTMLElement) =>
   fireEvent.click(target instanceof HTMLElement ? target : button(target));
 
-const view = (editorOpen = false) => (
+const view = (inEditor: number | null = null) => (
   <QuickReview
-    editorOpen={editorOpen}
+    inEditor={inEditor}
     onOpen={onOpen}
     onDecided={onDecided}
     onBusy={onBusy}
@@ -204,11 +204,11 @@ describe("QuickReview", () => {
     answer = async () => ({ outcome: "blocked", status: "x", dry_run: false });
     const shown = await show();
     await file(/Client One/);
-    shown.rerender(view(true));
+    shown.rerender(view(2));
     expect(screen.getByRole("alert")).toHaveTextContent("not filed");
     expect(screen.queryByText("Whose document is it?")).toBeNull();
     list = { total: 0, items: [] };
-    shown.rerender(view(false));
+    shown.rerender(view());
     await settle();
     expect(screen.queryByText("Whose document is it?")).toBeNull();
   });
@@ -233,6 +233,42 @@ describe("QuickReview", () => {
     expect(onDecided).toHaveBeenCalledWith(1);
   });
 
+  it("a notice goes when the same document opens in the editor, from wherever", async () => {
+    answer = async () => ({ outcome: "blocked", status: "x", dry_run: false });
+    const shown = await show();
+    await file(/Client One/);
+    shown.rerender(view(2));
+    expect(screen.getByRole("alert")).toHaveTextContent("not filed");
+    shown.rerender(view(1));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a new notice is brought into view, an old one is not", async () => {
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.textContent ?? "");
+    };
+    try {
+      answer = async () => ({
+        outcome: "blocked",
+        status: "x",
+        dry_run: false,
+      });
+      await show();
+      await file(/Client One/);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain("bank statement for Client One: not filed.");
+      tap("Skip for now");
+      await file(/Client Two/);
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toContain("passport for Client Two: not filed.");
+      tap(screen.getAllByRole("button", { name: "Close" })[0]);
+      expect(seen).toHaveLength(2);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("a notice is closed by hand", async () => {
     answer = async () => ({
       outcome: "committed",
@@ -255,11 +291,11 @@ describe("QuickReview", () => {
     await show();
     let late = (_: unknown) => {};
     apiMock.get.mockImplementationOnce(() => new Promise((r) => (late = r)));
-    const shown = render(view(true));
-    shown.rerender(view(false));
+    const shown = render(view(2));
+    shown.rerender(view());
     list = { total: 0, items: [] };
-    shown.rerender(view(true));
-    shown.rerender(view(false));
+    shown.rerender(view(2));
+    shown.rerender(view());
     await settle();
     await act(async () => late({ total: 2, items: [FIRST, SECOND] }));
     expect(shown.container).toBeEmptyDOMElement();
@@ -286,14 +322,14 @@ describe("QuickReview", () => {
     const shown = await show();
     tap(/Client One/);
     expect(screen.getByText(/File it on/)).toBeInTheDocument();
-    shown.rerender(view(true));
-    shown.rerender(view(false));
+    shown.rerender(view(2));
+    shown.rerender(view());
     expect(screen.queryByText(/File it on/)).toBeNull();
     expect(button(/Client One/)).toBeInTheDocument();
   });
 
   it("a card without a name is called so", async () => {
-    const nameless = { client_id: 24, full_name: null };
+    const nameless = { client_id: 24, full_name: " " };
     list = { total: 1, items: [{ ...FIRST, clients: [nameless] }] };
     await show();
     tap(/Client without a name/);
@@ -303,7 +339,7 @@ describe("QuickReview", () => {
   });
 
   it("two cards with one name show their number", async () => {
-    const twin = { client_id: 23, full_name: "Client One" };
+    const twin = { client_id: 23, full_name: "Client One " };
     list = { total: 1, items: [{ ...FIRST, clients: [ONE, twin] }] };
     await show();
     tap(/Client One \(card 23\)/);

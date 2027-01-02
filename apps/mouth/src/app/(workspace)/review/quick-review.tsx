@@ -79,10 +79,12 @@ function docName(item: ReadyItem): string {
 
 /** Two cards can have one name: then the card number tells them apart. */
 function cardName(client: ReadyClient, { clients }: ReadyItem): string {
+  const label = (c: ReadyClient) =>
+    c.full_name?.trim() || "Client without a name";
+  const name = label(client);
   const twin = clients.some(
-    (c) => c.client_id !== client.client_id && c.full_name === client.full_name,
+    (c) => c.client_id !== client.client_id && label(c) === name,
   );
-  const name = client.full_name || "Client without a name";
   return twin ? `${name} (card ${client.client_id})` : name;
 }
 
@@ -155,7 +157,8 @@ async function send({ item, client }: Decision): Promise<Problem | null> {
     );
     if (res.dry_run)
       return say("not filed, because filing is switched off.", "here");
-    if (res.outcome !== "committed") return say("not filed.", "here");
+    if (res.outcome !== "committed")
+      return say('not filed. Try another card, or "Someone else".', "here");
     if (res.status !== "routed")
       return say(
         "saved, but NOT delivered to Kita. Tell the tech team; do not file it again.",
@@ -223,13 +226,13 @@ function YesButton({
 }
 
 export function QuickReview({
-  editorOpen,
+  inEditor,
   onOpen,
   onDecided,
   onBusy,
 }: {
-  /** The full editor shows or opens a document: only the notices stay here. */
-  editorOpen: boolean;
+  /** The document the full editor shows or opens: meanwhile only the notices stay here. */
+  inEditor: number | null;
   /** Opens the full editor on a document. */
   onOpen: (proposalId: number) => void;
   onDecided: (proposalId: number) => void;
@@ -250,6 +253,14 @@ export function QuickReview({
   const section = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
+  const newest = useRef<HTMLDivElement>(null);
+  const noticesShown = useRef(0);
+  const editorOpen = inEditor !== null;
+
+  const forget = useCallback(
+    (id: number) => setProblems((prev) => prev.filter((p) => p.id !== id)),
+    [],
+  );
 
   const load = useCallback(async () => {
     const mine = ++reading.current;
@@ -285,6 +296,11 @@ export function QuickReview({
     else void load();
   }, [editorOpen, load]);
 
+  // What the editor does to a document makes an older notice about it wrong.
+  useEffect(() => {
+    if (inEditor !== null) forget(inEditor);
+  }, [inEditor, forget]);
+
   useEffect(() => {
     const made = urls.current ?? [];
     urls.current = made;
@@ -308,6 +324,13 @@ export function QuickReview({
     (panel.current ?? section.current)?.focus({ preventScroll: true });
   });
 
+  // On a phone the notices are above the buttons just used, out of sight.
+  useEffect(() => {
+    if (problems.length > noticesShown.current)
+      newest.current?.scrollIntoView?.({ block: "nearest" });
+    noticesShown.current = problems.length;
+  }, [problems]);
+
   // The next document loads while this one is being read.
   useEffect(() => {
     for (const { proposal_id: id } of items.slice(0, 2)) {
@@ -325,9 +348,6 @@ export function QuickReview({
     moveFocus.current = true;
     setChosen(decision);
   };
-
-  const forget = (id: number) =>
-    setProblems((prev) => prev.filter((p) => p.id !== id));
 
   const confirm = async (decision: Decision) => {
     if (busy.current) return;
@@ -379,24 +399,26 @@ export function QuickReview({
       style={{ background: "var(--bz-card, var(--bz-surface))" }}
     >
       {problems.map((problem) => (
-        <Notice
-          key={problem.id}
-          tone="wait"
-          role="alert"
-          className="mb-3 border-[var(--state-warning)] text-[var(--state-warning)]"
-        >
-          {problem.text}{" "}
-          <button
-            type="button"
-            onClick={() => {
-              moveFocus.current = true;
-              forget(problem.id);
-            }}
-            className={cn("min-h-11 px-2 font-semibold underline", FOCUS)}
+        // The last one drawn is the newest. The margin keeps it clear of the top bar.
+        <div key={problem.id} ref={newest} className="scroll-mt-20">
+          <Notice
+            tone="wait"
+            role="alert"
+            className="mb-3 border-[var(--state-warning)] text-[var(--state-warning)]"
           >
-            Close
-          </button>
-        </Notice>
+            {problem.text}{" "}
+            <button
+              type="button"
+              onClick={() => {
+                moveFocus.current = true;
+                forget(problem.id);
+              }}
+              className={cn("min-h-11 px-2 font-semibold underline", FOCUS)}
+            >
+              Close
+            </button>
+          </Notice>
+        </div>
       ))}
       {item && (
         <div key={item.proposal_id}>
