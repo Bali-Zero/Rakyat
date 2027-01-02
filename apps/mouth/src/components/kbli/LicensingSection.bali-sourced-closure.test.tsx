@@ -5,8 +5,9 @@
 // Bali" sentence, which would assert an unverified national permission.
 //
 // A real render, using a REAL code from the live artifact via kbli-data.ts
-// (68111, Residential Property Development — the business-problem example the mandate
-// names), the same discipline as LicensingSection.perpres-slice.test.tsx.
+// (55909, Other Accommodation — still declared_gap nationally with CHIUSO_BALI
+// after 68111 moved to located on 2027-01-02), the same discipline as
+// LicensingSection.perpres-slice.test.tsx.
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
