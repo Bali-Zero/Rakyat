@@ -14,6 +14,7 @@ import asyncpg
 from backend.services.crm.client_attention import (
     ENTRY,
     EPO,
+    VISIT_LABEL,
     _usable,
     build_client_attention,
     classify_document,
@@ -143,7 +144,9 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
     """
     documents, _, stay = await _read(conn, client_id, today)
     if stay.end is None:
-        return Stay(None, stay.state == "closed", None)
+        # A visit visa that nobody can enter with any more proves no stay of today.
+        gone = stay.state == "entry" and stay.label == VISIT_LABEL and stay.old_date < today
+        return Stay(None, stay.state == "closed" or gone, None)
     if stay.document_id is None:
         # The client card. One that was left behind says nothing about today.
         return Stay(stay.end if stay.end >= today else None, False, None)

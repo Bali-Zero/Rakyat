@@ -13,11 +13,12 @@ import pytest
 
 from backend.services.crm.client_attention import (
     ENTRY,
+    VISIT,
     build_client_attention,
     classify_immigration,
     read_immigration,
 )
-from backend.services.crm.stay_dates import StayDate
+from backend.services.crm.stay_dates import StayDate, decide_stay
 
 TODAY = date(2026, 11, 3)
 
@@ -188,6 +189,24 @@ def test_the_permit_given_last_replaces_the_earlier_one_even_when_it_ends_first(
         "Visit visa", 300
     )
     assert permit([d12, doc(2, "kitas", d(200), issue_date=d(-30)), back]) == told("Visit visa", 50)
+
+
+def test_a_visit_visa_for_the_next_trip_does_not_hide_the_stay_that_is_running() -> None:
+    visa = doc(2, "visit visa", d(80), issue_date=d(-10))
+    near, far = (
+        doc(1, "kitas", d(5), issue_date=d(-360)),
+        doc(1, "kitas", d(300), issue_date=d(-65)),
+    )
+    assert permit([near, visa]) == told("KITAS", 5)
+    assert permit([doc(1, "kitas", d(0), issue_date=d(-360)), visa]) == told("KITAS", 0)
+    assert permit([far, visa]) == told("Visit visa", 80)  # they had left that KITAS
+    assert permit([doc(1, "kitas", d(-1), issue_date=d(-360)), visa]) == told("Visit visa", 80)
+    assert permit([near, visa, doc(3, "itk", d(50), issue_date=d(-3))]) == told("Visit visa", 50)
+    first = [doc(1, "visit visa", d(90), issue_date=d(-90)), doc(3, "itk", d(9), issue_date=d(-50))]
+    assert permit([*first, doc(2, "visit visa", d(120), issue_date=d(-10))]) == told(
+        "Visit visa", 9
+    )
+    assert permit([near, doc(3, "epo", d(6), issue_date=d(-12)), visa]) == told("Visit visa", 80)
 
 
 def test_a_permit_with_no_issue_date_was_given_by_the_day_it_was_uploaded() -> None:
@@ -527,7 +546,7 @@ def test_an_older_reading_titled_vtt_says_a_last_day_to_enter(text: str) -> None
     assert read(88) is read(91) is None
 
 
-def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay() -> None:
+def test_the_last_day_to_enter_in_its_own_field_is_read_for_a_visa_to_enter_with() -> None:
     def read(kind: str | None, text: str) -> Any:
         reading = {"visa_type": text, "permit_kind": kind, "entry_deadline": d(40).isoformat()}
         raw = {"raw_response": reading}
@@ -535,7 +554,8 @@ def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay(
 
     for text in ("E31B", "VTT"):
         assert (read("evisa", text).bucket, read("evisa", text).expiry) == (ENTRY, d(40))
-    assert read("evisa", "D12") is read(None, "D12") is read("itas", "E31B") is None
+    assert (read("evisa", "D12").bucket, read("evisa", "D12").expiry) == (VISIT, d(40))
+    assert read("itas", "E31B") is None  # a permit says its own end
 
 
 def test_a_stamp_uploaded_with_its_visa_extends_the_visit_when_it_ends_later() -> None:
@@ -922,6 +942,41 @@ def test_with_the_stay_date_the_permit_item_tells_that_day_and_no_other() -> Non
     # same expiry date on another document id never borrows that document's metadata
     other = doc(2, "kitas", d(20), ocr_extracted_data=ocr("E31A"))
     assert _permits([other], StayDate("known", d(20), "KITAS", 1)) == [("KITAS", day, 1, None)]
+    # a visit visa without its stamp tells no day to the client, and asks staff for the stamp, also
+    # when its text says nothing to kita
+    visa = doc(3, "visit visa", d(80), issue_date=d(-10))
+    unread = doc(3, "visa", d(80), ocr_extracted_data=ocr("MULTIPLE ENTRY"))
+    asks = ("Visit visa", d(80).isoformat(), 3, "itk_missing")
+    ended = doc(1, "kitas", d(-4), issue_date=d(-360))
+    left, evisa = (
+        doc(1, "kitas", d(300), issue_date=d(-65)),
+        doc(2, "kitas", d(89), issue_date=d(-1)),
+    )
+    for papers in (
+        [visa],
+        [unread],
+        [visa, ended],
+        [visa, left],
+        [visa, left, evisa],
+        [visa, evisa],
+    ):
+        said = decide_stay(
+            {"full_name": "Sample Person", "visa_expiry_date": None}, papers, today=TODAY
+        )
+        assert (said.state, _permits(papers, said)) == ("entry", [asks])
+        past = [
+            {**p, "expiry_date": d(-2), "issue_date": d(-92)} if p["id"] == 3 else p for p in papers
+        ]
+        if left not in papers:  # the last day to enter goes by, and the request stays
+            said = decide_stay(
+                {"full_name": "Sample Person", "visa_expiry_date": None}, past, today=TODAY
+            )
+            assert _permits(past, said) == [("Visit visa", d(-2).isoformat(), 3, "itk_missing")]
+    stamped = [visa, doc(4, "itk", d(50), issue_date=d(-3))]
+    said = decide_stay(
+        {"full_name": "Sample Person", "visa_expiry_date": None}, stamped, today=TODAY
+    )
+    assert _permits(stamped, said) == [("Visit visa", d(50).isoformat(), 4, None)]
     # a stay permit far from its end asks for nothing
     assert _permits([paper], StayDate("known", d(300), "KITAS")) == []
 
