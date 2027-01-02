@@ -182,8 +182,12 @@ async def evaluate_concordance(
     decision: str | None,
     client_id: int | None,
     sender_phone: str | None,
+    extracted_name: str | None,
 ) -> dict[str, Any]:
     """Compute the double-concordance verdict (READ-ONLY — no writes).
+
+    The number and the phone decide, and a name on the document can only stop them: a card can
+    hold the passport number of a relative, who writes from the same phone.
 
     Returns a dict ``{concordant: bool, reason: str, phone_client_id: int|None,
     phone_match_count: int}``. Pure resolution logic so it can be unit-tested and
@@ -232,6 +236,20 @@ async def evaluate_concordance(
             "phone_client_id": phone_client_id,
             "phone_match_count": 1,
         }
+
+    if _name_tokens(extracted_name):
+        client_name = await conn.fetchval(
+            "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
+            client_id,
+        )
+        why = _name_conflict(extracted_name, client_name)
+        if why:
+            return {
+                "concordant": False,
+                "reason": f"name not concordant: {why}",
+                "phone_client_id": phone_client_id,
+                "phone_match_count": 1,
+            }
 
     return {
         "concordant": True,
@@ -806,11 +824,12 @@ async def _try_auto_attach_inner(
             # the race (we must NOT auto-commit a proposal already being handled).
             locked = await conn.fetchrow(
                 """
-                SELECT id, queue_id, doc_index, pipeline_version, status,
-                       entity_resolution, routing, commit_gate
-                FROM document_routing_proposal
-                WHERE id = $1
-                FOR UPDATE
+                SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
+                       p.entity_resolution, p.routing, p.commit_gate, q.stage_output
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                WHERE p.id = $1
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -842,7 +861,11 @@ async def _try_auto_attach_inner(
                 }
 
             verdict = await evaluate_concordance(
-                conn, decision=decision, client_id=client_id, sender_phone=sender_phone
+                conn,
+                decision=decision,
+                client_id=client_id,
+                sender_phone=sender_phone,
+                extracted_name=_extracted_subject_name(locked["stage_output"]),
             )
             if not verdict["concordant"]:
                 logger.info(

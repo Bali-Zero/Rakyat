@@ -56,7 +56,7 @@ def _patch_phone(monkeypatch, matches):
 async def test_guilt_strong_id_and_phone_agree_is_concordant(monkeypatch):
     _patch_phone(monkeypatch, [{"id": 42, "full_name": "X"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is True
     assert v["phone_client_id"] == 42
@@ -71,7 +71,7 @@ async def test_innocence_phone_disagrees_with_strong_id(monkeypatch):
     """strong-id→client 42 but phone→client 99 → NOT concordant (the key safety)."""
     _patch_phone(monkeypatch, [{"id": 99, "full_name": "Other"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_client_id"] == 99
@@ -83,7 +83,7 @@ async def test_innocence_shared_phone_is_ambiguous(monkeypatch):
     """sender phone shared by >1 client (spouse/agent) → NOT concordant."""
     _patch_phone(monkeypatch, [{"id": 42, "full_name": "A"}, {"id": 43, "full_name": "B"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_match_count"] == 2
@@ -98,7 +98,7 @@ async def test_innocence_phone_unknown_strong_id_only(monkeypatch):
     requires the SECOND concordant signal."""
     _patch_phone(monkeypatch, [])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_match_count"] == 0
@@ -116,7 +116,7 @@ async def test_innocence_not_auto_attach_decision(monkeypatch):
     monkeypatch.setattr(auto_attach, "_match_sender_phone", _spy)
     for dec in ("LINK_CANDIDATE", "AMBIGUOUS", "NO_MATCH", None):
         v = await auto_attach.evaluate_concordance(
-            _StubConn(), decision=dec, client_id=42, sender_phone="0812..."
+            _StubConn(), decision=dec, client_id=42, sender_phone="0812...", extracted_name=None
         )
         assert v["concordant"] is False
     # Short-circuits BEFORE the phone lookup — no wasted query for non-AUTO_ATTACH.
@@ -128,7 +128,7 @@ async def test_innocence_auto_attach_without_resolved_client(monkeypatch):
     """AUTO_ATTACH but routing.client_id is None → NOT concordant (no target)."""
     _patch_phone(monkeypatch, [{"id": 42}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=None, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=None, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert "unresolved" in v["reason"]
@@ -690,7 +690,7 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
     ],
 )
 @pytest.mark.asyncio
-async def test_both_name_gates_want_the_whole_shorter_name(monkeypatch, document, card, same):
+async def test_every_gate_wants_the_whole_shorter_name(monkeypatch, document, card, same):
     client = [{"id": 42, "full_name": card}]
     _patch_phone(monkeypatch, client)
     by_phone = await auto_attach.evaluate_direct_phone_concordance(
@@ -711,7 +711,17 @@ async def test_both_name_gates_want_the_whole_shorter_name(monkeypatch, document
         sender_phone=None,
         extracted_name=document,
     )
+    _patch_phone(monkeypatch, client)
+    by_both = await auto_attach.evaluate_concordance(
+        _StubConn(client_name=card),
+        decision="AUTO_ATTACH",
+        client_id=42,
+        sender_phone="0812...",
+        extracted_name=document,
+    )
     assert (by_phone["concordant"], by_number["concordant"]) == (same, same)
+    # Here a name only stops: with none to read, the number and the phone are enough.
+    assert by_both["concordant"] is (same or document == "MR")
 
 
 @pytest.mark.asyncio
