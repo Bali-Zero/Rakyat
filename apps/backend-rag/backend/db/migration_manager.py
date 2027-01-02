@@ -11,6 +11,7 @@ import ssl
 from collections.abc import Awaitable, Callable
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from urllib.parse import parse_qs, urlparse
 
 import asyncpg
@@ -146,6 +147,9 @@ class MigrationManager:
         asyncpg.exceptions.InterfaceError,
         asyncpg.exceptions.TargetServerAttributeNotMatched,
     )
+    # Leave 30 seconds of the 300-second release window for reporting a failed dial.
+    CONNECT_BUDGET_SECONDS = 270.0
+    CONNECT_TIMEOUT_SECONDS = 60.0
     CONNECT_ATTEMPTS = 5
     CONNECT_BACKOFF_BASE_SECONDS = 2.0
 
@@ -181,30 +185,43 @@ class MigrationManager:
         with bounded backoff; Postgres-level refusals (bad password, no such
         database, role missing) still fail on the first attempt.
         """
+        deadline = monotonic() + self.CONNECT_BUDGET_SECONDS
         last_error: BaseException | None = None
         for attempt in range(1, self.CONNECT_ATTEMPTS + 1):
+            # A delayed wake-up can exhaust the budget even after a short backoff.
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                if last_error is None:
+                    last_error = TimeoutError("Connection budget exhausted")
+                break
+            timeout = min(self.CONNECT_TIMEOUT_SECONDS, remaining)
             try:
-                return await asyncpg.create_pool(
-                    self.database_url,
-                    min_size=1,
-                    max_size=5,
-                    command_timeout=60,
-                    # Every ACQUIRE assumes the runtime role (not just connection
-                    # creation): the ledger tables (`_ensure_migration_log`) and the
-                    # advisory lock go through this pool, and a `CREATE TABLE IF NOT
-                    # EXISTS` here must not mint a migrator-owned table. What the
-                    # hook heals is an explicit `RESET ROLE` by a borrower -- NOT
-                    # asyncpg's release-time `RESET ALL`, which PRESERVES the role
-                    # (PG 17.10, measured 2026-09-11; `DISCARD ALL` would reset it).
-                    # The hook is idempotent either way. Mode travels with the URL
-                    # frozen in `__init__`, never re-read from `settings` here.
-                    setup=partial(assume_runtime_role, dedicated=self._dedicated),
-                )
+                # Bound the whole pool setup as well as asyncpg's individual dial.
+                async with asyncio.timeout(timeout):
+                    return await asyncpg.create_pool(
+                        self.database_url,
+                        min_size=1,
+                        max_size=5,
+                        timeout=timeout,
+                        command_timeout=60,
+                        # Every ACQUIRE assumes the runtime role (not just connection
+                        # creation): the ledger tables (`_ensure_migration_log`) and the
+                        # advisory lock go through this pool, and a `CREATE TABLE IF NOT
+                        # EXISTS` here must not mint a migrator-owned table. What the
+                        # hook heals is an explicit `RESET ROLE` by a borrower -- NOT
+                        # asyncpg's release-time `RESET ALL`, which PRESERVES the role
+                        # (PG 17.10, measured 2026-09-11; `DISCARD ALL` would reset it).
+                        # The hook is idempotent either way. Mode travels with the URL
+                        # frozen in `__init__`, never re-read from `settings` here.
+                        setup=partial(assume_runtime_role, dedicated=self._dedicated),
+                    )
             except self.CONNECT_RETRY_EXCEPTIONS as exc:
                 last_error = exc
                 if attempt == self.CONNECT_ATTEMPTS:
                     break
                 delay = self.CONNECT_BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
+                if delay + self.CONNECT_TIMEOUT_SECONDS > deadline - monotonic():
+                    break
                 logger.warning(
                     "Migration manager connect attempt %d/%d failed (%s); retrying in %.0fs",
                     attempt,
