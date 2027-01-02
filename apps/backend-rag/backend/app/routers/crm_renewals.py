@@ -48,6 +48,9 @@ class Renewal(BaseModel):
     document_id: int | None
     #: The day written in the name of that paper: a person opens it and confirms.
     suggested_date: date | None
+    #: On ``find_date`` only: that paper's file, so that the day is typed on the paper that was read.
+    document_name: str | None
+    document_url: str | None
     case: RenewalCase | None
     #: Words ready to be read and copied by a person; nothing is sent from here.
     message: RenewalMessage | None

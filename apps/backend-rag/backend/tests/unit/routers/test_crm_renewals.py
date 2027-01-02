@@ -37,6 +37,8 @@ def _row(**over: Any) -> dict[str, Any]:
         "permit": "KITAS",
         "document_id": 7,
         "suggested_date": None,
+        "document_name": None,
+        "document_url": None,
         "case": None,
         **over,
     }

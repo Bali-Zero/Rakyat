@@ -108,17 +108,25 @@ def test_the_day_in_a_file_name(name: str | None, day: date | None) -> None:
 
 def test_the_paper_to_open_is_the_permit_with_the_latest_day() -> None:
     def paper(number: int, name: str, read: str | None = None) -> dict[str, object]:
-        return {"id": number, "file_name": name, "day_read": read}
+        return {"id": number, "file_name": name, "was_read": bool(read), "day_read": read}
+
+    def opened(*papers: dict[str, object]) -> object:
+        return mod.paper_to_open(papers, TODAY)
 
     form, scan = paper(1, "PERMOHONAN KITAS.jpg"), paper(2, "kitas I.jpg")
     old, new = paper(3, "2026-02-01 ITAS.pdf"), paper(4, "Permit (01-02-2027).pdf")
-    assert mod.paper_to_open([form, scan, old, new]) is new
-    assert mod.paper_to_open([form, scan]) is scan
-    assert mod.paper_to_open([form]) is form
-    later, earlier = (
-        paper(5, "scan.pdf", "2027-02-02"),
-        paper(6, "2029-01-01 ITAS.pdf", "2025-01-01"),
-    )
-    assert mod.paper_to_open([old, new, later]) is later
-    assert mod.paper_to_open([earlier, new]) is new  # the day printed inside, not the name
-    assert mod.paper_to_open([]) is None
+    assert opened(form, scan, old, new) is new
+    assert opened(scan, old) is old
+    assert opened(form, scan) is scan
+    assert opened(form) is form
+    assert opened() is None
+    # What the archive reader read counts for the day printed inside, not for the one in the name.
+    later = paper(5, "2026-01-01 ITAS.pdf", "2027-02-02")
+    over = paper(6, "2029-01-01 ITAS.pdf", "2026-12-01")
+    assert opened(old, new, later) is later
+    assert opened(over, new) is new
+    # A permit that is over comes after one that nobody has read, and before a form.
+    older, last = paper(7, "a.pdf", "2019-03-01"), paper(8, "b.pdf", TODAY.isoformat())
+    assert opened(over, scan) is scan
+    assert opened(form, older, over) is over
+    assert opened(scan, last) is last

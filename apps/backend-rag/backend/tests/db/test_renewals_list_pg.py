@@ -34,7 +34,7 @@ async def book(db_tx):
             document_type text, file_name text, status text DEFAULT 'active',
             expiry_date date, issue_date date, created_at timestamptz DEFAULT now(),
             deleted_at timestamptz, is_archived bool DEFAULT false,
-            ocr_extracted_data jsonb DEFAULT '{}'::jsonb);
+            ocr_extracted_data jsonb DEFAULT '{}'::jsonb, file_url text, google_drive_file_url text);
         INSERT INTO practice_types VALUES
             (1, 'kitas_e23', 'kitas', 'Sample KITAS'),
             (2, 'pt_setup', 'company', 'Sample Company'),
@@ -117,7 +117,7 @@ async def test_a_permit_without_a_date_is_looked_for(book) -> None:
 async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
     """Nobody has checked whose permit it is: it is a paper to open, and no day is proposed."""
     conn, client, read, _ = book
-    for number in range(1, 8):
+    for number in range(1, 10):
         await client(number)
     await conn.execute("""
         INSERT INTO documents (id, client_id, document_type, file_name, ocr_extracted_data) VALUES
@@ -133,9 +133,14 @@ async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
             (35, 5, 'visa', 'never read.pdf', '{}'),
             (36, 6, 'visa', 'open case.pdf', '{"archive_reading":
                 {"reader": 5, "permit_kind": "evisa", "entry_deadline": "2026-03-01"}}'),
-            (37, 7, 'kitas', '2026-01-01 ITAS sample.pdf', NULL),
+            (37, 7, 'kitas', '2027-01-01 ITAS sample.pdf', NULL),
             (38, 7, 'other', 'later.pdf', '{"archive_reading":
-                {"reader": 5, "permit_kind": "itas", "expiry_date": "2026-03-01"}}')
+                {"reader": 5, "permit_kind": "itas", "expiry_date": "2099-03-01"}}'),
+            (39, 8, 'kitas', 'nobody read it.jpg', NULL),
+            (40, 8, 'visa', 'over.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "evisa", "entry_deadline": "2019-03-01"}}'),
+            (41, 9, 'merp', 're-entry.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "imk", "expiry_date": "2099-03-01"}}')
     """)
     await conn.execute(
         "INSERT INTO practices (id, client_id, practice_type_id, status) VALUES (9, 6, 1, 'new')"
@@ -146,6 +151,7 @@ async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
         1: ("find_date", 30, None),
         2: ("find_date", 32, None),
         7: ("find_date", 38, None),
+        8: ("find_date", 39, None),
     }
 
 
@@ -165,20 +171,44 @@ async def test_the_permit_of_a_relative_read_in_the_archive_is_on_their_row(book
 
 async def test_a_deleted_or_dated_paper_of_the_archive_is_not_opened(book) -> None:
     conn, client, read, today = book
-    for number in (1, 2, 3):
+    for number in (1, 2, 3, 4, 5):
         await client(number)
     await conn.execute(
         """
         INSERT INTO documents (id, client_id, document_type, file_name, expiry_date, deleted_at,
-                               is_archived, ocr_extracted_data)
-        SELECT id, id, 'other', 'a.pdf', day, gone, hidden, '{"archive_reading":
+                               is_archived, status, ocr_extracted_data)
+        SELECT id, id, 'other', 'a.pdf', day, gone, hidden, state, '{"archive_reading":
             {"reader": 5, "permit_kind": "itk", "expiry_date": "2026-03-01"}}'::jsonb
-        FROM (VALUES (1, NULL::date, now(), false), (2, $1, NULL, false),
-                     (3, NULL, NULL, true)) AS v (id, day, gone, hidden)
+        FROM (VALUES (1, NULL::date, now(), false, 'active'), (2, $1, NULL, false, 'active'),
+                     (3, NULL, NULL, true, 'active'), (4, NULL, NULL, false, 'deleted'),
+                     (5, NULL, NULL, false, 'rejected')) AS v (id, day, gone, hidden, state)
         """,
         today + timedelta(days=20),
     )
     assert await read() == {}
+
+
+async def test_the_row_has_the_file_of_the_paper_to_open(book) -> None:
+    conn, client, read, _ = book
+    for number in range(1, 6):
+        await client(number)
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, document_type, file_name, google_drive_file_url,
+                               file_url) VALUES
+            (50, 1, 'kitas', 'one.pdf', 'https://drive.test/one', 'https://x.test/old'),
+            (51, 2, 'kitas', 'two.pdf', '', 'https://x.test/two'),
+            (52, 3, 'kitas', 'three.pdf', 'javascript:alert(1)', NULL)
+    """)
+    await conn.execute("UPDATE clients SET visa_expiry_date = current_date + 9 WHERE id = 4")
+    await conn.execute("UPDATE clients SET current_visa_type = 'ITAS' WHERE id = 5")
+    rows = await read()
+    assert {n: (r["document_name"], r["document_url"]) for n, r in rows.items()} == {
+        1: ("one.pdf", "https://drive.test/one"),
+        2: ("two.pdf", "https://x.test/two"),
+        3: ("three.pdf", None),
+        4: (None, None),
+        5: (None, None),
+    }
 
 
 async def test_a_relative_has_their_own_row_papers_and_cases(book) -> None:
@@ -263,6 +293,7 @@ async def test_the_stamp_that_only_the_archive_reader_saw_is_a_stamp(book) -> No
             (71, 1, 'visa', 'b.pdf', '{"raw_response": {"permit_kind": "evisa"},
                 "archive_reading": {"reader": 5, "permit_kind": "itk"}}'),
             (72, 1, 'visa', 'c.pdf', '{"archive_reading": {"reader": 5, "permit_kind": "evisa"}}'),
-            (73, 1, 'visa', 'd.pdf', '{"raw_response": {"permit_kind": "itk"}}')
+            (73, 1, 'visa', 'd.pdf', '{"raw_response": {"permit_kind": "itk"}}'),
+            (74, 1, 'visa', 'e.pdf', '{"archive_reading": {"reader": 4, "permit_kind": "itk"}}')
     """)
-    assert await _fetch_visit_docs_missing_stamp(conn, [70, 71, 72, 73]) == {71, 72}
+    assert await _fetch_visit_docs_missing_stamp(conn, [70, 71, 72, 73, 74]) == {71, 72, 74}

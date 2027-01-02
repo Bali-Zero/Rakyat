@@ -98,7 +98,8 @@ SELECT id, document_type, file_name, status, expiry_date,
        jsonb_build_object('raw_response', jsonb_build_object(
            'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
            'permit_kind', coalesce(ocr_extracted_data->'raw_response'->>'permit_kind',
-                                   ocr_extracted_data->'archive_reading'->>'permit_kind'),
+               CASE WHEN (ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
+                    THEN ocr_extracted_data->'archive_reading'->>'permit_kind' END),
            'entry_deadline', ocr_extracted_data->'raw_response'->>'entry_deadline'
        )) AS ocr_extracted_data
 FROM documents
@@ -106,14 +107,17 @@ WHERE id = ANY($1::int[])
 """
 
 #: A permit that the reader of the archive read (its fifth version, the first that reads the whole
-#: name) is a paper to open whatever it is filed as. The day it prints only puts the papers in order.
+#: name) is a paper to open whatever it is filed as, in the states of a document that it reads. Not a
+#: re-entry permit: the stay has its own. The day it prints only puts the papers in order.
 _UNDATED_SQL = r"""
 SELECT d.client_id, d.family_member_id, d.id, d.file_name, a.page IS NOT NULL AS was_read,
-       coalesce(a.page->>'expiry_date', a.page->>'entry_deadline') AS day_read
+       coalesce(a.page->>'expiry_date', a.page->>'entry_deadline') AS day_read,
+       substring(coalesce(nullif(d.google_drive_file_url, ''), d.file_url) from '^https://.+') AS url
 FROM documents d
 LEFT JOIN LATERAL (
     SELECT d.ocr_extracted_data->'archive_reading' AS page
-    WHERE d.ocr_extracted_data->'archive_reading' ? 'permit_kind'
+    WHERE d.ocr_extracted_data->'archive_reading'->>'permit_kind' IN ('evisa', 'itk', 'itas', 'itap')
+      AND d.status IN ('active', 'google_drive', 'verified')
       AND (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
 ) a ON TRUE
 WHERE d.client_id = ANY($1::int[]) AND d.deleted_at IS NULL
@@ -157,16 +161,24 @@ def proposed_day(paper: Mapping[str, Any]) -> date | None:
     return None if paper["was_read"] else day_in_name(paper["file_name"])
 
 
-def paper_to_open(papers: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    """The undated paper most likely to be the current permit; ``papers`` are newest first."""
-    return min(
-        papers,
-        key=lambda p: (
-            -(_day_read(p) or day_in_name(p["file_name"]) or date.min).toordinal(),
-            bool(_NOT_THE_PERMIT.search(p["file_name"] or "")),
-        ),
-        default=None,
-    )
+def paper_to_open(papers: Sequence[Mapping[str, Any]], today: date) -> Mapping[str, Any] | None:
+    """The undated paper most likely to be the current permit; ``papers`` are newest first.
+
+    A permit that was read and is over comes after the ones that nobody has read.
+    """
+
+    def order(paper: Mapping[str, Any]) -> tuple[int, bool, bool, int]:
+        read = _day_read(paper) or date.min
+        day = read if paper["was_read"] else day_in_name(paper["file_name"]) or date.min
+        over = paper["was_read"] and read < today
+        return (
+            -(date.min if over else day).toordinal(),
+            bool(_NOT_THE_PERMIT.search(paper["file_name"] or "")),
+            paper["was_read"],
+            -read.toordinal(),
+        )
+
+    return min(papers, key=order, default=None)
 
 
 def action_for(
@@ -334,7 +346,7 @@ async def fetch_renewals(
             )
             if action is None:
                 continue
-            paper = paper_to_open(papers) if action == "find_date" else None
+            paper = paper_to_open(papers, today) if action == "find_date" else None
             if missing_stamp:
                 row_date: date | None = None
                 days_left: int | None = None
@@ -357,6 +369,8 @@ async def fetch_renewals(
                     "permit": stay.label,
                     "document_id": paper["id"] if paper else stay.document_id,
                     "suggested_date": proposed_day(paper) if paper else None,
+                    "document_name": paper["file_name"] if paper else None,
+                    "document_url": paper["url"] if paper else None,
                     "case": case and {k: case[k] for k in ("id", "status", "name")},
                 }
             )
