@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from backend.services.intake import client_enricher
 from backend.services.intake.client_enricher import enrich_client_from_extracted_fields
 
 
@@ -127,44 +128,44 @@ async def test_kitas_name_does_not_overwrite_real_client_name() -> None:
     assert args[0] == "2C11AB98765"
 
 
-CARD = {
-    "full_name": "Existing Client",
-    "passport_number": "X1000001",
-    "passport_expiry": date(2030, 1, 1),
-    "kitas_number": "TEST-0002",
-    "kitas_expiry_date": date(2027, 6, 1),
-}
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("doc_type", "number", "expiry", "card", "written"),
+    ("number", "expiry", "on_card", "written"),
     [
-        # An older paper, sent again.
-        ("kitas", "TEST-0001", "2025-05-14", {}, False),
-        ("kitas", None, "2025-05-14", {}, False),
-        ("kitas", "TEST-0001", "2025-05-14", {"kitas_number": None}, False),
-        ("kitas", None, "2025-05-14", {"kitas_number": None}, False),
-        ("passport", "X0000009", "2026-01-01", {}, False),
-        # The newer one, and the same one read again.
-        ("kitas", "TEST-0003", "2028-05-14", {}, True),
-        ("passport", "X2000002", "2036-01-01", {}, True),
-        ("kitas", "TEST 0002", "2026-06-01", {}, True),
-        ("passport", "x1000001", "2029-01-01", {}, True),
-        # No date yet.
-        ("kitas", "TEST-0001", "2025-05-14", {"kitas_expiry_date": None}, True),
+        # It ended, whatever the card says: also the very permit that the card names.
+        ("OLD-1", "2026-06-01", ("OLD-1", date(2027, 6, 1)), ()),
+        ("OLD-1", "2026-06-01", (None, date(2027, 6, 1)), ()),
+        ("OLD-1", "2026-06-01", (None, None), ()),
+        ("OLD-1", "2026-06-01", (None, date(2025, 6, 1)), ()),
+        # It is still good, but the card has a later one.
+        ("OLD-1", "2027-03-01", ("OLD-1", date(2027, 6, 1)), ()),
+        ("OLD-1", "2027-03-01", (None, date(2027, 6, 1)), ()),
+        # A renewal, the same date again, the last day, a card without a date.
+        ("NEW-2", "2028-06-01", ("OLD-1", date(2027, 6, 1)), ("kitas_expiry_date",)),
+        ("NEW-2", "2027-06-01", (None, date(2027, 6, 1)), ("kitas_number", "kitas_expiry_date")),
+        ("NEW-2", "2027-01-10", (None, None), ("kitas_number", "kitas_expiry_date")),
+        ("NEW-2", None, (None, date(2027, 6, 1)), ("kitas_number",)),
     ],
 )
-async def test_an_older_paper_never_brings_the_date_back(doc_type, number, expiry, card, written):
+async def test_an_old_permit_sent_again_leaves_the_card_alone(
+    monkeypatch, number, expiry, on_card, written
+):
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return date(2027, 1, 10)
+
     class Card(FakeConn):
         async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+            card = dict(zip(("kitas_number", "kitas_expiry_date"), on_card, strict=True))
             asked = query.split("SELECT ")[1].split(" FROM ")[0].split(", ")
-            return {column: {**CARD, **card}[column] for column in asked}
+            return {column: card.get(column) for column in asked}
 
+    monkeypatch.setattr(client_enricher, "date", Today)
     conn = Card(None)
-    fields = {doc_type + "_no": {"value": number}, "expiry": {"value": expiry}}
-    out = await enrich_client_from_extracted_fields(conn, 123, doc_type, fields)
+    fields = {"kitas_no": {"value": number}, "expiry": {"value": expiry}}
+    out = await enrich_client_from_extracted_fields(conn, 123, "kitas", fields)
 
-    column = {"kitas": "kitas_expiry_date", "passport": "passport_expiry"}[doc_type]
-    assert (column in out) is written
-    assert any(column in query for query, _ in conn.execute_calls) is written
+    assert tuple(c for c in ("kitas_number", "kitas_expiry_date") if c in out) == written
+    sent = " ".join(query for query, _ in conn.execute_calls)
+    assert all((c in sent) == (c in written) for c in ("kitas_number", "kitas_expiry_date"))
