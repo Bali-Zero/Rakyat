@@ -239,17 +239,18 @@ describe("structured data — a sourced Bali closure on an unverified national r
 // the rendered body, 6 "Menengah Rendah" — every one of them inside JSON-LD.
 // =============================================================================
 describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", () => {
-  it("guilt: a Bahasa tier reaches the JSON-LD in English, not raw", () => {
-    const code = getAllCodes().find((c) =>
-      /menengah\s+rendah/i.test(
-        primaryPmaRiskEntry(c.licensing)?.riskCategory ?? "",
-      ),
-    ) as KBLICode;
+  it("guilt: a Bahasa tier reaches the JSON-LD in English and selects the Besar row over Mikro licensing[0]", () => {
+    const code = getCode("56101") as KBLICode;
     expect(code).toBeDefined();
+    expect(code.licensing[0]?.riskCategory).toBe("Menengah Rendah");
+    expect(primaryPmaRiskEntry(code.licensing)?.riskCategory).toBe(
+      "Menengah Tinggi",
+    );
 
     const payload = JSON.stringify(jsonLdOf(code));
-    expect(payload).toContain("Medium-Low");
-    expect(payload).not.toMatch(/Menengah\s+Rendah/i);
+    expect(payload).toContain("Medium-High");
+    expect(payload).not.toMatch(/Menengah\s+Tinggi/i);
+    expect(payload).not.toContain("Risk: Medium-Low");
   });
 
   it("innocence: a tier the translator does not recognise is kept verbatim, never dropped", () => {

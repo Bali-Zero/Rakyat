@@ -28,11 +28,9 @@ describe("kbli-top100-parity — Usaha Besar risk parity across metadata and car
       );
       expect(riskLabelEn(entry?.riskCategory)).toBe(expectedEn);
       expect(toPanelDetail(kbli!).riskCategory).toBe(expectedRaw);
-      if (verifiedRiskLabel(kbli!) !== null) {
-        expect(verifiedRiskLabel(kbli!), `verifiedRiskLabel(${code})`).toBe(
-          expectedEn,
-        );
-      }
+      expect(verifiedRiskLabel(kbli!), `verifiedRiskLabel(${code})`).toBe(
+        expectedEn,
+      );
     }
   });
 
