@@ -64,7 +64,7 @@ from backend.db.repositories.client_repository import (
 from backend.phone_lock import lock_phone_cores, phone_core
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.background import spawn
-from backend.services.crm import client_search
+from backend.services.crm import client_photos, client_search
 from backend.services.crm.client_service import ClientService
 from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
@@ -1190,18 +1190,19 @@ async def get_client_avatar(
         if not avatar_url:
             raise HTTPException(status_code=404, detail="No avatar for this client")
 
-        if key := _own_avatar_key(avatar_url):
+        if key := client_photos.own_key(avatar_url):
             try:
-                # Off the event loop, as the upload below.
-                data, media_type = await asyncio.to_thread(_get_avatar_object, key)
+                photo = await client_photos.read(key)
             except Exception as e:
                 logger.error(
                     "Avatar read from Tigris failed for client %s: %s", client_id, type(e).__name__
                 )
                 raise HTTPException(status_code=502, detail="Avatar storage failed") from e
+            if photo is None:
+                raise HTTPException(status_code=404, detail="No avatar for this client")
             return Response(
-                content=data,
-                media_type=media_type,
+                content=photo[0],
+                media_type=photo[1],
                 headers={"Cache-Control": "private, max-age=86400"},
             )
 
@@ -1234,32 +1235,6 @@ async def get_client_avatar(
 
 
 _AVATAR_MAX_BYTES = 5 * 1024 * 1024  # 5MB — generous for a 400px crop, rejects abuse
-_AVATAR_CONTENT_TYPES = {
-    "image/jpeg": "jpg",
-    "image/jpg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-}
-
-
-def _own_avatar_key(avatar_url: str) -> str | None:
-    """The object's key when the photo is in our storage, else None."""
-    from backend.services.canva_renderer_v2 import _tigris
-
-    host = f"https://{_tigris.PUBLIC_HOST}/"
-    key = avatar_url.removeprefix(host)
-    return key if key != avatar_url and key.startswith("client-avatar/") else None
-
-
-def _get_avatar_object(key: str) -> tuple[bytes, str]:
-    """Blocking object-store read; the handler runs it in a worker thread."""
-    from backend.services.canva_renderer_v2 import _tigris
-
-    found = _tigris.get_s3_client().get_object(Bucket=_tigris.BUCKET, Key=key)
-    media_type = found.get("ContentType")
-    with found["Body"] as body:
-        # Only an image type goes out, whatever was written next to the object.
-        return body.read(), media_type if media_type in _AVATAR_CONTENT_TYPES else "image/jpeg"
 
 
 def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
@@ -1296,7 +1271,7 @@ async def upload_client_avatar(
     from backend.services.canva_renderer_v2 import _tigris
 
     content_type = (file.content_type or "").lower()
-    ext = _AVATAR_CONTENT_TYPES.get(content_type)
+    ext = client_photos.CONTENT_TYPES.get(content_type)
     if ext is None:
         raise HTTPException(
             status_code=400,

@@ -95,12 +95,13 @@ class TestAvatarEndpoint:
         from unittest.mock import MagicMock
 
         from backend.services.canva_renderer_v2 import _tigris
+        from backend.services.crm import client_photos
 
         s3 = MagicMock()
         s3.get_object.side_effect = fails or (
             lambda **_: {"Body": io.BytesIO(b"photo"), "ContentType": content_type}
         )
-        monkeypatch.setattr(_tigris, "get_s3_client", lambda: s3)
+        monkeypatch.setattr(client_photos, "_store", lambda: s3)
         return s3, f"https://{_tigris.PUBLIC_HOST}/client-avatar/1/ab12cd34.png"
 
     @pytest.mark.asyncio
@@ -150,6 +151,71 @@ class TestAvatarEndpoint:
             )
         assert exc.value.status_code == 502
         assert "ab12cd34" not in caplog.text + str(exc.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_photo_missing_from_the_storage_is_no_photo(self, monkeypatch, caplog):
+        from botocore.exceptions import ClientError
+
+        from backend.app.routers.crm_clients import get_client_avatar
+
+        missing = ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        _, url = self._storage(monkeypatch, fails=missing)
+        with pytest.raises(HTTPException) as exc:
+            await get_client_avatar(
+                client_id=1, db_pool=self._pool(url), current_user={"email": "z@balizero.com"}
+            )
+        assert exc.value.status_code == 404
+        assert caplog.text == ""
+
+    @pytest.mark.asyncio
+    async def test_stalled_storage_keeps_waiting_only_the_photos(self, monkeypatch):
+        """Everything else that leaves the event loop shares one small pool: photos stay out of it."""
+        import asyncio
+        import threading
+
+        from backend.app.routers.crm_clients import get_client_avatar
+        from backend.services.crm import client_photos
+
+        back, threads = threading.Event(), []
+
+        def stalled(**_):
+            threads.append(threading.current_thread().name)
+            back.wait(5)
+            raise RuntimeError("down")
+
+        _, url = self._storage(monkeypatch, fails=stalled)
+        monkeypatch.setattr(client_photos, "_LIMIT_S", 0.2)
+        asking = [
+            get_client_avatar(
+                client_id=1, db_pool=self._pool(url), current_user={"email": "z@balizero.com"}
+            )
+            for _ in range(client_photos._THREADS + 4)
+        ]
+        try:
+            refused = await asyncio.gather(*asking, return_exceptions=True)
+        finally:
+            back.set()
+        assert {answer.status_code for answer in refused} == {502}
+        # The last four never got a thread, and gave up their place.
+        assert len(threads) == client_photos._THREADS
+        assert all(name.startswith("client-photo") for name in threads)
+
+    def test_the_storage_client_gives_up_soon_and_is_built_once(self, monkeypatch):
+        from backend.services.canva_renderer_v2 import _tigris
+        from backend.services.crm import client_photos
+
+        built = []
+        monkeypatch.setattr(
+            _tigris, "get_s3_client", lambda config: built.append(config) or "client"
+        )
+        client_photos._new_store.cache_clear()
+        try:
+            assert [client_photos._store(), client_photos._store()] == ["client", "client"]
+        finally:
+            client_photos._new_store.cache_clear()
+        (config,) = built
+        assert (config.connect_timeout, config.read_timeout) == (2, 5)
+        assert config.retries["total_max_attempts"] == 2
 
     @pytest.mark.asyncio
     async def test_other_files_of_the_same_storage_still_redirect(self, monkeypatch):
