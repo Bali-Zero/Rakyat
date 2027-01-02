@@ -104,7 +104,7 @@ export default function PrivacyRequestsPage() {
 function Requests({ sub }: { sub: string }) {
   const now = useNow();
   const [state, setState] = useState<"open" | "closed">("open");
-  const { drafts, keep, take, sending, locked } = useSteps(sub);
+  const { drafts, sending, locked, keep, take, remove } = useSteps(sub);
   const keyboard = useRef<string | null>(null);
   const filters = useRef<HTMLDivElement>(null);
   const {
@@ -117,7 +117,7 @@ function Requests({ sub }: { sub: string }) {
     fetchNextPage,
   } = useInfiniteQuery({
     // By person: on a shared browser nobody is shown what was loaded for somebody else.
-    queryKey: [...PRIVACY_REQUESTS, sub, state],
+    queryKey: [...PRIVACY_REQUESTS, sub, "list", state],
     queryFn: ({ pageParam }) =>
       askPrivacyRequests<{ items: PrivacyRequest[]; more: boolean }>(
         sub,
@@ -202,7 +202,7 @@ function Requests({ sub }: { sub: string }) {
           keyboard={keyboard}
           locked={locked}
           onRemove={() => {
-            keep(reference, NOTHING);
+            remove(reference);
             filters.current?.focus();
           }}
         />
@@ -231,7 +231,7 @@ function Requests({ sub }: { sub: string }) {
                     onDraft={(change) => keep(request.reference, change)}
                     sending={sending === request.reference}
                     locked={locked}
-                    onStep={(step) => void take(request.reference, step)}
+                    onStep={(step) => take(request.reference, step)}
                     keyboard={keyboard}
                   />
                 )}
