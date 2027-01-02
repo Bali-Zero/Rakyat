@@ -59,18 +59,42 @@ async def test_whatsapp_visibility_and_receipts(db_conn, viewer, owner, reply, t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind, expected", [("audio", 1), ("document", 1), ("reaction", 0)])
-async def test_staff_handled_non_text_has_no_body_in_the_projection(db_conn, kind, expected):
-    # A human owns the first thread. No automatic outbox is written for it.
-    fixture = _FIXTURE.replace("'customer','text'", "'customer',$6::text").replace(
-        "NULL::text,now()-interval '1 hour' FROM generate_series(1,6)",
-        "NULL::text,now()-interval '1 hour' FROM generate_series(2,6)",
-    )
+@pytest.mark.parametrize("manual", [True, False])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "audio",
+        "image",
+        "document",
+        "video",
+        "location",
+        "contacts",
+        "button",
+        "interactive",
+        "sticker",
+        "unknown",
+        None,
+        "reaction",
+        "system",
+    ],
+)
+async def test_non_text_turns_use_only_the_delivery_record(db_conn, kind, manual):
+    fixture = _FIXTURE.replace("'customer','text'", "'customer',$6::text")
+    # Leave the other threads in place as controls and to date the first bound turn.
+    if manual:
+        fixture = fixture.replace(
+            "NULL::text,now()-interval '1 hour' FROM generate_series(1,6)",
+            "NULL::text,now()-interval '1 hour' FROM generate_series(2,6)",
+        )
+    else:
+        fixture = fixture.replace("'done','support_abstain'", "'failed',NULL::text")
     args = "staff", False, sorted(TEAM_ROLES), ["owner"], "failed", kind
     rows = await db_conn.fetch(fixture + " SELECT * FROM (" + DESK + ") x", *args)
+    expected = int(kind not in ("reaction", "system"))
     assert len(rows) == expected
     if expected:
-        assert rows[0]["reason"] == "manual"
-        assert rows[0]["question"] is None and not rows[0]["automatic"]
+        assert rows[0]["reason"] == ("manual" if manual else "failed")
+        assert rows[0]["question"] is None
+        assert rows[0]["automatic"] is not manual
     bell = await db_conn.fetchrow(fixture + " SELECT * FROM (" + BELL + ") x", *args)
     assert bell["pending"] == expected

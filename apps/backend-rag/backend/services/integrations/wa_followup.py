@@ -3,7 +3,7 @@
 The inbox is the durable queue. Reading a bell, opening a draft or sending a
 second automatic reply does not constitute a confirmed human response.
 Non-text turns expose only a request to review the conversation. This desk
-never reads an attachment or its caption. Reactions do not need replies.
+never reads an attachment or its caption. Ignore only reactions and system events.
 """
 
 from __future__ import annotations
@@ -33,8 +33,10 @@ WITH numbers AS (
     FROM meta_inbox_threads
 ), matches AS (
     SELECT t.thread_id, min(n.id) AS client_id, min(n.assigned) AS assigned
-    FROM threads t JOIN numbers n
-      ON length(t.digits)>=7 AND n.digits IN (t.digits,'62'||t.digits,'0'||t.digits)
+    FROM threads t
+    CROSS JOIN LATERAL unnest(ARRAY[t.digits, '62'||t.digits, '0'||t.digits]) AS candidate(digit_key)
+    JOIN numbers n ON n.digits=candidate.digit_key
+    WHERE length(t.digits)>=7
     GROUP BY t.thread_id HAVING count(DISTINCT n.id)=1
 ), roster AS (
     SELECT lower(btrim(email)) AS assigned, min(nullif(btrim(name), '')) AS title
@@ -72,9 +74,10 @@ WITH numbers AS (
     LEFT JOIN wa_outbox o ON o.thread_id=i.thread_id AND o.inbound_message_id=i.id
                            AND o.needs_generation
     LEFT JOIN meta_inbox_messages b ON b.thread_id=i.thread_id AND b.id=o.message_id
-    WHERE i.direction='inbound' AND i.sender_role='customer' AND i.media_type IN ('text','audio','image','video','document','unsupported')
-      AND (o.id IS NOT NULL OR i.created_at >=
-           (SELECT min(created_at) FROM wa_outbox WHERE inbound_message_id IS NOT NULL))
+    WHERE i.direction='inbound' AND i.sender_role='customer'
+      AND coalesce(i.media_type, '') NOT IN ('reaction','system')
+      AND (o.id IS NOT NULL OR i.created_at >= least(now() - interval '30 days',
+           (SELECT min(created_at) FROM wa_outbox WHERE inbound_message_id IS NOT NULL)))
       AND coalesce(b.error,'') <> 'superseded_by_coalescing'
       AND coalesce(o.generation_fall_off_reason,'') <> 'superseded_by_coalescing'
 ), open_turns AS (
