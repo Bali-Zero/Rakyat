@@ -134,3 +134,19 @@ def test_a_page_as_the_database_gives_it_and_the_columns_of_the_portal():
         "N1",
     )
     assert "ocr_visa_number" not in with_its_page(row(), CARD)
+
+
+@pytest.mark.parametrize("filed", ["misc_document", "visa", "kitas", "other"])
+@pytest.mark.parametrize(
+    ("index", "label"),
+    [
+        *(("C314", "KITAS"), ("C317", "KITAS"), ("E33F", "KITAS")),
+        *(("211A", "Visit visa"), ("B211A", "Visit visa"), ("D212", "Visit visa")),
+        *(("C3", "Visit visa"), ("C1", "Visit visa"), ("B1", "Visit visa"), ("D12", "Visit visa")),
+    ],
+)
+def test_the_e_visa_says_what_it_is_and_not_the_file(index, label, filed):
+    page = {k: v for k, v in PAGE.items() if k != "expiry_date"}
+    page |= {"permit_kind": "evisa", "visa_index": index, "entry_deadline": "2027-02-01"}
+    told = stay(page, document_type=filed)
+    assert (told.state, told.end, told.label) == ("entry", None, label)

@@ -29,6 +29,11 @@ ARCHIVE_PAGE = f"""CASE WHEN d.expiry_date IS NULL
 HAS_ARCHIVE_PAGE = "d.ocr_extracted_data->'archive_reading' ? 'permit_kind'"
 
 
+#: The indexes with three digits, before the reform of 2023: the rule does not know all of them.
+#: C314 was a limited stay, while C3 is a visit.
+_OLD_LIMITED, _OLD_VISIT = re.compile(r"C3[0-9]{2}"), re.compile(r"[BD]?21[12][A-Z]?")
+
+
 def _key(number: Any) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(number or "").upper())
 
@@ -40,6 +45,12 @@ def _same_name(one: Any, other: Any) -> bool:
         return False
     first, second = map(_words, names)
     return bool(first and second) and (first <= second or second <= first)
+
+
+def _visa_type(index: str) -> str | None:
+    if _OLD_LIMITED.fullmatch(index):
+        return f"Limited Stay Visa {index}"
+    return f"Visit Visa {index}" if _OLD_VISIT.fullmatch(index) else index or None
 
 
 def is_of(page: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
@@ -69,12 +80,14 @@ def with_its_page(row: Mapping[str, Any], client: Mapping[str, Any]) -> dict[str
     if not page or not page.get("permit_kind") or row["expiry_date"] or said:
         return row
     says = {
-        "permit_kind": page.get("permit_kind"),
-        "visa_type": page.get("visa_index"),
+        "permit_kind": page["permit_kind"],
+        "visa_type": _visa_type(page.get("visa_index") or ""),
         "entry_deadline": page.get("entry_deadline"),
         "holder_name": page.get("holder_name"),
     }
     spoken = {**row, "ocr_extracted_data": {"raw_response": says}}
+    if says["permit_kind"] == "evisa":
+        spoken["document_type"] = "visa"  # Filed as a KITAS, it would be one.
     if is_of(page, client):
         says["holder_name"] = None  # With the passport of the card, another name is a nickname.
     elif not names_another(spoken, client):
