@@ -263,7 +263,7 @@ describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", ()
       licensing: [
         { ...base.licensing[0], riskCategory: "Kategori Baru 2027" },
       ],
-    } as KBLICode;
+    } as unknown as KBLICode;
 
     const payload = JSON.stringify(jsonLdOf(exotic));
     expect(payload).toContain("Kategori Baru 2027");
