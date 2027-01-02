@@ -266,7 +266,7 @@ describe("QuickReview", () => {
       await file(/Client Two/);
       expect(seen).toEqual([
         "2 documents to settlepassport",
-        "1 document to settlebank statement",
+        "Done: the passport is on Client Two's card. This is the next one.1 document to settlebank statement",
       ]);
       // Not when the list changes by itself, or the editor closes.
       shown.rerender(view(7));
@@ -348,8 +348,49 @@ describe("QuickReview", () => {
     expect(screen.getByText(/^File this/)).toBeInTheDocument();
     shown.rerender(view(2));
     shown.rerender(view());
+    // The editor may have decided it: nothing is asked before the list is read again.
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+    await settle();
     expect(screen.queryByText(/^File this/)).toBeNull();
     expect(button(/Client One/)).toBeInTheDocument();
+  });
+
+  it("a list that cannot be read after the editor leaves the last one", async () => {
+    const shown = await show();
+    shown.rerender(view(2));
+    apiMock.get.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    shown.rerender(view());
+    await settle();
+    expect(button(/Client One/)).toBeInTheDocument();
+  });
+
+  it("says what the last decision did, until the next one starts", async () => {
+    await show();
+    list = { total: 1, items: [SECOND] };
+    await file(/Client One/);
+    expect(
+      screen.getByText(
+        "Done: the bank statement is on Client One's card. This is the next one.",
+      ),
+    ).toBeInTheDocument();
+    // What a screen reader hears when the focus lands on the next document.
+    expect(document.activeElement).toHaveAccessibleName(
+      `passport ${SECOND.why}`,
+    );
+    tap("Not a client document");
+    expect(screen.queryByText(/^Done/)).toBeNull();
+    list = { total: 0, items: [] };
+    wait();
+    tap("Yes, remove it");
+    await settle();
+    expect(
+      screen.getByText(
+        "Done: the passport is out of the queue. Nothing else is ready.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
   });
 
   it("a card without a name is called so", async () => {
