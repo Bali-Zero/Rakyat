@@ -17,6 +17,6 @@
   <text x="398" y="242" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#ffffff" text-anchor="middle">Approve</text>
   <rect x="468" y="216" width="116" height="40" rx="6" fill="#ffffff" stroke="#d8d4cc"/>
   <text x="526" y="242" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#475372" text-anchor="middle">Reject</text>
-  <text x="32" y="318" font-family="system-ui, sans-serif" font-size="16" fill="#d4845a">Tidak jelas milik siapa? “← Back” / “Skip for now”, lalu tanya. “Reject” = final.</text>
+  <text x="32" y="318" font-family="system-ui, sans-serif" font-size="16" fill="#d4845a">Tidak jelas milik siapa? ✕ / “Skip for now”, lalu tanya. “Reject” = final.</text>
   <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>

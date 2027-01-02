@@ -319,7 +319,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
           "Di “Review”, buka dokumen dari antreanmu. Begitu dibuka, dokumen terkunci untukmu selama 15 menit agar tidak dikerjakan dua orang bersamaan.",
           "Kalau kartu cepat muncul (“Whose document is it?”), pilih nama klien lalu klik “Yes, file it”; klik “Someone else” untuk membuka layar lengkap.",
           "Di layar lengkap: lihat dokumen aslinya, perbaiki jenis dan datanya, lalu pilih klien dan proses yang tepat — cek ringkasan “This document will be filed to:”.",
-          "Klik “Approve” kalau tujuan sudah benar. Tidak jelas milik siapa? Tutup dengan “← Back” (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. “Reject” hanya untuk yang bukan dokumen klien — itu final, tidak bisa dikembalikan.",
+          "Klik “Approve” kalau tujuan sudah benar. Tidak jelas milik siapa? Tutup dengan ✕ (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. “Reject” hanya untuk yang bukan dokumen klien — itu final, tidak bisa dikembalikan.",
         ],
         image: {
           src: "/static/panduan/review-decide.svg",
@@ -346,7 +346,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Dokumen tidak jelas milik siapa.",
-        fix: "Tutup dengan “← Back” (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. Jangan “Reject”: itu final dan dokumen tidak bisa dikembalikan ke antrean.",
+        fix: "Tutup dengan ✕ (dokumen kembali ke antrean) atau “Skip for now”, lalu tanya pengirimnya. Jangan “Reject”: itu final dan dokumen tidak bisa dikembalikan ke antrean.",
       },
     ],
   },
