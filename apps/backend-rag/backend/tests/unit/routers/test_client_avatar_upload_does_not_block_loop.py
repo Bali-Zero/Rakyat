@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import io
 import threading
+import traceback
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -117,13 +118,15 @@ async def test_a_slow_object_store_does_not_stall_the_event_loop(
 async def test_a_failing_object_store_still_gives_502_and_writes_nothing(
     conn: AsyncMock, store: MagicMock
 ) -> None:
-    store.put_object = MagicMock(side_effect=RuntimeError("store down"))
+    store.put_object = MagicMock(side_effect=RuntimeError("down: client-avatar/1/ab12cd34.png"))
 
     with pytest.raises(HTTPException) as failed:
         await _upload(conn)
 
     assert failed.value.status_code == 502
     assert failed.value.detail == "Avatar storage failed"
+    # The error tracker records the whole chain of errors: the address of the photo is not in it.
+    assert "ab12cd34" not in "".join(traceback.format_exception(failed.value))
     conn.execute.assert_not_awaited()
 
 
@@ -140,6 +143,6 @@ async def test_a_successful_upload_stores_once_under_the_content_addressed_key(
         "avatar_url": f"https://test-bucket.example.test/{key}",
     }
     store.put_object.assert_called_once_with(
-        Bucket="test-bucket", Key=key, Body=_BYTES, ContentType="image/png", ACL="public-read"
+        Bucket="test-bucket", Key=key, Body=_BYTES, ContentType="image/png", ACL="private"
     )
     conn.execute.assert_awaited_once()
