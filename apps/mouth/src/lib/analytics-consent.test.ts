@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { consentModeScript } from "./analytics-consent";
+import { consentModeScript, isPrivateArea } from "./analytics-consent";
 
 type FakeWindow = {
   location: { hostname?: string; pathname?: string };
@@ -45,9 +45,12 @@ describe("consentModeScript (COM-253)", () => {
     ["localhost", "/portal"],
     ["balizero.com", "/portal-guide"],
     ["www.balizero.com", "/portalx"],
-  ])("portal %s%s: default denied, no automatic grant", (host, path) => {
+    ["kita.balizero.com", "/clients"],
+    ["KITA.balizero.com.", "/"],
+  ])("private area %s%s: default denied, no automatic grant", (host, path) => {
     const calls = run(host, path);
     expect(calls).toEqual([DEFAULT_DENIED]);
+    expect(isPrivateArea(host, path)).toBe(true);
   });
 
   it.each([
@@ -64,7 +67,6 @@ describe("consentModeScript (COM-253)", () => {
   it.each([
     ["balizero.com", "/"],
     ["www.balizero.com", "/visa"],
-    ["kita.balizero.com", "/dashboard"],
     ["visa.balizero.com", "/"],
     ["nuzantara.co.id", "/"],
     ["balizero.com", "/port"],
@@ -72,6 +74,7 @@ describe("consentModeScript (COM-253)", () => {
     "marketing host %s%s: unchanged — default denied then grant",
     (host, path) => {
       expect(run(host, path)).toEqual([DEFAULT_DENIED, GRANT]);
+      expect(isPrivateArea(host, path)).toBe(false);
     },
   );
 
@@ -103,5 +106,8 @@ describe("consentModeScript (COM-253)", () => {
     );
     expect(layout).not.toContain("gtag('consent','update'");
     expect(layout).toContain("__html: consentModeScript");
+    // Loading the tag directly would load it on the portal too.
+    expect(layout).not.toContain("<GoogleAnalytics");
+    expect(layout).toContain("<GoogleTag ");
   });
 });

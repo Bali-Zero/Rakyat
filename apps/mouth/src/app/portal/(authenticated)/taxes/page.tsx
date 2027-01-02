@@ -27,7 +27,6 @@ import {
   PortalCardSkeleton,
   PortalListSkeleton,
 } from "@/components/portal";
-import { trackTaxDashboardViewed } from "@/lib/analytics";
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
@@ -161,9 +160,6 @@ export default function TaxesPage() {
       setInitialLoadFailed(false);
       const data = await api.portal.getTaxOverview();
       setTaxData(data);
-      if (data) {
-        trackTaxDashboardViewed(data.summary.status, data.obligations.length);
-      }
     } catch (err) {
       setInitialLoadFailed(true);
       error("Failed to load tax information", "Please try again later");
