@@ -401,9 +401,11 @@ def rows_response(rows, model="rerank-3"):
         (" OFF ", "off"),
         ("merge", "merge"),
         (" Merge\n", "merge"),
+        ("own", "own"),
+        (" OWN ", "own"),
     ],
 )
-def test_the_rerank_setting_reads_its_three_values_with_case_and_space(
+def test_the_rerank_setting_reads_its_values_with_case_and_space(
     value, expected, monkeypatch, caplog
 ):
     monkeypatch.setattr(lex_served, "_rerank_warned", False)
@@ -810,3 +812,139 @@ async def test_no_rerank_call_when_only_the_return_margin_remains(db, wired, mon
     )
     assert hits == lex_served._format(pool_points(wired)[:5])
     assert wired.reranked == []
+
+
+# --- `own`: our reranker, a service on our hardware ----------------------------------------
+
+OWN_TOKEN = "sentinel-QX41ZV"  # pragma: allowlist secret
+
+
+@pytest.fixture
+def own(wired, monkeypatch):
+    """`wired` with the setting `own`; `own.answer(body)` is what the service responds."""
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "own")
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank_url", "https://own.example")
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank_token", SecretStr(OWN_TOKEN))
+    wired.asked = []
+    wired.answer = lambda body: httpx.Response(
+        200, json={"order": list(range(len(body["documents"])))[::-1]}
+    )
+
+    async def handler(request):
+        assert (request.method, str(request.url)) == ("POST", "https://own.example/v1/rerank")
+        assert request.headers["authorization"] == f"Bearer {OWN_TOKEN}"
+        body = json.loads(request.content)
+        wired.asked.append(body)
+        response = wired.answer(body)
+        return await response if inspect.isawaitable(response) else response
+
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        functools.partial(REAL_ASYNC_CLIENT, transport=httpx.MockTransport(handler)),
+    )
+    # The embedding keeps the plain client of `wired`.
+    monkeypatch.setattr(
+        lex_served,
+        "_provider",
+        lambda cfg: REAL_ASYNC_CLIENT(
+            base_url=BASE_URL, transport=httpx.MockTransport(wired.handler)
+        ),
+    )
+    return wired
+
+
+async def test_own_reorders_the_head_of_the_merged_pool(db, own, monkeypatch, caplog):
+    monkeypatch.setattr(lex_served, "OWN_DEPTH", 4)
+    monkeypatch.setattr(lex_served, "OWN_CHARS", 12)
+    two_lists(db)  # merged order: D0 D5 D1 D2 D3 D4
+    own.answer = lambda body: httpx.Response(200, json={"order": [2, 0, 3, 1]})
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search(limit=6)
+    assert served_ids(hits) == ["D1", "D0", "D2", "D5", "D3", "D4"]
+    texts = ["alfa0 beta0", QUESTION[:12], "alfa1 beta1", "alfa2 beta2"]
+    assert own.asked == [{"question": QUESTION, "documents": texts}]  # the bare question
+    assert hits[3]["text"] == f"{QUESTION} pasal"  # cut for the service only
+    assert own.reranked == []  # nothing paid
+    (line,) = rerank_lines(caplog)
+    assert re.fullmatch(r"legal_lex_v1 rerank=own pool=6 moved=4 ms=\d+", line)
+    assert warnings_of(caplog) == []
+
+
+async def test_own_sends_thirty_passages_of_a_pool_of_a_hundred(db, own, monkeypatch):
+    world(db, n=100)
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    merged = served_ids(await search(limit=100))
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "own")
+    hits = await search(limit=100)
+    assert (lex_served.OWN_DEPTH, lex_served.OWN_CHARS) == (30, 2400)  # as measured
+    (body,) = own.asked
+    assert len(body["documents"]) == 30 and len(hits) == 100
+    assert served_ids(hits) == merged[:30][::-1] + merged[30:]
+
+
+OWN_FAILURES = {
+    "http_500": lambda body: httpx.Response(500),
+    "http_503_busy": lambda body: httpx.Response(503),
+    "redirect": lambda body: httpx.Response(302, headers={"location": "https://other.example"}),
+    "transport": _raise_connect,
+    "not_json": _raw("not json"),
+    "no_order": _raw("{}"),
+    "null_order": _raw('{"order": null}'),
+    "short_order": _raw('{"order": [0, 1, 2, 3, 4, 5, 6]}'),
+    "repeated_place": _raw('{"order": [0, 1, 2, 3, 4, 5, 6, 6]}'),
+    "place_out_of_range": _raw('{"order": [0, 1, 2, 3, 4, 5, 6, 8]}'),
+    "bool_place": _raw('{"order": [0, true, 2, 3, 4, 5, 6, 7]}'),
+    "text_place": _raw('{"order": [0, "1", 2, 3, 4, 5, 6, 7]}'),
+}
+
+
+@pytest.mark.parametrize("failure", sorted(OWN_FAILURES))
+async def test_a_failure_of_own_serves_what_merge_serves(db, own, monkeypatch, caplog, failure):
+    world(db)
+    own.answer = OWN_FAILURES[failure]
+    with caplog.at_level(logging.DEBUG):
+        hits = await search()
+    assert len(own.asked) == 1
+    (warning,) = warnings_of(caplog)
+    assert re.fullmatch(r"legal_lex_v1 rerank failed: [A-Za-z_][A-Za-z0-9_]*", warning)
+    (line,) = rerank_lines(caplog)
+    assert re.fullmatch(r"legal_lex_v1 rerank=failed pool=8 moved=0 ms=\d+", line)
+    for record in caplog.records:
+        assert OWN_TOKEN not in record.getMessage() and QUESTION not in record.getMessage()
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    assert hits == await search()
+
+
+@pytest.mark.parametrize("missing", ["legal_lex_v1_rerank_url", "legal_lex_v1_rerank_token"])
+async def test_own_without_its_address_or_token_serves_merge(db, own, monkeypatch, caplog, missing):
+    world(db)
+    monkeypatch.setattr(settings, missing, None)
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await search()
+    assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: LexError"]
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    assert hits == await search()
+
+
+async def test_a_slow_own_reranker_serves_merge_inside_the_callers_budget(
+    db, own, monkeypatch, caplog
+):
+    from backend.services.rag.agentic import lex_scope
+
+    monkeypatch.setattr(lex_scope, "SERVE_TIMEOUT_SECONDS", 1.0)
+    world(db)
+
+    async def slow(_body):
+        await asyncio.sleep(5)
+
+    own.answer = slow
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits, reason = await lex_scope.fetch(QUESTION, 5)
+    assert (reason, len(hits)) == ("none", 5)
+    assert warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
+
+
+def test_the_own_token_is_left_out_of_dumps_and_repr(monkeypatch):
+    field = type(settings).model_fields["legal_lex_v1_rerank_token"]
+    assert (field.exclude, field.repr) == (True, False)
