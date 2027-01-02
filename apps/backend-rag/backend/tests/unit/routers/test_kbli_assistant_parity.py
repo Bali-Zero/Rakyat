@@ -10,6 +10,7 @@ from backend.app.routers.kbli_notebook import (
     KBLIDetail,
     KBLISearchResult,
     _official_scope,
+    _result_from_payload,
 )
 from backend.app.routers.kbli_notebook_chat import (
     KBLI_MASTER_PROMPT,
@@ -177,3 +178,75 @@ async def test_prime_search_kbli_handles_dict_hybrid_search_result() -> None:
     assert "K-1" in resp["matching_zone_codes"]
     assert "K-2" in resp["matching_zone_codes"]
     assert "K-3" in resp["matching_zone_codes"]
+
+
+def test_kbli_detail_withholds_pma_verified_at_when_unverified_even_on_sourced_bali_closure() -> None:
+    bali_68111 = get_canonical_bali_fields("68111")
+    unverified = KBLIDetail(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        licensing_status="REGULATED",
+        sector="L",
+        risk_profile="Menengah Tinggi",
+        licenses=[],
+        pma_verification_status="declared_gap",
+        pma_verified_at="2027-01-02",
+        **bali_68111,
+    )
+    assert unverified.pma_status == "NOT_VERIFIED"
+    assert unverified.pma_verified_at is None
+    assert unverified.bali_status == "CHIUSO_BALI"
+    assert unverified.bali_blocked is True
+
+    verified = KBLIDetail(
+        code="56101",
+        title="Restoran",
+        description="Test",
+        licensing_status="REGULATED",
+        sector="I",
+        risk_profile="Menengah Tinggi",
+        licenses=[],
+        pma_status="TERBUKA",
+        pma_max_asing=100,
+        pma_cap_verified=True,
+        pma_verification_status="located",
+        pma_official_basis="Perpres 10/2021 Pasal 3(1)(d)",
+        pma_source_vintage="2021-05-25",
+        pma_verified_at="2027-01-02",
+    )
+    assert verified.pma_verdict_verified is True
+    assert verified.pma_verified_at == "2027-01-02"
+
+
+def test_kbli_search_result_withholds_pma_verified_at_when_unverified() -> None:
+    bali_68111 = get_canonical_bali_fields("68111")
+    unverified = _result_from_payload(
+        {
+            "kode_kbli_2025": "68111",
+            "judul": "Real Estat",
+            "pma_verification_status": "declared_gap",
+            **bali_68111,
+        },
+        0.9,
+    )
+    assert unverified.pma_status == "NOT_VERIFIED"
+    assert unverified.pma_verified_at is None
+    assert unverified.bali_status == "CHIUSO_BALI"
+    assert unverified.bali_blocked is True
+
+    verified = _result_from_payload(
+        {
+            "kode_kbli_2025": "56101",
+            "judul": "Restoran",
+            "pma_status": "TERBUKA",
+            "pma_max_asing": 100,
+            "pma_cap_verified": True,
+            "pma_verification_status": "located",
+            "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d)",
+            "pma_source_vintage": "2021-05-25",
+        },
+        0.9,
+    )
+    assert verified.pma_verdict_verified is True
+    assert verified.pma_verified_at == "2027-01-02"

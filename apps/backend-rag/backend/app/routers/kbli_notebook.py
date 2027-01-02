@@ -220,6 +220,8 @@ class KBLIDetail(_PMADisclosure, NativeScopeCoverage):
     def _withhold_unverified_editorial(self) -> "KBLIDetail":
         """Legacy KG prose has no cross-store certification; always withhold it."""
         self.expert_legal = None
+        if not self.pma_verdict_verified:
+            self.pma_verified_at = None
         if not self.pma_verdict_verified and not is_sourced_bali_closure(
             status=self.bali_status,
             blocked=self.bali_blocked,
@@ -310,6 +312,8 @@ class KBLISearchResult(_PMADisclosure):
         withheld exactly as before.
         """
         self.expert_legal = None
+        if not self.pma_verdict_verified:
+            self.pma_verified_at = None
         if not self.pma_verdict_verified and not is_sourced_bali_closure(
             status=self.bali_status,
             blocked=self.bali_blocked,
