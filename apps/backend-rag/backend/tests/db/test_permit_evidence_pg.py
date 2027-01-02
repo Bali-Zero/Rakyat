@@ -278,7 +278,9 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
 
     for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
         saved = json.loads(row["ocr_extracted_data"])
-        assert saved.pop("archive_reading") == dict(STAY, holder_name="ADA EXAMPLE")
+        assert saved.pop("archive_reading") == dict(
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}"
+        )
         assert saved == ({"note": "kept"} if row["id"] == 3 else {})
     assert (
         await pool.fetch("SELECT to_jsonb(d)-'ocr_extracted_data' d FROM documents d ORDER BY id")
@@ -286,8 +288,16 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
     )
     assert await pool.fetch("SELECT to_jsonb(c) c FROM clients c") == cards
     assert await pool.fetchval("SELECT count(*) FROM crm_visa_ocr_jobs") == 0
-    # Once.
+    # Once for each file.
     assert await archive.go() == [3, 2, 1]
+    await pool.execute("UPDATE documents SET file_id='file-new-permit' WHERE id=2")
+    assert await archive.go() == [3, 2, 1, 2]
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'archive_reading'->>'file_id' FROM documents WHERE id=2"
+        )
+        == "file-new-permit"
+    )
 
 
 @pytest.mark.parametrize(
@@ -307,6 +317,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
         ("", {"ocr_status": "'completed'"}),
         # The renewals list shows it until somebody reads it.
         ("", {"practice_id": "7", "created_at": "now()-interval '30 days'"}),
+        ("", {"created_at": "now()-interval '30 days'"}),
     ],
 )
 async def test_what_the_archive_leaves_alone(archive, client, document):
@@ -337,7 +348,11 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     await archive.go()
     assert tried == [3, 2, 1, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
-    assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [STAY, {}, None]
+    assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
+        {**STAY, "file_id": "file-old-permit-1"},
+        {"file_id": "file-old-permit-2"},
+        None,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -403,7 +418,8 @@ async def test_the_name_on_the_permit_is_kept(pool, member, own_number, name, re
     await pool.execute("UPDATE client_family_members SET full_name='ADA EXAMPLE'")
     await pool.execute(
         "UPDATE documents SET ocr_extracted_data=$1::text::jsonb,family_member_id=$2 WHERE id=1",
-        '{"note":"kept","raw_response":{"address":"KEPT"},"refused_reading":{"visa_number":"OLD"}}',
+        '{"note":"kept","raw_response":{"address":"KEPT","holder_name":"OLD SAMPLE"},'
+        '"refused_reading":{"visa_number":"OLD"}}',
         5 if member else None,
     )
     job = await jobs.claim(pool)
@@ -426,6 +442,29 @@ async def test_the_name_on_the_permit_is_kept(pool, member, own_number, name, re
     assert set(saved["raw_response"]) == {"address", *(["holder_name"] if another else [])}
     assert row["expiry_date"] is None and "auto_triggered" not in saved
     assert await pool.fetchval("SELECT visa_expiry_date FROM clients WHERE id=42") is None
+
+
+async def test_a_refusal_keeps_the_name_of_an_accepted_reading(pool):
+    await pool.execute(
+        """UPDATE documents SET ocr_extracted_data='{"raw_response":{"holder_name":"ADA"}}'"""
+    )
+    page = dict(STAY, holder_name="BEN SAMPLE", visa_index="C7")
+    await jobs.finish(pool, await jobs.claim(pool), dict(page, holder_name="BEN SAMPLE"))
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'raw_response'->>'holder_name' FROM documents WHERE id=1"
+        )
+        == "ADA"
+    )
+
+
+async def test_a_broken_drive_is_not_the_files_fault(pool, monkeypatch):
+    def broken():
+        raise ValueError("GOOGLE_SERVICE_ACCOUNT_JSON not configured in settings")
+
+    monkeypatch.setattr(jobs, "ServiceAccountDriveService", broken)
+    await jobs.process_one(pool)
+    assert await pool.fetchval("SELECT status FROM crm_visa_ocr_jobs") == "pending"
 
 
 @pytest.mark.parametrize("old", ["[]", '"text"', '{"raw_response":[]}'])

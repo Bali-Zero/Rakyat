@@ -120,7 +120,10 @@ async def claim(
 
 
 async def extract(job: dict[str, Any]) -> dict[str, Any]:
-    drive = await asyncio.to_thread(ServiceAccountDriveService)
+    try:
+        drive = await asyncio.to_thread(ServiceAccountDriveService)
+    except ValueError as exc:
+        raise RuntimeError("drive_unavailable") from exc  # Not the file's fault: try again.
     file_id = job["file_id"]
     meta = await drive.get_file_metadata(file_id, checksums=True)
     mime = meta.get("mimeType")
@@ -415,12 +418,14 @@ async def _keep_refused(conn: Any, doc: Any, raw: dict[str, Any]) -> None:
     )
     own = bool(_key(number)) and _key(number) == _key(raw.get("passport_number"))
     kept = {**old, _REFUSED: {k: v for k, v in raw.items() if v}}
+    said = dict(old.get("raw_response", {}))
+    if _REFUSED in old:
+        said.pop("holder_name", None)  # It came from the refused reading that this one replaces.
     # With the holder's own passport number, another name is a spelling or a nickname.
     if raw.get("holder_name") and not own:
-        kept["raw_response"] = {
-            **old.get("raw_response", {}),
-            "holder_name": raw["holder_name"],
-        }
+        said["holder_name"] = raw["holder_name"]
+    if said != old.get("raw_response", {}):
+        kept["raw_response"] = said
     await conn.execute(
         "UPDATE documents SET ocr_extracted_data=$2::text::jsonb,updated_at=now() WHERE id=$1",
         doc["id"],
@@ -566,7 +571,8 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     """Read one old permit of a client whose date nobody knows, and keep what it says beside it.
 
     Nothing of the card or of the document changes: an old permit cannot tell if a newer one is
-    still unread. Who decides the client's date finds here the name, the number and the dates.
+    still unread. Who decides the client's date finds here the file that was read, the name, the
+    number and the dates, and still has to check that the permit is this client's.
     Returns the document's id, to go on below it, or None at the end of the archive.
     """
     job = await pool.fetchrow(
@@ -579,13 +585,13 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
              AND crm_visa_ocr_candidate(jsonb_populate_record(
                  d,'{"status":"active","verified_at":null,"verified_by":null}'::jsonb))
              -- The intake's permits have their own queue, and the renewals list shows the
-             -- permits of a case that nobody read for their first month.
+             -- permits of a case that nobody read for their first month: all wait for it.
              AND coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%'
-             AND (d.practice_id IS NULL OR d.created_at<now()-interval '31 days')
+             AND d.created_at<now()-interval '31 days'
              AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
              -- "Completed, with data" has a meaning for others: it is not ours to make.
              AND (d.ocr_extracted_data IS NOT NULL OR d.ocr_status IS DISTINCT FROM 'completed')
-             AND NOT coalesce(d.ocr_extracted_data ? $2,false)
+             AND d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
            ORDER BY d.id DESC LIMIT 1""",
         before,
         _ARCHIVE,
@@ -610,7 +616,7 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
                              AND j.status IN ('pending','leased'))""",
         job["id"],
         _ARCHIVE,
-        to_jsonb({k: v for k, v in page.items() if v}),
+        to_jsonb({"file_id": job["file_id"], **{k: v for k, v in page.items() if v}}),
         job["client_id"],
         job["file_id"],
         job["content_hash"],
