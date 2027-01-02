@@ -95,7 +95,7 @@ class UpdatePreferencesRequest(BaseModel):
     written anywhere.
     """
 
-    language: Literal["en", "it", "id", "fr", "ru"] | None = None
+    language: Literal["it", "en", "id"] | None = None
     timezone: str | None = None
 
 

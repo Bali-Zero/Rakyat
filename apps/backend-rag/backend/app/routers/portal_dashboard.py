@@ -31,6 +31,7 @@ from backend.services.portal._handler_and_slots import (
     fetch_client_case_officer,
     fetch_pending_required_slots,
     fetch_practice_handlers,
+    savepoint_if_in_transaction,
 )
 from backend.services.portal.recap_service import build_recap
 
@@ -122,7 +123,8 @@ async def _fetch_open_filings(
     if not practice_ids:
         return {}
     try:
-        rows = await conn.fetch(_OPEN_FILINGS_SQL, sorted(set(practice_ids)))
+        async with savepoint_if_in_transaction(conn):
+            rows = await conn.fetch(_OPEN_FILINGS_SQL, sorted(set(practice_ids)))
     except Exception as exc:
         logger.debug("Portal open filings fetch skipped: %s", type(exc).__name__)
         return {}
@@ -145,7 +147,7 @@ async def _fetch_open_filings(
 async def _fetch_open_practices(
     conn: asyncpg.Connection, client_id: int, not_read: set[str]
 ) -> list[dict[str, Any]]:
-    """Return all active client-visible open practices, client-turn first.
+    """Return up to 10 prioritized active client-visible open practices, client-turn first.
 
     Additive companion to ``open_actions``: keeps ``open_actions`` strictly for
     items that truly need the client (preserving #989 truthfulness on the recap)
@@ -153,23 +155,32 @@ async def _fetch_open_practices(
     documents, and concrete next step.
     """
     try:
-        rows = await conn.fetch(
-            """
-            SELECT p.id, pt.name AS title, pt.code AS type, pt.category,
-                   p.missing_documents, p.status, p.updated_at
-            FROM practices p
-            JOIN practice_types pt ON pt.id = p.practice_type_id
-            WHERE p.client_id = $1
-              AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-              AND (
-                p.status IS NULL
-                OR lower(btrim(p.status)) NOT IN ('completed', 'cancelled', 'canceled', 'rejected')
-              )
-            ORDER BY p.updated_at DESC NULLS LAST, p.id DESC
-            LIMIT 20
-            """,
-            client_id,
-        )
+        async with savepoint_if_in_transaction(conn):
+            rows = await conn.fetch(
+                """
+                SELECT p.id, pt.name AS title, pt.code AS type, pt.category,
+                       p.missing_documents, p.status, p.updated_at
+                FROM practices p
+                JOIN practice_types pt ON pt.id = p.practice_type_id
+                WHERE p.client_id = $1
+                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+                  AND (
+                    p.status IS NULL
+                    OR lower(btrim(p.status)) NOT IN ('completed', 'cancelled', 'canceled', 'rejected')
+                  )
+                ORDER BY
+                  CASE
+                    WHEN lower(btrim(COALESCE(p.status, ''))) IN (
+                      'waiting_documents', 'sending_invoice', 'payment_pending',
+                      'waiting_payment', 'quotation_sent', 'voa_blocked'
+                    ) THEN 0
+                    ELSE 1
+                  END,
+                  p.updated_at DESC NULLS LAST, p.id DESC
+                LIMIT 100
+                """,
+                client_id,
+            )
     except Exception as e:
         logger.warning("open_practices fetch failed: %s", e)
         not_read.add("open_practices")

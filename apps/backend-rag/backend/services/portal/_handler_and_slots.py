@@ -7,6 +7,9 @@ name, role label, and safe team-card avatar paths are projected.
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import asyncpg
@@ -91,14 +94,24 @@ def format_handler(
 ) -> dict[str, Any] | None:
     """Project a team member into a client-safe contact card without email."""
     display = (full_name or "").strip() or (name or "").strip()
-    if not display or "@" in display:
+    if not display or "@" in display or "%40" in display.lower():
         return None
     raw_role = (role or "").strip()
-    safe_role = raw_role if raw_role and raw_role.lower() != "client" else None
+    safe_role = (
+        raw_role
+        if raw_role
+        and raw_role.lower() != "client"
+        and "@" not in raw_role
+        and "%40" not in raw_role.lower()
+        else None
+    )
     raw_avatar = (avatar or "").strip()
     safe_avatar = (
         raw_avatar
-        if raw_avatar and raw_avatar.startswith(_SAFE_AVATAR_PREFIXES)
+        if raw_avatar
+        and raw_avatar.startswith(_SAFE_AVATAR_PREFIXES)
+        and "@" not in raw_avatar
+        and "%40" not in raw_avatar.lower()
         else None
     )
     return {
@@ -126,6 +139,8 @@ def derive_next_step(
     st = (status or "").strip().lower()
     if missing_docs or pending_from_client or st == "waiting_documents":
         return ("upload_documents", "Upload the requested documents")
+    if st == "voa_blocked":
+        return ("action_needed", "Check the latest request or contact the visa team")
     if st in ("sending_invoice", "payment_pending", "waiting_payment"):
         return ("review_invoice", "Review and settle your invoice")
     if st == "quotation_sent":
@@ -137,12 +152,30 @@ def derive_next_step(
     return ("reviewing_request", "Your team is reviewing your request")
 
 
+@asynccontextmanager
+async def savepoint_if_in_transaction(conn: asyncpg.Connection) -> AsyncIterator[None]:
+    """Isolate best-effort reads inside an open transaction using a SAVEPOINT.
+
+    When a caller holds an open transaction (for example a Postgres integration
+    test using ``db_tx`` with a minimal temp schema), a caught
+    ``UndefinedTableError`` would otherwise abort the entire transaction for
+    every subsequent query on ``conn``.
+    """
+    in_tx = getattr(conn, "is_in_transaction", None)
+    if callable(in_tx) and not inspect.iscoroutinefunction(in_tx) and in_tx() is True:
+        async with conn.transaction():
+            yield
+    else:
+        yield
+
+
 async def _excluded_slot_ids(conn: asyncpg.Connection, practice_ids: list[int]) -> set[int]:
     """Slot ids already satisfied on file or waiting on another practice in the case."""
     if not practice_ids:
         return set()
     try:
-        row = await conn.fetchrow(_PRACTICES_IN_A_CASE_SQL, sorted(set(practice_ids)))
+        async with savepoint_if_in_transaction(conn):
+            row = await conn.fetchrow(_PRACTICES_IN_A_CASE_SQL, sorted(set(practice_ids)))
     except Exception as exc:
         logger.debug("Portal case membership check skipped: %s", type(exc).__name__)
         return set()
@@ -155,9 +188,10 @@ async def _excluded_slot_ids(conn: asyncpg.Connection, practice_ids: list[int]) 
 
     for pid in sorted({*in_case, *carried}):
         try:
-            found = await reuse_proposals_for_practice(
-                conn, pid, None, include_intake=False, client_view=True
-            )
+            async with savepoint_if_in_transaction(conn):
+                found = await reuse_proposals_for_practice(
+                    conn, pid, None, include_intake=False, client_view=True
+                )
         except Exception as exc:
             logger.debug("Portal reuse proposals skipped: %s", type(exc).__name__)
             continue
@@ -168,7 +202,8 @@ async def _excluded_slot_ids(conn: asyncpg.Connection, practice_ids: list[int]) 
 
     for pid in in_case:
         try:
-            found = await waits_for_practice(conn, pid, None, client_view=True)
+            async with savepoint_if_in_transaction(conn):
+                found = await waits_for_practice(conn, pid, None, client_view=True)
         except Exception as exc:
             logger.debug("Portal waits-for check skipped: %s", type(exc).__name__)
             continue
@@ -192,7 +227,8 @@ async def fetch_pending_required_slots(
     if not unique_ids:
         return {}
     try:
-        rows = await conn.fetch(_PENDING_REQUIRED_SLOTS_SQL, unique_ids)
+        async with savepoint_if_in_transaction(conn):
+            rows = await conn.fetch(_PENDING_REQUIRED_SLOTS_SQL, unique_ids)
     except Exception as exc:
         logger.warning("Portal pending required slots fetch skipped: %s", type(exc).__name__)
         return {}
@@ -237,7 +273,8 @@ async def fetch_practice_handlers(
     if not unique_ids:
         return {}
     try:
-        rows = await conn.fetch(_PRACTICE_HANDLERS_SQL, client_id, unique_ids)
+        async with savepoint_if_in_transaction(conn):
+            rows = await conn.fetch(_PRACTICE_HANDLERS_SQL, client_id, unique_ids)
     except Exception as exc:
         logger.warning("Portal practice handlers fetch skipped: %s", type(exc).__name__)
         return {}
@@ -260,7 +297,8 @@ async def fetch_client_case_officer(
 ) -> dict[str, Any] | None:
     """Return the client's assigned case officer contact card (never email)."""
     try:
-        row = await conn.fetchrow(_CLIENT_CASE_OFFICER_SQL, client_id)
+        async with savepoint_if_in_transaction(conn):
+            row = await conn.fetchrow(_CLIENT_CASE_OFFICER_SQL, client_id)
     except Exception as exc:
         logger.warning("Portal case officer fetch skipped: %s", type(exc).__name__)
         return None
