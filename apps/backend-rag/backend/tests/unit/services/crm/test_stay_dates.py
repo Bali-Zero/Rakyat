@@ -43,6 +43,10 @@ def stay(
     return decide_stay(client, papers, cases or [], today=TODAY)
 
 
+def at(offset: int) -> datetime:
+    return datetime.combine(day(offset), datetime.min.time(), timezone.utc)
+
+
 def done(on: int, *, closes: bool = False, number: int = 7) -> Case:
     return Case(number, day(on), closes)
 
@@ -146,7 +150,7 @@ def test_a_re_entry_permit_says_nothing_of_the_stay(permit) -> None:
         (-1, False, "renewed"),
         (-1, True, "closed"),
         (-25, False, "known"),  # thirty days or more before the end: the case that gave this date
-        (-60, True, "known"),
+        (-60, True, "closed"),
     ],
 )
 def test_a_completed_case_speaks_also_when_only_the_card_has_a_date(
@@ -170,3 +174,105 @@ def test_a_file_named_as_an_exit_closes_the_stay_whatever_was_read(name, title) 
     assert stay(leaving, card=0).state == "closed"
     assert stay(paper(1, "kitas", -300, 65), leaving).state == "closed"
     assert stay(paper(2, "passport", -1, 400, file_name=name), card=40).end == day(40)
+
+
+def test_a_new_entry_visa_does_not_hide_the_permit_of_somebody_who_is_here() -> None:
+    evisa = paper(2, "kitas", -10, 80)
+    assert stay(paper(1, "kitas", -300, 18), evisa) == StayDate("known", day(18), "KITAS", 1)
+    assert stay(paper(1, "kitas", -360, -3), evisa).state == "entry"
+    assert stay(paper(1, "epo", -20, -15), evisa).state == "entry"
+
+
+@pytest.mark.parametrize(("completed", "state"), [(-10, "renewed"), (-60, "closed")])
+def test_a_new_stay_after_the_exit_waits_for_its_permit(completed, state) -> None:
+    told = stay(paper(1, "epo", -40, -35), cases=[done(completed)])
+    assert (told.state, told.end, told.case_id) == (state, None, 7 if state == "renewed" else None)
+
+
+def test_a_kitap_replaces_a_kitas_also_when_it_ends_first() -> None:
+    assert stay(paper(1, "kitas", -300, 360), paper(2, "kitap", -1, 180)).document_id == 2
+
+
+def test_on_the_day_of_the_exit_a_new_stay_comes_after_it() -> None:
+    old, leaving = paper(1, "kitas", -366, 8), paper(2, "epo", -1, 180)
+    assert stay(old, leaving).state == "closed"
+    assert stay(old, leaving, paper(3, "kitas", -1, 120)).document_id == 3
+
+
+def test_an_upload_after_midnight_in_bali_is_of_that_day() -> None:
+    late = datetime(2026, 12, 31, 16, 30, tzinfo=timezone.utc)
+    permit = paper(1, "kitas", None, 360, created_at=late)
+    assert stay(permit, cases=[done(-1, closes=True)]).end == day(360)
+    assert stay(permit, cases=[done(0, closes=True)]).state == "closed"
+
+
+@pytest.mark.parametrize(("left", "state"), [(-62, "closed"), (-330, "closed"), (-340, "known")])
+def test_an_exit_of_the_last_year_closes_also_a_stay_that_only_the_card_has(left, state) -> None:
+    assert stay(card=30, cases=[done(left, closes=True)]).state == state
+    back = [done(left, closes=True), done(left + 5, number=8)]
+    assert stay(card=30, cases=back).end == day(30)
+
+
+def test_an_exit_before_the_last_day_to_enter_can_be_the_way_back_in() -> None:
+    evisa = paper(1, "kitas", -60, 30)
+    assert stay(evisa, cases=[done(-5, closes=True)]).state == "entry"
+    used = paper(1, "kitas", -120, -30)
+    assert stay(used, cases=[done(-5, closes=True)]).state == "closed"
+
+
+def test_an_exit_paper_without_a_date_closes_nothing() -> None:
+    undated = {**paper(2, "visa", None, 0, file_name="EPO - PERSON ONE.pdf"), "expiry_date": None}
+    assert stay(paper(1, "kitas", -300, 65), undated).end == day(65)
+
+
+def test_an_e_visa_to_enter_with_does_not_stop_the_reading_of_a_visit() -> None:
+    evisa = paper(2, "kitas", -1, 89)
+    assert stay(paper(1, "visit visa", -89, 1), evisa) == StayDate("known", day(1), "Visit visa", 1)
+
+
+def test_the_e_visa_of_a_stay_that_was_closed_does_not_speak_again() -> None:
+    evisa, permit = paper(1, "kitas", -89, 1), paper(2, "kitas", -80, 180)
+    left = paper(3, "epo", -45, -30)
+    assert stay(evisa, permit, left).state == "closed"
+    assert stay(evisa, permit, left, card=180).end is None
+    again = paper(4, "kitas", -20, 70)
+    assert stay(evisa, permit, left, again).state == "entry"
+    # The card still has the day of the permit that the exit closed.
+    assert stay(evisa, permit, left, again, card=180).state == "entry"
+    assert stay(evisa, permit, left, again, card=200).end == day(200)
+
+
+def test_of_two_stay_permits_the_one_given_last_speaks() -> None:
+    newer = paper(2, "kitas", -5, 170)
+    assert stay(paper(1, "kitas", -100, 300), newer).document_id == 2
+    # A paper with no issue date was given by the day it was uploaded.
+    assert stay(paper(1, "kitas", None, 300, created_at=at(-50)), newer).document_id == 2
+    assert stay(paper(1, "kitas", None, 300, created_at=at(-2)), newer).document_id == 1
+
+
+def test_a_permit_given_after_the_case_is_not_waited_for() -> None:
+    long, short = paper(1, "visit visa", -400, 30), paper(2, "visit visa", -89, 14)
+    assert stay(long, cases=[done(-90)]).state == "renewed"
+    assert stay(long, short, cases=[done(-90)]).end == day(30)
+
+
+def test_a_stay_given_after_the_exit_keeps_the_later_date_of_the_card() -> None:
+    first = paper(1, "kitas", -80, -30)
+    assert stay(first, card=180, cases=[done(-180, closes=True)]).end == day(180)
+    assert stay(first, card=180, cases=[done(-40, closes=True)]).state == "closed"
+
+
+def test_an_old_stamp_filed_late_does_not_end_a_new_visa() -> None:
+    old = paper(2, "itk", None, -40, created_at=at(-1))
+    assert stay(paper(1, "visit visa", -30, 60, created_at=at(-20)), old).end == day(60)
+
+
+def test_a_paper_given_and_ended_on_one_day_is_not_a_new_permit() -> None:
+    permit, misread = paper(1, "kitas", -300, 20), paper(2, "kitas", -5, -5)
+    assert stay(permit, misread).document_id == 1
+    assert stay(permit, misread, cases=[done(-5, closes=True)]).state == "closed"
+
+
+def test_the_card_can_have_the_day_of_a_stamp() -> None:
+    papers = paper(1, "kitas", -200, -20), paper(2, "itk", -150, 40)
+    assert stay(*papers, card=40).end == day(40)

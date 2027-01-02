@@ -232,21 +232,42 @@ def read_immigration(
     if expiry is None or cls is None:
         return None
     issue = _as_date(doc.get("issue_date"))
+    if issue and issue >= expiry and cls[0] != EPO:
+        issue = None  # misread: no stay lasts zero days, only the days given to leave can
     return _Imm(*cls, expiry, issue, _ts(doc.get("created_at")), doc.get("id"))
 
 
-def live_permit(immigration: Sequence[_Imm]) -> _Imm | None:
-    """The one paper that speaks for the person today; ITK stamps only extend it."""
-    pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO, ENTRY)]
+def _replaces(new: _Imm, old: _Imm) -> bool:
+    """``new`` was given after ``old``: nobody has two permits. On one day the exit comes first.
+
+    Of two visit visas the one that ends last speaks: one for many entries outlives each visit.
+    """
+    if not new.issue or new.bucket == old.bucket == VISIT:
+        return False
+    given = old.issue  # a paper that does not say it was given by the day it was uploaded
+    if given is None and old.uploaded != float("-inf"):
+        given = datetime.fromtimestamp(old.uploaded, WITA).date()
+    if given is None:
+        return False
+    return new.issue > given or (new.issue == given and old.bucket == EPO != new.bucket)
+
+
+def live_permit(immigration: Sequence[_Imm], today: date) -> _Imm | None:
+    """The one paper that speaks for the person today; ITK stamps only extend it.
+
+    An e-visa still to enter with does not end the permit of somebody who is here: it speaks when
+    there is no other paper, or when the other one is over and was given before it.
+    """
+    entries = [i for i in immigration if i.bucket == ENTRY]
+    entry = max(entries, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded), default=None)
+    pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
     if not pool:
-        return None
+        return entry
     live = max(pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
-    while newer := [
-        i
-        for i in pool
-        if i.bucket != live.bucket and live.issue and i.issue and i.issue > live.issue
-    ]:
+    while newer := [i for i in pool if _replaces(i, live)]:
         live = max(newer, key=lambda i: (i.issue, i.expiry, i.uploaded))
+    if entry and live.expiry < min(today, entry.expiry) and not _replaces(live, entry):
+        return entry
     return live
 
 
@@ -309,7 +330,7 @@ def _person_permit_items(
     immigration: list[_Imm],
     today: date,
 ) -> list[dict[str, Any]]:
-    live = live_permit(immigration)
+    live = live_permit(immigration, today)
     if live is None or live.bucket in (EPO, ENTRY):
         return []
 
@@ -345,7 +366,8 @@ def _person_permit_items(
         if live.issue is not None and itk.issue is not None:
             ok = itk.issue >= live.issue
         elif live.uploaded != float("-inf"):
-            ok = itk.uploaded > live.uploaded
+            # A stamp that ended before the permit was given is of an earlier stay.
+            ok = itk.uploaded > live.uploaded and itk.expiry > (live.issue or date.min)
         else:
             # A permit read from the family member's own fields has no issue or
             # upload time, so nothing orders the two: an ITK is taken as its

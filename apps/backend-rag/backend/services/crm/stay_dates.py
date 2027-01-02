@@ -4,7 +4,8 @@
 
 * a case that we completed near the end of a paper renewed it. Until the new permit is on file the
   old date is no longer true, and nobody is told it;
-* a completed exit (EPO, TSP) closes the stay;
+* a completed exit (EPO, TSP) closes the stay. A paper of an exit without a date does not say which
+  stay it closed, and closes none;
 * a paper that names another person says nothing of this client, and neither does a card date copied
   from it;
 * the client card speaks when no paper can: there is none, or the stay permit on file has ended and
@@ -32,6 +33,7 @@ from backend.services.crm.client_attention import (
     ITK,
     STAY,
     VISIT,
+    WITA,
     _as_date,
     _usable,
     _visa_text,
@@ -50,6 +52,7 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 _RENEWAL_WINDOW = timedelta(days=90)
 #: No stay is given for less. A card that ends sooner after a completed case was written before it.
 _SHORTEST_STAY = timedelta(days=30)
+_A_YEAR = timedelta(days=365)
 _CLOSING_CASES = ("other_epo", "other_erp")
 
 
@@ -120,21 +123,32 @@ def names_another(document: Mapping[str, Any], client_name: str | None) -> bool:
 
 
 def _renewed_by(
-    cases: Sequence[Case], paper: Mapping[str, Any] | None, end: date, *, limited_stay: bool
+    cases: Sequence[Case],
+    paper: Mapping[str, Any] | None,
+    end: date,
+    live: Any,
+    given: Sequence[date],
 ) -> Case | None:
-    """The last completed case that is newer than the paper, or None."""
-    since = end - 2 * _SHORTEST_STAY  # the card does not say when it was written
-    if paper:
+    """The last completed case that is newer than what gave ``end``, or None."""
+    if paper is None:
+        # The client card does not say when it was written: before a case completed so near its end
+        # that no stay is that short, and after an exit of more than a year before.
+        renews_from, since = end - _SHORTEST_STAY, end - _A_YEAR
+    else:
         uploaded = paper.get("created_at")
-        uploaded = uploaded.date() if isinstance(uploaded, datetime) else None
+        uploaded = uploaded.astimezone(WITA).date() if isinstance(uploaded, datetime) else None
         since = min(_as_date(paper.get("issue_date")) or uploaded or end, end)
-    # The case that gave this very paper is completed soon after its issue: only the second half
-    # of the paper's life can hold its renewal.
-    renews_from = since + (end - since) / 2
-    if limited_stay:
-        renews_from = max(renews_from, end - _RENEWAL_WINDOW)
+        # The case that gave this very paper is completed soon after its issue: only the second half
+        # of the paper's life can hold its renewal.
+        renews_from = since + (end - since) / 2
+        if live.bucket != VISIT:
+            renews_from = max(renews_from, end - _RENEWAL_WINDOW)
+    if live.bucket == ENTRY:
+        since = max(since, live.expiry)  # until then an exit can be the way back in with it
+    # The permit of a case is not waited for once one given on that day or later is on file.
+    renews_from = max([renews_from, *given])
     # An exit closes the stay unless a new one was given on that day or later.
-    exits_from = max([since, *(c.completed_on for c in cases if not c.closes)])
+    exits_from = max([since, *given, *(c.completed_on for c in cases if not c.closes)])
     newer = [c for c in cases if c.completed_on > (exits_from if c.closes else renews_from)]
     return max(newer, key=lambda c: (c.completed_on, c.id), default=None)
 
@@ -161,24 +175,32 @@ def decide_stay(
     if card in {_as_date(d["expiry_date"]) for d in misfiled}:
         card = None  # copied from the paper of another person
     rows = with_a_permit(papers, card)
-    live = live_permit([i for i in map(read_immigration, rows) if i])
+    immigration = [i for i in map(read_immigration, rows) if i]
+    live = live_permit(immigration, today)
     if live is None:
-        wrong = live_permit([i for i in map(read_immigration, with_a_permit(misfiled, None)) if i])
+        read = map(read_immigration, with_a_permit(misfiled, None))
+        wrong = live_permit([i for i in read if i], today)
         if wrong is None:
             return StayDate("unknown")
         return StayDate("misfiled", None, wrong.label, wrong.document_id, wrong.expiry)
     if live.bucket == EPO:
+        left = live.issue or live.expiry
+        back = [c for c in cases if not c.closes and c.completed_on >= left]
+        if back:  # a new stay after the exit: its permit is not on file yet
+            case = max(back, key=lambda c: (c.completed_on, c.id))
+            return StayDate("renewed", document_id=live.document_id, case_id=case.id)
         return StayDate("closed", document_id=live.document_id)
 
     end, label, document_id = live.expiry, live.label, live.document_id
     if live.bucket == VISIT:
-        # Asked on the last day there is, the rule of kita gives the date of every stay.
+        # Asked on the last day there is, the rule of kita gives the date of every stay. On that
+        # day an e-visa to enter with would speak for it.
         item = next(
             i
             for i in build_client_attention(
                 client={},
                 family_members=[],
-                documents=rows,
+                documents=[d for d in rows if (classify_document(d) or (None,))[0] != ENTRY],
                 company_links=[],
                 lkpm_reports=[],
                 today=CLIENT_DOCUMENT_DATE_MAX,
@@ -189,10 +211,13 @@ def decide_stay(
         if document_id is None:
             label = None  # the client card: a date, and no word on the kind of permit
     elif card and card > end and (live.bucket == ENTRY or end < today):
-        end, document_id = card, None
+        # A card that has the day of a permit that is over was copied from it.
+        if card not in {i.expiry for i in immigration if i.bucket != ITK}:
+            end, document_id = card, None
 
     paper = next((d for d in papers if document_id and d.get("id") == document_id), None)
-    case = _renewed_by(cases, paper, end, limited_stay=live.bucket != VISIT)
+    given = [i.issue for i in immigration if i.issue and i.bucket != EPO]
+    case = _renewed_by(cases, paper, end, live, given)
     if case:
         state: State = "closed" if case.closes else "renewed"
         return StayDate(state, None, label, document_id, end, case.id)

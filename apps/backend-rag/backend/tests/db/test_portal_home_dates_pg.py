@@ -219,6 +219,15 @@ async def test_the_home_tells_the_card_when_the_card_knows_more(db_tx, kind, iss
 
 
 @pytest.mark.asyncio
+async def test_a_paper_of_somebody_else_does_not_reveal_a_hidden_one(db_tx) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, **HIDDEN)
+    other = {"ocr_extracted_data": '{"raw_response": {"full_name": "SOMEBODY ELSE"}}'}
+    await _document(db_tx, client, "kitas", 5, **other)
+    assert await _told(db_tx, client) == []
+
+
+@pytest.mark.asyncio
 async def test_a_newer_passport_wins_over_the_card(db_tx) -> None:
     client = await _client(db_tx, passport=9)
     await _document(db_tx, client, "passport", 3000)

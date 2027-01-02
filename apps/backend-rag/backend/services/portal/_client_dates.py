@@ -92,7 +92,9 @@ async def _read(
         {**d, "ocr_extracted_data": from_jsonb(d["ocr_extracted_data"])} for d in rows if _usable(d)
     ]
     cases = (await fetch_completed_cases(conn, [client_id])).get(client_id, [])
-    return documents, card, decide_stay(card, documents, cases, today=today)
+    stay = decide_stay(card, documents, cases, today=today)
+    # A paper of somebody else gives no date here, and is no proof that the client knows one.
+    return [d for d in documents if not names_another(d, card["full_name"])], card, stay
 
 
 async def fetch_client_dates(
@@ -104,7 +106,7 @@ async def fetch_client_dates(
     document that the client may see says it.
     """
     documents, card, stay = await _read(conn, client_id, today)
-    papers = [d for d in documents if not names_another(d, card["full_name"])]
+    papers = documents
     if stay.document_id is not None:
         papers = with_a_permit(papers, None)
     elif stay.end:  # the card speaks: the papers that it overrules do not
