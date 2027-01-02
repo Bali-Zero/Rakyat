@@ -13,6 +13,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.crm import permit_page
 from backend.services.documents import visa_ocr_jobs as jobs
 from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
 
@@ -238,7 +239,10 @@ async def archive(pool, monkeypatch):
     await pool.execute("DELETE FROM crm_visa_ocr_jobs; DELETE FROM documents; DELETE FROM clients")
     read = []
 
-    async def page(job, _reader=None):
+    async def page(job, reader=None):
+        # The strict reader is for the permits that wait, the tolerant one for the archive.
+        waits = job.get("attempts") is not None
+        assert reader is (None if waits else permit_page.read_archive_pdf)
         read.append(job["id"])
         return dict(STAY, holder_name="ADA EXAMPLE", entry_deadline=None)
 

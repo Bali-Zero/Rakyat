@@ -4,12 +4,13 @@ from datetime import date
 from io import BytesIO
 
 import pytest
-from pypdf import PdfReader, PdfWriter
+from PIL import Image
+from pypdf import PdfReader, PdfWriter, Transformation
 from pypdf.generic import DecodedStreamObject, NameObject
 
 from backend.services.crm import permit_page as reader
 from backend.services.crm.permit_page import NotAPermit, parse_page, read_archive_pdf
-from backend.tests.unit.routers.test_issued_stay_permits import pdf
+from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
 
 CARD = """ADA MARIA EXAMPLE
 PERMIT NUMBER : E33F2C22EA000111-C
@@ -150,6 +151,12 @@ def test_an_arrival_visa_and_an_index_without_letter():
             "itas",
         ),
         ("2. This stay", "A Visit Stay Permit originating from a Visit Visa.\n2. This stay", None),
+        ("ADA MARIA", "PERMANENT STAY PERMIT\nADA MARIA", None),
+        (
+            "2. This stay permit can be extended or converted it into permanent stay permit.",
+            "2. This electronic permanent stay permit is not a proof of citizenship.",
+            "itap",
+        ),
     ],
 )
 def test_the_notes_say_which_permit_it_is(old, new, kind):
@@ -158,9 +165,52 @@ def test_the_notes_say_which_permit_it_is(old, new, kind):
     assert (page and page["permit_kind"]) == kind
 
 
+@pytest.mark.parametrize("kind", ["itk", "imk"])
+def test_a_re_entry_permit_is_not_a_stay(kind):
+    """Its index is the one of a stay: the title says what it is."""
+    page = read_archive_pdf(pdf(layout(kind)))
+    assert (page["permit_kind"], page["visa_index"]) == (kind, "C12B14")
+
+
+@pytest.mark.parametrize(
+    ("text", "old", "new", "index"),
+    [
+        (OFFICE, "I C", "III B", "III B"),
+        (OFFICE, "I C", "2C12", "2C12"),
+        (OFFICE, " I C", "", ""),
+        (CARD, "INDEX\nE33F2C22\n", "INDEX\n", ""),
+        # The number of the house is not an index.
+        (LETTER, "SAMPLE VILLAS 8", "SAMPLE VILLAS B12", "C314"),
+        (LETTER, "Yth, C314\nADA MARIA EXAMPLE", "Yth,\nADA MARIA EXAMPLE\nJL. SAMPLE\n123", ""),
+        (
+            LETTER,
+            "Yth, C314\nADA MARIA EXAMPLE\nSAMPLE VILLAS 8",
+            "Yth,\nADA MARIA EXAMPLE\nSAMPLE VILLAS 123",
+            "",
+        ),
+        (
+            LETTER,
+            "Yth, C314\nADA MARIA EXAMPLE\nSAMPLE VILLAS 8, SAMPLE REGION",
+            "Yth,\nADA MARIA EXAMPLE\nJL. SAMPLE BALI\nB211A",
+            "B211A",
+        ),
+    ],
+)
+def test_the_index_is_an_index_or_is_missing(text, old, new, index):
+    assert old in text
+    assert parse_page(text.replace(old, new)) == {**READ[text], "visa_index": index}
+
+
 @pytest.mark.parametrize(
     ("text", "old", "new"),
     [
+        # A name that can be longer than what is read.
+        (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "SAMPLE SYNTHETIC\nHOLDER\nCANCELLED"),
+        (LETTER, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
+        # Two days of issue.
+        (CARD, "Kab. Sample, ", "DATE OF ISSUE : 11/01/2026\nKab. Sample, "),
+        (VISA, "27/02/2025", "27/02/2025\nDate of issue : 28/02/2025\nJakarta, 26/02/2025"),
         (
             CARD,
             "Passport Number : 45000001",
@@ -215,11 +265,51 @@ def test_the_index_alone_may_be_missing():
     assert reader.agreed(page, {**page, "holder_name": "ADA"}) is None
 
 
+OLDER = CARD.replace("2027", "2026").replace("2026\nKANTOR", "2025\nKANTOR")
+
+
 def test_more_permits_in_a_file():
-    older = CARD.replace("2027", "2026").replace("2026\nKANTOR", "2025\nKANTOR")
-    assert read_archive_pdf(sheets(printed(CARD), printed(older))) == READ[CARD]
+    for pages in ((CARD, OLDER), (OLDER, CARD)):
+        assert read_archive_pdf(sheets(*map(printed, pages))) == READ[CARD]
     with pytest.raises(NotAPermit, match="two_people"):
         read_archive_pdf(sheets(printed(CARD), printed(CARD.replace("45000001", "45000002"))))
+
+
+def test_a_permit_that_is_not_read_can_be_the_newest():
+    unread = CARD.replace("Passport Number : 45000001", "Passport Number :")
+    for pages in ((OLDER, unread), (unread, OLDER)):
+        with pytest.raises(NotAPermit, match="unread_permit"):
+            read_archive_pdf(sheets(*map(printed, pages)))
+
+
+def test_a_file_too_long_is_not_read(monkeypatch):
+    monkeypatch.setattr(reader, "MAX_PAGES", 2)
+    assert read_archive_pdf(sheets(pdf([]), printed(CARD))) == READ[CARD]
+    with pytest.raises(NotAPermit, match="too_many_pages"):
+        read_archive_pdf(sheets(pdf([]), pdf([]), printed(CARD)))
+
+
+@pytest.mark.parametrize(
+    ("at", "side", "read"), [(0, 0.5, True), (0, 1, False), (0.8, 3, True), (-0.2, 1.2, False)]
+)
+def test_the_text_under_a_picture_of_the_page_is_not_read(at, side, read):
+    """Small pictures, as a crest or a photograph, are on every permit; some go over the edge."""
+    writer = PdfWriter()
+    page = writer.add_page(PdfReader(BytesIO(printed(CARD))).pages[0])
+    width, height = float(page.mediabox.width), float(page.mediabox.height)
+    picture = BytesIO()
+    size = (round(width * side), round(height * side))
+    Image.new("RGB", size, "white").save(picture, "PDF", resolution=72)
+    page.merge_transformed_page(
+        PdfReader(picture).pages[0], Transformation().translate(width * at, height * at)
+    )
+    out = BytesIO()
+    writer.write(out)
+    if read:
+        assert read_archive_pdf(out.getvalue()) == READ[CARD]
+    else:
+        with pytest.raises(NotAPermit, match="unread_permit"):
+            read_archive_pdf(out.getvalue())
 
 
 def test_the_text_behind_a_scan_is_not_read():

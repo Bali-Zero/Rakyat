@@ -2,9 +2,11 @@
 
 ``visa_reading`` decides what may change a client's card: one unknown row and it refuses the page.
 This reader answers a humbler question, for the archive: what is printed beside the captions that
-every edition of a permit has in common. The layout, the legal notes and the pages around the
-permit do not matter. What keeps it honest: a value must have the whole shape of its field, each
-field must be printed with one value only, and two readings of the page must give the same page.
+the editions of a permit in our archive have in common. The layout, the legal notes and the pages
+around the permit do not matter. What keeps it honest: a value must have the whole shape of its
+field, each field must be printed with one value only, two readings of the page must give the same
+page, and a page that looks like a permit and is not read stops the file: it could be the newest.
+A page that is only a picture says nothing here, so a newer permit can be there.
 Who uses the answer still has to check that the permit is the client's.
 """
 
@@ -19,7 +21,7 @@ from io import BytesIO
 from backend.core.pdfium import RENDER_LOCK
 from backend.services.crm.issued_visa_fields import business_today
 
-MAX_PAGES = 12
+MAX_PAGES = 60
 _MAX_TEXT = 30_000
 
 _MONTHS = {
@@ -35,8 +37,12 @@ _ID = r"(?=[A-Z/.-]*[0-9])[A-Z0-9][A-Z0-9./-]{4,39}"
 _DAY = r"[0-9]{2}[/-][0-9]{2}[/-][0-9]{4}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2} [A-Z]{3,9} [0-9]{4}"
 _IS = r" ?: ?"
 _END = r"(?![A-Z0-9/.-])"
-# The index of a visa: C314, 211A, B211A, E33F, C1.
-_INDEX = r"(?<![A-Z0-9])(?:[A-F]?[0-9]{3}[A-Z]?|[A-F][0-9]{1,2}[A-Z]?)(?![A-Z0-9])"
+# The index of a visa: C314, 211A, B211A, E33F, C1. Three digits alone are a house number.
+_INDEX = r"(?<![A-Z0-9])(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])(?![A-Z0-9])"
+# The index of a stay: E33F2C22, 2C12, or the older "III B".
+_STAY_INDEX = re.compile(
+    r"PERMIT INDEX ?:? ?([IVX]{1,4} [A-E]|(?=[A-Z]*[0-9])[A-Z0-9]{3,12})(?![A-Z0-9])"
+)
 
 
 def _caption(english: str, indonesian: str, value: str) -> re.Pattern[str]:
@@ -53,7 +59,8 @@ _BIRTH = _caption(
 _STAY = {
     "visa_number": _caption("PERMIT NUMBER", "NOMOR IZIN(?: TINGGAL)?", _ID),
     "expiry_date": _caption(
-        r"(?:(?:STAY|RE-?ENTRY) |STAY ?/ ?MULTIPLE (?:ENTRIES|RE-?ENTRY) )PERMIT EXPIRY",
+        r"STAY (?:/ ?MULTIPLE (?:ENTRIES|RE-?ENTRY) )?PERMIT EXPIRY|"
+        r"STAY/ ?MULTIPLE (?:ENTRIES|RE-?ENTRY) PERMIT EXPIRY",
         "TANGGAL HABIS BERLAKU IZIN TINGGAL",
         _DAY,
     ),
@@ -77,6 +84,12 @@ _KINDS = {
     r"CONVERTED (?:IT )?INTO PERMANENT STAY",
     "imk": r"IZIN MASUK KEMBALI",
 }
+_TITLES = {"PERMANENT STAY": "itap", "VISIT STAY": "itk", "LIMITED STAY": "itas"}
+_TITLE = re.compile(
+    r"(?:(?:ELECTRONIC|SINGLE|MULTIPLE) )*(PERMANENT STAY|VISIT STAY|LIMITED STAY|RE-?ENTRY) PERMIT"
+)
+# The captions that only a permit has.
+_LOOKS = re.compile(r"PERMIT EXPIRY|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
 _HEADING = re.compile(
     r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
@@ -106,20 +119,28 @@ def _one(pattern: re.Pattern[str], text: str) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+def _one_day(*found: Iterable[str]) -> date | None:
+    """The day that all these dates say; None when there is none or they say two."""
+    days = {_day(raw) for raws in found for raw in raws}
+    return days.pop() if len(days) == 1 else None
+
+
 def _name(rows: Iterable[str]) -> str | None:
     name = " ".join(rows)
     return name if 2 <= len(name) <= 120 and _NAME.fullmatch(name) else None
 
 
 def _card_name(rows: list[str]) -> str | None:
-    if full := next((m for r in rows if (m := re.match(r"(?:FULL )?NAME ?: ?(.+)", r))), None):
-        return _name([full[1]])
+    """The name by its caption, or above the number of the permit. None when it can be longer."""
+    for row, below in zip(rows, [*rows[1:], ":"], strict=True):
+        if full := re.match(r"(?:FULL )?NAME ?: ?(.+)", row):
+            return _name([full[1]]) if ":" in below or _HEADING.search(below) else None
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
     above: list[str] = []
-    while at and len(above) < 2 and not _HEADING.search(rows[at - 1]):
+    while at and len(above) < 3 and not _HEADING.search(rows[at - 1]):
         at -= 1
         above.insert(0, rows[at])
-    return _name(above)
+    return _name(above) if len(above) < 3 else None
 
 
 def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
@@ -142,8 +163,14 @@ def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
         for row in greeting
     ]
     names = [row for row in greeting if row]
-    if rows[at].startswith("YTH"):  # The address follows the name.
-        names, codes = names[:1], set(re.findall(_INDEX, " ".join(rows[at : at + 2])) or codes)
+    if rows[at].startswith("YTH"):
+        # The address follows the name, and its numbers are no index. Two rows of bare words can be
+        # one name.
+        codes = {row for row in rows[at + 1 : to] if re.fullmatch(_INDEX, row)}
+        codes |= set(re.findall(_INDEX, rows[at]))
+        if _name(names[1:2]) and not re.search(r",|^(?:JL|JLN|JALAN)\b", names[1]):
+            return None, None
+        names = names[:1]
     return _name(names), codes.pop() if len(codes) == 1 else None
 
 
@@ -158,23 +185,27 @@ def parse_page(text: str) -> dict[str, str] | None:
     page = {key: _one(rx, flat) for key, rx in (_STAY if stay else _VISA).items()}
     passport, born = _one(_PASSPORT, flat), _one(_BIRTH, flat)
     if stay:
-        kinds = [kind for kind, words in _KINDS.items() if re.search(words, flat)]
+        kinds = {kind for kind, words in _KINDS.items() if re.search(words, flat)}
+        kinds |= {_TITLES.get(m[1], "imk") for row in rows if (m := _TITLE.fullmatch(row))}
         name, notes = _card_name(rows), flat.rpartition("DISCLAIMER")
-        index = re.search(r"PERMIT INDEX ?:? ?([A-Z0-9]{2,12}|[IVX]{1,4} ?[A-Z])(?![A-Z0-9])", flat)
-        page["visa_index"] = index[1] if index else None
-        issued = (_one(_PLACE_DAY, notes[2]) if notes[1] else None) or _one(_ISSUED, flat)
-        # Without notes, the end of the index tells: E33F2C22 is a limited stay, C8A2B14 a visit.
+        page["visa_index"] = _one(_STAY_INDEX, flat)
+        start = _one_day(
+            _PLACE_DAY.findall(notes[2]) if notes[1] else (),
+            _ISSUED.findall(flat),
+        )
+        # Without title and notes, the end of the index tells: E33F2C22 is a limited stay, C8A2B14
+        # a visit.
         if not kinds and (end := re.search(r"[0-9]([BC])[0-9]{2}$", page["visa_index"] or "")):
-            kinds = ["itk" if end[1] == "B" else "itas"]
-        kind = kinds[0] if len(kinds) == 1 else None
+            kinds = {"itk" if end[1] == "B" else "itas"}
+        kind = kinds.pop() if len(kinds) == 1 else None
     else:
         name, page["visa_index"] = _visa_name(rows)
-        issued = _one(_ISSUED, flat) or _one(_PLACE_DAY, flat.partition("YTH")[0])
+        start = _one_day(_ISSUED.findall(flat) or _PLACE_DAY.findall(flat.partition("YTH")[0]))
         kind = "evisa"
     last = page.get("expiry_date") or page.get("entry_deadline")
-    if not (kind and name and passport and page["visa_number"] and last and issued and born):
+    if not (kind and name and passport and page["visa_number"] and last and born):
         return None
-    birth, start, end = (_day(v) for v in (born.rpartition("/ ")[2].strip(), issued, last))
+    birth, end = _day(born.rpartition("/ ")[2].strip()), _day(last)
     if not (birth and start and end and birth < start <= min(end, business_today())):
         return None
     # Ten years is the longest visa; a stay can count the days around it.
@@ -201,12 +232,11 @@ def agreed(first: dict[str, str] | None, second: dict[str, str] | None) -> dict[
     return first if first == second else None
 
 
-def latest(pages: Iterable[dict[str, str] | None]) -> dict[str, str]:
+def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     """The permit that a file shows: of more permits of one passport, the last one issued."""
-    found = [page for page in pages if page]
-    if not found or len({page["passport_number"] for page in found}) > 1:
-        raise NotAPermit("no_permit" if not found else "permits_of_two_people")
-    return max(found, key=lambda page: page["issue_date"])
+    if not pages or len({page["passport_number"] for page in pages}) > 1:
+        raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
+    return max(pages, key=lambda page: page["issue_date"])
 
 
 def read_archive_pdf(data: bytes) -> dict[str, str]:
@@ -223,21 +253,39 @@ def read_archive_pdf(data: bytes) -> dict[str, str]:
             page.extract_text()
         )
 
+    def scanned(page: pypdfium2.PdfPage) -> bool:
+        """The text of a scan, hidden or under the picture, is what a machine guessed."""
+        width, height = page.get_size()
+        for obj in page.get_objects():
+            if obj.type == api.FPDF_PAGEOBJ_IMAGE:
+                # What is outside the sheet covers nothing.
+                left, bottom, right, top = obj.get_bounds()
+                wide, high = min(right, width) - max(left, 0), min(top, height) - max(bottom, 0)
+                if wide > 0 and high > 0 and wide * high > width * height / 2:
+                    return True
+            elif (
+                obj.type == api.FPDF_PAGEOBJ_TEXT
+                and api.FPDFTextObj_GetTextRenderMode(obj) == api.FPDF_TEXTRENDERMODE_INVISIBLE
+            ):
+                return True
+        return False
+
     pages = []
     try:
         with RENDER_LOCK, pypdfium2.PdfDocument(data) as pdf:
-            texts = []
-            for page in list(pdf)[:MAX_PAGES]:
-                # The text behind a scan is what a machine guessed, not what is printed.
-                hidden = any(
-                    obj.type == api.FPDF_PAGEOBJ_TEXT
-                    and api.FPDFTextObj_GetTextRenderMode(obj) == api.FPDF_TEXTRENDERMODE_INVISIBLE
-                    for obj in page.get_objects()
-                )
-                texts.append("" if hidden else page.get_textpage().get_text_bounded())
-        for number, text in enumerate(texts):
-            if first := parse_page(text):
-                pages.append(agreed(first, second(number)))
+            if len(pdf) > MAX_PAGES:
+                raise NotAPermit("too_many_pages")
+            texts = {}
+            for number, page in enumerate(pdf):
+                text = page.get_textpage().get_text_bounded()
+                if _LOOKS.search(" ".join(text.upper().split())):
+                    texts[number] = "" if scanned(page) else text
+        for number, text in texts.items():
+            first = parse_page(text)
+            page = agreed(first, second(number)) if first else None
+            if page is None:
+                raise NotAPermit("unread_permit")
+            pages.append(page)
     except (
         PyPdfError,
         pypdfium2.PdfiumError,
