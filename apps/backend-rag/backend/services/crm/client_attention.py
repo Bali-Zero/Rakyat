@@ -666,12 +666,20 @@ def build_client_attention(
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, issue, uploaded, None))
         permit = _person_permit_items(subject, subject_id, name, immigration, today)
         if subject == "client" and stay is not None:
-            permit = [i for i in permit if stay.end and i["date"] == stay.end.isoformat()]
+            permit = [
+                i
+                for i in permit
+                if stay.end
+                and i["date"] == stay.end.isoformat()
+                and i["document_id"] == stay.document_id
+            ]
             if stay.end and not permit:  # the card says it, or a paper that is not read here
                 bucket = STAY if stay.label in ("KITAS", "KITAP") else VISIT
-                label = stay.label or "Visit visa"
+                label = stay.label or "Stay permit"
                 said = _Imm(bucket, label, None, stay.end, None, float("-inf"), stay.document_id)
                 permit = _person_permit_items(subject, subject_id, name, [said], today)
+                for item in permit:
+                    item["note"] = None
         items += permit
 
         passports = [d for d in mine if str(d.get("document_type") or "").lower() == "passport"]
