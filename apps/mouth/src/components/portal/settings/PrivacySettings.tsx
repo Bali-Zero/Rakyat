@@ -10,9 +10,8 @@ import {
   REQUEST_COPY,
   type RequestKind,
 } from "@/components/privacy/request-copy";
-import { usePortalPreferences } from "@/hooks/usePortal";
+import { useLanguage } from "@/hooks/useLanguage";
 import { api } from "@/lib/api";
-import { Language } from "@/lib/schemas/settings";
 
 interface OwnRequest {
   reference: string;
@@ -25,13 +24,11 @@ interface OwnRequest {
 
 /**
  * Privacy tab: a client asks to see, copy, correct or delete their data, and sees what became of
- * it, in the language they chose for the portal. A person of the team answers every request;
+ * it, in the language of the portal. A person of the team answers every request;
  * nothing is exported or deleted by itself.
  */
 export function PrivacySettings() {
-  const { data: preferences } = usePortalPreferences();
-  const chosen = Language.safeParse(preferences?.language);
-  const locale = chosen.success ? chosen.data : "en";
+  const { language: locale } = useLanguage();
   const { title, kinds, portal: copy } = REQUEST_COPY[locale];
   const viewedAs = api.getPortalImpersonation();
   const {
