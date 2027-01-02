@@ -478,12 +478,17 @@ _FUNNEL_MIN_DISTINCT_TYPES = int(os.getenv("INTAKE_FUNNEL_MIN_DISTINCT_TYPES", "
 
 _NAME_NOISE = re.compile(r"[^a-z0-9\s]+")
 _TITLES = frozenset({"mr", "mrs", "ms", "miss", "mstr", "dr"})
-# Words that many names share. They have to match like the others, but prove nothing.
+# Words that many names share: particles, Balinese birth-order and caste names, company forms.
+# They have to match like the others, but prove nothing.
 _COMMON_WORDS = frozenset(
-    "al bin binti cv da de del della den der di dos du el la le pma pt tbk van von".split()
+    "abu al ap bin binte binti bt da dal dalla das de degli del della den der di do dos du el ibn "
+    "la las le los san santa st te ten ter van vander von zu "
+    "agung anak ayu bagus cokorda desak dewa dewi gde gede gusti ida kadek ketut komang luh made "
+    "ngurah ni nengah nyoman putu sang si wayan "
+    "co corp cv gmbh inc limited llc ltd pma pt pte pty sa sdn bhd spa srl tbk".split()
 )
-# A list, a dict or "A & B": more than one person.
-_SEVERAL_NAMES = re.compile(r"[\[{&;]|\band\b", re.I)
+# A list, a dict, a name per line, "A & B" or "A dan B": more than one person.
+_SEVERAL_NAMES = re.compile(r"[\[{&;|\n•]|//|\band\b|\S\s+dan\s", re.I)
 
 
 def _name_tokens(value: object) -> frozenset[str]:
@@ -494,6 +499,23 @@ def _name_tokens(value: object) -> frozenset[str]:
     text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
     words = _NAME_NOISE.sub(" ", text.lower()).split()
     return frozenset(word for word in words if len(word) >= 2 and word not in _TITLES)
+
+
+def _several_people(name: object) -> bool:
+    """"SURNAME, GIVEN NAMES" is one person; two whole names, or three pieces, are not."""
+    text = str(name or "").strip()
+    pieces = [words for piece in re.split(r"[,/]", text) if (words := _name_tokens(piece))]
+    return (
+        bool(_SEVERAL_NAMES.search(text))
+        or len(pieces) > 2
+        or (len(pieces) == 2 and min(len(words) for words in pieces) > 1)
+    )
+
+
+def _in_another_alphabet(name: object) -> bool:
+    """A letter that the comparison would lose: it could be another name, or another person."""
+    plain = unicodedata.normalize("NFKD", str(name or ""))
+    return any(char.isalpha() and not char.isascii() for char in plain)
 
 
 def _extracted_subject_name(stage_output: Any) -> str | None:
@@ -531,8 +553,10 @@ def _name_conflict(extracted_name: object, client_name: object) -> str | None:
         return "document carries no extractable subject name"
     if not client:
         return "resolved client has no name to verify against"
-    if any(_SEVERAL_NAMES.search(str(name)) for name in (extracted_name, client_name)):
+    if _several_people(extracted_name) or _several_people(client_name):
         return "more than one name on the document or on the card"
+    if _in_another_alphabet(extracted_name) or _in_another_alphabet(client_name):
+        return "a name is written in another alphabet"
     shared = document & client
     if shared in (document, client) and len(shared - _COMMON_WORDS) >= 2:
         return None
@@ -833,7 +857,7 @@ async def _try_auto_attach_inner(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE OF p
+                FOR UPDATE
                 """,
                 proposal_id,
             )

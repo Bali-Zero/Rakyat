@@ -692,7 +692,19 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
         ("['Jekag Lokaje', 'Pum Zagik']", "Jekag Lokaje", False),  # two people
         ("JEKAG LOKAJE", "Jekag Lokaje & Pum Zagik", False),
         ("JEKAG AND PUM LOKAJE", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE\nPUM ZAGIK", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE, PUM ZAGIK", "Jekag Lokaje", False),
+        ("JEKAG, PUM, LOKAJE", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE", "Jekag Lokaje | Zagik", False),
+        ("JEKAG LOKAJE", "Jekag // Pum Lokaje", False),
+        ("JEKAG LOKAJE DAN PUM", "Jekag Lokaje", False),
+        ("DAN JEKAG LOKAJE", "Jekag Lokaje", True),  # a first name
+        ("TE LOKAJE", "Jekag te Lokaje", False),
+        ("NI WAYAN", "Ni Wayan Jekag Lokaje", False),  # a birth order, not a person
+        ("NI WAYAN JEKAG", "Ni Wayan Jekag Lokaje", False),
+        ("LOKAJE PTY LTD", "Lokaje Zagik Pty Ltd", False),
         ("Жекаг Локаже", "Jekag Lokaje", False),  # another alphabet
+        ("JEKAG LOKAJE Жекаг", "Jekag Lokaje", False),
     ],
 )
 @pytest.mark.asyncio
