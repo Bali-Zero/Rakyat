@@ -27,8 +27,9 @@ import {
   type Draft,
   type Step,
 } from "./_components/RequestSteps";
+import { settle } from "./_components/settle";
 
-const NOTHING: Draft = { note: "", problem: "", saved: "", saving: false };
+const NOTHING: Draft = { note: "", problem: "", saved: "" };
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -46,6 +47,7 @@ function Left({
   draft: { note, problem, saved },
   more,
   keyboard,
+  locked,
   onRemove,
 }: {
   reference: string;
@@ -54,6 +56,7 @@ function Left({
   more: boolean;
   /** The request whose card went away with the keyboard in it. */
   keyboard: RefObject<string | null>;
+  locked: boolean;
   onRemove: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -81,7 +84,12 @@ function Left({
             {problem ? "What you wrote" : "These words were not saved"}: {note}
           </p>
         )}
-        <button type="button" className={cn(BUTTON, "mt-2")} onClick={onRemove}>
+        <button
+          type="button"
+          className={cn(BUTTON, "mt-2")}
+          aria-disabled={locked}
+          onClick={() => !locked && onRemove()}
+        >
           Remove {reference} from this page
         </button>
       </Notice>
@@ -114,12 +122,16 @@ function Requests({ sub }: { sub: string }) {
     }));
   const keyboard = useRef<string | null>(null);
   const filters = useRef<HTMLDivElement>(null);
-  // By request and kept here too: one step at a time, also when the card comes back meanwhile.
-  const busy = useRef(new Set<string>());
+  // The request whose step is on its way. One step at a time on the whole page: a card may go and
+  // come back meanwhile, and when it goes the next one takes its place.
+  const [saving, setSaving] = useState<string | null>(null);
+  const locked = saving !== null;
+  const busy = useRef(false);
   async function take(reference: string, step: Step) {
-    if (busy.current.has(reference)) return;
-    busy.current.add(reference);
-    keep(reference, { saving: true, problem: "", saved: "" });
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(reference);
+    keep(reference, { problem: "", saved: "" });
     try {
       await askPrivacyRequests(sub, `/${reference}`, {
         method: "PATCH",
@@ -129,12 +141,14 @@ function Requests({ sub }: { sub: string }) {
     } catch (failure) {
       keep(reference, { problem: reason(failure) });
     }
-    // The buttons come back with the request as it is now, whatever happened.
+    // The buttons come back with the request as it is now, whatever happened. A reading that began
+    // before the step would bring it back as it was.
+    await queryClient.cancelQueries({ queryKey: PRIVACY_REQUESTS });
     await queryClient.invalidateQueries({ queryKey: PRIVACY_REQUESTS });
-    busy.current.delete(reference);
-    keep(reference, { saving: false });
+    await settle();
+    busy.current = false;
+    setSaving(null);
   }
-  const saving = Object.values(drafts).some((draft) => draft.saving);
   const {
     data,
     isError,
@@ -179,9 +193,9 @@ function Requests({ sub }: { sub: string }) {
   const left =
     state === "open" && requests
       ? Object.entries(drafts).filter(
-          ([reference, draft]) =>
-            !draft.saving &&
-            (draft.note || draft.problem || draft.saved) &&
+          ([reference, { note, problem, saved }]) =>
+            // While a step is on its way nobody knows whether its words are saved.
+            (problem || saved || (note && reference !== saving)) &&
             !requests.some((request) => request.reference === reference),
         )
       : [];
@@ -229,6 +243,7 @@ function Requests({ sub }: { sub: string }) {
           draft={draft}
           more={hasNextPage}
           keyboard={keyboard}
+          locked={locked}
           onRemove={() => {
             keep(reference, NOTHING);
             filters.current?.focus();
@@ -257,6 +272,8 @@ function Requests({ sub }: { sub: string }) {
                     request={request}
                     draft={drafts[request.reference] ?? NOTHING}
                     onDraft={(change) => keep(request.reference, change)}
+                    saving={saving === request.reference}
+                    locked={locked}
                     onStep={(step) => void take(request.reference, step)}
                     keyboard={keyboard}
                   />
@@ -271,7 +288,7 @@ function Requests({ sub }: { sub: string }) {
           type="button"
           className={BUTTON}
           // While a step is being saved it would stop the reading that shows how the request is now.
-          disabled={isFetchingNextPage || saving}
+          disabled={isFetchingNextPage || locked}
           onClick={() => void fetchNextPage()}
         >
           Show more

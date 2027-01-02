@@ -17,8 +17,6 @@ export interface Draft {
   note: string;
   problem: string;
   saved: string;
-  /** A step is on its way, and then the request as it is now. */
-  saving: boolean;
 }
 
 export type Step = {
@@ -54,14 +52,19 @@ export function reason(failure: unknown): string {
 /** What a colleague does with an open request. The page keeps the words, so they outlive the card. */
 export function RequestSteps({
   request: r,
-  draft: { note, problem, saved, saving },
+  draft: { note, problem, saved },
   onDraft,
+  saving,
+  locked,
   onStep,
   keyboard,
 }: {
   request: PrivacyRequest;
   draft: Draft;
   onDraft: (now: Partial<Draft>) => void;
+  /** A step of this request is on its way, or of any: then nothing can be pressed. */
+  saving: boolean;
+  locked: boolean;
   onStep: (step: Step) => void;
   /** Gets the reference of this request when its card goes away with the keyboard in it. */
   keyboard: RefObject<string | null>;
@@ -84,16 +87,18 @@ export function RequestSteps({
     };
   }, [keyboard, r.reference]);
 
+  /** Until the answer comes: then the field is free again, before the buttons are. */
+  const waiting = saving && !saved && !problem;
+
   /** A button may go away with its step: the keyboard waits on the line that says how it went. */
   function take(step: Step) {
-    // The page stays still under the finger: a second press must not land on another button.
     line.current?.focus({ preventScroll: true });
     onStep(step);
   }
 
   function answer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (locked) return;
     const pressed = (event.nativeEvent as SubmitEvent)
       .submitter as HTMLButtonElement | null;
     const status = pressed?.value as "done" | "refused" | "";
@@ -115,16 +120,26 @@ export function RequestSteps({
           <button
             type="button"
             className={BUTTON}
-            aria-disabled={saving}
+            aria-disabled={locked}
             onClick={() => take({ status: "in_progress" })}
           >
             Start
           </button>
         )}
+        {!r.identity_checked_at && (
+          <button
+            type="button"
+            className={BUTTON}
+            aria-disabled={locked}
+            onClick={() => take({ identity_confirmed: true })}
+          >
+            I checked who is asking
+          </button>
+        )}
         <select
           aria-label="Colleague to pass it to"
           className={cn(BUTTON, "max-w-full bg-[var(--bz-card)]")}
-          disabled={saving}
+          disabled={locked}
           value={colleague}
           onChange={(event) => {
             setPicked(event.target.value);
@@ -142,7 +157,7 @@ export function RequestSteps({
           type="button"
           className={BUTTON}
           disabled={!colleague}
-          aria-disabled={saving}
+          aria-disabled={locked}
           onClick={() =>
             take({ assigned_to: colleague, ...(enough && { note: words }) })
           }
@@ -150,25 +165,14 @@ export function RequestSteps({
           Pass it on
         </button>
       </div>
-      {/* On its own line: when "Start" goes away, a second press must not land on this. */}
-      {!r.identity_checked_at && (
-        <button
-          type="button"
-          className={BUTTON}
-          aria-disabled={saving}
-          onClick={() => take({ identity_confirmed: true })}
-        >
-          I checked who is asking
-        </button>
-      )}
       <p
         ref={line}
         role="status"
         tabIndex={-1}
         className="min-h-5 text-[var(--tx-secondary)] outline-none"
       >
-        {saving ? "Saving…" : saved}
-        {!saving && saved && note && " The words below are not saved yet."}
+        {waiting ? "Saving…" : saved}
+        {saved && note && " The words below are not saved yet."}
       </p>
       {problem && (
         <div id={`${id}-problem`}>
@@ -186,7 +190,7 @@ export function RequestSteps({
           onChange={(event) =>
             onDraft({ note: event.target.value, problem: "", saved: "" })
           }
-          readOnly={saving}
+          readOnly={waiting}
           aria-describedby={problem ? `${id}-problem` : undefined}
           maxLength={2000}
           rows={3}
@@ -197,7 +201,7 @@ export function RequestSteps({
             type="submit"
             value=""
             className={BUTTON}
-            aria-disabled={saving}
+            aria-disabled={locked}
           >
             Save the note
           </button>
@@ -206,7 +210,7 @@ export function RequestSteps({
             value="done"
             className={BUTTON}
             disabled={!r.identity_checked_at}
-            aria-disabled={saving}
+            aria-disabled={locked}
             aria-describedby={
               r.identity_checked_at ? undefined : `${id}-identity`
             }
@@ -217,7 +221,7 @@ export function RequestSteps({
             type="submit"
             value="refused"
             className={BUTTON}
-            aria-disabled={saving}
+            aria-disabled={locked}
           >
             Refuse, with the reason above
           </button>
