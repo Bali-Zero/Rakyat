@@ -10,7 +10,7 @@ import {
   hasPublishablePmaCap,
   isSourcedBaliClosure,
 } from "@/lib/kbli-pma-disclosure";
-import { riskLabelEn } from "@/lib/kbli-derive";
+import { primaryPmaRiskEntry, riskLabelEn } from "@/lib/kbli-derive";
 import { pmaCapShape } from "@/lib/kbli-pma-shape";
 import { pmaSourceAttributionStructured } from "@/lib/kbli-pma-source";
 import { baliClosureQualifier } from "@/lib/kbli-bali-block";
@@ -124,10 +124,11 @@ export function KBLICodeJsonLd({
   // into the description, keywords and GovernmentService that search engines read.
   // `riskLabelEn` returns null for a tier it does not recognise, so the raw value is
   // kept as the fallback -- this translates what it knows and never drops information.
-  const rawRiskCategory = code.licensing[0]?.riskCategory;
+  const primaryEntry = primaryPmaRiskEntry(code.licensing);
+  const rawRiskCategory = primaryEntry?.riskCategory;
   const riskLevel: string =
     riskLabelEn(rawRiskCategory) ?? rawRiskCategory ?? "Unknown";
-  const licenseType = code.licensing[0]?.licenseType ?? "NIB";
+  const licenseType = primaryEntry?.licenseType ?? "NIB";
   // Rows not verified against a KBLI-2025-native OSS source must not reach
   // Google/AI answers as unqualified fact (Codex gate round 4).
   const pendingSuffix = isLicensingVerificationPending(code)

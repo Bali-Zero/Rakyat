@@ -309,6 +309,7 @@ describe("a row to pick whose amount only paid invoices have", () => {
     ]);
     expect(groupCounts(rows)).toEqual({
       ready: 2,
+      review: 0,
       choose: 1,
       paid: 1,
       nomatch: 1,
@@ -318,7 +319,10 @@ describe("a row to pick whose amount only paid invoices have", () => {
 
 describe("why a transfer needs a look", () => {
   it.each([
-    [{ applied_idr: 100, light: "red" }, "Part of this transfer is already used."],
+    [
+      { applied_idr: 100, light: "red" },
+      "Part of this transfer is already used.",
+    ],
     [{ open_strong: 2 }, "More than one open invoice fits."],
     [
       { open_strong: 1, recorded_strong: 1 },
@@ -330,13 +334,13 @@ describe("why a transfer needs a look", () => {
     ],
     [
       { recorded_candidates: 2, other_company_candidates: null },
-      "Check the payer and date on the paid invoices.",
+      "2 paid invoices are close in amount. Check who paid and when.",
     ],
     [{ recorded_strong: 2 }, "Several paid invoices look possible."],
     [{ other_company_candidates: 1 }, "Check the company on the invoice."],
     [
       { open_candidates: 1, recorded_candidates: 3 },
-      "Check the payer and date on open and paid invoices.",
+      "1 open and 3 paid. The amounts are close. Check who paid and when.",
     ],
     [
       { recorded_candidates: 1 },
@@ -366,5 +370,57 @@ describe("why a transfer needs a look", () => {
     expect(button).toHaveTextContent("PAYER");
     expect(button).toHaveTextContent("TRANSFER CONTOH");
     expect(button).not.toHaveTextContent(/several|check/i);
+  });
+});
+
+describe("bank clues", () => {
+  it("counts each flagged transfer once and keeps the bank line and one action", () => {
+    const rows = [
+      row(1, "red"),
+      inboxItem({
+        txn_id: 2,
+        review: { reason: "sender", clients: 3, set_aside: 8 },
+      }),
+      row(3, "yellow"),
+      row(4, "green"),
+      inboxItem({ txn_id: 5, light: "red", review: { reason: "refund" } }),
+    ];
+    const { onOpen } = renderList(rows);
+    expect(inListOrder(rows).map((r) => r.txn_id)).toEqual([4, 2, 5, 3, 1]);
+    expect(groupCounts(rows).review).toBe(2);
+    expect(screen.getByText("Check the transfer (2)")).toBeInTheDocument();
+    const button = screen.getByTestId("inbox-row-2");
+    expect(button).toHaveTextContent("3 clients");
+    expect(button).toHaveTextContent("8 transfers set aside");
+    expect(button).toHaveTextContent("TRANSFER CONTOH");
+    expect(screen.getByTestId("inbox-row-5")).toHaveTextContent("refund");
+    expect(screen.getAllByRole("button")).toHaveLength(5);
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledWith(2);
+  });
+
+  it.each([
+    [{ reason: "interest" }, "interest"],
+    [{ reason: "sender", clients: 0, set_aside: 4 }, "4 transfers set aside"],
+    [{ reason: "sender", clients: 2, set_aside: 0 }, "2 clients"],
+    [
+      { reason: "less", number: "INV-202606-00077" },
+      "less than INV-202606-00077",
+    ],
+  ] as const)("shows the clue for %j", (review, label) => {
+    renderList([inboxItem({ review })]);
+    expect(screen.getByTestId("inbox-row-1")).toHaveTextContent(label);
+  });
+
+  it("keeps ready and partly used transfers in their original groups", () => {
+    const review = { reason: "refund" } as const;
+    renderList([
+      inboxItem({ review, light: "green" }),
+      inboxItem({ txn_id: 2, review, applied_idr: 100 }),
+    ]);
+    expect(screen.queryByTestId("cc-group-review")).toBeNull();
+    expect(screen.queryByText(/refund/i)).toBeNull();
+    expect(screen.getByTestId("inbox-row-2")).toHaveTextContent("already used");
   });
 });

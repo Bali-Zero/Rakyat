@@ -235,6 +235,36 @@ async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | No
     return {"state": "unavailable"}
 
 
+async def resolve_client_uuid(uuid: str, *, service_key: str | None = None) -> dict:
+    """Find the live Kita client behind a local card by the identity both books share.
+
+    The Pro book mirrors Kita's by uuid, so a mirrored card names exactly one client and its
+    document needs no phone to travel. ``not_found`` is a card that exists only on Pro.
+    """
+    key = service_key or crm_write_key_from_env()
+    if not key:
+        return {"state": "no_key"}
+    for attempt in (0, 1):
+        try:
+            resp = await _get_client().post(
+                f"{_push_base_url()}/api/crm/clients/resolve-uuid",
+                headers={"X-CRM-Write-Key": key},
+                json={"uuid": uuid},
+                timeout=10,
+            )
+            resp.raise_for_status()
+            row = resp.json()
+            if row == {"state": "not_found"}:
+                return row
+            if row["state"] == "exact" and type(row["id"]) is int and row["id"] > 0:
+                return {"state": "exact", "id": row["id"]}
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            pass
+        if attempt == 0:
+            await asyncio.sleep(_TRANSIENT_RETRY_WAIT_SECONDS)
+    return {"state": "unavailable"}
+
+
 def _parse_drive_file_id(file_url: str | None) -> str | None:
     if not file_url:
         return None
@@ -367,6 +397,7 @@ async def push_committed_document(
     crm_write_key: str | None = None,
     client_id: int,
     confirmed_kita_client_id: int | None = None,
+    confirmed_kita_client_uuid: str | None = None,
     file_name: str,
     document_type: str,
     blob_path: str,
@@ -501,7 +532,7 @@ async def push_committed_document(
             {"X-CRM-Write-Key": crm_write_key or ""},
         )
 
-    if not sender_phone:
+    if not sender_phone and confirmed_kita_client_id is None:
         return CrmPushResult(
             ok=False,
             status="identity_unresolved",
@@ -511,9 +542,11 @@ async def push_committed_document(
             ),
         )
     if confirmed_kita_client_id is not None:
-        # Independently re-resolved by passport/name in crm_delivery. The upload
-        # endpoint still verifies expected_phone_core for this exact target.
+        # Re-resolved in crm_delivery by the client's uuid, or by passport and name. When a
+        # phone comes along, the endpoint still verifies that this target owns it.
         fly_cid = confirmed_kita_client_id
+        if confirmed_kita_client_uuid is not None:
+            payload["expected_client_uuid"] = confirmed_kita_client_uuid
     else:
         resolution_key = crm_write_key or crm_write_key_from_env()
         if not resolution_key:
@@ -599,6 +632,12 @@ async def push_committed_document(
                 except ValueError:
                     error = None
                 detail_str = str(error.get("detail") or "") if isinstance(error, dict) else ""
+                if detail_str == "client_identity_changed":
+                    return CrmPushResult(
+                        ok=False,
+                        status="identity_unresolved",
+                        detail="the Kita client changed during delivery; resolve it again",
+                    )
                 if detail_str == "practice_identity_unresolved":
                     return CrmPushResult(
                         ok=False,

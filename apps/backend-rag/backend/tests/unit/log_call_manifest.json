@@ -161,6 +161,18 @@
   },
   {
    "file": "app/routers/crm_clients.py",
+   "function": "get_client_avatar",
+   "target": "logger.error",
+   "message": "'Avatar read from Tigris failed for client %s: %s'",
+   "args": [
+    "client_id",
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_clients.py",
    "function": "get_client_wa_case_intelligence",
    "target": "logger.error",
    "message": "'wa_case_intelligence fetch failed for client %d (%s)'",

@@ -405,6 +405,7 @@ function transformRecord(
     // Mirrors the transform in kbli-data.server.ts; this is the module the
     // /kbli/[code] page actually consumes via getCode()/getAllCodes().
     baliL4: discloseBaliL4(raw, pmaVerdictLocated),
+    licensingVerifiedAt: raw.licensing_verified_at?.trim() || null,
     provenance,
     // Mirrors the transform in kbli-data.server.ts (W88/#9 — one fact, two
     // readers): both must set it or the two readers disagree on the 30
