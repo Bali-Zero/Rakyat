@@ -7,7 +7,8 @@ has to file it, and no gate may file it on a person.
 
 Only the whole PDF is known here, as Kita wrote it: by its own text, by what ``invoicing`` knows of
 the issuers and by what else the file holds. A photo or a screenshot of an invoice, a draft, one on
-two pages, and one that somebody wrote, drew or pasted on wait for a person: that can be the paper.
+two pages, and one that somebody wrote, drew or pasted on or saved again wait for a person: that can
+be the paper, or an invoice that Kita does not have.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ logger = logging.getLogger("zantara.intake.own_invoice")
 _NUMBER = re.compile(r"\bINV-\d{6}-\d{5,}\b")
 _PRACTICE = re.compile(r"\bPRACTICE ID:? ?# ?(\d+)\b")
 _TAX_NUMBER = re.compile(r"\bNPWP: ?((?:\d ?){15,16})")
+# The second line of every file that ReportLab writes. Other programs keep the producer, not this.
+_FIRST_WORDS = b"ReportLab Generated PDF document"
 _NEVER_IN_OURS = (b"/Annot", b"/EmbeddedFile", b"/ObjStm", b"/Pattern")
 
 
@@ -38,6 +41,8 @@ def _as_it_was_made(path: str | None) -> bool:
 
     try:
         data = Path(path or "").read_bytes()
+        if _FIRST_WORDS not in data[:64]:
+            return False
         if data.count(b"%%EOF") != 1 or any(word in data for word in _NEVER_IN_OURS):
             return False
         with RENDER_LOCK, pdfium.PdfDocument(data) as pdf:
@@ -65,18 +70,22 @@ def _as_it_was_made(path: str | None) -> bool:
         return False
 
 
-def own_invoice_number(classify_out: dict[str, Any], path: str | None) -> str | None:
-    """The number of our invoice when the document is the PDF that Kita made, else None."""
+def own_invoice(classify_out: dict[str, Any], path: str | None) -> tuple[str | None, bool]:
+    """The number of our invoice when the text is one of ours, and whether the file is as made.
+
+    Nobody has to file what Kita made. A copy that was edited, or a file that is gone, waits for a
+    person, and is no more the client's paper than the other: no gate files either.
+    """
     pages = classify_out.get("ocr_text_per_page") or []
     page = pages[0] if len(pages) == 1 and isinstance(pages[0], dict) else {}
     if page.get("via") != "textlayer":
-        return None
+        return None, False
     text = " ".join(str(page.get("text") or "").upper().split())
     numbers = list(dict.fromkeys(_NUMBER.findall(text)))
     # The number ends with the practice it was made for, which the form prints on its own line.
     practices = [practice.lstrip("0") for practice in _PRACTICE.findall(text)]
     if len(numbers) != 1 or [n.rpartition("-")[2].lstrip("0") for n in numbers] != practices:
-        return None
+        return None, False
 
     # Here and not above: the package needs the settings of the backend. Without them the invoice
     # waits for a person, as it always did.
@@ -84,7 +93,7 @@ def own_invoice_number(classify_out: dict[str, Any], path: str | None) -> str | 
         from backend.services.invoicing.entities import ENTITIES
     except Exception as exc:
         logger.warning("own_invoice: issuers not available (%s)", type(exc).__name__)
-        return None
+        return None, False
 
     printed = _TAX_NUMBER.search(text)
     for issuer in ENTITIES.values():
@@ -96,5 +105,5 @@ def own_invoice_number(classify_out: dict[str, Any], path: str | None) -> str | 
             and printed
             and _digits(printed[1]) == _digits(issuer.tax_id)
         ):
-            return numbers[0] if _as_it_was_made(path) else None
-    return None
+            return numbers[0], _as_it_was_made(path)
+    return None, False

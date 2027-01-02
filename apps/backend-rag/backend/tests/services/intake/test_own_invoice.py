@@ -22,8 +22,8 @@ from pypdf.annotations import FreeText
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
-from backend.services.intake import auto_attach, writer
-from backend.services.intake.own_invoice import own_invoice_number
+from backend.services.intake import auto_attach, routing, writer
+from backend.services.intake.own_invoice import own_invoice
 from backend.services.intake.preprocess import _extract_pdf_textlayer_sync
 from backend.services.intake.routing import route_stage
 from backend.services.invoicing.entities import ENTITIES
@@ -56,6 +56,12 @@ def read(pdf: bytes) -> dict:
     return paper(*_extract_pdf_textlayer_sync(pdf, 5))
 
 
+def known(classified: dict, path: str) -> str | None:
+    """The number of an invoice that is parked."""
+    number, as_we_made_it = own_invoice(classified, path)
+    return number if as_we_made_it else None
+
+
 @pytest.fixture
 def on_disk(tmp_path):
     def write(content: bytes) -> str:
@@ -66,11 +72,12 @@ def on_disk(tmp_path):
     return write
 
 
-def changed(change) -> bytes:
+def changed(change, first_words: str = "\n% ReportLab Generated PDF document") -> bytes:
     """Our PDF after somebody has put something on it, or after it."""
     out = PdfWriter(clone_from=io.BytesIO(made()))
     out.add_metadata({"/Producer": "ReportLab PDF Library"})
     change(out)
+    out.pdf_header = "%PDF-1.4" + first_words
     done = io.BytesIO()
     out.write(done)
     return done.getvalue()
@@ -138,7 +145,7 @@ def text_of(classified: dict) -> str:
 )
 def test_the_pdf_that_kita_makes_is_known_for_every_issuer(key, more, on_disk):
     pdf = made(ENTITIES[key], **more)
-    assert own_invoice_number(read(pdf), on_disk(pdf)) == NUMBER
+    assert known(read(pdf), on_disk(pdf)) == NUMBER
 
 
 @pytest.mark.parametrize(
@@ -162,8 +169,15 @@ def test_the_pdf_that_kita_makes_is_known_for_every_issuer(key, more, on_disk):
 )
 def test_what_the_text_does_not_say_keeps_it_in_review(change, on_disk):
     invoice = read(made())
-    assert own_invoice_number(invoice, on_disk(changed(lambda out: None))) == NUMBER
-    assert own_invoice_number(invoice, on_disk(changed(change))) is None
+    assert known(invoice, on_disk(changed(lambda out: None))) == NUMBER
+    assert known(invoice, on_disk(changed(change))) is None
+
+
+def test_our_invoice_that_was_edited_and_saved_again_waits(on_disk):
+    same, saved_again = changed(lambda _: None), changed(lambda _: None, first_words="")
+    assert read(same) == read(saved_again) == read(made())
+    assert known(read(same), on_disk(same)) == NUMBER
+    assert own_invoice(read(saved_again), on_disk(saved_again)) == (NUMBER, False)
 
 
 def test_a_file_that_is_gone_or_is_no_pdf_waits(on_disk):
@@ -171,15 +185,15 @@ def test_a_file_that_is_gone_or_is_no_pdf_waits(on_disk):
     invoice = read(made())
     saved_again = made() + b"\n%%EOF"
     for path in (None, "/nowhere/invoice.pdf", on_disk(b"PK synthetic docx"), on_disk(saved_again)):
-        assert own_invoice_number(invoice, path) is None
+        assert known(invoice, path) is None
 
 
 def test_it_never_stops_the_worker(monkeypatch, on_disk):
     invoice, path = read(made()), on_disk(made())
     for long in (f"INV-202601-{'1' * 9000}", f"PRACTICE ID: #{'1' * 9000}"):
-        assert own_invoice_number(paper(text_of(invoice) + long), path) is None
+        assert known(paper(text_of(invoice) + long), path) is None
     monkeypatch.setitem(sys.modules, "backend.services.invoicing.entities", None)
-    assert own_invoice_number(invoice, path) is None, "no settings, no issuers"
+    assert known(invoice, path) is None, "no settings, no issuers"
 
 
 def test_the_form_used_before_is_known_as_well(on_disk):
@@ -190,14 +204,14 @@ def test_the_form_used_before_is_known_as_well(on_disk):
         "Synthetic Client\nPractice ID: #4242\nTOTAL DUE: IDR 1\nPAYMENT INFORMATION\n"
         f"Account Name: {name}\n{name} | Bali, Indonesia"
     )
-    assert own_invoice_number(paper(old), path) == NUMBER
-    assert own_invoice_number(paper(old.replace(" | Bali, Indonesia", "")), path) is None
+    assert known(paper(old), path) == NUMBER
+    assert known(paper(old.replace(" | Bali, Indonesia", "")), path) is None
 
 
 def test_anything_that_is_not_the_whole_pdf_waits_for_a_person(on_disk):
     path = on_disk(made())
     text = text_of(read(made()))
-    assert own_invoice_number(paper(text), path) == NUMBER
+    assert known(paper(text), path) == NUMBER
     two_pages = read(made(discount_amount=500_000, pph_label="Tax PPh 23 2%", pph_amount=90_000))
     assert len(two_pages["ocr_text_per_page"]) == 2
     for other in (
@@ -216,7 +230,7 @@ def test_anything_that_is_not_the_whole_pdf_waits_for_a_person(on_disk):
         {"ocr_text_per_page": ["not a page"]},
         {},
     ):
-        assert own_invoice_number(other, path) is None, other
+        assert known(other, path) is None, other
 
 
 @pytest_asyncio.fixture
@@ -233,14 +247,26 @@ async def arrive(on_disk):
 
     refused: dict[str, bool] = {}
 
-    async def route(classified: dict) -> tuple[dict, str, dict]:
+    async def route(classified: dict, file: str = file) -> tuple[dict, str, dict]:
+        queue = await enqueue(classified, file)
+        result = await route_stage({"id": queue, "pipeline_version": "v1"}, "route", pool)
+        row = await pool.fetchrow(
+            "SELECT * FROM document_routing_proposal WHERE queue_id = $1", queue
+        )
+        async with pool.acquire() as conn, conn.transaction():
+            for actor in ("system:any-gate", "person@example.test", "system:hitl"):
+                plan = await writer.plan_commit(dict(row), conn, committed_by=actor)
+                refused[actor] = any("invoice of ours" in why for why in plan.block_reasons)
+        return result, row["status"], json.loads(row["commit_gate"])
+
+    async def enqueue(classified: dict, file: str) -> int:
         key = f"{tag}-{uuid.uuid4().hex[:8]}"
         instance = await pool.fetchval(
             "INSERT INTO document_instances (blob_hash, pipeline_version, blob_path, first_source)"
             " VALUES ($1, 'v1', '/tmp/none.pdf', 'whatsapp') RETURNING id",
             key,
         )
-        queue = await pool.fetchval(
+        return await pool.fetchval(
             "INSERT INTO intake_queue (instance_id, source, source_ref, blob_path, blob_hash,"
             " pipeline_version, status, stage, intake_key, stage_output) VALUES ($1, 'whatsapp', $2,"
             " $5, $3, 'v1', 'processing', 'route', $2, $4::jsonb) RETURNING id",
@@ -258,15 +284,6 @@ async def arrive(on_disk):
             ),
             file,
         )
-        result = await route_stage({"id": queue, "pipeline_version": "v1"}, "route", pool)
-        row = await pool.fetchrow(
-            "SELECT * FROM document_routing_proposal WHERE queue_id = $1", queue
-        )
-        async with pool.acquire() as conn, conn.transaction():
-            for actor in ("system:any-gate", "person@example.test", "system:hitl"):
-                plan = await writer.plan_commit(dict(row), conn, committed_by=actor)
-                refused[actor] = any("invoice of ours" in why for why in plan.block_reasons)
-        return result, row["status"], json.loads(row["commit_gate"])
 
     try:
         route.refused = refused
@@ -279,7 +296,7 @@ async def arrive(on_disk):
 
 
 @pytest.mark.asyncio
-async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
+async def test_it_is_parked_and_never_offered_to_a_gate(arrive, on_disk, monkeypatch):
     offered = []
 
     async def gate(payload, *_args, **_kwargs):
@@ -296,6 +313,12 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
     assert not (kept["auto_attach_eligible"] or kept["company_attach_eligible"])
     assert [actor for actor, refused in arrive.refused.items() if refused] == ["system:any-gate"]
 
+    edited = changed(lambda _: None, first_words="")
+    result, status, kept = await arrive(read(edited), on_disk(edited))
+    assert (status, kept["own_invoice"]) == ("review_pending", NUMBER)
+    assert (result["auto_attach"], offered) == ({"skipped": "own_invoice"}, [])
+    assert arrive.refused["system:any-gate"] and not arrive.refused["person@example.test"]
+
     monkeypatch.setenv("INTAKE_QUARANTINE_ENABLED", "false")
     result, status, _ = await arrive(invoice)
     assert (status, result["auto_attach"]) == ("review_pending", {"skipped": "own_invoice"})
@@ -306,3 +329,16 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
     assert (status, kept["own_invoice"]) == ("review_pending", None)
     assert kept["auto_attach_eligible"] and not arrive.refused["system:any-gate"]
     assert offered == [result["proposal_id"]], "the same words on a photo go the way of every paper"
+
+
+@pytest.mark.asyncio
+async def test_the_writer_does_not_need_the_mark(arrive, on_disk, monkeypatch):
+    """A proposal older than the rule, or one that somebody brings back: no mark, same answer."""
+    monkeypatch.setenv("INTAKE_AUTO_ATTACH_ENABLED", "false")
+    monkeypatch.setattr(routing, "own_invoice", lambda *_: (None, False))
+    edited = changed(lambda _: None, first_words="")
+    for paper_, file in ((read(made()), None), (read(edited), on_disk(edited))):
+        _, status, kept = await arrive(paper_, *([file] if file else []))
+        assert (status, kept["own_invoice"]) == ("review_pending", None)
+        assert kept["auto_attach_eligible"]
+        assert [who for who, no in arrive.refused.items() if no] == ["system:any-gate"]
