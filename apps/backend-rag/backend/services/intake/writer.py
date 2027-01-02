@@ -1281,6 +1281,7 @@ async def execute_commit(
     dry_run: bool = True,
     advance_from: str = "review_claimed",
     advance_to: str = "routed",
+    enrich: bool = True,
 ) -> CommitResult:
     """Execute (or simulate) the commit plan.
 
@@ -1388,7 +1389,7 @@ async def execute_commit(
         # client's profile (renewal-alert clock, identity fields). Conservative:
         # skips archive-only (client_id None), unknown doc_types, and absent fields.
         enriched: dict[str, Any] = {}
-        if plan.client_id is not None:
+        if plan.client_id is not None and enrich:
             try:
                 async with conn.transaction():
                     enriched = await enrich_client_from_extracted_fields(

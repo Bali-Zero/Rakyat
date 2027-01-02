@@ -41,15 +41,18 @@ PII / Symbiosis Law 2: everything here runs against the LOCAL Postgres only.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import os
 import re
 import unicodedata
+from pathlib import Path
 from typing import Any
 
 import asyncpg
 
-from backend.services.intake import client_enricher, permit_pdf
+from backend.services.intake import client_enricher, kitas_holder, permit_pdf
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
 from backend.services.intake.routing import (
@@ -333,22 +336,66 @@ def _matched_value_is_valid(method: str, value: str) -> bool:
     return bool(norm) and norm == value
 
 
-# Each extension of a stay is a new paper of the same type, with another end.
-_STAY_PERMITS = frozenset({"itk", "itas", "kitas", "kitas_card", "itap", "kitap"})
+# The stay permits, and the words under which a card's free text names each family.
+_STAY_FAMILIES = {"itk": "itk", "itap": "itap|kitap", "kitap": "itap|kitap"} | dict.fromkeys(
+    ("itas", "kitas", "kitas_card"), "itas|kitas"
+)
 
 
-async def _certain_permit(conn: asyncpg.Connection, client_id: int, stage_output: Any) -> bool:
-    """An original permit PDF whose passport number is the card's, with no other birth date."""
-    extract = intake_writer._as_dict(intake_writer._as_dict(stage_output).get("extract"))
-    if extract.get("extraction_model") != permit_pdf.MODEL:
-        return False
-    read = _ID_NORM_RE.sub("", str(_extracted_field(stage_output, "passport_no") or "")).upper()
-    card = await conn.fetchval("SELECT passport_number FROM clients WHERE id = $1", client_id)
-    return (
-        bool(read)
-        and read == _ID_NORM_RE.sub("", card or "").upper()
-        and not await _born_on_another_day(conn, client_id, stage_output)
+async def _certain_permit(
+    conn: asyncpg.Connection,
+    client_id: int,
+    locked: Any,
+    routing: dict[str, Any],
+    entity_resolution: dict[str, Any],
+) -> dict[str, Any] | None:
+    """An original permit PDF that is the card holder's beyond doubt, or None: today's rules.
+
+    What was read must be what is filed, Kita must know one holder, the number must be a verified
+    one of this card only, and the file and the book must let us ask whether the card has it.
+    """
+    extract = intake_writer._as_dict(intake_writer._as_dict(locked["stage_output"]).get("extract"))
+    doc_type = extract.get("doc_type")
+    holder = intake_writer._as_dict(entity_resolution.get("reason")).get("kita_holder")
+    read = _ID_NORM_RE.sub("", str(_extracted_field(locked["stage_output"], "passport_no") or ""))
+    read = read.upper()
+    if not (
+        extract.get("extraction_model") == permit_pdf.MODEL
+        and locked["doc_index"] == 0
+        and doc_type in _STAY_FAMILIES
+        and routing.get("doc_type") == doc_type
+        and not isinstance(routing.get("fields"), dict)
+        and intake_writer._as_dict(holder).get("state") == "exact"
+        and kitas_holder._NUMBER.fullmatch(read)
+        and set(re.sub(r"\D", "", read)) != {"0"}  # X0000000 is a placeholder
+    ):
+        return None
+    owners = await conn.fetch(
+        r"""SELECT id, coalesce((custom_fields #>> '{identity_backfill,passport_number,verified}')
+                   ::boolean, true) AS verified
+              FROM clients WHERE deleted_at IS NULL
+               AND upper(regexp_replace(passport_number, '[\s.\-/]', '', 'g')) = $1 LIMIT 2""",
+        read,
     )
+    if [(row["id"], row["verified"]) for row in owners] != [(client_id, True)]:
+        return None
+    if await _born_on_another_day(conn, client_id, locked["stage_output"]):
+        return None
+    if not await conn.fetchval(
+        "SELECT 1 FROM pg_attribute WHERE attrelid = 'documents'::regclass"
+        " AND attname = 'content_hash' AND NOT attisdropped"
+    ):
+        return None
+    try:
+        data = await asyncio.to_thread(Path(str(locked["blob_path"])).read_bytes)
+    except OSError:
+        return None
+    return {
+        "md5": hashlib.md5(data, usedforsecurity=False).hexdigest(),
+        "blob_hash": locked["blob_hash"],
+        "ends": client_enricher._to_date(_extracted_field(locked["stage_output"], "expiry")),
+        "family": f"(^|[^a-z])({_STAY_FAMILIES[doc_type]})([^a-z]|$)",
+    }
 
 
 def _another_senders_phone(matches: list[dict[str, Any]], name: object) -> bool:
@@ -362,53 +409,51 @@ def _another_senders_phone(matches: list[dict[str, Any]], name: object) -> bool:
     return not (sender <= subject or subject <= sender)
 
 
-async def _is_another_permit(
-    conn: asyncpg.Connection, client_id: int, doc_type: str, permit: Any
+async def _permit_waits(
+    conn: asyncpg.Connection, client_id: int, permit: dict[str, Any]
 ) -> bool:
-    """Every permit of the type on the card ends on a known day, and none on this one's.
-
-    A row the intake filed has no date of its own: its proposal says it.
-    """
-    ends = client_enricher._to_date(_extracted_field(permit["stage_output"], "expiry"))
-    if doc_type.strip().lower() not in _STAY_PERMITS or ends is None:
-        return False
-    same_bytes = await conn.fetchval(
-        """
-        SELECT 1 FROM documents d
-        JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
-        JOIN intake_queue q ON q.id = p.queue_id
-        WHERE d.client_id = $1
-          AND q.blob_hash = (SELECT blob_hash FROM intake_queue WHERE id = $2)
-        LIMIT 1
-        """,
-        client_id,
-        permit["queue_id"],
-    )
-    if same_bytes:
-        return False
+    """The card has this file or this paper, or a permit of the family that may be this one."""
     rows = await conn.fetch(
         """
-        SELECT d.expiry_date, p.routing, q.stage_output
+        SELECT lower(d.document_type) AS kind, d.expiry_date, d.content_hash, q.blob_hash,
+               p.routing, q.stage_output
         FROM documents d
         LEFT JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
         LEFT JOIN intake_queue q ON q.id = p.queue_id
-        WHERE d.client_id = $1 AND d.document_type = ANY($2::text[])
+        WHERE d.client_id = $1
         """,
         client_id,
-        names_of_type(doc_type),
     )
-    on_card = set()
+    if any(
+        row["content_hash"] == permit["md5"] or row["blob_hash"] == permit["blob_hash"]
+        for row in rows
+    ):
+        return True
+    ends, family = permit["ends"], []
     for row in rows:
         fields = intake_writer._as_dict(row["routing"]).get("fields")
         page = {"extract": {"fields": fields}} if isinstance(fields, dict) else row["stage_output"]
-        on_card.add(
-            row["expiry_date"] or client_enricher._to_date(_extracted_field(page, "expiry"))
-        )
-    return not on_card & {None, ends}
+        model = intake_writer._as_dict(intake_writer._as_dict(page).get("extract"))
+        saved = client_enricher._to_date(_extracted_field(page, "expiry"))
+        kind = row["kind"] or ""
+        if ends and kind not in names_of_type("passport") and ends in (row["expiry_date"], saved):
+            return True  # the same paper under another label
+        if re.search(permit["family"], kind):
+            trusted = model.get("extraction_model") == permit_pdf.MODEL
+            family.append((row["expiry_date"], saved, trusted))
+    if not family:
+        return False
+    # A model's date counts only when another row of the card has it as its own.
+    dated = {own for own, _, _ in family if own}
+    days = {own or (saved if trusted or saved in dated else None) for own, saved, trusted in family}
+    return ends is None or None in days  # this permit's own day has returned above
 
 
 async def _same_type_on_profile(
-    conn: asyncpg.Connection, client_id: int, doc_type: str | None, permit: Any = None
+    conn: asyncpg.Connection,
+    client_id: int,
+    doc_type: str | None,
+    permit: dict[str, Any] | None = None,
 ) -> bool:
     """A second document of a type is for a person: it can be the same one again, or a child's.
 
@@ -416,7 +461,7 @@ async def _same_type_on_profile(
     filed the other is a second document too. The lock is tried and never waited for, so it cannot
     deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
 
-    ``permit`` is the locked row of a ``_certain_permit``: another permit is not a second one.
+    A ``_certain_permit`` has its own wall: another permit is not a second one.
     """
     if not (doc_type or "").strip():
         return True
@@ -424,10 +469,11 @@ async def _same_type_on_profile(
         "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
         f"intake-file:{client_id}:{names_of_type(doc_type)[0]}",
     )
-    return not alone or (
-        await client_already_has_doc_type(conn, client_id, doc_type)
-        and not (permit and await _is_another_permit(conn, client_id, doc_type, permit))
-    )
+    if not alone:
+        return True
+    if permit:
+        return await _permit_waits(conn, client_id, permit)
+    return await client_already_has_doc_type(conn, client_id, doc_type)
 
 
 async def _strong_id_still_owned(
@@ -1319,7 +1365,7 @@ async def _try_nameid_auto_attach_inner(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
                        p.entity_resolution, p.routing, p.commit_gate,
-                       q.sender_phone, q.stage_output
+                       q.sender_phone, q.stage_output, q.blob_path, q.blob_hash
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
@@ -1354,12 +1400,14 @@ async def _try_nameid_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
-            certain = locked_client_id is not None and await _certain_permit(
-                conn, locked_client_id, locked["stage_output"]
-            )
+            permit = None
+            if locked_client_id is not None:
+                permit = await _certain_permit(
+                    conn, locked_client_id, locked, routing, entity_resolution
+                )
             verdict = await evaluate_nameid_concordance(
                 conn,
-                certain_permit=certain,
+                certain_permit=permit is not None,
                 decision=locked_decision,
                 client_id=locked_client_id,
                 sender_phone=locked["sender_phone"],
@@ -1393,7 +1441,7 @@ async def _try_nameid_auto_attach_inner(
                 }
 
             if await _same_type_on_profile(
-                conn, locked_client_id, routing.get("doc_type"), locked if certain else None
+                conn, locked_client_id, routing.get("doc_type"), permit
             ):
                 return {
                     "committed": False,
@@ -1425,6 +1473,8 @@ async def _try_nameid_auto_attach_inner(
                 dry_run=False,
                 advance_from="review_pending",
                 advance_to=AUTO_ROUTED_STATUS,
+                # Kita reads such a permit itself and keeps the card's dates under its own rules.
+                enrich=permit is None,
             )
 
     committed = result.outcome == "committed"
