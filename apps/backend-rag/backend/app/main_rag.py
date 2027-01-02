@@ -24,16 +24,11 @@ logger = logging.getLogger("zantara.backend")
 
 
 def create_rag_app() -> FastAPI:
-    from fastapi import FastAPI, HTTPException
-    from starlette.exceptions import HTTPException as StarletteHTTPException
+    from fastapi import FastAPI
 
     from backend.app.core.config import settings
     from backend.app.setup.app_factory import lifespan as lifespan_full
-    from backend.app.setup.exception_handlers import (
-        general_exception_handler,
-        http_exception_handler,
-        starlette_http_exception_handler,
-    )
+    from backend.app.setup.exception_handlers import register_exception_handlers
     from backend.app.setup.logging_config import configure_logging
     from backend.app.setup.middleware_config import register_middleware
     from backend.app.setup.router_registration import include_heavy_routers
@@ -53,9 +48,7 @@ def create_rag_app() -> FastAPI:
         default_response_class=PlainJSONResponse,
     )
 
-    rag.add_exception_handler(HTTPException, http_exception_handler)
-    rag.add_exception_handler(StarletteHTTPException, starlette_http_exception_handler)
-    rag.add_exception_handler(Exception, general_exception_handler)
+    register_exception_handlers(rag)
 
     # This process is reached through the API process's proxy route, which has already
     # charged the request to its caller: counting it again here would halve every limit.

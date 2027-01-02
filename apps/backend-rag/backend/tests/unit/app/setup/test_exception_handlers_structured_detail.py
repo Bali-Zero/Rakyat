@@ -167,3 +167,33 @@ def test_normal_validation_error_keeps_structured_list_detail():
     assert isinstance(body["detail"], list)
     assert body["detail"][0]["loc"] == ["body", "count"]
     assert body["correlation_id"]
+
+
+def test_real_api_and_rag_apps_register_validation_handler_and_kbli_nan_is_422():
+    from backend.app.dependencies import get_optional_database_pool, get_search_service
+    from backend.app.main_api import create_api_app
+    from backend.app.main_rag import create_rag_app
+    from backend.app.setup.exception_handlers import validation_exception_handler
+
+    api_app = create_api_app()
+    rag_app = create_rag_app()
+
+    assert api_app.exception_handlers[RequestValidationError] is validation_exception_handler
+    assert rag_app.exception_handlers[RequestValidationError] is validation_exception_handler
+
+    rag_app.dependency_overrides[get_search_service] = lambda: object()
+    rag_app.dependency_overrides[get_optional_database_pool] = lambda: None
+
+    response = TestClient(rag_app, raise_server_exceptions=False).post(
+        "/api/v1/kbli-notebook/chat",
+        content=b'{"query": NaN}',
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    body = _strict_json_roundtrip(response.json())
+    assert isinstance(body["detail"], list)
+    assert body["detail"][0]["loc"] == ["body", "query"]
+    assert body["detail"][0]["input"] == "nan"
+    assert body["correlation_id"]
+    assert response.headers["X-Correlation-ID"] == body["correlation_id"]
