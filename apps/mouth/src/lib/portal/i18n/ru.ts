@@ -301,6 +301,10 @@ export const ru: PortalCopy = {
     hideFieldAria: "Скрыть: {field}",
     passportDaysLeft: "⏰ Осталось {n} дн.",
     passportSpanLeft: "осталось {span}",
+    spanYearOne: "{n} г.",
+    spanYears: "{n} г.",
+    spanMonthOne: "{n} мес.",
+    spanMonths: "{n} мес.",
     passportWarning:
       "Срок действия паспорта истекает менее чем через 14 месяцев. Обратитесь в посольство для продления.",
     passportCritical:

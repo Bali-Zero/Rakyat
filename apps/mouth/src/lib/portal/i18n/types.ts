@@ -284,6 +284,10 @@ export interface PortalCopy {
     hideFieldAria: string;
     passportDaysLeft: string;
     passportSpanLeft: string;
+    spanYearOne: string;
+    spanYears: string;
+    spanMonthOne: string;
+    spanMonths: string;
     passportWarning: string;
     passportCritical: string;
     passportExpired: string;

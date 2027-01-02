@@ -301,6 +301,10 @@ export const id: PortalCopy = {
     hideFieldAria: "Sembunyikan {field}",
     passportDaysLeft: "⏰ {n} hari lagi",
     passportSpanLeft: "{span} lagi",
+    spanYearOne: "{n} tahun",
+    spanYears: "{n} tahun",
+    spanMonthOne: "{n} bulan",
+    spanMonths: "{n} bulan",
     passportWarning:
       "Paspor Anda kedaluwarsa dalam kurang dari 14 bulan. Hubungi kedutaan untuk mulai proses perpanjangan.",
     passportCritical:

@@ -17,8 +17,17 @@ import { logger } from "@/lib/logger";
 import { fetchPortalSuperuser } from "@/lib/portal/superuser";
 import { partnerPortalNavigation, portalNavigation } from "@/types/navigation";
 import { AdminImpersonationProvider } from "@/contexts/AdminImpersonationContext";
-import { PortalLanguageProvider } from "@/hooks/useLanguage";
-import { localizePortalNavigation, usePortalCopy } from "@/lib/portal/i18n";
+import {
+  PortalLanguageProvider,
+  detectBrowserLanguage,
+  readLanguageCookie,
+} from "@/hooks/useLanguage";
+import {
+  getPortalCopy,
+  localizePortalNavigation,
+  usePortalCopy,
+} from "@/lib/portal/i18n";
+import type { Language } from "@/lib/schemas/settings";
 
 // Lazy: bottom nav is mobile-only and below-fold on desktop.
 // Reduces parallel chunks on /portal/* — ERR_INSUFFICIENT_RESOURCES mitigation.
@@ -44,39 +53,11 @@ export default function PortalLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const pathname = usePathname();
   const isPartnerPortal =
     pathname === "/portal/partner" || pathname.startsWith("/portal/partner/");
-
-  const wrappedPortal = (
-    <PortalLanguageProvider>
-      <PortalLayoutShell pathname={pathname} isPartnerPortal={isPartnerPortal}>
-        {children}
-      </PortalLayoutShell>
-    </PortalLanguageProvider>
-  );
-
-  if (isPartnerPortal) return wrappedPortal;
-
-  return (
-    <AdminImpersonationProvider>{wrappedPortal}</AdminImpersonationProvider>
-  );
-}
-
-function PortalLayoutShell({
-  children,
-  pathname,
-  isPartnerPortal,
-}: {
-  children: React.ReactNode;
-  pathname: string;
-  isPartnerPortal: boolean;
-}) {
-  const router = useRouter();
-  const copy = usePortalCopy();
-  const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
-  const mobileMenuToggleRef = useRef<HTMLButtonElement | null>(null);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [loadingLang, setLoadingLang] = useState<Language>("en");
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState({
     name: "",
@@ -84,6 +65,10 @@ function PortalLayoutShell({
     avatar: undefined as string | undefined,
     role: "client",
   });
+
+  useEffect(() => {
+    setLoadingLang(readLanguageCookie() ?? detectBrowserLanguage());
+  }, []);
 
   // The root pre-paint script owns the user's light/dark choice. This layout
   // only declares the product persona and supplies a light fallback for local
@@ -262,6 +247,73 @@ function PortalLayoutShell({
     }
   };
 
+  // Show loading state BEFORE mounting PortalLanguageProvider so no protected
+  // /api/portal/settings request runs prior to auth completion.
+  if (isLoading) {
+    return (
+      <div
+        className="bz-product-my min-h-screen flex items-center justify-center"
+        style={{ background: "var(--bz-base)" }}
+      >
+        <div className="flex flex-col items-center gap-4">
+          <div
+            className="w-10 h-10 border-2 border-t-transparent rounded-full animate-spin"
+            style={{
+              borderColor: "var(--bz-accent-warm)",
+              borderTopColor: "transparent",
+            }}
+          />
+          <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
+            {getPortalCopy(loadingLang).sidebar.loading}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const wrappedPortal = (
+    <PortalLanguageProvider>
+      <PortalAuthenticatedShell
+        pathname={pathname}
+        isPartnerPortal={isPartnerPortal}
+        user={user}
+        onLogout={handleLogout}
+      >
+        {children}
+      </PortalAuthenticatedShell>
+    </PortalLanguageProvider>
+  );
+
+  if (isPartnerPortal) return wrappedPortal;
+
+  return (
+    <AdminImpersonationProvider>{wrappedPortal}</AdminImpersonationProvider>
+  );
+}
+
+function PortalAuthenticatedShell({
+  children,
+  pathname,
+  isPartnerPortal,
+  user,
+  onLogout,
+}: {
+  children: React.ReactNode;
+  pathname: string;
+  isPartnerPortal: boolean;
+  user: {
+    name: string;
+    email: string;
+    avatar: string | undefined;
+    role: string;
+  };
+  onLogout: () => void;
+}) {
+  const copy = usePortalCopy();
+  const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuToggleRef = useRef<HTMLButtonElement | null>(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   // Handle mobile menu toggle
   const handleMobileMenuToggle = () => {
     setIsMobileMenuOpen(!isMobileMenuOpen);
@@ -310,29 +362,6 @@ function PortalLayoutShell({
     };
   }, [isMobileMenuOpen]);
 
-  // Show loading state
-  if (isLoading) {
-    return (
-      <div
-        className="bz-product-my min-h-screen flex items-center justify-center"
-        style={{ background: "var(--bz-base)" }}
-      >
-        <div className="flex flex-col items-center gap-4">
-          <div
-            className="w-10 h-10 border-2 border-t-transparent rounded-full animate-spin"
-            style={{
-              borderColor: "var(--bz-accent-warm)",
-              borderTopColor: "transparent",
-            }}
-          />
-          <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
-            {copy.sidebar.loading}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   const localizedNav = localizePortalNavigation(
     isPartnerPortal ? partnerPortalNavigation : portalNavigation,
     copy,
@@ -368,7 +397,7 @@ function PortalLayoutShell({
             navigationConfig={localizedNav}
             portalLabels={portalLabels}
             isPortal={true}
-            onLogout={handleLogout}
+            onLogout={onLogout}
           />
         </div>
 
@@ -402,7 +431,7 @@ function PortalLayoutShell({
                 navigationConfig={localizedNav}
                 portalLabels={portalLabels}
                 isPortal={true}
-                onLogout={handleLogout}
+                onLogout={onLogout}
               />
             </div>
           </>

@@ -302,6 +302,10 @@ export const fr: PortalCopy = {
     hideFieldAria: "Masquer {field}",
     passportDaysLeft: "⏰ {n} j restants",
     passportSpanLeft: "{span} restants",
+    spanYearOne: "{n} an",
+    spanYears: "{n} ans",
+    spanMonthOne: "{n} mois",
+    spanMonths: "{n} mois",
     passportWarning:
       "Votre passeport expire dans moins de 14 mois. Contactez votre ambassade pour lancer le renouvellement.",
     passportCritical:

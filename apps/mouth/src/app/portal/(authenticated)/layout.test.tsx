@@ -3,6 +3,7 @@ vi.mock("@/components/portal/PortalMessageNotice", () => ({
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import PortalLayout from "./layout";
 import { ApiError } from "@/lib/api/error-handler";
@@ -14,6 +15,7 @@ const {
   mockGetToken,
   mockGetUserProfile,
   mockGetProfile,
+  mockGetPreferences,
   mockLogout,
   mockFetchPortalSuperuser,
   mockUsePathname,
@@ -23,6 +25,7 @@ const {
   mockGetToken: vi.fn(),
   mockGetUserProfile: vi.fn(),
   mockGetProfile: vi.fn(),
+  mockGetPreferences: vi.fn(),
   mockLogout: vi.fn(),
   mockFetchPortalSuperuser: vi.fn(),
   mockUsePathname: vi.fn(() => "/portal"),
@@ -150,6 +153,7 @@ vi.mock("@/lib/api", () => ({
     getProfile: mockGetProfile,
     portal: {
       getProfile: mockGetProfile,
+      getPreferences: mockGetPreferences,
     },
     logout: mockLogout,
   },
@@ -551,5 +555,33 @@ describe("PortalLayout", () => {
     await waitFor(() => {
       expect(screen.getByText("User: Test User")).toBeInTheDocument();
     });
+  });
+
+  it("does not fetch portal preferences before auth completes on a missing cookie with 401", async () => {
+    document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    mockGetToken.mockReturnValue(null);
+    window.history.replaceState({}, "", "/portal?view=active");
+    mockGetProfile.mockRejectedValue(new ApiError("Unauthorized", 401));
+    mockGetPreferences.mockRejectedValue(new ApiError("Unauthorized", 401));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PortalLayout>
+          <div>Protected Content</div>
+        </PortalLayout>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledWith(
+        "/portal/login-upgraded?redirect=%2Fportal%3Fview%3Dactive",
+      );
+    });
+    expect(mockGetPreferences).not.toHaveBeenCalled();
+    expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
   });
 });

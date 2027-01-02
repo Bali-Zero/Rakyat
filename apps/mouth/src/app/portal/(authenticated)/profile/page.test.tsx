@@ -352,4 +352,34 @@ describe("ProfilePage (WS3 day pass)", () => {
       document.cookie = "bz_lang=; Max-Age=0; Path=/";
     }
   });
+
+  it("formats passport spans over 365 days and dates without English units in IT and ID", async () => {
+    try {
+      const future = "2028-06-15";
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-02T00:00:00Z") });
+      writeLanguageCookie("it");
+      mockGetProfile.mockResolvedValue({ ...PROFILE, passportExpiry: future });
+      const itView = render(
+        <PortalLanguageProvider>
+          <ProfilePage />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findByText(/1 anno 5 mesi rimasti/)).toBeInTheDocument();
+      expect(screen.getByText(/15 giu 2028/)).toBeInTheDocument();
+      itView.unmount();
+
+      writeLanguageCookie("id");
+      mockGetProfile.mockResolvedValue({ ...PROFILE, passportExpiry: future });
+      render(
+        <PortalLanguageProvider>
+          <ProfilePage />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findByText(/1 tahun 5 bulan lagi/)).toBeInTheDocument();
+      expect(screen.queryByText(/\b\d+y\b|\b\d+mo\b/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
+  });
 });

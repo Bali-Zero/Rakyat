@@ -64,14 +64,34 @@ const isBirthdayToday = (dateOfBirth: string | undefined): boolean => {
   );
 };
 
-import { formatDate, formatLongSpan } from "@/lib/utils/format-date";
+import { formatDate } from "@/lib/utils/format-date";
 import { deadlineDays } from "@/lib/portal/deadline-days";
+import { useLanguage } from "@/hooks/useLanguage";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import {
   maskDateOfBirth,
   maskPassportNumber,
 } from "@/lib/portal/identity-mask";
 import { formatTemplate, usePortalCopy, type PortalCopy } from "@/lib/portal/i18n";
+
+function formatLocalizedLongSpan(days: number, copy: PortalCopy): string {
+  const whole = Math.max(0, Math.floor(days));
+  const years = Math.floor(whole / 365);
+  const months =
+    years === 0
+      ? Math.floor(whole / 30)
+      : Math.min(11, Math.floor((whole % 365) / 30));
+  const monthText = formatTemplate(
+    months === 1 ? copy.profile.spanMonthOne : copy.profile.spanMonths,
+    { n: months },
+  );
+  if (years === 0) return monthText;
+  const yearText = formatTemplate(
+    years === 1 ? copy.profile.spanYearOne : copy.profile.spanYears,
+    { n: years },
+  );
+  return months === 0 ? yearText : `${yearText} ${monthText}`;
+}
 
 // ============================================================================
 // IDENTITY MASKING
@@ -186,8 +206,18 @@ function ProfileMasthead() {
 export default function ProfilePage() {
   const router = useRouter();
   const { error, info } = useToast();
-  const { formatDate: formatDateLocale } = usePortalDateFormat();
+  const { language } = useLanguage();
+  const { formatDate: formatDateLocale, formatDay: formatDayLocale } =
+    usePortalDateFormat();
   const copy = usePortalCopy();
+  const formatProfileDay = (value: string | undefined | null): string =>
+    language === "en"
+      ? formatDate(value)
+      : formatDayLocale(value, {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        });
   const [profile, setProfile] = useState<PortalProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
@@ -585,7 +615,7 @@ export default function ProfilePage() {
                   }
                 >
                   {showDateOfBirth && fullDateOfBirth
-                    ? formatDate(fullDateOfBirth)
+                    ? formatProfileDay(fullDateOfBirth)
                     : maskDateOfBirth(profile.dateOfBirth)}
                   {isBirthday && copy.profile.birthdayTodaySuffix}
                 </p>
@@ -656,7 +686,7 @@ export default function ProfilePage() {
                   className="text-sm font-medium break-words"
                   style={{ color: passportTone.token }}
                 >
-                  {formatDate(profile.passportExpiry)}
+                  {formatProfileDay(profile.passportExpiry)}
                   {(() => {
                     const days = passportDays;
                     if (days === null) return null;
@@ -678,7 +708,7 @@ export default function ProfilePage() {
                                 n: days,
                               })
                             : formatTemplate(copy.profile.passportSpanLeft, {
-                                span: formatLongSpan(days),
+                                span: formatLocalizedLongSpan(days, copy),
                               });
                     return (
                       <span
