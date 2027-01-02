@@ -285,6 +285,7 @@ def _own_client(cfg: Any, tls: ssl.SSLContext) -> httpx.AsyncClient:
         timeout=OWN_TIMEOUT_SECONDS,
         follow_redirects=False,
         verify=tls,
+        trust_env=False,  # a proxy would read certificates of its own
     )
 
 

@@ -992,10 +992,48 @@ async def test_the_own_client_is_built_from_the_certificates_already_read(own, m
 
     monkeypatch.setattr(httpx, "AsyncClient", REAL_ASYNC_CLIENT)
     monkeypatch.setattr(ssl, "create_default_context", read_again)
+    monkeypatch.setenv("HTTPS_PROXY", "https://proxy.example")
     async with lex_served._own_client(settings, tls) as client:
         assert client.headers["accept-encoding"] == "identity"
+        assert client.trust_env is False  # no proxy, which would read its own
     with pytest.raises(AssertionError):
         REAL_ASYNC_CLIENT()  # a plain client does read them
+
+
+async def test_a_failed_read_of_the_certificates_is_tried_again(db, own, monkeypatch, caplog):
+    world(db)
+    lex_served._own_tls.cache_clear()
+    real, tries = httpx.create_ssl_context, []
+
+    def first_fails():
+        tries.append(1)
+        if len(tries) == 1:
+            raise OSError("no certificates")
+        return real()
+
+    monkeypatch.setattr(httpx, "create_ssl_context", first_fails)
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        await search()
+        assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: OSError"]
+        await search()
+    assert len(own.asked) == 1 and len(tries) == 2
+
+
+async def test_the_limit_of_own_holds_without_a_caller_deadline(db, own, monkeypatch, caplog):
+    world(db)
+    assert lex_served.OWN_TIMEOUT_SECONDS == 3.5
+    monkeypatch.setattr(lex_served, "OWN_TIMEOUT_SECONDS", 0.1)
+
+    class Drops(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:  # each part comes in time, the whole never does
+                await asyncio.sleep(0.02)
+                yield b" "
+
+    own.answer = lambda body: httpx.Response(200, stream=Drops())
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        await asyncio.wait_for(search(), 2)
+    assert warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
 
 
 async def test_an_encoded_answer_is_refused_unread_and_a_long_one_is_read_no_further(db, own):
