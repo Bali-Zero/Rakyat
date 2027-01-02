@@ -171,7 +171,7 @@ export const fr: Policy = {
               ["Documents fiscaux", "10 ans (loi fiscale indonésienne)"],
               [
                 "Réponses au quiz visa, chat du site et trace de votre visite",
-                "90 jours au plus. Si vous nous écrivez, la rubrique du site où cette visite a commencé (par exemple visas ou impôts) et sa date restent dans votre dossier",
+                "90 jours au plus. Si vous nous écrivez depuis un bouton du site, la page ou l'outil d'où vous avez écrit, avec son résultat (par exemple le visa et ses dates), peut rester dans votre dossier client. Si vous vous connectez à notre portail client, la rubrique du site où votre visite a commencé et sa date y restent aussi",
               ],
               [
                 "Réponses et résultats de Visa Oracle, notre outil qui indique quel visa vous pouvez demander",

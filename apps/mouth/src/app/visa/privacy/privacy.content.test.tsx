@@ -25,13 +25,16 @@ describe("privacy pages", () => {
     expect(text(<PrivacyPage />)).toContain(
       "In the systems we use, the answers of your visa quiz, your chat session and our record of your visit are deleted at the latest after 90 days. The visa and dates you give to the visa clock, and a reminder you asked for, stay until your visa date, or for up to 90 days if that date comes sooner. The answers you give to the Visa on Arrival check are not part of this cleaning yet and can stay longer. You can delete them from the result page, in the same browser, until you close it or start a new check. Daily totals, which name no person, are kept for 365 days.",
     );
+    expect(text(<PrivacyPage />)).toContain(
+      "If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date stay there too.",
+    );
   });
 
   // /privacy gives the same limits in its table: change one page and the other has to follow.
   it.each([
     [
       "Visa quiz answers, website chat session and our record of your visit",
-      "At most 90 days. If you write to us, the section of the site where that visit began (for example visas or taxes) and its date stay in your file",
+      "At most 90 days. If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date stay there too",
     ],
     [
       "Visa clock, our countdown to the end of a visa, and its reminders",

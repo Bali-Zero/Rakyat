@@ -103,6 +103,13 @@ export default function PrivacyPage() {
             you close it or start a new check. Daily totals, which name no
             person, are kept for 365 days.
           </li>
+          <li>
+            If you write to us from a button on our site, the page or tool you
+            wrote from, with its result (for example the visa and its dates),
+            can stay in your client file. If you sign in to our client portal,
+            the section of the site where your visit began and its date stay
+            there too.
+          </li>
           <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
           <li>
             We use <code>localStorage</code> on your device to remember your

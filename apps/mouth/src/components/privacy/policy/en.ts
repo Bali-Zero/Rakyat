@@ -159,7 +159,7 @@ export const en: Policy = {
               ["Tax records", "10 years (Indonesian tax law)"],
               [
                 "Visa quiz answers, website chat session and our record of your visit",
-                "At most 90 days. If you write to us, the section of the site where that visit began (for example visas or taxes) and its date stay in your file",
+                "At most 90 days. If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date stay there too",
               ],
               [
                 "Answers and results of Visa Oracle, our tool that says which visa you can ask for",
