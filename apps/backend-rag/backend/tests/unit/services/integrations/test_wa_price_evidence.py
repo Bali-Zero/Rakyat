@@ -584,3 +584,49 @@ def test_total_heading_stops_at_sentence_boundary():
 )
 def test_local_punctuation_cannot_hide_a_charge(text):
     assert not accepts_amounts(text, WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "trailer",
+    [
+        ": our fee in 2027.",
+        ": our fee (2027).",
+        ": our fee for KBLI 56101.",
+        ", our fee in 2027.",
+        ": our fee (plus Rp 750.000).",
+        ": our fee at CAP 54321.",
+        ": our fee, per 2027.",
+        ": our fee on 31.12.2027.",
+    ],
+)
+def test_a_reference_cannot_own_a_charge_label(trailer):
+    assert not accepts_amounts("USD 130,000 deposit" + trailer, WIRE, BLOCK)
+
+
+@pytest.mark.parametrize("boundary", ["; ", "\n", ". ", " — alternatively, "])
+def test_each_offer_owns_its_own_total(boundary):
+    rows = {str(v): {"price": f"Rp {v}"} for v in (750000, 850000, 2300000)}
+    block = {"results": {"examples": rows}}
+    wire = {"pricing_block": block}
+    pair = "B1 VOA Rp 750000 + extension Rp 850000"
+    first = "C1 total: Rp 2300000"
+    last = "C1 total is Rp 2300000"
+    lines = ["B1 VOA is Rp 750000", "extension is Rp 850000", last]
+    for message in [
+        first + boundary + pair,
+        first + boundary + pair + " = Rp 1600000",
+        boundary.join(lines),
+    ]:
+        assert accepts_amounts(message, wire, block)
+        assert not accepts_amounts(message.replace("2300000", "1600000"), wire, block)
+
+
+@pytest.mark.parametrize("expression", ["Rp 750.000 plus 2000.", "2000 x Rp 750.000."])
+def test_arithmetic_reference_on_either_side(expression):
+    assert not accepts_amounts(expression, WIRE, BLOCK)
+
+
+def test_two_independently_supported_scales_still_leave_short_rupiah_ambiguous():
+    wire = {"chunks": [{"text": "Capital: Rp 2.500.000."}, {"text": "Capital: Rp 2.500.000.000."}]}
+    assert not accepts_amounts("Modal minimal Rp 2,5 M.", wire, None)
+    assert accepts_amounts("Modal minimal Rp 2,5 miliar.", wire, None)

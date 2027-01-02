@@ -65,7 +65,9 @@ _CHARGE = re.compile(
     r"(?<!listino )prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
     re.I,
 )
-_BOUNDARY = re.compile(r"[.;,!?\n+–—]|\s-\s|\b(?:and|dan|e|plus|but)\b", re.I)
+_BREAK = re.compile(
+    r"[;\n!?]|\.(?!\d)|\b(?:alternatively|oppure|alternatif|instead|separately)\b", re.I
+)
 _REFERENCE = re.compile(
     r"\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
     r"(?:\s*(?:,\s*(?:and|dan|e)?|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
@@ -142,8 +144,8 @@ def _references(text: str) -> set[int]:
         if m["year"] and (
             _QUOTED.search(left)
             or _CHARGE.match(right.lstrip())
-            or left.rstrip().endswith(("+", "=", "×"))
-            or right.lstrip().startswith(("+", "=", "×"))
+            or re.search(r"(?:[+=×]|\b(?:plus|x|più|tambah))\s*$", left, re.I)
+            or re.match(r"\s*(?:[+=×]|(?:plus|x|più|tambah)\b)", right, re.I)
             or text.strip(" .") == m[0]
         ):
             if not re.match(r"\s*(?:official )?price list\b", right, re.I):
@@ -152,18 +154,23 @@ def _references(text: str) -> set[int]:
     return refs
 
 
-def _role(left: str, right: str) -> str | None:
-    """Bind one adjacent requirement. A charge label takes precedence."""
+def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
+    """Read only the gap between this occurrence and the next actual amount."""
+    start, end = locations[i]
+    previous = locations[i - 1][1] if i else 0
+    following = locations[i + 1][0] if i + 1 < len(locations) else None
+    left = _BREAK.split(text[previous:start])[-1]
+    gap = text[end:following]
+    right = _BREAK.split(gap, maxsplit=1)[0]
     before, after = _BEFORE.search(left), _AFTER.match(right)
     if not (before or after or _BRACKET.search(left)):
         return None
-    # Do not lose a fee label to punctuation inside its own requirement
-    # phrase. On the right, only a separate amount can own the next charge.
-    prefix = re.split(r"[.;!?\n]", left[: before.start()] if before else left)[-1]
-    suffix = re.split(r"[;!?\n]|\.(?!\d)", right, maxsplit=1)[0]
-    if _CURRENCY_AMOUNT_RE.search(suffix) or re.search(r"\b\d{4,}\b", suffix):
-        suffix = _BOUNDARY.split(re.split(r"[:(]", suffix, maxsplit=1)[0], maxsplit=1)[0]
-    if _CHARGE.search(prefix) or _CHARGE.search(suffix):
+    # A fee label can belong to the next value only when immediately
+    # attached to it. A reference number or a parenthetical addend cannot
+    # take ownership of the label and turn this price into a requirement.
+    if following is not None and right == gap:
+        right = _QUOTED.sub("", right)
+    if _CHARGE.search(left) or _CHARGE.search(right):
         return None
     if before and after and before.lastgroup != after.lastgroup:
         return "ambiguous"
@@ -181,10 +188,10 @@ def _readings(amount: _Money, abbreviated: bool) -> frozenset[_Money]:
 
 def _facts(source: str) -> Iterator[_Fact]:
     text, short = _normalize(source)
-    last = 0
-    for m in _CURRENCY_AMOUNT_RE.finditer(text):
-        role = _role(text[max(last, m.start() - 96) : m.start()], text[m.end() : m.end() + 64])
-        last = m.end()
+    matches = list(_CURRENCY_AMOUNT_RE.finditer(text))
+    locations = [m.span() for m in matches]
+    for i, m in enumerate(matches):
+        role = _role(text, locations, i)
         if role and role != "ambiguous":
             for amount in _currency_amounts(m[0]):
                 if len(_readings(amount, not short.isdisjoint(range(*m.span())))) == 1:
@@ -193,7 +200,6 @@ def _facts(source: str) -> Iterator[_Fact]:
 
 def _occurrences(text: str, short: set[int], compliance: set[_Money]) -> Iterator[_Occurrence]:
     refs = _references(text)
-    last = 0
     # A disclosure has no amount of its own. Suppress only its words
     # for the state-fee classifier and retain every position.
     visible = list(text)
@@ -201,12 +207,16 @@ def _occurrences(text: str, short: set[int], compliance: set[_Money]) -> Iterato
         notice = _EXCLUSION.match(text, m.end())
         if notice and _currency_amounts(m[0])[0] in compliance:
             visible[notice.start() : notice.end()] = " " * len(notice[0])
-    for start, end, amount, fee in stated_amount_spans("".join(visible)):
-        marked = _CURRENCY_AMOUNT_RE.fullmatch(text[start:end])
-        if not marked and start in refs and end - 1 in refs:
-            continue
-        role = _role(text[max(last, start - 96) : start], text[end : end + 64]) if marked else None
-        last = end
+    spans = [
+        (start, end, amount, fee)
+        for start, end, amount, fee in stated_amount_spans("".join(visible))
+        if start not in refs
+        or end - 1 not in refs
+        or _CURRENCY_AMOUNT_RE.fullmatch(text[start:end])
+    ]
+    locations = [(start, end) for start, end, _, _ in spans]
+    for i, (start, end, amount, fee) in enumerate(spans):
+        role = _role(text, locations, i) if _CURRENCY_AMOUNT_RE.fullmatch(text[start:end]) else None
         yield _Occurrence(
             start, end, _readings(amount, not short.isdisjoint(range(start, end))), role, fee
         )
@@ -218,7 +228,6 @@ _SUM = re.compile(
     r"(?:=|\b(?:total(?:e)?|in tutto|jumlah))\s*(?:price|cost|is|of|è|di|adalah)?[\s:]*$", re.I
 )
 _HEADING = re.compile(r"\btotal(?:e)?(?: price| cost)?\s+(?:for|per|untuk)\b", re.I)
-_BREAK = re.compile(r"[.!?]\s|\b(?:alternatively|oppure|alternatif)\b", re.I)
 
 
 def _total_positions(text: str, prices: list[_Occurrence]) -> dict[int, tuple[int, int]]:
@@ -228,7 +237,7 @@ def _total_positions(text: str, prices: list[_Occurrence]) -> dict[int, tuple[in
     while start + 2 < len(prices):
         first, second, third = prices[start : start + 3]
         before = text[prices[start - 1].end if start else 0 : first.start]
-        prefix = re.split(r"[;\n]|[.!?]\s", before)[-1]
+        prefix = _BREAK.split(before)[-1]
         middle = text[first.end : second.start]
         gap = text[second.end : third.start]
         if _BREAK.search(middle) or _BREAK.search(gap):
