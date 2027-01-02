@@ -21,6 +21,9 @@ from backend.services.portal._mixins import dashboard
 from backend.services.portal.portal_service import PortalService
 from backend.tests.db import test_portal_home_dates_pg as papers
 from backend.tests.db.test_portal_home_dates_pg import (
+    DECLARED_RE_ENTRY,
+    E_VISA,
+    EXIT_BY_NAME,
     HIDDEN,
     RE_ENTRY,
     STAMP,
@@ -132,6 +135,70 @@ def refused(monkeypatch) -> list[Any]:
         (None, None, [("itk", 40, {})], ("warning", "Stay permit", 40)),
         ("completed", None, [("itk", 40, {})], ("warning", "Stay permit", 40)),
         (None, None, [("visa", 40, STAMP)], ("warning", "visa", 40)),
+        # an e-visa to enter with gives no end and hides none, however far that end is
+        ("completed", None, [("visa", 30, E_VISA)], ("active", MATTER, None)),
+        (None, 30, [("visa", 30, E_VISA)], ("none", None, None)),
+        (
+            None,
+            None,
+            [("kitas", 20, {"issue_date": -345}), ("visa", 30, E_VISA)],
+            ("warning", "kitas", 20),
+        ),
+        (
+            None,
+            None,
+            [
+                ("visit visa", -33, {"issue_date": -123}),
+                ("itk", 16, {"issue_date": -74}),
+                ("visa", 30, E_VISA),
+            ],
+            ("warning", "Stay permit", 16),
+        ),
+        # a re-entry permit with the index of a KITAS, an exit that only the file name tells
+        (
+            None,
+            None,
+            [("kitas", 300, {"issue_date": -60}), ("visa", 100, DECLARED_RE_ENTRY)],
+            ("active", "kitas", 300),
+        ),
+        (
+            "completed",
+            None,
+            [("kitas", 300, {"issue_date": -60}), ("visa", 10, EXIT_BY_NAME)],
+            ("none", None, None),
+        ),
+        (None, None, [("visa", None, EXIT_BY_NAME)], ("none", None, None)),
+        # after an exit, somebody with an e-visa to come back with has a matter that goes on
+        (
+            "completed",
+            None,
+            [("epo", -33, {"issue_date": -40}), ("visa", 30, E_VISA)],
+            ("active", MATTER, None),
+        ),
+        (
+            "completed",
+            None,
+            [("visa", 30, E_VISA), ("epo", 31, {"issue_date": -1})],
+            ("active", MATTER, None),
+        ),
+        # but not after the last day to enter, nor when a permit followed that e-visa
+        (
+            "completed",
+            None,
+            [("visa", -29, {**E_VISA, "issue_date": -119}), ("epo", 6, {"issue_date": -1})],
+            ("none", None, None),
+        ),
+        (
+            "completed",
+            None,
+            [
+                ("visa", 30, E_VISA),
+                ("kitas", 330, {"issue_date": -35}),
+                ("epo", 9, {"issue_date": -1}),
+            ],
+            ("none", None, None),
+        ),
+        (None, None, [("visa", None, DECLARED_RE_ENTRY)], ("none", None, None)),
         # a paper of a relative, or one the client may not see, says nothing
         ("completed", None, [("kitas", 40, RELATIVE)], ("active", MATTER, None)),
         ("completed", None, [("kitas", 40, HIDDEN)], ("active", MATTER, None)),
