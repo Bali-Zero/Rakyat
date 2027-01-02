@@ -49,7 +49,7 @@ export const fr: Policy = {
             "Données de visite (pages vues, type d'appareil et de navigateur, provenance), par Google Analytics avec IP anonymisée. Sur balizero.com, ses cookies sont actifs par défaut ; sur le portail client, ils restent désactivés (voir la [Politique de cookies](/fr/cookies))",
             "Notre propre trace de votre visite : les pages, votre provenance et un code tiré de votre adresse IP",
             "Votre e-mail, si vous nous demandez un rappel",
-            "Traces techniques de chaque requête à nos systèmes, avec votre adresse IP",
+            "Traces techniques des requêtes à nos systèmes, avec votre adresse IP",
           ],
         },
         {
@@ -70,7 +70,7 @@ export const fr: Policy = {
       blocks: [
         {
           list: [
-            "**Contrat (art. 20(2)(b) UU PDP) :** pour préparer et suivre votre procédure de visa, de société, d'impôts ou d'immobilier, vous écrire à ce sujet et être payés",
+            "**Contrat, et ce que vous nous demandez avant (art. 20(2)(b) UU PDP) :** pour préparer et suivre votre procédure de visa, de société, d'impôts ou d'immobilier, vous écrire à ce sujet et être payés, et pour vous donner le résultat de Visa Oracle, notre outil de visa, quand vous le demandez",
             "**Consentement explicite (art. 20(2)(a) UU PDP) :** quand la loi le demande, comme pour les données des enfants et les informations financières personnelles, et pour les rappels que vous demandez",
             "**Obligation légale (art. 20(2)(c) UU PDP) :** pour garder les documents fiscaux comme l'exige la loi fiscale indonésienne",
             "**Intérêt légitime (art. 20(2)(f) UU PDP) :** pour vous répondre avant que vous soyez client, contrôler les réponses de notre IA, comprendre comment notre site est utilisé, protéger nos systèmes et améliorer notre service",
@@ -171,7 +171,7 @@ export const fr: Policy = {
               ["Documents fiscaux", "10 ans (loi fiscale indonésienne)"],
               [
                 "Réponses au quiz visa, chat du site et trace de votre visite",
-                "90 jours au plus. Si vous nous écrivez depuis un bouton du site, la page ou l'outil d'où vous avez écrit, avec son résultat (par exemple le visa et ses dates), peut rester dans votre dossier client. Si vous vous connectez à notre portail client, la rubrique du site où votre visite a commencé et sa date y restent aussi",
+                "90 jours au plus. Si vous nous écrivez depuis un bouton du site, la page ou l'outil d'où vous avez écrit, avec son résultat (par exemple le visa et ses dates), peut rester dans votre dossier client. Si vous vous connectez à notre portail client, la rubrique du site où votre visite a commencé et sa date peuvent y rester aussi",
               ],
               [
                 "Réponses et résultats de Visa Oracle, notre outil qui indique quel visa vous pouvez demander",
@@ -179,7 +179,7 @@ export const fr: Policy = {
               ],
               [
                 "Visa clock, notre compte à rebours jusqu'à la fin du visa, et ses rappels",
-                "90 jours, ou jusqu'à la date de votre visa si elle est plus tardive",
+                "90 jours, ou jusqu'à la date de votre visa si elle est plus tardive. Si vous avez demandé plusieurs rappels, tous restent jusqu'à la fin du dernier",
               ],
               [
                 "Totaux quotidiens des outils du site, sans aucun nom",
