@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { downloadHrefFor } from "@/app/(workspace)/clients/[id]/components/utils";
 import { FIELD } from "@/components/workspace/r19";
 import { api } from "@/lib/api";
 import type { Renewal } from "@/lib/api/crm/crm.types";
@@ -19,13 +20,13 @@ export function FindDate({ row }: { row: Renewal }) {
   const queryClient = useQueryClient();
   const [typed, setTyped] = useState("");
   const [state, setState] = useState<"saving" | "saved" | "failed">();
-  const visas = `/clients/${row.client_id}?tab=visas`;
-  const { document_id, suggested_date } = row;
+  const permits = `/clients/${row.client_id}?tab=${row.relative_id === null ? "visas" : "family"}`;
+  const { document_id, document_name, suggested_date } = row;
 
   if (document_id === null)
     return (
       <div className="flex flex-wrap gap-2">
-        <Link href={visas} className={ACTION}>
+        <Link href={permits} className={ACTION}>
           Add the permit
         </Link>
       </div>
@@ -43,14 +44,24 @@ export function FindDate({ row }: { row: Renewal }) {
     await queryClient.invalidateQueries({ queryKey: ["crm", "renewals"] });
   };
   const busy = state === "saving" || state === "saved";
-  const paper = (
-    <Link href={visas} className={QUIET}>
+  const file = downloadHrefFor(row.document_url);
+  const paper = file ? (
+    <a href={file} target="_blank" rel="noopener noreferrer" className={QUIET}>
+      Open the paper
+    </a>
+  ) : (
+    <Link href={permits} className={QUIET}>
       Open the paper
     </Link>
   );
 
   return (
     <div className="text-sm">
+      {document_name && (
+        <p className="mb-2 break-words text-[var(--tx-secondary)]">
+          Paper: {document_name}
+        </p>
+      )}
       {suggested_date ? (
         <>
           <p className="mb-2 text-[var(--tx-pure)]">
@@ -71,8 +82,8 @@ export function FindDate({ row }: { row: Renewal }) {
       ) : (
         <>
           <p className="mb-2 text-[var(--tx-pure)]">
-            Check the name on the paper first: it may be of a relative or of
-            someone else. If it is not under Immigration, look in Documents.
+            Check the name on the paper first. If it is not{" "}
+            {row.relative_name ?? row.client_name}, do not type the date here.
           </p>
           <div className="flex flex-wrap items-end gap-2">
             {paper}

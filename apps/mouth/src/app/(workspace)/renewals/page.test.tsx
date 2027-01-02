@@ -259,6 +259,7 @@ describe("Renewals", () => {
     const btn = await screen.findByRole("button", {
       name: "Confirm 22 February 2028",
     });
+    expect(screen.queryByText(/Check the name on the paper/)).toBeNull();
     expect(crm.updateDocument).not.toHaveBeenCalled();
     fireEvent.click(btn);
     expect(
@@ -285,7 +286,9 @@ describe("Renewals", () => {
     ]);
 
     expect(
-      await screen.findByText(/Check the name on the paper first/),
+      await screen.findByText(
+        "Check the name on the paper first. If it is not Doubt Example, do not type the date here.",
+      ),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     const save = screen.getByRole("button", { name: "Save" });
@@ -300,6 +303,47 @@ describe("Renewals", () => {
     });
   });
 
+  it("names the paper to open and opens its file, or the tab when there is no file", async () => {
+    const paper = { action: "find_date" as const, document_id: 57, ...undated };
+    show([
+      row({
+        ...paper,
+        client_id: 22,
+        client_name: "Drive Example",
+        document_name: "drive.pdf",
+        document_url: "https://drive.google.com/file/d/synthetic-file-id-0001/view",
+      }),
+      row({
+        ...paper,
+        client_id: 23,
+        client_name: "Unsafe Example",
+        document_name: "unsafe.pdf",
+        document_url: "javascript:alert(1)",
+      }),
+      row({
+        ...paper,
+        client_id: 24,
+        relative_id: 9,
+        relative_name: "Child Example",
+      }),
+    ]);
+
+    const [drive, unsafe, relative] = await screen.findAllByRole("link", {
+      name: "Open the paper",
+    });
+    expect(screen.getByText("Paper: drive.pdf")).toBeVisible();
+    expect(drive).toHaveAttribute(
+      "href",
+      "/api/documents/proxy/synthetic-file-id-0001",
+    );
+    expect(drive).toHaveAttribute("target", "_blank");
+    expect(screen.getByText("Paper: unsafe.pdf")).toBeVisible();
+    expect(unsafe).toHaveAttribute("href", "/clients/23?tab=visas");
+    expect(relative).toHaveAttribute("href", "/clients/24?tab=family");
+    expect(screen.getByText(/If it is not Child Example,/)).toBeVisible();
+    expect(screen.getAllByText(/^Paper:/)).toHaveLength(2);
+  });
+
   it("rejects malformed responses and resets state when operator session changes", async () => {
     for (const bad of [
       row({ message: null }),
@@ -312,10 +356,16 @@ describe("Renewals", () => {
       row({ date: "2027-13-01" }),
       row({ date: "2027-00-10" }),
       row({ old_date: "2027-02-29" }),
+      row({ document_url: 7 as unknown as string }),
     ]) {
       expect(isRenewals({ today: "2027-01-02", window_days: 90, rows: [bad] })).toBe(
         false,
       );
+    }
+    for (const file of [{}, { document_name: null, document_url: null }]) {
+      expect(
+        isRenewals({ today: "2027-01-02", window_days: 90, rows: [row(file)] }),
+      ).toBe(true);
     }
     expect(
       isRenewals({ today: "2027-02-29", window_days: 90, rows: [] }),
