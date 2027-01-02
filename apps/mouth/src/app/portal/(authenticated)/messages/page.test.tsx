@@ -21,12 +21,13 @@ vi.mock("next/navigation", () => ({
 // Mock the api module
 const mockGetMessages = vi.fn();
 const mockSendMessage = vi.fn();
+const mockMarkMessageRead = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/api", () => ({
   api: {
     portal: {
       getMessages: mockGetMessages,
       sendMessage: mockSendMessage,
-      markMessageRead: vi.fn().mockResolvedValue(undefined),
+      markMessageRead: mockMarkMessageRead,
     },
   },
 }));
@@ -149,6 +150,106 @@ describe("MessagesPage – /portal/messages alias", () => {
       });
     } finally {
       mockSendMessage.mockReset();
+      window.history.replaceState({}, "", `/portal/messages${originalSearch}`);
+    }
+  });
+
+  it("auto-marks only active practice messages as read when ?practice_id is set", async () => {
+    const originalSearch = window.location.search;
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible");
+    mockMarkMessageRead.mockClear();
+    try {
+      window.history.replaceState({}, "", "/portal/messages?practice_id=1");
+      mockGetMessages.mockResolvedValue({
+        messages: [
+          {
+            id: "101",
+            content: "From practice 1",
+            direction: "team_to_client",
+            sentBy: "Team",
+            practiceId: 1,
+            createdAt: "2027-01-02T00:00:00Z",
+          },
+          {
+            id: "102",
+            content: "From practice 2",
+            direction: "team_to_client",
+            sentBy: "Team",
+            practiceId: 2,
+            createdAt: "2027-01-02T00:00:01Z",
+          },
+        ],
+        total: 2,
+        unreadCount: 2,
+      });
+
+      await act(async () => {
+        render(<MessagesPage />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1100);
+        await Promise.resolve();
+      });
+
+      expect(mockMarkMessageRead).toHaveBeenCalledWith(101);
+      expect(mockMarkMessageRead).not.toHaveBeenCalledWith(102);
+    } finally {
+      visibilitySpy.mockRestore();
+      window.history.replaceState({}, "", `/portal/messages${originalSearch}`);
+    }
+  });
+
+  it("auto-marks all unread messages as read on the All thread", async () => {
+    const originalSearch = window.location.search;
+    const visibilitySpy = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible");
+    mockMarkMessageRead.mockClear();
+    try {
+      window.history.replaceState({}, "", "/portal/messages");
+      mockGetMessages.mockResolvedValue({
+        messages: [
+          {
+            id: "101",
+            content: "From practice 1",
+            direction: "team_to_client",
+            sentBy: "Team",
+            practiceId: 1,
+            createdAt: "2027-01-02T00:00:00Z",
+          },
+          {
+            id: "102",
+            content: "From practice 2",
+            direction: "team_to_client",
+            sentBy: "Team",
+            practiceId: 2,
+            createdAt: "2027-01-02T00:00:01Z",
+          },
+        ],
+        total: 2,
+        unreadCount: 2,
+      });
+
+      await act(async () => {
+        render(<MessagesPage />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1100);
+        await Promise.resolve();
+      });
+
+      expect(mockMarkMessageRead).toHaveBeenCalledWith(101);
+      expect(mockMarkMessageRead).toHaveBeenCalledWith(102);
+    } finally {
+      visibilitySpy.mockRestore();
       window.history.replaceState({}, "", `/portal/messages${originalSearch}`);
     }
   });
