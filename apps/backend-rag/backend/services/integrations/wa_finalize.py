@@ -634,6 +634,13 @@ def _stated_amounts(
     An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah. So is
     "17m", which can also be a length, when it is one of ``millions``, the amounts of the sources.
     """
+    return [(amount, fee) for _, _, amount, fee in stated_amount_spans(text, millions, spaced)]
+
+
+def stated_amount_spans(
+    text: str, millions: Container[_Amount] = (), spaced: bool = False
+) -> list[tuple[int, int, tuple[str, _Amount], bool]]:
+    """Preserve offsets so a consumer can bind each price to its local expression."""
     found = [(m.start(), m.end(), ("IDR", small)) for m, small, _ in _short_m_amounts(text)]
     short = {start for start, _, _ in found}
     for m in _CURRENCY_AMOUNT_RE.finditer(text):
@@ -651,7 +658,7 @@ def _stated_amounts(
         return bool(name) and (not _INSIDE_RE.search(words) or bool(_OUTSIDE_RE.search(words)))
 
     plain = text.lower()
-    stated: list[tuple[tuple[str, _Amount], bool]] = []
+    stated: list[tuple[int, int, tuple[str, _Amount], bool]] = []
     for at, (start, end, amount) in enumerate(found):
         # before the amount: the last clause that has a word in it, a bracket counted with what it explains
         clauses = re.split(r"[.;+=\n,]", plain[found[at - 1][1] if at else 0 : start])
@@ -665,6 +672,8 @@ def _stated_amounts(
         before, own = before[-_FEE_REACH:], own[:_FEE_REACH]
         stated.append(
             (
+                start,
+                end,
                 amount,
                 is_fee(before, _STATE_FEE_RE.search(before))
                 or is_fee(own, _STATE_FEE_RE.search(own) or _TO_THE_STATE_RE.match(own)),

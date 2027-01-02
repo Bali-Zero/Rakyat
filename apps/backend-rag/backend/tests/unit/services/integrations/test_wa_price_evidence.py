@@ -364,3 +364,190 @@ def test_foreign_markers_on_either_side_never_match_an_idr_row(word, value):
     block = {"results": {"permits": {"one": {"price": "17.000.000 IDR"}}}}
     for amount in (f"{word} {value}", f"{value} {word}"):
         assert not accepts_amounts("Fee: " + amount, {"pricing_block": block}, block)
+
+
+@pytest.fixture
+def reference_offer():
+    row = {"price": "750.000 IDR", "notes": "Requires a USD 130,000 deposit."}
+    current = {"results": {"permits": {"example": row}}}
+    return {"pricing_block": current}, current
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "Listino prezzi 2026",
+        "KBLI 56101, 56102, and 56301",
+        "Source: PP 48/2021, Article 123",
+        "Legge n. 63 del 2024",
+        "CAP 98765",
+        "Postal code 54321",
+        "+00 2345 6789 1234",
+        "+00234567891234",
+    ],
+)
+def test_reference_does_not_hide_a_separate_price(reference_offer, reference):
+    # The invalid +00 country code and nonzero groups exercise the numeric floor.
+    wire, current = reference_offer
+    assert accepts_amounts(f"{reference}: Rp 750.000.", wire, current)
+    assert not accepts_amounts(f"{reference}: Rp 850.000.", wire, current)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The fee is around 2000.",
+        "We charge a 2000 fee.",
+        "Price Rp 750.000 + 2000.",
+        "Source: PP 48/2021. The fee is around 2021.",
+    ],
+)
+def test_year_shaped_charge_is_still_money(reference_offer, text):
+    wire, current = reference_offer
+    assert not accepts_amounts(text, wire, current)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "9.500.000 IDR/month (excluding government fees).",
+        "9.500.000 IDR/bulan (belum termasuk biaya pemerintah).",
+        "9.500.000 IDR al mese (costi governativi esclusi).",
+    ],
+)
+def test_localized_retainer_notice_preserves_numeric_government_charges(text):
+    row = {"price": "9.500.000 IDR", "validity": "monthly"}
+    current = {"results": {"compliance_retainers": {"compliance_core_retainer_monthly": row}}}
+    wire = {"pricing_block": current}
+    assert accepts_amounts(text, wire, current)
+    assert not accepts_amounts(f"{text} PNBP Rp 9.500.000.", wire, current)
+
+
+def test_ascii_dash_separates_a_deposit_and_a_charge(reference_offer):
+    wire, current = reference_offer
+    prefix = "Requires a USD 130,000 deposit - Bali Zero fee is "
+    assert accepts_amounts(prefix + "Rp 750.000.", wire, current)
+    assert not accepts_amounts(prefix + "USD 130,000.", wire, current)
+
+
+def test_mixed_capital_and_setup_price_have_independent_evidence():
+    current = {"results": {"setup": {"example": {"price": "20.000.000 IDR"}}}}
+    wire = {
+        "pricing_block": current,
+        "chunks": [{"text": "Paid-up capital: IDR 2.5 billion. Old setup price Rp 25.000.000."}],
+    }
+    assert accepts_amounts("Capitale minimo di 2,5 miliardi di rupiah.", wire, current)
+    prefix = "PT PMA setup with minimum paid-up capital of IDR 2.5 billion: "
+    assert accepts_amounts(prefix + "Rp 20.000.000.", wire, current)
+    assert not accepts_amounts(prefix + "Rp 25.000.000.", wire, current)
+
+
+def test_senior_deposit_and_bank_statement_cannot_supply_service_prices():
+    row = {"price": "750.000 IDR", "notes": "Required bank deposit: USD 50,000."}
+    current = {"results": {"permits": {"senior_example": row}}}
+    wire = {"pricing_block": current, "chunks": [{"text": "Bank statement: USD 5,000."}]}
+    assert accepts_amounts("Fee Rp 750.000. Requires a USD 50,000 deposit.", wire, current)
+    assert accepts_amounts("You need a bank statement of at least USD 5,000.", wire, current)
+    for amount in ("USD 50,000", "USD 5,000"):
+        assert not accepts_amounts(f"Our fee is {amount}.", wire, current)
+    assert not accepts_amounts("You need a deposit of USD 5,000.", wire, current)
+
+
+@pytest.mark.parametrize("short", ["Rp 2,5 M", "Rp2,5M", "2.5m IDR"])
+def test_short_source_cannot_prove_an_expanded_capital_amount(short):
+    wire = {"chunks": [{"text": f"Modal minimal {short}."}]}
+    for amount in ("Rp 2.500.000", "Rp 2.500.000.000"):
+        assert not accepts_amounts(f"Modal minimal {amount}.", wire, None)
+
+
+def test_indonesian_short_reply_needs_independent_capital_evidence():
+    answer = "Modal minimal Rp 2,5 M."
+    wire = {"chunks": [{"text": "Minimum paid-up capital: IDR 2.5 billion."}]}
+    assert accepts_amounts(answer, wire, None)
+    for wrong in (
+        "Investment: IDR 2.5 billion.",
+        "Capital: USD 2.5 billion.",
+        "Capital: IDR 3 billion.",
+    ):
+        assert not accepts_amounts(answer, {"chunks": [{"text": wrong}]}, None)
+
+
+@pytest.mark.parametrize(
+    "detail", ["Must be 100m from a school.", "The boat is 12m long.", "Valid for 6m."]
+)
+def test_attached_m_in_distance_length_or_duration_is_not_money(detail):
+    block = {"results": {"example": {"permit": {"price": "750.000 IDR"}}}}
+    assert accepts_amounts(detail, {}, None)
+    assert accepts_amounts("Price: Rp 750.000. " + detail, {"pricing_block": block}, block)
+    assert not accepts_amounts("Price: 12m. " + detail, {"pricing_block": block}, block)
+
+
+@pytest.mark.parametrize("gap", ["", " "])
+def test_regional_dollar_signs_have_distinct_currency_families(gap):
+    us, sg = (f"{prefix}{gap}130,000" for prefix in ("US$", "S$"))
+    for code, right, wrong in (("USD", us, sg), ("SGD", sg, us)):
+        block = {"results": {"example": {"permit": {"price": f"{code} 130,000"}}}}
+        assert accepts_amounts(f"Our fee is {right}.", {"pricing_block": block}, block)
+        assert not accepts_amounts(f"Our fee is {wrong}.", {"pricing_block": block}, block)
+        wire = {"chunks": [{"text": f"Bank deposit: {code} 130,000."}]}
+        assert accepts_amounts(f"Requires a deposit of {right}.", wire, None)
+        assert not accepts_amounts(f"Requires a deposit of {wrong}.", wire, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "C1 Tourism is Rp 2.300.000 (extendable to 180 days in total), "
+            "B1 VOA is Rp 750.000, and extension is Rp 850.000.",
+            True,
+        ),
+        (
+            "First Rp 750.000 + second Rp 850.000 = Rp 1.600.000. "
+            "Alternatively, third is Rp 2.300.000.",
+            True,
+        ),
+        (
+            "First Rp 750.000 + second Rp 850.000 = Rp 1.600.000. "
+            "Alternatively, third is Rp 2.400.000.",
+            False,
+        ),
+        ("Total price for B1 VOA (Rp 750.000) and extension (Rp 850.000) is Rp 1.600.000.", True),
+        ("Total price for B1 VOA (Rp 750.000) and extension (Rp 850.000) is Rp 2.300.000.", False),
+        ("First Rp 750.000 plus second Rp 850.000, in tutto Rp 1.600.000.", True),
+        ("First Rp 750.000 plus second Rp 850.000, in tutto Rp 2.300.000.", False),
+        (
+            "First Rp 750.000 + second Rp 850.000 = Rp 1.600.000. "
+            "Third Rp 2.300.000 + fourth Rp 950.000 = Rp 3.250.000.",
+            True,
+        ),
+        (
+            "First Rp 750.000 + second Rp 850.000 = Rp 1.600.000. "
+            "Third Rp 2.300.000 + fourth Rp 950.000 = Rp 1.600.000.",
+            False,
+        ),
+    ],
+)
+def test_sums_belong_to_their_own_quote(text, expected):
+    block = {
+        "results": {
+            "permits": {
+                "first": {"price": "750.000 IDR"},
+                "second": {"price": "850.000 IDR"},
+                "third": {"price": "2.300.000 IDR"},
+                "fourth": {"price": "950.000 IDR"},
+            }
+        }
+    }
+    assert accepts_amounts(text, {"pricing_block": block}, block) is expected
+
+
+def test_an_unquoted_alternative_cannot_supply_the_requirement():
+    block = deepcopy(BLOCK)
+    block["results"]["permits"]["alternative"] = {
+        "price": "850.000 IDR",
+        "notes": "Deposit USD 50,000.",
+    }
+    wire = {"pricing_block": block}
+    assert not accepts_amounts("Rp 750.000. Deposit: USD 50,000.", wire, block)
+    assert accepts_amounts("Rp 850.000. Deposit: USD 50,000.", wire, block)

@@ -11,23 +11,34 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 from backend.services.integrations.wa_finalize import (
-    _BARE_AMOUNT_RE,
     _CURRENCY_AMOUNT_RE,
     _Amount,
     _currency_amounts,
     _is_shown_total,
     _PriceRow,
-    _stated_amounts,
     catalogue_price_rows,
+    stated_amount_spans,
 )
 from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.pricing.pricing_service import get_pricing_service
 
-_Fact = tuple[str, str, _Amount]
+_Money = tuple[str, _Amount]
+_Fact = tuple[str, _Money]
+
+
+@dataclass(frozen=True)
+class _Occurrence:
+    start: int
+    end: int
+    readings: frozenset[_Money]
+    role: str | None
+    state_fee: bool
+
 
 # A label attaches to one adjacent amount, never to a paragraph. In
 # particular, neither another number nor a closing bracket is a connector.
@@ -51,13 +62,13 @@ _AFTER = re.compile(r"^[)\]]?(?:/[ \t]*month)?[ \t]+(?:bank )?" + _LABEL, re.I)
 _BRACKET = re.compile(r"\d+(?:[.,]\d+)?%[ \t]+(?:up to|above|fino a|hingga)\s*$", re.I)
 _CHARGE = re.compile(
     r"\b(?:prices?|fees?|charges?|costs?|pay us|our rate|our total|service rate|quote|tariff[ae]?|"
-    r"prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
+    r"(?<!listino )prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
     re.I,
 )
-_BOUNDARY = re.compile(r"[.;,!?\n+–—]|\b(?:and|dan|e|plus|but)\b", re.I)
+_BOUNDARY = re.compile(r"[.;,!?\n+–—]|\s-\s|\b(?:and|dan|e|plus|but)\b", re.I)
 _REFERENCE = re.compile(
     r"\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
-    r"(?:\s*(?:,|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
+    r"(?:\s*(?:,\s*(?:and|dan|e)?|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
     r"|\b(?:postal code|postcode|zip(?: code)?|kode pos|cap)\s*[:#-]?\s*\d{5}\b"
     r"|\b(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d\b"
     r"|\b(?:19|20)\d{2}-\d{2}-\d{2}\b|\b\d{1,3}/(?:19|20)\d{2}\b"
@@ -67,15 +78,17 @@ _REFERENCE = re.compile(
 )
 _QUOTED = re.compile(
     rf"(?:{_CHARGE.pattern}|\b(?:total[ei]?|pay|pagare|bayar))"
-    r"(?:\s+(?:is|of|are|only|è|di|adalah|sebesar))?[ :\t]*$",
+    r"(?:\s+(?:a|is|of|are|only|around|about|approximately|è|di|circa|adalah|sekitar|sebesar)){0,3}[ :\t]*$",
     re.I,
 )
 # ONE_PRICE permits a nonnumeric exclusion for compliance retainers.
 # Remove just that disclosure, never a government amount or its label.
 _EXCLUSION = re.compile(
-    r"(?:[ \t]*(?:/|per |a )\s*(?:month|mese|bulan|legal entity|entity|company)){0,2}"
+    r"(?:[ \t]*(?:/|per |al? )\s*(?:month|mese|bulan|legal entity|entity|company)){0,2}"
     r"[ \t]*[(,–—-]?[ \t]*(?:government fees? (?:are |is )?(?:excluded|not included|extra)"
-    r"|biaya pemerintah (?:tidak termasuk|terpisah)|spese governative escluse)"
+    r"|excluding government fees?|(?:belum|tidak) termasuk biaya pemerintah"
+    r"|biaya pemerintah (?:belum termasuk|tidak termasuk|terpisah)"
+    r"|spese governative escluse|costi governativi esclusi)"
     r"(?=[ \t]*(?:[).;!\n]|,\s*per\b|$))",
     re.I,
 )
@@ -83,70 +96,145 @@ _CURRENCY = r"(?:USD|EUR|IDR|GBP|SGD|AUD|RP\.?|[$€£])"
 _SHORT = re.compile(rf"(?<![\d.,])(\d+(?:[.,]\d{{1,2}})?)([ \t]*)([mM])(?=\b|{_CURRENCY}\b)", re.I)
 
 
-def _plain(text: str) -> str:
-    """Normalize both evidence and output before separating money from references."""
+def _normalize(text: str) -> tuple[str, set[int]]:
+    """Return matching text and offsets of short magnitudes in that text."""
     text = text.translate(str.maketrans("", "", "*_~`"))
+    symbols = {"US": "USD", "S": "SGD", "SG": "SGD", "A": "AUD", "AU": "AUD"}
+    text = re.sub(
+        r"(?<![a-z])(US|SG?|AU?)\$", lambda m: " " + symbols[m[1].upper()] + " ", text, flags=re.I
+    )
     text = re.sub(
         r"\b(?:di )?(?:US )?(?:dollars?|dollari|dolar(?: AS)?)\b", "USD", text, flags=re.I
     )
     text = re.sub(r"\b(?:di )?euros?\b", "EUR", text, flags=re.I)
-    text = re.sub(r"\brupiah\b", "IDR", text, flags=re.I)
+    text = re.sub(r"\b(?:di )?rupiah\b", "IDR", text, flags=re.I)
     text = re.sub(rf"(?<=\d)(?={_CURRENCY}\b)", " ", text, flags=re.I)
+    short: set[int] = set()
+    shift = 0
 
     def expand(m: re.Match[str]) -> str:
-        # A spaced lower-case m is a length unless locally priced.
-        if m[2] and m[3] == "m":
-            left = text[max(0, m.start() - 60) : m.start()]
-            right = text[m.end() : m.end() + 12]
-            if not (
-                _QUOTED.search(left)
-                or re.search(rf"{_CURRENCY}\s*$", left, re.I)
-                or re.match(rf"\s*{_CURRENCY}", right, re.I)
-            ):
-                return m[0]
-        return m[1] + " million "
-
-    return _SHORT.sub(expand, text)
-
-
-def _without_references(text: str) -> str:
-    # Currency and magnitude always win, including a marker AFTER a year.
-    protected = {i for m in _CURRENCY_AMOUNT_RE.finditer(text) for i in range(*m.span())}
-    for token in _BARE_AMOUNT_RE.finditer(text):
-        if token[2]:
-            protected.update(range(*token.span()))
-
-    def keep_money(m: re.Match[str]) -> str:
-        if not protected.isdisjoint(range(*m.span())):
+        nonlocal shift
+        left, right = text[max(0, m.start() - 60) : m.start()], text[m.end() : m.end() + 48]
+        money = (
+            _QUOTED.search(left)
+            or re.search(rf"{_CURRENCY}\s*$", left, re.I)
+            or re.match(rf"\s*{_CURRENCY}", right, re.I)
+        )
+        if (
+            not money
+            and m[3] == "m"
+            and (
+                m[2]
+                or re.search(r"\b(?:valid for|validity|duration|selama|valido per)\s*$", left, re.I)
+                or re.match(r"\s*(?:from|away|long|wide|high|tall|dari|da)\b", right, re.I)
+            )
+        ):
             return m[0]
-        if m["year"] and (_QUOTED.search(text[: m.start()]) or text.strip(" .") == m[0]):
-            return m[0]
-        return " "
+        short.add(m.start() + shift)
+        expanded = m[1] + " million "
+        shift += len(expanded) - len(m[0])
+        return expanded
 
-    return _REFERENCE.sub(keep_money, text)
+    return _SHORT.sub(expand, text), short
 
 
-def _facts(text: str) -> Iterator[tuple[re.Match[str], _Fact]]:
-    previous_end = 0
-    for match in _CURRENCY_AMOUNT_RE.finditer(text):
-        left = text[max(previous_end, match.start() - 96) : match.start()]
-        previous_end = match.end()
-        right = text[match.end() : match.end() + 64]
-        before, after = _BEFORE.search(left), _AFTER.match(right)
-        role = before.lastgroup if before else after.lastgroup if after else None
-        if _BRACKET.search(left):
-            role = "tax"
-        if not role:
+def _references(text: str) -> set[int]:
+    """Only unmarked spans can be references. A bare quoted year is money."""
+    refs: set[int] = set()
+    for m in _REFERENCE.finditer(text):
+        left, right = text[max(0, m.start() - 60) : m.start()], text[m.end() : m.end() + 40]
+        if m["year"] and (
+            _QUOTED.search(left)
+            or _CHARGE.match(right.lstrip())
+            or left.rstrip().endswith(("+", "="))
+            or text.strip(" .") == m[0]
+        ):
+            if not re.match(r"\s*(?:official )?price list\b", right, re.I):
+                continue
+        refs.update(range(*m.span()))
+    return refs
+
+
+def _role(left: str, right: str) -> str | None:
+    """Bind one adjacent requirement. A charge label takes precedence."""
+    before, after = _BEFORE.search(left), _AFTER.match(right)
+    if not (before or after or _BRACKET.search(left)):
+        return None
+    prefix = _BOUNDARY.split(left.rstrip(" :"))[-1]
+    suffix = _BOUNDARY.split(re.split(r"[:(]", right, maxsplit=1)[0], maxsplit=1)[0]
+    if _CHARGE.search(prefix) or _CHARGE.search(suffix):
+        return None
+    if before and after and before.lastgroup != after.lastgroup:
+        return "ambiguous"
+    if _BRACKET.search(left):
+        return "tax"
+    return before.lastgroup if before else after.lastgroup if after else None
+
+
+def _readings(amount: _Money, abbreviated: bool) -> frozenset[_Money]:
+    # An IDR M may abbreviate million or miliar. Never guess a scale.
+    if abbreviated and amount[0] == "IDR":
+        return frozenset((amount, ("IDR", amount[1] * 1000)))
+    return frozenset((amount,))
+
+
+def _facts(source: str) -> Iterator[_Fact]:
+    text, short = _normalize(source)
+    last = 0
+    for m in _CURRENCY_AMOUNT_RE.finditer(text):
+        role = _role(text[max(last, m.start() - 96) : m.start()], text[m.end() : m.end() + 64])
+        last = m.end()
+        if role and role != "ambiguous":
+            for amount in _currency_amounts(m[0]):
+                if len(_readings(amount, not short.isdisjoint(range(*m.span())))) == 1:
+                    yield role, amount
+
+
+def _occurrences(text: str, short: set[int], compliance: set[_Money]) -> Iterator[_Occurrence]:
+    refs = _references(text)
+    last = 0
+    # A disclosure has no amount of its own. Suppress only its words
+    # for the state-fee classifier and retain every position.
+    visible = list(text)
+    for m in _CURRENCY_AMOUNT_RE.finditer(text):
+        notice = _EXCLUSION.match(text, m.end())
+        if notice and _currency_amounts(m[0])[0] in compliance:
+            visible[notice.start() : notice.end()] = " " * len(notice[0])
+    for start, end, amount, fee in stated_amount_spans("".join(visible)):
+        marked = _CURRENCY_AMOUNT_RE.fullmatch(text[start:end])
+        if not marked and start in refs and end - 1 in refs:
             continue
-        if before and after and before.lastgroup != after.lastgroup:
-            role = "ambiguous"
-        # "Our fee includes a USD ... deposit" is not proof of a requirement.
-        prefix = _BOUNDARY.split(left.rstrip(" :"))[-1]
-        suffix = _BOUNDARY.split(re.split(r"[:(]", right, maxsplit=1)[0], maxsplit=1)[0]
-        if _CHARGE.search(prefix) or _CHARGE.search(suffix):
+        role = _role(text[max(last, start - 96) : start], text[end : end + 64]) if marked else None
+        last = end
+        yield _Occurrence(
+            start, end, _readings(amount, not short.isdisjoint(range(start, end))), role, fee
+        )
+
+
+# An equation belongs to adjacent prices within the same offer. The
+# heading "Total price for A ... and B ... is ..." names the last value.
+_SUM = re.compile(
+    r"(?:=|\b(?:total(?:e)?|in tutto|jumlah))\s*(?:price|cost|is|of|è|di|adalah)?[\s:]*$", re.I
+)
+_HEADING = re.compile(r"\btotal(?:e)?(?: price| cost)?\s+(?:for|per|untuk)\b", re.I)
+_BREAK = re.compile(r"[.!?]\s|\b(?:alternatively|oppure|alternatif)\b", re.I)
+
+
+def _total_positions(text: str, prices: list[_Occurrence]) -> dict[int, tuple[int, int]]:
+    totals = {}
+    for i in range(2, len(prices)):
+        first, second, third = prices[i - 2 : i + 1]
+        gap = text[second.end : third.start]
+        if _BREAK.search(text[first.end : second.start]) or _BREAK.search(gap):
             continue
-        for currency, value in _currency_amounts(match[0]):
-            yield match, (role, currency, value)
+        prefix = text[prices[i - 3].end if i > 2 else 0 : first.start]
+        if _SUM.search(gap) or (
+            _HEADING.search(prefix) and re.search(r"\b(?:is|è|adalah)\s*$", gap, re.I)
+        ):
+            totals[i] = (i - 2, i - 1)
+        elif _SUM.search(prefix) and re.search(r"\+|\bplus\b", gap, re.I):
+            totals[i - 2] = (i - 1, i)
+    return totals
 
 
 def _rows(block: Any) -> dict[tuple[str, str], dict[str, Any]]:
@@ -168,10 +256,11 @@ def accepts_amounts(text: str, wire: dict[str, Any], current: Any) -> bool:
         fact
         for chunk in wire.get("chunks", [])
         if chunk.get("collection") != "pricing"
-        for _, fact in _facts(_plain(str(chunk.get("text", ""))))
+        for fact in _facts(str(chunk.get("text", "")))
     }
     rows: list[_PriceRow] = []
-    compliance: set[tuple[str, _Amount]] = set()
+    compliance: set[_Money] = set()
+    note_sources: list[tuple[_PriceRow, str]] = []
     live = _rows(current)
     for key, frozen in _rows(wire.get("pricing_block")).items():
         row = live.get(key)
@@ -179,44 +268,42 @@ def accepts_amounts(text: str, wire: dict[str, Any], current: Any) -> bool:
             row.get(k) != frozen.get(k) for k in ("price", "tier_range", "name", "key")
         ):
             continue
-        prices = catalogue_price_rows({k: row.get(k) for k in ("price", "tier_range")})
-        rows.extend(prices)
+        row_prices = catalogue_price_rows({k: row.get(k) for k in ("price", "tier_range")})
+        rows.extend(row_prices)
         if key[0] == "compliance_retainers":
-            compliance.update(amount for prices_in_row in prices for amount in prices_in_row)
+            compliance.update(amount for prices_in_row in row_prices for amount in prices_in_row)
         notes = row.get("notes")
-        if prices and isinstance(notes, str) and notes == frozen.get("notes"):
-            facts.update(fact for _, fact in _facts(_plain(notes)))
+        if isinstance(notes, str) and notes == frozen.get("notes"):
+            note_sources.extend((r, notes) for r in row_prices)
 
-    text = _without_references(_plain(text))
-    # Mask only a verified occurrence. Repeated digits can have different roles.
-    prices_only = list(text)
-    for occurrence, fact in _facts(text):
-        if fact[0] == "ambiguous" or fact not in facts:
-            return False
-        prices_only[occurrence.start() : occurrence.end()] = " " * len(occurrence[0])
-
-    remainder = "".join(prices_only)
-    if compliance:
-        for m in _CURRENCY_AMOUNT_RE.finditer(remainder):
-            notice = _EXCLUSION.match(remainder, m.end())
-            if notice and _currency_amounts(m[0])[0] in compliance:
-                prices_only[notice.start() : notice.end()] = " " * len(notice[0])
-        remainder = "".join(prices_only)
-    stated = _stated_amounts(remainder)
+    normalized, short = _normalize(text)
+    tokens = list(_occurrences(normalized, short, compliance))
+    if any(token.state_fee for token in tokens):
+        return False
+    prices = [token for token in tokens if not token.role]
     known = {amount for row in rows for amount in row}
-    shown = Counter(amount for amount, fee in stated if not fee and amount in known)
-    # A stated total cannot pass merely because another service costs
-    # that much. Keep the total itself out of the two visible addends.
-    total = re.search(r"\btotal(?:e)?\b|=", remainder, re.I)
-    if total and len(stated) >= 3:
-        ahead = len(_stated_amounts(remainder[: total.start()]))
-        index = min(ahead, len(stated) - 1)
-        value = stated[index][0]
-        addends = shown - Counter([value])
-        if len(stated) != 3 or not _is_shown_total(value, addends, rows):
+    totals = _total_positions(normalized, prices)
+    chosen: dict[int, _Money] = {}
+    for i, price in enumerate(prices):
+        if i in totals:
+            continue
+        supported = price.readings & known
+        if len(supported) != 1:
             return False
-    for amount, fee in stated:
-        if fee or (amount not in known and not _is_shown_total(amount, shown, rows)):
+        chosen[i] = next(iter(supported))
+    for i, (a, b) in totals.items():
+        if a not in chosen or b not in chosen:
+            return False
+        shown = Counter([chosen[a], chosen[b]])
+        if sum(_is_shown_total(value, shown, rows) for value in prices[i].readings) != 1:
+            return False
+    # A different service in the search results must not lend its notes
+    # to the one being quoted. Without a quote all matching notes are eligible.
+    for price_row, notes in note_sources:
+        if not chosen or not price_row.isdisjoint(chosen.values()):
+            facts.update(_facts(notes))
+    for token in tokens:
+        if token.role and sum((token.role, value) in facts for value in token.readings) != 1:
             return False
     return True
 
