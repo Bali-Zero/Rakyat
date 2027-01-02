@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { notifySessionChanged } from "@/lib/auth/session-signal";
 import { tokenFor } from "@/lib/auth/session-test-utils";
 import FollowupDesk from "./FollowupDesk";
+import * as layout from "./layout";
 
 const request = vi.hoisted(() => vi.fn());
 const sent = vi.hoisted(() => vi.fn());
@@ -128,6 +129,10 @@ it("disables copy during refresh and forgets Copied on a changed draft for the s
   );
   await screen.findByText("Updated draft");
   expect(screen.getByText("Copy draft")).toBeInTheDocument();
+});
+
+it("renders the staff desk per request, outside the public prerender manifest", () => {
+  expect(layout.dynamic).toBe("force-dynamic");
 });
 
 it("requires the staff endpoint, not just an authenticated shell", async () => {
