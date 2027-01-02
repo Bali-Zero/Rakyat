@@ -97,6 +97,8 @@ export function RequestCard({
 }) {
   const { options: team } = useTeamMemberOptions();
   const late = new Date(r.due_at).getTime() < now;
+  // The server leaves the name out when the file was deleted after the match.
+  const hasFile = r.client_id !== null && r.client_name !== null;
   const nameOf = (email: string) =>
     team.find((member) => member.value === email)?.label ?? email;
 
@@ -144,20 +146,20 @@ export function RequestCard({
         {r.language !== "en" && (
           <span>writes in {LANGUAGES.of(r.language)}</span>
         )}
-        {r.client_id && (
+        {hasFile && (
           <Link
             className={cn("underline", FOCUS)}
             href={`/clients/${r.client_id}`}
           >
             {r.source === "portal" ? "Client file" : "Maybe this client"}:{" "}
-            {r.client_name ?? r.client_id}
+            {r.client_name}
           </Link>
         )}
       </p>
 
       {!r.closed_at && !r.identity_checked_at && (
         <Notice tone="wait">
-          {r.client_id ? (
+          {hasFile ? (
             "Check who is asking before you send or change anything: write to the e-mail or the phone already in the client file, not to a new one."
           ) : (
             <>
@@ -166,7 +168,9 @@ export function RequestCard({
               <Link className={cn("underline", FOCUS)} href="/clients">
                 Clients
               </Link>
-              , and check who is asking before you send or change anything.
+              , which shows only the files you may open: if you find none, ask
+              an admin too. Check who is asking before you send or change
+              anything.
             </>
           )}
         </Notice>

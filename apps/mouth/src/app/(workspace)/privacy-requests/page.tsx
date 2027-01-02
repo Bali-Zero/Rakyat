@@ -64,10 +64,16 @@ function Requests({ sub }: { sub: string }) {
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>
       last.more ? pages.reduce((n, p) => n + p.items.length, 0) : undefined,
-    // The app shows what it loaded before; a request that came in meanwhile would stay unseen.
+    // A request that came in meanwhile must not stay unseen: nothing old is shown on opening,
+    // and a page left open asks again by itself, more often than the number in the menu.
+    gcTime: 0,
     staleTime: 0,
     refetchOnMount: true,
     refetchOnWindowFocus: true,
+    refetchInterval: 60_000,
+    // What could not be read is said at once, also without a network.
+    retry: false,
+    networkMode: "always",
   });
   const requests = data?.pages.flatMap((page) => page.items);
 
@@ -101,7 +107,7 @@ function Requests({ sub }: { sub: string }) {
           </button>
         </Notice>
       )}
-      {requests?.length === 0 && (
+      {requests?.length === 0 && !isError && (
         <EmptyState>
           {state === "open"
             ? "There are no open requests for you to follow."

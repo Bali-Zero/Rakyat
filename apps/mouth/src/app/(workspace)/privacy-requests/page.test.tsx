@@ -1,5 +1,6 @@
 import {
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -13,6 +14,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createQueryClient } from "@/components/providers/QueryProvider";
 import { ApiError } from "@/lib/api/error-handler";
 import { timeLeft, type PrivacyRequest } from "./_components/RequestCard";
 import PrivacyRequestsPage from "./page";
@@ -89,6 +91,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -109,6 +112,34 @@ describe("Data requests", () => {
     expect(list).toHaveTextContent("1 hour left");
     act(() => void vi.advanceTimersByTime(30 * 60_000));
     expect(list).toHaveTextContent(/30 minutes left/);
+  });
+
+  it("shows a request that comes in while the page is left open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    ask.mockResolvedValue({ items: [], more: false });
+    open();
+    expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+    ask.mockResolvedValue({ items: [request()], more: false });
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(screen.getByText(/DR-7K3M9QXA ·/)).toBeInTheDocument();
+    expect(screen.queryByText(/no open requests/)).toBeNull();
+  });
+
+  it("does not say that there are none when it could not ask", async () => {
+    ask.mockResolvedValue({ items: [], more: false });
+    open(createQueryClient());
+    expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+    ask.mockRejectedValue(new Error("no network"));
+    comeBack();
+    expect(await screen.findByText(/Could not load/)).toBeInTheDocument();
+    expect(screen.queryByText(/no open requests/)).toBeNull();
+  });
+
+  it("says that it could not read when there is no network", async () => {
+    onlineManager.setOnline(false);
+    ask.mockRejectedValue(new Error("no network"));
+    open(createQueryClient());
+    expect(await screen.findByText(/Could not load/)).toBeInTheDocument();
   });
 
   it("shows who asks, what, who follows it and by when", async () => {
@@ -142,6 +173,40 @@ describe("Data requests", () => {
       "href",
       "/clients",
     );
+  });
+
+  it("does not send to a client file that was deleted", async () => {
+    const list = await show(request({ client_name: null }));
+    expect(within(list).queryByRole("link", { name: /Maybe/ })).toBeNull();
+    expect(list).toHaveTextContent("if you find none, ask an admin too");
+  });
+
+  it("shows for whom, the phone, the words and every step", async () => {
+    const list = await show(
+      request({
+        on_behalf_of: "child",
+        phone: "+62 800 0000",
+        identity_checked_at: hours(-1),
+        events: [
+          { at: hours(-2), actor: "website", what: "received", note: null },
+          {
+            at: hours(-1),
+            actor: "a@example.test",
+            what: "assigned",
+            note: "dewi@example.test",
+          },
+        ],
+      }),
+      request({ reference: "DR-REPR2222", on_behalf_of: "represented" }),
+    );
+    const [child, represented] = within(list).getAllByRole("region");
+    expect(child).toHaveTextContent("asks for their child");
+    expect(child).toHaveTextContent("+62 800 0000");
+    expect(child).toHaveTextContent("My birth date is wrong.");
+    expect(child).toHaveTextContent(/What happened \(2\).*: Dewi · a@example/);
+    expect(child).not.toHaveTextContent("Check who is asking");
+    expect(represented).toHaveTextContent("asks for a person they represent");
+    expect(represented).toHaveTextContent("Check who is asking");
   });
 
   it("writes to the address, whatever is in it", async () => {
@@ -181,6 +246,7 @@ describe("Data requests", () => {
     });
     click("Closed");
     expect(await screen.findByText(/DR-DONE2222 · Done/)).toBeInTheDocument();
+    expect(screen.queryByText(/hours? left/)).toBeNull();
     expect(ask).toHaveBeenLastCalledWith("u-1", "?state=closed&offset=0");
     expect(screen.queryByText(/Check who is asking/)).toBeNull();
     ask.mockResolvedValue({ items: [], more: false });
@@ -224,5 +290,6 @@ describe("Data requests", () => {
     ask.mockReturnValue(new Promise(() => {}));
     open(client);
     expect(screen.queryByText(/DR-7K3M9QXA ·/)).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading requests…");
   });
 });
