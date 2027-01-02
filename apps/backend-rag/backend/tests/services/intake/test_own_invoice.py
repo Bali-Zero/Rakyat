@@ -7,15 +7,22 @@ the issuers are only read at runtime.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import sys
 import uuid
 
 import asyncpg
 import pytest
 import pytest_asyncio
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import FreeText
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen.canvas import Canvas
 
-from backend.services.intake import auto_attach
+from backend.services.intake import auto_attach, writer
 from backend.services.intake.own_invoice import own_invoice_number
 from backend.services.intake.preprocess import _extract_pdf_textlayer_sync
 from backend.services.intake.routing import route_stage
@@ -29,8 +36,7 @@ NUMBER = "INV-202601-04242"
 ISSUER, OTHER_ISSUER = list(ENTITIES.values())[:2]
 
 
-def read(entity=ISSUER, **more) -> dict:
-    """What the classify stage keeps of an invoice."""
+def made(entity=ISSUER, **more) -> bytes:
     buyer = {
         "practice_id": 4242,
         "client_name": "Synthetic Client",
@@ -42,8 +48,43 @@ def read(entity=ISSUER, **more) -> dict:
         "quoted_price": 5_000_000,
         "invoice_number": NUMBER,
     }
-    pdf = InvoiceGenerator().generate(**(buyer | more), entity=entity)
+    return InvoiceGenerator().generate(**(buyer | more), entity=entity)
+
+
+def read(pdf: bytes) -> dict:
+    """What the classify stage keeps of a PDF."""
     return paper(*_extract_pdf_textlayer_sync(pdf, 5))
+
+
+@pytest.fixture
+def on_disk(tmp_path):
+    def write(content: bytes) -> str:
+        path = tmp_path / uuid.uuid4().hex
+        path.write_bytes(content)
+        return str(path)
+
+    return write
+
+
+def changed(change) -> bytes:
+    """Our PDF after somebody has put something on it, or after it."""
+    out = PdfWriter(clone_from=io.BytesIO(made()))
+    change(out)
+    done = io.BytesIO()
+    out.write(done)
+    return done.getvalue()
+
+
+def with_a_picture(out: PdfWriter) -> None:
+    sheet = io.BytesIO()
+    canvas = Canvas(sheet, pagesize=A4)
+    canvas.drawInlineImage(Image.new("RGB", (60, 40), "navy"), 100, 300, 250, 170)
+    canvas.save()
+    out.pages[0].merge_page(PdfReader(sheet).pages[0])
+
+
+def with_a_note(out: PdfWriter) -> None:
+    out.add_annotation(0, FreeText(text="PAID, passport attached", rect=(50, 50, 200, 90)))
 
 
 def paper(*texts: str, via: str = "textlayer") -> dict:
@@ -64,25 +105,59 @@ def text_of(classified: dict) -> str:
         {"pph_label": "Tax PPh 23 2%", "pph_amount": 100_000},
     ],
 )
-def test_the_pdf_that_kita_makes_is_known_for_every_issuer(key, more):
-    assert own_invoice_number(read(ENTITIES[key], **more)) == NUMBER
+def test_the_pdf_that_kita_makes_is_known_for_every_issuer(key, more, on_disk):
+    pdf = made(ENTITIES[key], **more)
+    assert own_invoice_number(read(pdf), on_disk(pdf)) == NUMBER
 
 
-def test_the_form_used_before_is_known_as_well():
+@pytest.mark.parametrize(
+    "change",
+    [
+        with_a_picture,
+        with_a_note,
+        lambda out: out.add_attachment("passport.jpg", b"synthetic"),
+        lambda out: out.add_blank_page(),
+    ],
+    ids=["picture", "note", "attachment", "page"],
+)
+def test_what_the_text_does_not_say_keeps_it_in_review(change, on_disk):
+    invoice = read(made())
+    assert own_invoice_number(invoice, on_disk(changed(lambda out: None))) == NUMBER
+    assert own_invoice_number(invoice, on_disk(changed(change))) is None
+
+
+def test_a_file_that_is_gone_or_is_no_pdf_waits(on_disk):
+    """A Word file gives its text in one piece, and drops the pictures."""
+    invoice = read(made())
+    for path in (None, "/nowhere/invoice.pdf", on_disk(b"PK synthetic docx")):
+        assert own_invoice_number(invoice, path) is None
+
+
+def test_it_never_stops_the_worker(monkeypatch, on_disk):
+    invoice, path = read(made()), on_disk(made())
+    for long in (f"INV-202601-{'1' * 9000}", f"PRACTICE ID: #{'1' * 9000}"):
+        assert own_invoice_number(paper(text_of(invoice) + long), path) is None
+    monkeypatch.setitem(sys.modules, "backend.services.invoicing.entities", None)
+    assert own_invoice_number(invoice, path) is None, "no settings, no issuers"
+
+
+def test_the_form_used_before_is_known_as_well(on_disk):
+    path = on_disk(made())
     name = ISSUER.company_name
     old = (
         f"INVOICE\n{name}\nasya@example.test | +62 0\nNPWP: {ISSUER.tax_id}\n{NUMBER}\nBILL TO\n"
         "Synthetic Client\nPractice ID: #4242\nTOTAL DUE: IDR 1\nPAYMENT INFORMATION\n"
         f"Account Name: {name}\n{name} | Bali, Indonesia"
     )
-    assert own_invoice_number(paper(old)) == NUMBER
-    assert own_invoice_number(paper(old.replace(" | Bali, Indonesia", ""))) is None
+    assert own_invoice_number(paper(old), path) == NUMBER
+    assert own_invoice_number(paper(old.replace(" | Bali, Indonesia", "")), path) is None
 
 
-def test_anything_that_is_not_the_whole_pdf_waits_for_a_person():
-    text = text_of(read())
-    assert own_invoice_number(paper(text)) == NUMBER
-    two_pages = read(discount_amount=500_000, pph_label="Tax PPh 23 2%", pph_amount=90_000)
+def test_anything_that_is_not_the_whole_pdf_waits_for_a_person(on_disk):
+    path = on_disk(made())
+    text = text_of(read(made()))
+    assert own_invoice_number(paper(text), path) == NUMBER
+    two_pages = read(made(discount_amount=500_000, pph_label="Tax PPh 23 2%", pph_amount=90_000))
     assert len(two_pages["ocr_text_per_page"]) == 2
     for other in (
         two_pages,
@@ -100,19 +175,22 @@ def test_anything_that_is_not_the_whole_pdf_waits_for_a_person():
         {"ocr_text_per_page": ["not a page"]},
         {},
     ):
-        assert own_invoice_number(other) is None, other
+        assert own_invoice_number(other, path) is None, other
 
 
 @pytest_asyncio.fixture
-async def arrive():
+async def arrive(on_disk):
     """Route one paper that the reader took for the passport of a client of ours."""
     pool = await asyncpg.create_pool(_DB_URL, min_size=1, max_size=4)
+    file = on_disk(made())
     tag, passport = f"own-invoice-{uuid.uuid4().hex[:10]}", "OWN" + uuid.uuid4().hex[:8].upper()
     client = await pool.fetchval(
         "INSERT INTO clients (full_name, passport_number) VALUES ($1, $2) RETURNING id",
         tag,
         passport,
     )
+
+    refused: dict[str, bool] = {}
 
     async def route(classified: dict) -> tuple[dict, str, dict]:
         key = f"{tag}-{uuid.uuid4().hex[:8]}"
@@ -124,7 +202,7 @@ async def arrive():
         queue = await pool.fetchval(
             "INSERT INTO intake_queue (instance_id, source, source_ref, blob_path, blob_hash,"
             " pipeline_version, status, stage, intake_key, stage_output) VALUES ($1, 'whatsapp', $2,"
-            " '/tmp/none.pdf', $3, 'v1', 'processing', 'route', $2, $4::jsonb) RETURNING id",
+            " $5, $3, 'v1', 'processing', 'route', $2, $4::jsonb) RETURNING id",
             instance,
             key,
             key,
@@ -137,14 +215,20 @@ async def arrive():
                     },
                 }
             ),
+            file,
         )
         result = await route_stage({"id": queue, "pipeline_version": "v1"}, "route", pool)
         row = await pool.fetchrow(
-            "SELECT status, commit_gate FROM document_routing_proposal WHERE queue_id = $1", queue
+            "SELECT * FROM document_routing_proposal WHERE queue_id = $1", queue
         )
+        async with pool.acquire() as conn, conn.transaction():
+            for actor in ("system:any-gate", "person@example.test"):
+                plan = await writer.plan_commit(dict(row), conn, committed_by=actor)
+                refused[actor] = any("invoice of ours" in why for why in plan.block_reasons)
         return result, row["status"], json.loads(row["commit_gate"])
 
     try:
+        route.refused = refused
         yield route
     finally:
         await pool.execute("DELETE FROM intake_queue WHERE intake_key LIKE $1", f"{tag}%")
@@ -163,11 +247,13 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
 
     monkeypatch.setattr(auto_attach, "try_auto_attach", gate)
     monkeypatch.delenv("INTAKE_QUARANTINE_ENABLED", raising=False)
-    invoice = read()
+    invoice = read(made())
 
     _, status, kept = await arrive(invoice)
     assert (status, kept["own_invoice"], kept["noise"]) == ("quarantine", NUMBER, False)
     assert offered == []
+    assert not (kept["auto_attach_eligible"] or kept["company_attach_eligible"])
+    assert arrive.refused == {"system:any-gate": True, "person@example.test": False}
 
     monkeypatch.setenv("INTAKE_QUARANTINE_ENABLED", "false")
     result, status, _ = await arrive(invoice)
@@ -177,4 +263,5 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
     monkeypatch.delenv("INTAKE_QUARANTINE_ENABLED")
     result, status, kept = await arrive(paper(text_of(invoice), via="apple_vision"))
     assert (status, kept["own_invoice"]) == ("review_pending", None)
+    assert kept["auto_attach_eligible"] and not arrive.refused["system:any-gate"]
     assert offered == [result["proposal_id"]], "the same words on a photo go the way of every paper"

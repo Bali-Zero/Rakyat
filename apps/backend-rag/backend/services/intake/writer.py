@@ -596,6 +596,11 @@ async def plan_commit(
     )
 
     reasons: list[str] = []
+    # Every gate that files by itself comes through here. A person may still file it.
+    if str(committed_by).startswith("system:") and _as_dict(
+        dict(proposal).get("commit_gate")
+    ).get("own_invoice"):
+        reasons.append("an invoice of ours is nobody's document")
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
     if client_id is None and company_id is None:

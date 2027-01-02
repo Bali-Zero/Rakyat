@@ -5,15 +5,18 @@ passes. It prints our tax number and the name of the service, so the reader take
 a stay permit or a passport. It is no paper of the client, and Kita keeps its own invoices: nobody
 has to file it, and no gate may file it on a person.
 
-Only the whole PDF is known here, by its own text and by what ``invoicing`` knows of the issuers.
-A photo or a screenshot of an invoice, a draft, one with more text around the form, and one on two
-pages wait for a person: there can be something else on them.
+Only the whole PDF is known here, by its own text, by what ``invoicing`` knows of the issuers and by
+what else the file holds. A photo or a screenshot of an invoice, a draft, one on two pages, and one
+with more text, a picture, a note or an attachment wait for a person: there can be something else.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
+
+logger = logging.getLogger("zantara.intake.own_invoice")
 
 _NUMBER = re.compile(r"\bINV-\d{6}-\d{5,}\b")
 _PRACTICE = re.compile(r"\bPRACTICE ID:? ?# ?(\d+)\b")
@@ -24,7 +27,34 @@ def _digits(value: str | None) -> str:
     return re.sub(r"\D", "", value or "")
 
 
-def own_invoice_number(classify_out: dict[str, Any]) -> str | None:
+def _only_our_form(path: str | None) -> bool:
+    """Nothing in the file that its text does not say: one page, and no picture but the logo."""
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    from backend.services.intake.preprocess import RENDER_LOCK
+
+    try:
+        with RENDER_LOCK, pdfium.PdfDocument(path) as pdf:
+            if len(pdf) != 1 or raw.FPDFDoc_GetAttachmentCount(pdf):
+                return False
+            page = pdf[0]
+            width, height = page.get_size()
+            pictures = [o.get_bounds() for o in page.get_objects([raw.FPDF_PAGEOBJ_IMAGE])]
+            return (
+                raw.FPDFPage_GetAnnotCount(page) == 0
+                and len(pictures) <= 1
+                and all(
+                    (right - left) * (top - bottom) < width * height * 0.02
+                    for left, bottom, right, top in pictures
+                )
+            )
+    except Exception as exc:  # a file that is gone, or is no PDF, is not known as ours
+        logger.info("own_invoice: file not read (%s)", type(exc).__name__)
+        return False
+
+
+def own_invoice_number(classify_out: dict[str, Any], path: str | None) -> str | None:
     """The number of our invoice when the document is the PDF that Kita made, else None."""
     pages = classify_out.get("ocr_text_per_page") or []
     page = pages[0] if len(pages) == 1 and isinstance(pages[0], dict) else {}
@@ -33,12 +63,17 @@ def own_invoice_number(classify_out: dict[str, Any]) -> str | None:
     text = " ".join(str(page.get("text") or "").upper().split())
     numbers = list(dict.fromkeys(_NUMBER.findall(text)))
     # The number ends with the practice it was made for, which the form prints on its own line.
-    practices = [int(practice) for practice in _PRACTICE.findall(text)]
-    if len(numbers) != 1 or [int(n.rpartition("-")[2]) for n in numbers] != practices:
+    practices = [practice.lstrip("0") for practice in _PRACTICE.findall(text)]
+    if len(numbers) != 1 or [n.rpartition("-")[2].lstrip("0") for n in numbers] != practices:
         return None
 
-    # Here and not above: the package needs the settings of the backend.
-    from backend.services.invoicing.entities import ENTITIES
+    # Here and not above: the package needs the settings of the backend. Without them the invoice
+    # waits for a person, as it always did.
+    try:
+        from backend.services.invoicing.entities import ENTITIES
+    except Exception as exc:
+        logger.warning("own_invoice: issuers not available (%s)", type(exc).__name__)
+        return None
 
     printed = _TAX_NUMBER.search(text)
     for issuer in ENTITIES.values():
@@ -50,5 +85,5 @@ def own_invoice_number(classify_out: dict[str, Any]) -> str | None:
             and printed
             and _digits(printed[1]) == _digits(issuer.tax_id)
         ):
-            return numbers[0]
+            return numbers[0] if _only_our_form(path) else None
     return None
