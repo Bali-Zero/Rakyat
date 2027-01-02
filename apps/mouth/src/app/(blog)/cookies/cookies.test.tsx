@@ -36,7 +36,7 @@ const WRITERS = [
   "app/visa/voa/auth/contract.ts",
   "app/visa/voa/auth/route.ts",
   "app/visa/voa/useVoaLocale.ts",
-  "hooks/useLanguage.ts",
+  "lib/portal/language-cookie.ts",
   "session-bridge.ts",
 ];
 

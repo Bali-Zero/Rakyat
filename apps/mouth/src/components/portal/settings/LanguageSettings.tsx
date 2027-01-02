@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePortalPreferences } from "@/hooks/usePortal";
-import { writeLanguageCookie } from "@/hooks/useLanguage";
+import { useLanguage, writeLanguageCookie } from "@/hooks/useLanguage";
 import { Language } from "@/lib/schemas/settings";
 
 const LABELS: Record<Language, string> = {
@@ -27,6 +27,7 @@ export function LanguageSettings() {
     isUpdating,
     updatePreferences,
   } = usePortalPreferences();
+  const { language: shownLanguage } = useLanguage();
   const [pendingLanguage, setPendingLanguage] = useState<Language | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">(
     "idle",
@@ -45,7 +46,10 @@ export function LanguageSettings() {
   }
 
   const parsed = Language.safeParse(preferences.language);
-  const storedLanguage: Language = parsed.success ? parsed.data : "en";
+  // Every account is created with "en": until the person chooses, the language
+  // on their screen is the true one, and "English" must stay selectable.
+  const storedLanguage: Language =
+    parsed.success && parsed.data !== "en" ? parsed.data : shownLanguage;
   const current = pendingLanguage ?? storedLanguage;
 
   const selectLanguage = (language: Language): void => {

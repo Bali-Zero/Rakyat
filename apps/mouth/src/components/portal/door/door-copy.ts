@@ -186,7 +186,7 @@ const it: DoorCopy = {
     hintEmail:
       "Se {email} è collegata a un portale clienti, il link di accesso è in arrivo.",
     hintOnFile:
-      "Cerca il nostro link di accesso nell’email che hai dato al tuo referente Bali Zero.",
+      "Cerca il nostro link di accesso nella casella email che hai indicato al tuo referente Bali Zero.",
     once: "Funziona una volta sola e scade dopo 15 minuti.",
     again: "Invia di nuovo",
     againIn: "Invia di nuovo tra {seconds} s",
@@ -227,14 +227,14 @@ const fr: DoorCopy = {
   },
   badLink: {
     title: "Accédons à votre portail.",
-    hint: "Ce lien d’invitation n’est pas valide. Saisissez l’e-mail que vous avez donné à votre contact Bali Zero.",
+    hint: "Ce lien d’invitation n’est pas valide. Saisissez l’adresse e-mail que vous avez donnée à votre contact Bali Zero.",
   },
   dead: {
     expired: "Cette invitation a expiré.",
     already_used: "Cette invitation a déjà été utilisée.",
     already_registered: "Votre accès au portail est déjà actif.",
     refused: "Ce lien d’invitation ne fonctionne plus.",
-    hint: "Nous pouvons envoyer un nouveau lien de connexion à l’e-mail que vous avez donné à votre contact Bali Zero.",
+    hint: "Nous pouvons envoyer un nouveau lien de connexion à l’adresse e-mail que vous avez donnée à votre contact Bali Zero.",
     renew: "Recevoir un nouveau lien",
   },
   welcome: {
@@ -259,7 +259,7 @@ const fr: DoorCopy = {
   signIn: {
     title: "Accédez à votre portail.",
     hintLink:
-      "Nous vous envoyons par e-mail un lien de connexion. Aucun mot de passe.",
+      "Nous vous envoyons par e-mail un lien de connexion. Aucun mot de passe requis.",
     hintPin: "Connectez-vous avec votre e-mail et votre PIN.",
     submitLink: "Recevoir un lien de connexion",
     sending: "Envoi en cours…",
@@ -378,7 +378,7 @@ const ru: DoorCopy = {
     invalid_credentials:
       "Неверный адрес почты или PIN-код. Попробуйте ещё раз.",
     portal_unavailable:
-      "Доступ к порталу для этого аккаунта недоступен. Напишите на team@balizero.com.",
+      "Портал недоступен для этого аккаунта. Напишите на team@balizero.com.",
     rate_limited: "Слишком много попыток. Повторите через {seconds} с.",
     invalid_2fa: "Неверный код 2FA.",
     network_error: "Соединение потеряно. Проверьте сеть и попробуйте снова.",
