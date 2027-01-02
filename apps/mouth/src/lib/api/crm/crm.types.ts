@@ -1623,6 +1623,9 @@ export interface Renewal {
   message: { subject: string; body: string } | null;
   /** On find_date only: the day the paper's file name says, for a person to confirm. */
   suggested_date: string | null;
+  /** On find_date only: the file of that paper. Missing from a server that does not send it yet. */
+  document_name?: string | null;
+  document_url?: string | null;
 }
 
 export interface Renewals {

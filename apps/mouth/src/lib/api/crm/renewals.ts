@@ -21,6 +21,10 @@ const orNull =
   (check: Check): Check =>
   (value) =>
     value === null || check(value);
+const orMissing =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
 
 const has = <T>(shape: Shape<T>, value: unknown): value is T =>
   typeof value === "object" &&
@@ -58,6 +62,8 @@ const ROW: Shape<Renewal> = {
     ),
   ),
   suggested_date: orNull(day),
+  document_name: orMissing(orNull(text)),
+  document_url: orMissing(orNull(text)),
   message: orNull((value) =>
     has<NonNullable<Renewal["message"]>>({ subject: text, body: text }, value),
   ),
