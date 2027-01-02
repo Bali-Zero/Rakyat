@@ -17,15 +17,18 @@ import { ApiError } from "@/lib/api/error-handler";
 import { timeLeft, type PrivacyRequest } from "./_components/RequestCard";
 import PrivacyRequestsPage from "./page";
 
-const { get, session } = vi.hoisted(() => ({
-  get: vi.fn(),
+const { ask, session } = vi.hoisted(() => ({
+  ask: vi.fn(),
   session: { sub: "u-1" },
 }));
 vi.mock("@/lib/auth/session-identity", () => ({
   useSessionIdentity: () =>
     session.sub ? { sub: session.sub, epoch: 0 } : null,
 }));
-vi.mock("@/lib/api", () => ({ api: { get } }));
+vi.mock("@/lib/crm/privacy-requests", () => ({
+  PRIVACY_REQUESTS: ["crm", "privacy-requests"],
+  askPrivacyRequests: ask,
+}));
 vi.mock("@/hooks/useTeamMembers", () => ({
   useTeamMemberOptions: () => ({
     options: [{ value: "dewi@example.test", label: "Dewi" }],
@@ -69,7 +72,7 @@ const open = (client = appClient()) =>
     </QueryClientProvider>,
   );
 const show = async (...items: PrivacyRequest[]) => {
-  get.mockResolvedValue({ items, more: false });
+  ask.mockResolvedValue({ items, more: false });
   open();
   return screen.findByRole("list", { name: "Data requests" });
 };
@@ -82,7 +85,7 @@ const comeBack = () => {
 
 beforeEach(() => {
   session.sub = "u-1";
-  get.mockReset();
+  ask.mockReset();
 });
 afterEach(() => {
   focusManager.setFocused(undefined);
@@ -118,7 +121,9 @@ describe("Data requests", () => {
       .filter((li) => li.parentElement === list);
     expect(first).toHaveTextContent("Wants their data corrected");
     expect(first).toHaveTextContent("12 hours left");
-    expect(first).toHaveTextContent("followed by Dewi");
+    expect(first).toHaveTextContent(
+      /answer by \d+ \w+ 20\d\d, \d\d:\d\d · followed by Dewi/,
+    );
     expect(first).toHaveTextContent("writes in Italian");
     expect(first).toHaveTextContent(/already in the client file/);
     expect(
@@ -148,7 +153,7 @@ describe("Data requests", () => {
   });
 
   it("shows the requests after the first page too", async () => {
-    get
+    ask
       .mockResolvedValueOnce({ items: [request()], more: true })
       .mockResolvedValueOnce({
         items: [request({ reference: "DR-NEXT2222" })],
@@ -158,15 +163,13 @@ describe("Data requests", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Show more" }));
     expect(await screen.findByText(/DR-NEXT2222 ·/)).toBeInTheDocument();
     expect(screen.getByText(/DR-7K3M9QXA ·/)).toBeInTheDocument();
-    expect(get).toHaveBeenLastCalledWith(
-      "/api/crm/privacy-requests?state=open&offset=1",
-    );
+    expect(ask).toHaveBeenLastCalledWith("u-1", "?state=open&offset=1");
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
   it("shows the closed ones, and asks again for the open ones on the way back", async () => {
     await show(request());
-    get.mockResolvedValue({
+    ask.mockResolvedValue({
       items: [
         request({
           reference: "DR-DONE2222",
@@ -178,11 +181,9 @@ describe("Data requests", () => {
     });
     click("Closed");
     expect(await screen.findByText(/DR-DONE2222 · Done/)).toBeInTheDocument();
-    expect(get).toHaveBeenLastCalledWith(
-      "/api/crm/privacy-requests?state=closed&offset=0",
-    );
+    expect(ask).toHaveBeenLastCalledWith("u-1", "?state=closed&offset=0");
     expect(screen.queryByText(/Check who is asking/)).toBeNull();
-    get.mockResolvedValue({ items: [], more: false });
+    ask.mockResolvedValue({ items: [], more: false });
     click("Open");
     expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
   });
@@ -191,18 +192,18 @@ describe("Data requests", () => {
     session.sub = "";
     open();
     expect(screen.getByRole("status")).toHaveTextContent("Sign in");
-    expect(get).not.toHaveBeenCalled();
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it("says when it cannot load, and keeps what it had", async () => {
     await show(request());
-    get.mockRejectedValue(new ApiError("down", 500));
+    ask.mockRejectedValue(new ApiError("down", 500));
     comeBack();
     expect(
       await screen.findByText(/Could not load the requests/),
     ).toBeInTheDocument();
     expect(screen.getByText(/DR-7K3M9QXA ·/)).toBeInTheDocument();
-    get.mockResolvedValue({ items: [], more: false });
+    ask.mockResolvedValue({ items: [], more: false });
     click("Try again");
     await waitFor(() =>
       expect(screen.queryByText(/Could not load/)).toBeNull(),
@@ -211,16 +212,16 @@ describe("Data requests", () => {
 
   it("asks again every time it is opened, and shows nobody the list of another", async () => {
     const client = appClient();
-    get.mockResolvedValue({ items: [], more: false });
+    ask.mockResolvedValue({ items: [], more: false });
     const first = open(client);
     expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
     first.unmount();
-    get.mockResolvedValue({ items: [request()], more: false });
+    ask.mockResolvedValue({ items: [request()], more: false });
     const second = open(client);
     expect(await screen.findByText(/DR-7K3M9QXA ·/)).toBeInTheDocument();
     second.unmount();
     session.sub = "u-2";
-    get.mockReturnValue(new Promise(() => {}));
+    ask.mockReturnValue(new Promise(() => {}));
     open(client);
     expect(screen.queryByText(/DR-7K3M9QXA ·/)).toBeNull();
   });

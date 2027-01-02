@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import { cn } from "@/lib/utils";
 import {
@@ -12,7 +11,10 @@ import {
   Notice,
   StatePill,
 } from "@/components/workspace/r19";
-import { PRIVACY_REQUESTS } from "@/hooks/usePrivacyRequestCount";
+import {
+  askPrivacyRequests,
+  PRIVACY_REQUESTS,
+} from "@/lib/crm/privacy-requests";
 import {
   BUTTON,
   RequestCard,
@@ -55,8 +57,9 @@ function Requests({ sub }: { sub: string }) {
     // By person: on a shared browser nobody is shown what was loaded for somebody else.
     queryKey: [...PRIVACY_REQUESTS, sub, state],
     queryFn: ({ pageParam }) =>
-      api.get<{ items: PrivacyRequest[]; more: boolean }>(
-        `/api/crm/privacy-requests?state=${state}&offset=${pageParam}`,
+      askPrivacyRequests<{ items: PrivacyRequest[]; more: boolean }>(
+        sub,
+        `?state=${state}&offset=${pageParam}`,
       ),
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>

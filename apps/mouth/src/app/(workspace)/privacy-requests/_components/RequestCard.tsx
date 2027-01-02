@@ -67,6 +67,7 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", {
     day: "numeric",
     month: "short",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Asia/Makassar",
@@ -111,14 +112,16 @@ export function RequestCard({
           label={
             r.closed_at
               ? `${STATUS[r.status]} · ${when(r.closed_at)}`
-              : `${timeLeft(r.due_at, now)} · by ${when(r.due_at)}`
+              : timeLeft(r.due_at, now)
           }
         />
       </div>
 
       <p className="text-[var(--tx-secondary)]">
-        {r.reference} · {STATUS[r.status]} · followed by {nameOf(r.assigned_to)}{" "}
-        · from the {r.source === "portal" ? "client portal" : "website"}
+        {r.reference} · {STATUS[r.status]}
+        {!r.closed_at && ` · answer by ${when(r.due_at)}`} · followed by{" "}
+        {nameOf(r.assigned_to)} · from the{" "}
+        {r.source === "portal" ? "client portal" : "website"}
       </p>
 
       <p className="whitespace-pre-wrap">{r.details}</p>
