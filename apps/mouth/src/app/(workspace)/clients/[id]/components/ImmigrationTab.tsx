@@ -535,16 +535,17 @@ export function ImmigrationTab({
     ? daysLeft !== null && daysLeft <= 0
     : currentValidity?.state === "expired";
   const words = stay && !serverEnd ? stayWords(stay, formatDate) : null;
-  const expiryTone =
-    (stay
+  const expiryTone = (
+    stay
       ? daysLeft !== null && daysLeft <= URGENT_WINDOW_DAYS
       : actualVisa
         ? isUrgent(actualVisa, day)
-        : false)
-      ? "text-[var(--state-warning)]"
-      : actualVisa || serverEnd
-        ? "text-[var(--tx-pure)]"
-        : "text-[var(--tx-secondary)]";
+        : false
+  )
+    ? "text-[var(--state-warning)]"
+    : actualVisa || serverEnd
+      ? "text-[var(--tx-pure)]"
+      : "text-[var(--tx-secondary)]";
   const canRenewCurrent = actualVisa
     ? stay
       ? isLive(actualVisa) &&
@@ -638,22 +639,22 @@ export function ImmigrationTab({
           <div className="mt-4 flex flex-wrap items-end gap-7">
             {parseCalendarDate(actualVisa.issue_date) &&
               stay?.state !== "closed" && (
-              <div>
-                <Numeral
-                  n={Math.max(
-                    0,
-                    dayNumber(day) -
-                      dayNumber(parseCalendarDate(actualVisa.issue_date)!),
-                  )}
-                  size="kpi"
-                  tone="wait"
-                  className="text-[var(--tx-pure)]"
-                />
-                <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
-                  Days on this permit
-                </p>
-              </div>
-            )}
+                <div>
+                  <Numeral
+                    n={Math.max(
+                      0,
+                      dayNumber(day) -
+                        dayNumber(parseCalendarDate(actualVisa.issue_date)!),
+                    )}
+                    size="kpi"
+                    tone="wait"
+                    className="text-[var(--tx-pure)]"
+                  />
+                  <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
+                    Days on this permit
+                  </p>
+                </div>
+              )}
             {daysLeft !== null && (
               <div>
                 <Numeral
