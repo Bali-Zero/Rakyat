@@ -81,13 +81,17 @@ def get_canonical_besar_risk(code: str, *, require_oss_native: bool = True) -> s
     """Return the highest Usaha Besar risk tier for ``code``.
 
     When ``require_oss_native`` is True (default), returns ``None`` unless the
-    canonical record carries ``_l2_source == "OSS_RBA_resiko_2025"`` so detached
-    or unverified rows never fabricate a risk classification.
+    canonical record carries ``_l2_source == "OSS_RBA_resiko_2025"`` AND
+    ``_l2_status is None`` (matching ``kbli_native_scopes._code_coverage``) so
+    detached or pending-corroboration rows never fabricate a risk tier.
+    Returns ``None`` when the record has no Usaha Besar rows.
     """
     rec = get_canonical_record(code)
     if not rec:
         return None
-    if require_oss_native and rec.get("_l2_source") != _OSS_NATIVE_L2_SOURCE:
+    if require_oss_native and (
+        rec.get("_l2_source") != _OSS_NATIVE_L2_SOURCE or rec.get("_l2_status") is not None
+    ):
         return None
 
     rows = rec.get("per_skala")
@@ -95,25 +99,21 @@ def get_canonical_besar_risk(code: str, *, require_oss_native: bool = True) -> s
         return None
 
     besar_risks: list[str] = []
-    all_risks: list[str] = []
     for row in rows:
         if not isinstance(row, dict):
             continue
         risk = row.get("kategori_risiko")
         if not isinstance(risk, str) or not risk.strip():
             continue
-        cleaned = risk.strip()
-        all_risks.append(cleaned)
         scales = row.get("skala_usaha")
         if isinstance(scales, list) and any(
             isinstance(s, str) and "besar" in s.strip().lower() for s in scales
         ):
-            besar_risks.append(cleaned)
+            besar_risks.append(risk.strip())
 
-    pool = besar_risks if besar_risks else all_risks
-    if not pool:
+    if not besar_risks:
         return None
-    return max(pool, key=lambda r: (_rank_risk(r), r))
+    return max(besar_risks, key=lambda r: (_rank_risk(r), r))
 
 
 def get_canonical_bali_fields(code: str) -> dict[str, Any]:

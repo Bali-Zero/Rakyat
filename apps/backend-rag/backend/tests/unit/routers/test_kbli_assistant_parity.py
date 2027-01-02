@@ -17,6 +17,7 @@ from backend.app.routers.kbli_notebook_chat import (
 )
 from backend.app.routers.prime import search_kbli
 from backend.services.kbli_canonical_reader import (
+    _load_canonical_index,
     get_canonical_bali_fields,
     get_canonical_besar_risk,
     get_canonical_uraian,
@@ -97,6 +98,33 @@ async def test_fill_bali_verdicts_falls_back_to_canonical_when_qdrant_missing() 
     assert result.bali_blocked is True
 
 
+def test_canonical_reader_rejects_pending_l2_status_and_non_besar_codes() -> None:
+    # Real canonical codes carrying _l2_status == "absent_pending_corroboration".
+    assert get_canonical_besar_risk("35131", require_oss_native=True) is None
+    assert get_canonical_besar_risk("59111", require_oss_native=True) is None
+    # Real OSS-native code with Mikro/Kecil/Menengah rows only (no Usaha Besar row).
+    assert get_canonical_besar_risk("55203", require_oss_native=True) is None
+
+
+def test_canonical_reader_handles_missing_and_malformed_dataset(tmp_path) -> None:
+    missing = tmp_path / "missing.json"
+    _load_canonical_index.cache_clear()
+    try:
+        with patch("backend.services.kbli_canonical_reader._dataset_path", return_value=missing):
+            assert _load_canonical_index() == {}
+            assert get_canonical_besar_risk("56101") is None
+            assert get_canonical_uraian("56101") is None
+
+        bad = tmp_path / "bad.json"
+        bad.write_text("{not-json", encoding="utf-8")
+        _load_canonical_index.cache_clear()
+        with patch("backend.services.kbli_canonical_reader._dataset_path", return_value=bad):
+            assert _load_canonical_index() == {}
+            assert get_canonical_bali_fields("68111") == {}
+    finally:
+        _load_canonical_index.cache_clear()
+
+
 def test_master_prompt_cites_bkpm_7_2026_and_5_2025() -> None:
     prompt = KBLI_MASTER_PROMPT.format(lang="English")
     assert "BKPM 5/2025" in prompt
@@ -104,6 +132,11 @@ def test_master_prompt_cites_bkpm_7_2026_and_5_2025() -> None:
     assert "2026-11-19" in prompt
     assert "Pasal 26" in prompt
     assert "Pasal 27" in prompt
+    assert "Pasal 26(3)(b)" in prompt
+    assert "26(4)" in prompt
+    assert "FIRST 2 DIGITS" in prompt
+    assert "Pasal 26(5)" in prompt
+    assert "Pasal 26(8)" in prompt
     assert "12 months" in prompt or "12-month" in prompt
 
 
