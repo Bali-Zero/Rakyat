@@ -247,7 +247,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "La segue una persona del nostro team. Il tuo accesso ci dice già chi la chiede.",
       unsure:
-        "Non sappiamo se la tua richiesta è arrivata. Se non la trovi più in basso in questa pagina, inviala di nuovo, oppure scrivici a",
+        "Non sappiamo se la tua richiesta è arrivata. Se non la trovi qui sotto, in questa pagina, inviala di nuovo, oppure scrivici a",
       mine: "Le tue richieste",
       status: {
         received: "Ricevuta",
@@ -390,7 +390,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
         done: "Réponse envoyée",
         refused: "Refusée, avec le motif dans notre réponse",
       },
-      answerBy: "nous répondons avant le {due}, heure de Bali",
+      answerBy: "nous répondons au plus tard le {due}, heure de Bali",
       loadFailed: "Vos demandes précédentes n'ont pas pu être chargées.",
       tryAgain: "Réessayer",
     },

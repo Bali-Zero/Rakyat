@@ -202,6 +202,7 @@ describe("PortalLayout", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -468,6 +469,28 @@ describe("PortalLayout", () => {
       expect(screen.getByTestId("child-content")).toBeInTheDocument();
     });
   });
+
+  it.each([
+    ["/portal", 1],
+    ["/portal/messages", 0],
+    ["/portal/chat", 0],
+  ])(
+    "on %s says %i time that the privacy page changes",
+    async (page, times) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10") });
+      mockUsePathname.mockReturnValue(page);
+      render(
+        <PortalLayout>
+          <div data-testid="child-content">Test Content</div>
+        </PortalLayout>,
+      );
+
+      await screen.findByTestId("child-content");
+      expect(screen.queryAllByText(/our privacy page change/i)).toHaveLength(
+        times,
+      );
+    },
+  );
 
   it("invalidates the session and replaces history with the upgraded login", async () => {
     mockLogout.mockResolvedValue(undefined);

@@ -96,7 +96,7 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
     managing: "Managing cookies",
     paragraphs: [
       "Essential cookies cannot be disabled without breaking login. On our client portal (my.balizero.com), Google Analytics cookies stay off. On balizero.com, Google Analytics storage and our own bz_session are on by default, and advertising storage is always off. You can delete these cookies at any time in your browser settings or contact us; on balizero.com they will be set again on your next visit.",
-      "Some pages also keep small notes in your browser without a cookie: your language and colors, the articles you liked, the boxes you ticked in a list, a chat you started, with a random code for your browser, messages you pinned, the answers you give to our visa tools, and those of a job interview you have not finished. If you sign in, your browser also holds your sign-in and the name and email of your account, until you sign out or the sign-in expires. The other notes are kept in your browser until they expire, or until you clear the data of our site in your browser settings.",
+      "Some pages also keep small notes in your browser without a cookie: your language and colors, the articles you liked, the boxes you ticked in a list, a chat you started, with a random code for your browser, messages you pinned, the answers you give to our visa tools, and those of a job interview you have not finished. If you sign in, your browser also holds your sign-in and the name and email of your account, until you sign out, or until our pages remove them after the sign-in has expired. The other notes are kept in your browser until they expire, or until you clear the data of our site in your browser settings.",
     ],
     questions:
       "For questions, contact [privacy@balizero.com](mailto:privacy@balizero.com). See also our [Privacy Policy](/privacy).",
@@ -166,10 +166,10 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
     managing: "Mengelola cookie",
     paragraphs: [
       "Cookie wajib tidak dapat dinonaktifkan tanpa mengganggu login. Di portal klien kami (my.balizero.com), cookie Google Analytics tetap nonaktif. Di balizero.com, penyimpanan Google Analytics dan bz_session milik kami aktif secara bawaan, dan penyimpanan untuk iklan selalu nonaktif. Anda dapat menghapus cookie ini kapan saja di pengaturan peramban atau menghubungi kami; di balizero.com cookie ini akan dipasang lagi pada kunjungan berikutnya.",
-      "Beberapa halaman juga menyimpan catatan kecil di peramban Anda tanpa cookie: bahasa dan warna pilihan Anda, artikel yang Anda sukai, kotak yang Anda centang dalam sebuah daftar, obrolan yang Anda mulai beserta kode acak untuk peramban Anda, pesan yang Anda sematkan, jawaban yang Anda berikan kepada alat visa kami, dan jawaban wawancara kerja yang belum Anda selesaikan. Jika Anda masuk ke akun Anda, peramban juga menyimpan status masuk itu beserta nama dan email akun Anda, sampai Anda keluar atau masa masuk itu berakhir. Catatan lainnya tersimpan di peramban Anda sampai masa berlakunya habis, atau sampai Anda menghapus data situs kami di pengaturan peramban.",
+      "Beberapa halaman juga menyimpan catatan kecil di peramban Anda tanpa cookie: bahasa dan warna pilihan Anda, artikel yang Anda sukai, kotak yang Anda centang dalam sebuah daftar, obrolan yang Anda mulai beserta kode acak untuk peramban Anda, pesan yang Anda sematkan, jawaban yang Anda berikan kepada alat visa kami, dan jawaban wawancara kerja yang belum Anda selesaikan. Jika Anda masuk ke akun Anda, peramban juga menyimpan status masuk itu beserta nama dan email akun Anda, sampai Anda keluar, atau sampai halaman kami menghapusnya setelah masa masuk itu berakhir. Catatan lainnya tersimpan di peramban Anda sampai masa berlakunya habis, atau sampai Anda menghapus data situs kami di pengaturan peramban.",
     ],
     questions:
-      "Jika ada pertanyaan, hubungi [privacy@balizero.com](mailto:privacy@balizero.com). Lihat juga [Kebijakan Privasi](/privacy) kami.",
+      "Jika ada pertanyaan, hubungi [privacy@balizero.com](mailto:privacy@balizero.com). Lihat juga [Kebijakan Privasi](/id/privacy) kami.",
   },
   it: {
     title: "Cookie Policy",
@@ -236,10 +236,10 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
     managing: "Gestire i cookie",
     paragraphs: [
       "I cookie essenziali non si possono disattivare senza compromettere l'accesso. Nel portale clienti (my.balizero.com) i cookie di Google Analytics restano spenti. Su balizero.com i dati salvati da Google Analytics e il nostro bz_session sono attivi per impostazione predefinita, e quelli per la pubblicità sono sempre spenti. Puoi cancellare questi cookie quando vuoi dalle impostazioni del browser, oppure scriverci; su balizero.com verranno impostati di nuovo alla visita successiva.",
-      "Alcune pagine tengono anche piccole note nel tuo browser senza cookie: la lingua e i colori, gli articoli che ti sono piaciuti, le caselle che hai spuntato in un elenco, una chat che hai iniziato, con un codice casuale per il tuo browser, i messaggi che hai fissato in alto, le risposte che dai ai nostri strumenti per i visti e quelle di un colloquio di lavoro che non hai finito. Se entri nel tuo account, il browser tiene anche il tuo accesso, con il nome e l'email dell'account, finché non esci o l'accesso non scade. Le altre note restano nel tuo browser fino alla scadenza, o finché non cancelli i dati del nostro sito dalle impostazioni del browser.",
+      "Alcune pagine tengono anche piccole note nel tuo browser senza cookie: la lingua e i colori, gli articoli che ti sono piaciuti, le caselle che hai spuntato in un elenco, una chat che hai iniziato, con un codice casuale per il tuo browser, i messaggi che hai fissato in alto, le risposte che dai ai nostri strumenti per i visti e quelle di un colloquio di lavoro che non hai finito. Se entri nel tuo account, il browser tiene anche il tuo accesso, con il nome e l'email dell'account, finché non esci, o finché le nostre pagine non li tolgono dopo la scadenza dell'accesso. Le altre note restano nel tuo browser fino alla scadenza, o finché non cancelli i dati del nostro sito dalle impostazioni del browser.",
     ],
     questions:
-      "Per domande scrivi a [privacy@balizero.com](mailto:privacy@balizero.com). Leggi anche la nostra [Informativa sulla privacy](/privacy).",
+      "Per domande scrivi a [privacy@balizero.com](mailto:privacy@balizero.com). Leggi anche la nostra [Informativa sulla privacy](/it/privacy).",
   },
   ru: {
     title: "Политика cookie",
@@ -306,10 +306,10 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
     managing: "Управление cookie",
     paragraphs: [
       "Обязательные cookie нельзя отключить, не нарушив вход. В клиентском портале (my.balizero.com) cookie Google Analytics остаются отключёнными. На balizero.com хранилище Google Analytics и наш bz_session включены по умолчанию, а рекламное хранилище всегда отключено. Вы можете в любой момент удалить эти cookie в настройках браузера или написать нам; на balizero.com они будут установлены снова при следующем посещении.",
-      "Некоторые страницы также хранят в вашем браузере небольшие записи без cookie: язык и цвета, понравившиеся вам статьи, отмеченные пункты списка, начатый чат и случайный код вашего браузера, закреплённые сообщения, ответы, которые вы даёте нашим визовым инструментам, и ответы незаконченного собеседования о работе. Если вы входите в свой аккаунт, браузер хранит также данные входа, имя и email аккаунта, пока вы не выйдете или срок входа не закончится. Остальные записи хранятся в вашем браузере до истечения срока или пока вы не удалите данные нашего сайта в настройках браузера.",
+      "Некоторые страницы также хранят в вашем браузере небольшие записи без cookie: язык и цвета, понравившиеся вам статьи, отмеченные пункты списка, начатый чат и случайный код вашего браузера, закреплённые сообщения, ответы, которые вы даёте нашим визовым инструментам, и ответы незаконченного собеседования о работе. Если вы входите в свой аккаунт, браузер хранит также данные входа, имя и email аккаунта, пока вы не выйдете или пока наши страницы не удалят их после окончания срока входа. Остальные записи хранятся в вашем браузере до истечения срока или пока вы не удалите данные нашего сайта в настройках браузера.",
     ],
     questions:
-      "С вопросами пишите на [privacy@balizero.com](mailto:privacy@balizero.com). См. также нашу [Политику конфиденциальности](/privacy).",
+      "С вопросами пишите на [privacy@balizero.com](mailto:privacy@balizero.com). См. также нашу [Политику конфиденциальности](/ru/privacy).",
   },
   fr: {
     title: "Politique de cookies",
@@ -373,10 +373,10 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
     managing: "Gérer les cookies",
     paragraphs: [
       "Les cookies essentiels ne peuvent pas être désactivés sans empêcher la connexion. Sur le portail client (my.balizero.com), les cookies de Google Analytics restent désactivés. Sur balizero.com, le stockage de Google Analytics et notre bz_session sont actifs par défaut, et le stockage publicitaire est toujours désactivé. Vous pouvez supprimer ces cookies à tout moment dans les réglages de votre navigateur ou nous écrire ; sur balizero.com, ils seront déposés de nouveau à votre prochaine visite.",
-      "Certaines pages gardent aussi de petites notes dans votre navigateur, sans cookie : votre langue et vos couleurs, les articles que vous avez aimés, les cases cochées dans une liste, une discussion commencée, avec un code aléatoire propre à votre navigateur, les messages épinglés, les réponses que vous donnez à nos outils de visa et celles d'un entretien d'embauche que vous n'avez pas terminé. Si vous vous connectez à votre compte, votre navigateur garde aussi votre connexion, avec le nom et l'e-mail du compte, jusqu'à ce que vous vous déconnectiez ou que la connexion expire. Les autres notes restent dans votre navigateur jusqu'à leur expiration, ou jusqu'à ce que vous effaciez les données de notre site dans les réglages du navigateur.",
+      "Certaines pages gardent aussi de petites notes dans votre navigateur, sans cookie : votre langue et vos couleurs, les articles que vous avez aimés, les cases cochées dans une liste, une discussion commencée, avec un code aléatoire propre à votre navigateur, les messages épinglés, les réponses que vous donnez à nos outils de visa et celles d'un entretien d'embauche que vous n'avez pas terminé. Si vous vous connectez à votre compte, votre navigateur garde aussi votre connexion, avec le nom et l'e-mail du compte, jusqu'à ce que vous vous déconnectiez, ou que nos pages les effacent après la fin de la connexion. Les autres notes restent dans votre navigateur jusqu'à leur expiration, ou jusqu'à ce que vous effaciez les données de notre site dans les réglages du navigateur.",
     ],
     questions:
-      "Pour toute question, écrivez à [privacy@balizero.com](mailto:privacy@balizero.com). Voir aussi notre [Politique de confidentialité](/privacy).",
+      "Pour toute question, écrivez à [privacy@balizero.com](mailto:privacy@balizero.com). Voir aussi notre [Politique de confidentialité](/fr/privacy).",
   },
 };
 

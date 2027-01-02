@@ -12,6 +12,7 @@ import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { CookiePolicy } from "@/components/privacy/cookies/CookiePolicy";
 import { COOKIE_TEXTS, cookiesPath } from "@/components/privacy/cookies/texts";
+import { POLICIES, policyPath } from "@/components/privacy/policy";
 import { LOCALE_NAMES, LOCALES } from "@/i18n/types";
 import { PENDING_COOKIE } from "@/app/visa/voa/auth/contract";
 import { VOA_LOCALE_COOKIE } from "@/app/visa/voa/voa-locale";
@@ -93,7 +94,13 @@ describe("the cookie page", () => {
         ),
       ),
     );
-    expect(container.querySelector('a[href="/privacy"]')).not.toBe(null);
+    // The two pages send the reader to each other in the same language.
+    expect(container.querySelector(`a[href="${policyPath(locale)}"]`)).not.toBe(
+      null,
+    );
+    expect(JSON.stringify(POLICIES[locale])).toContain(
+      `](${cookiesPath(locale)})`,
+    );
     for (const other of LOCALES)
       expect(
         screen.getByRole("link", { name: LOCALE_NAMES[other] }),
@@ -124,7 +131,7 @@ describe("the cookie page", () => {
   it("says what a sign-in and an unfinished interview leave in the browser", () => {
     const { container } = render(<CookiePage />);
     expect(container).toHaveTextContent(
-      "the answers you give to our visa tools, and those of a job interview you have not finished. If you sign in, your browser also holds your sign-in and the name and email of your account, until you sign out or the sign-in expires.",
+      "the answers you give to our visa tools, and those of a job interview you have not finished. If you sign in, your browser also holds your sign-in and the name and email of your account, until you sign out, or until our pages remove them after the sign-in has expired.",
     );
   });
 

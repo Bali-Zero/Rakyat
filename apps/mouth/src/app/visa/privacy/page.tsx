@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export default function PrivacyPage() {
         Privacy Policy — Bali Zero — Visa
       </h1>
       <p className="text-sm mb-10" style={{ color: "var(--text-secondary)" }}>
-        Last updated: December 2026
+        Last updated: January 2027
       </p>
 
       <section className="mb-8">
@@ -43,8 +44,8 @@ export default function PrivacyPage() {
           </li>
           <li>Chat messages you send and AI responses you receive.</li>
           <li>
-            Your IP address, stored as a SHA-256 hash, used solely for rate
-            limiting.
+            Your IP address, to limit how many questions can be asked and to
+            keep our systems safe.
           </li>
           <li>
             If you use a visa check: your visa type, your entry date and, for
@@ -103,7 +104,21 @@ export default function PrivacyPage() {
             you close it or start a new check. Daily totals, which name no
             person, are kept for 365 days.
           </li>
-          <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
+          <li>
+            If you write to us from a button on our site, the page or tool you
+            wrote from, with its result (for example the visa and its dates),
+            can stay in your client file. If you sign in to our client portal,
+            the section of the site where your visit began and its date can stay
+            there too.
+          </li>
+          <li>
+            If you asked for more than one reminder, all of them stay until the
+            last one is over.
+          </li>
+          <li>
+            Your quiz and chat session holds your IP address only as a SHA-256
+            hash. The technical records of our systems keep the address itself.
+          </li>
           <li>
             We use <code>localStorage</code> on your device to remember your
             question counter, a random chat code, your answers to a check and
@@ -121,9 +136,9 @@ export default function PrivacyPage() {
           4. Data Protection
         </h2>
         <p style={{ color: "var(--text-secondary)" }}>
-          We comply with Indonesian Law No. 27/2022 on Personal Data Protection
-          (UU PDP). In the quiz and in the chat we do not ask who you are, so
-          our data footprint there is minimal.
+          Indonesian Law No. 27/2022 on Personal Data Protection (UU PDP)
+          applies to the data you give us here. In the quiz and in the chat we
+          do not ask who you are, so our data footprint there is minimal.
         </p>
       </section>
 
@@ -156,7 +171,15 @@ export default function PrivacyPage() {
         </h2>
         <p style={{ color: "var(--text-secondary)" }}>
           You have the right to request information about your data, or to ask
-          for its deletion. Contact us at{" "}
+          for its deletion. Use the form at the end of our{" "}
+          <Link
+            href="/privacy#request"
+            className="underline hover:opacity-80 transition-opacity"
+            style={{ color: "var(--accent-funnel-text)" }}
+          >
+            Privacy Policy
+          </Link>
+          , or contact us at{" "}
           <a
             href="mailto:zantara@balizero.com"
             className="underline hover:opacity-80 transition-opacity"
