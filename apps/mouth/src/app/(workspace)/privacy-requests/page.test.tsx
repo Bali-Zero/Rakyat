@@ -400,7 +400,26 @@ describe("The steps of a request", () => {
         assigned_to: "budi@example.test",
       }),
     );
-    expect(await screen.findByText("Passed on.")).toBeInTheDocument();
+    // For an admin the card stays, and the button has nobody to pass it to.
+    expect(await screen.findByText("Passed on.")).toHaveFocus();
+  });
+
+  it("passes the note on with the request, and says so before and after", async () => {
+    await show(request());
+    write(" Only the phone is wrong, I called. ");
+    fireEvent.change(screen.getByLabelText("Colleague to pass it to"), {
+      target: { value: "budi@example.test" },
+    });
+    ask.mockResolvedValue({ items: [], more: false });
+    expect(screen.getByLabelText(/goes along when you pass/)).toBeVisible();
+    click("Pass it on");
+    const notice = await screen.findByText(/DR-7K3M9QXA: Passed on, with/);
+    expect(take).toHaveBeenCalledExactlyOnceWith(PATH, {
+      assigned_to: "budi@example.test",
+      note: "Only the phone is wrong, I called.",
+    });
+    expect(notice.closest('[tabindex="-1"]')).toHaveFocus();
+    expect(screen.queryByText(/not saved/)).toBeNull();
   });
 
   it("does not pass it to who has it already, when somebody else was quicker", async () => {
@@ -431,12 +450,143 @@ describe("The steps of a request", () => {
       save.click();
       screen.getByRole("button", { name: "Start" }).click();
     });
-    expect(save).toHaveAttribute("aria-disabled", "true");
+    for (const name of [
+      "Start",
+      "I checked who is asking",
+      "Save the note",
+      "Refuse, with the reason above",
+    ])
+      expect(screen.getByRole("button", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     expect(screen.getByText("Saving…")).toBeInTheDocument();
     expect(screen.getByLabelText("Colleague to pass it to")).toBeDisabled();
     await act(async () => done({}));
     await waitFor(() => expect(save).toHaveAttribute("aria-disabled", "false"));
     expect(take).toHaveBeenCalledOnce();
+  });
+
+  it("is still saving when the other filter is opened and closed again", async () => {
+    await show(request({ identity_checked_at: hours(-1) }));
+    let done = (_: unknown) => {};
+    take.mockReturnValue(new Promise((resolve) => (done = resolve)));
+    write("Told by e-mail.");
+    click("Close as done");
+    ask.mockResolvedValue({ items: [], more: false });
+    click("Closed");
+    await screen.findByText(/no closed requests/);
+    ask.mockResolvedValue({
+      items: [request({ identity_checked_at: hours(-1) })],
+      more: false,
+    });
+    click("Open");
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(screen.getByLabelText(/What you answered/)).toHaveAttribute(
+      "readonly",
+    );
+    click("Close as done");
+    ask.mockResolvedValue({ items: [], more: false });
+    await act(async () => done({}));
+    expect(
+      await screen.findByText(/DR-7K3M9QXA: Closed as done/),
+    ).toBeInTheDocument();
+    expect(take).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+
+  it("asks for no words while another step is on its way, and forgets how the last one went", async () => {
+    await show(request());
+    take.mockRejectedValueOnce(new ApiError("down", 500));
+    click("Start");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Saving…")).toBeNull());
+    take.mockReturnValue(new Promise(() => {}));
+    click("Start");
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    click("Save the note");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says nothing of a request that is gone while its step is on its way", async () => {
+    await show(request(), request({ reference: "DR-NEXT2222" }));
+    let fail = (_: unknown) => {};
+    take.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    fireEvent.change(screen.getAllByLabelText(/What you answered/)[0], {
+      target: { value: "Told by e-mail." },
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save the note" })[0],
+    );
+    ask.mockResolvedValue({
+      items: [request({ reference: "DR-NEXT2222" })],
+      more: false,
+    });
+    comeBack();
+    await waitFor(() => expect(screen.queryByText(/DR-7K3M9QXA/)).toBeNull());
+    expect(screen.queryByText(/were not saved/)).toBeNull();
+    // By the time the answer comes, the person is writing somewhere else: they stay there.
+    const other = screen.getByLabelText(/What you answered/);
+    act(() => other.focus());
+    await act(async () => fail(new ApiError("down", 500)));
+    expect(
+      await screen.findByText(/What you wrote: Told by e-mail/),
+    ).toBeInTheDocument();
+    expect(other).toHaveFocus();
+  });
+
+  it("does not ask for words when a saved note is saved again at once", async () => {
+    await show(request());
+    write("Called, no answer.");
+    click("Save the note");
+    expect(await screen.findByText("Note saved.")).toBeInTheDocument();
+    click("Save the note");
+    expect(screen.getByText("Note saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    click("Refuse, with the reason above");
+    expect(screen.getByRole("alert")).toHaveTextContent("in a few words");
+    expect(take).toHaveBeenCalledOnce();
+  });
+
+  it("does not put the identity check where Start was", async () => {
+    await show(request());
+    expect(
+      screen.getByRole("button", { name: "Start" }).parentElement,
+    ).not.toContainElement(
+      screen.getByRole("button", { name: "I checked who is asking" }),
+    );
+  });
+
+  it("reads no further page while a step is being saved", async () => {
+    ask.mockResolvedValue({ items: [request()], more: true });
+    open();
+    await screen.findByRole("list", { name: "Data requests" });
+    let loaded = (_: unknown) => {};
+    ask.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    click("Start");
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Show more" })).toBeDisabled();
+    await act(async () =>
+      loaded({ items: [request({ status: "in_progress" })], more: true }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled(),
+    );
+    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+  });
+
+  it("reads the number in the menu again after a step", async () => {
+    const client = appClient();
+    const count = ["crm", "privacy-requests", "u-1", "count"];
+    client.setQueryData(count, { open: 1, late: 0 });
+    ask.mockResolvedValue({ items: [request()], more: false });
+    open(client);
+    await screen.findByRole("list", { name: "Data requests" });
+    expect(client.getQueryState(count)?.isInvalidated).toBe(false);
+    click("Start");
+    await screen.findByText("Started.");
+    expect(client.getQueryState(count)?.isInvalidated).toBe(true);
   });
 
   it("gives the buttons back only with the request as it is now", async () => {
@@ -575,10 +725,25 @@ describe("The steps of a request", () => {
       more: false,
     });
     comeBack();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "What you wrote: We keep your passport scan.",
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "These words were not saved: We keep your passport scan.",
     );
     expect(screen.getByLabelText(/What you answered/)).toHaveValue("");
+    // Who was not in that card is not moved.
+    expect(document.body).toHaveFocus();
+    click("Remove DR-7K3M9QXA from this page");
+    expect(screen.getByRole("group", { name: "Which requests" })).toHaveFocus();
+  });
+
+  it("takes who was writing to their words when a colleague closes the request", async () => {
+    await show(request());
+    write("We keep your passport scan.");
+    act(() => screen.getByLabelText(/What you answered/).focus());
+    ask.mockResolvedValue({ items: [], more: false });
+    comeBack();
+    const words = await screen.findByText(/These words were not saved/);
+    expect(words.closest('[tabindex="-1"]')).toHaveFocus();
   });
 
   it("shows the request as it is now when nobody knows if the step was saved", async () => {

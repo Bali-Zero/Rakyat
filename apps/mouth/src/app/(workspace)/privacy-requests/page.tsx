@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import { cn } from "@/lib/utils";
@@ -20,9 +20,15 @@ import {
   RequestCard,
   type PrivacyRequest,
 } from "./_components/RequestCard";
-import { RequestSteps, type Draft } from "./_components/RequestSteps";
+import {
+  reason,
+  RequestSteps,
+  said,
+  type Draft,
+  type Step,
+} from "./_components/RequestSteps";
 
-const NOTHING: Draft = { note: "", problem: "", saved: "" };
+const NOTHING: Draft = { note: "", problem: "", saved: "", saving: false };
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -39,20 +45,24 @@ function Left({
   reference,
   draft: { note, problem, saved },
   more,
+  keyboard,
   onRemove,
 }: {
   reference: string;
   draft: Draft;
   /** There are requests further down that are not loaded. */
   more: boolean;
+  /** The request whose card went away with the keyboard in it. */
+  keyboard: RefObject<string | null>;
   onRemove: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const mine = Boolean(problem || saved);
   useEffect(() => {
-    // The button that was pressed went away with the card: the keyboard goes on from here.
-    if (mine && document.activeElement === document.body) box.current?.focus();
-  }, [mine]);
+    // It goes on from here. Who was reading elsewhere is not moved.
+    if (keyboard.current !== reference) return;
+    keyboard.current = null;
+    if (document.activeElement === document.body) box.current?.focus();
+  }, [keyboard, reference]);
   return (
     <div ref={box} tabIndex={-1} className="outline-none">
       <Notice
@@ -67,7 +77,9 @@ function Left({
             : "It is not in this list any more: look under Closed, or ask the colleague who follows it now."}
         </p>
         {note && (
-          <p className="mt-2 whitespace-pre-wrap">What you wrote: {note}</p>
+          <p className="mt-2 whitespace-pre-wrap">
+            {problem ? "What you wrote" : "These words were not saved"}: {note}
+          </p>
         )}
         <button type="button" className={cn(BUTTON, "mt-2")} onClick={onRemove}>
           Remove {reference} from this page
@@ -100,6 +112,29 @@ function Requests({ sub }: { sub: string }) {
       ...all,
       [reference]: { ...NOTHING, ...all[reference], ...change },
     }));
+  const keyboard = useRef<string | null>(null);
+  const filters = useRef<HTMLDivElement>(null);
+  // By request and kept here too: one step at a time, also when the card comes back meanwhile.
+  const busy = useRef(new Set<string>());
+  async function take(reference: string, step: Step) {
+    if (busy.current.has(reference)) return;
+    busy.current.add(reference);
+    keep(reference, { saving: true, problem: "", saved: "" });
+    try {
+      await askPrivacyRequests(sub, `/${reference}`, {
+        method: "PATCH",
+        body: JSON.stringify(step),
+      });
+      keep(reference, { saved: said(step), ...(step.note && { note: "" }) });
+    } catch (failure) {
+      keep(reference, { problem: reason(failure) });
+    }
+    // The buttons come back with the request as it is now, whatever happened.
+    await queryClient.invalidateQueries({ queryKey: PRIVACY_REQUESTS });
+    busy.current.delete(reference);
+    keep(reference, { saving: false });
+  }
+  const saving = Object.values(drafts).some((draft) => draft.saving);
   const {
     data,
     isError,
@@ -144,8 +179,9 @@ function Requests({ sub }: { sub: string }) {
   const left =
     state === "open" && requests
       ? Object.entries(drafts).filter(
-          ([reference, { note, problem, saved }]) =>
-            (note || problem || saved) &&
+          ([reference, draft]) =>
+            !draft.saving &&
+            (draft.note || draft.problem || draft.saved) &&
             !requests.some((request) => request.reference === reference),
         )
       : [];
@@ -157,7 +193,13 @@ function Requests({ sub }: { sub: string }) {
         title="Data requests"
         sub="People asking to see, correct or delete their own data. We answer within 3 x 24 hours."
       />
-      <div role="group" aria-label="Which requests" className="flex gap-2">
+      <div
+        ref={filters}
+        role="group"
+        aria-label="Which requests"
+        tabIndex={-1}
+        className="flex gap-2 outline-none"
+      >
         {(["open", "closed"] as const).map((value) => (
           <StatePill
             key={value}
@@ -186,7 +228,11 @@ function Requests({ sub }: { sub: string }) {
           reference={reference}
           draft={draft}
           more={hasNextPage}
-          onRemove={() => keep(reference, NOTHING)}
+          keyboard={keyboard}
+          onRemove={() => {
+            keep(reference, NOTHING);
+            filters.current?.focus();
+          }}
         />
       ))}
       {requests?.length === 0 && !failed && (
@@ -208,15 +254,11 @@ function Requests({ sub }: { sub: string }) {
               <RequestCard request={request} now={now}>
                 {!request.closed_at && (
                   <RequestSteps
-                    sub={sub}
                     request={request}
                     draft={drafts[request.reference] ?? NOTHING}
                     onDraft={(change) => keep(request.reference, change)}
-                    onChanged={() =>
-                      queryClient.invalidateQueries({
-                        queryKey: PRIVACY_REQUESTS,
-                      })
-                    }
+                    onStep={(step) => void take(request.reference, step)}
+                    keyboard={keyboard}
                   />
                 )}
               </RequestCard>
@@ -228,7 +270,8 @@ function Requests({ sub }: { sub: string }) {
         <button
           type="button"
           className={BUTTON}
-          disabled={isFetchingNextPage}
+          // While a step is being saved it would stop the reading that shows how the request is now.
+          disabled={isFetchingNextPage || saving}
           onClick={() => void fetchNextPage()}
         >
           Show more

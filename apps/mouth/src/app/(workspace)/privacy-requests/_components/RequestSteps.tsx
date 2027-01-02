@@ -1,6 +1,12 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { ApiError } from "@/lib/api/error-handler";
-import { askPrivacyRequests } from "@/lib/crm/privacy-requests";
 import { cn } from "@/lib/utils";
 import { FIELD, Notice } from "@/components/workspace/r19";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
@@ -11,25 +17,28 @@ export interface Draft {
   note: string;
   problem: string;
   saved: string;
+  /** A step is on its way, and then the request as it is now. */
+  saving: boolean;
 }
 
-type Step = {
+export type Step = {
   status?: "in_progress" | "done" | "refused";
   identity_confirmed?: true;
   assigned_to?: string;
   note?: string;
 };
 
-function said(step: Step): string {
+export function said(step: Step): string {
   if (step.status === "done") return "Closed as done.";
   if (step.status === "refused") return "Closed as refused.";
   if (step.status) return "Started.";
   if (step.identity_confirmed) return "Saved: you checked who is asking.";
-  return step.assigned_to ? "Passed on." : "Note saved.";
+  if (!step.assigned_to) return "Note saved.";
+  return step.note ? "Passed on, with your note." : "Passed on.";
 }
 
 /** The server said no, and why; or nobody knows whether it was saved. */
-function reason(failure: unknown): string {
+export function reason(failure: unknown): string {
   if (
     failure instanceof ApiError &&
     failure.status >= 400 &&
@@ -44,19 +53,18 @@ function reason(failure: unknown): string {
 
 /** What a colleague does with an open request. The page keeps the words, so they outlive the card. */
 export function RequestSteps({
-  sub,
   request: r,
-  draft: { note, problem, saved },
+  draft: { note, problem, saved, saving },
   onDraft,
-  onChanged,
+  onStep,
+  keyboard,
 }: {
-  /** Who is doing it. */
-  sub: string;
   request: PrivacyRequest;
   draft: Draft;
   onDraft: (now: Partial<Draft>) => void;
-  /** Load the requests again. */
-  onChanged: () => Promise<unknown>;
+  onStep: (step: Step) => void;
+  /** Gets the reference of this request when its card goes away with the keyboard in it. */
+  keyboard: RefObject<string | null>;
 }) {
   const id = useId();
   const { options: team } = useTeamMemberOptions();
@@ -64,51 +72,40 @@ export function RequestSteps({
   const [picked, setPicked] = useState("");
   // Somebody else may have passed it to the same colleague meanwhile.
   const colleague = others.some(({ value }) => value === picked) ? picked : "";
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
   const line = useRef<HTMLParagraphElement>(null);
+  const words = note.trim();
+  const enough = words.length >= 3;
 
-  /** One step at a time: the buttons come back with the request as it is now, whatever happened. */
-  async function take(step: Step) {
-    if (busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    onDraft({ problem: "", saved: "" });
-    try {
-      await askPrivacyRequests(sub, `/${r.reference}`, {
-        method: "PATCH",
-        body: JSON.stringify(step),
-      });
-      onDraft({ saved: said(step), ...(step.note && { note: "" }) });
-      if (step.assigned_to) setPicked("");
-    } catch (failure) {
-      onDraft({ problem: reason(failure) });
-    }
-    await onChanged();
-    busy.current = false;
-    setSaving(false);
-  }
+  useLayoutEffect(() => {
+    const card = line.current?.closest("section");
+    return () => {
+      if (card?.contains(document.activeElement))
+        keyboard.current = r.reference;
+    };
+  }, [keyboard, r.reference]);
 
-  /** The button goes away with its step: the keyboard waits on the line that says how it went. */
-  function takeOnce(step: Step) {
-    line.current?.focus();
-    void take(step);
+  /** A button may go away with its step: the keyboard waits on the line that says how it went. */
+  function take(step: Step) {
+    // The page stays still under the finger: a second press must not land on another button.
+    line.current?.focus({ preventScroll: true });
+    onStep(step);
   }
 
   function answer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const words = note.trim();
-    if (words.length < 3) {
+    if (saving) return;
+    const pressed = (event.nativeEvent as SubmitEvent)
+      .submitter as HTMLButtonElement | null;
+    const status = pressed?.value as "done" | "refused" | "";
+    const step: Step = status ? { status, note: words } : { note: words };
+    // Pressed twice: the first time saved it and emptied the field.
+    if (!words && saved === said(step)) return;
+    if (enough) take(step);
+    else
       onDraft({
         problem: "Write what you answered, or why, in a few words.",
         saved: "",
       });
-      return;
-    }
-    const pressed = (event.nativeEvent as SubmitEvent)
-      .submitter as HTMLButtonElement | null;
-    const status = pressed?.value as "done" | "refused" | "";
-    void take(status ? { status, note: words } : { note: words });
   }
 
   return (
@@ -119,19 +116,9 @@ export function RequestSteps({
             type="button"
             className={BUTTON}
             aria-disabled={saving}
-            onClick={() => takeOnce({ status: "in_progress" })}
+            onClick={() => take({ status: "in_progress" })}
           >
             Start
-          </button>
-        )}
-        {!r.identity_checked_at && (
-          <button
-            type="button"
-            className={BUTTON}
-            aria-disabled={saving}
-            onClick={() => takeOnce({ identity_confirmed: true })}
-          >
-            I checked who is asking
           </button>
         )}
         <select
@@ -156,16 +143,29 @@ export function RequestSteps({
           className={BUTTON}
           disabled={!colleague}
           aria-disabled={saving}
-          onClick={() => void take({ assigned_to: colleague })}
+          onClick={() =>
+            take({ assigned_to: colleague, ...(enough && { note: words }) })
+          }
         >
           Pass it on
         </button>
       </div>
+      {/* On its own line: when "Start" goes away, a second press must not land on this. */}
+      {!r.identity_checked_at && (
+        <button
+          type="button"
+          className={BUTTON}
+          aria-disabled={saving}
+          onClick={() => take({ identity_confirmed: true })}
+        >
+          I checked who is asking
+        </button>
+      )}
       <p
         ref={line}
         role="status"
         tabIndex={-1}
-        className="text-[var(--tx-secondary)] outline-none"
+        className="min-h-5 text-[var(--tx-secondary)] outline-none"
       >
         {saving ? "Saving…" : saved}
         {!saving && saved && note && " The words below are not saved yet."}
@@ -177,7 +177,8 @@ export function RequestSteps({
       )}
       <form onSubmit={answer} className="space-y-2">
         <label htmlFor={`${id}-note`} className="block text-sm font-semibold">
-          What you answered to the person, or a note
+          What you answered to the person, or a note. It goes along when you
+          pass the request on.
         </label>
         <textarea
           id={`${id}-note`}
