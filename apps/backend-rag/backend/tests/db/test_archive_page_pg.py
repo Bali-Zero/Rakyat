@@ -76,6 +76,18 @@ async def test_the_page_of_an_older_reader_says_nothing(db_tx, reader, end) -> N
 
 
 @pytest.mark.asyncio
+async def test_a_re_entry_permit_gives_no_end(db_tx) -> None:
+    """It prints the end of the stay, but the stay has its own permit."""
+    client = await _client(db_tx)
+    await _document(
+        db_tx, client, "kitas", None, **_page(permit_kind="imk"), file_id="file-of-the-permit"
+    )
+    assert (await fetch_stay_dates(db_tx, [client]))[client].end is None
+    await _document(db_tx, client, "kitas", None, **_page(days=15), file_id="file-of-the-permit")
+    assert (await fetch_stay_dates(db_tx, [client]))[client].end == _in(15)
+
+
+@pytest.mark.asyncio
 async def test_a_page_of_somebody_else_or_in_doubt_tells_nothing(db_tx) -> None:
     client = await _client(db_tx)
     for table in ("practices", "practice_types"):
