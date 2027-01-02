@@ -218,7 +218,7 @@ test("book E33F card says the sponsor sentence once, in Indonesian on the ID loc
   );
   await expect(card).not.toContainText("A sponsor (penjamin)");
   expect(
-    (await card.innerText()).split(
+    ((await card.textContent()) ?? "").split(
       "Diperlukan penjamin; Bali Zero dapat menjadi penjamin Anda.",
     ).length - 1,
   ).toBe(1);
