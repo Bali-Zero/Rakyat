@@ -1,0 +1,127 @@
+"""Why a document waits for a person, in plain words.
+
+Routing keeps its reason in its own words ("sender phone matched the FORWARDER, not the
+document subject"). A reviewer needs what was read and what matched. This module says only that:
+every name that was read, with its role on the paper, and what each card has in common with it.
+It draws no conclusion, and it never says that something is missing: a name it does not know
+about would turn that into a false sentence. Pure: no I/O.
+"""
+
+from __future__ import annotations
+
+import ast
+from typing import Any
+
+# What each routing method compared. A method that is not here is never put into words.
+_MATCHED = {
+    "passport_number": "same passport number",
+    "kitas_number": "same permit number",
+    "npwp": "same tax number",
+    "canonical_holder_uuid": "Kita names this client as the permit holder",
+    # True whoever wrote: in a direct chat the number is the client's also when we sent the file.
+    "sender_phone": "the WhatsApp number is this client's",
+    "client_id_hint": "the WhatsApp number is this client's",
+    "folder_name": "it was in this client's folder",
+    "fuzzy_full_name": "similar name",
+    "nib": "same NIB",
+    "npwp_company": "same tax number",
+    "akta_pendirian_no": "same deed number",
+    "sk_menhumkam_no": "same decree number",
+    "fuzzy_company_name": "similar name",
+}
+_CLIENT_NUMBERS = {"passport_number", "kitas_number", "npwp"}
+# What Kita answered about the passport number of a stay permit (``kitas_holder``).
+_KITA = {
+    "name_conflict": "Kita has this passport number with the name written differently.",
+    "ambiguous": "More than one card in Kita has this passport number.",
+    "unverified": "Nobody has confirmed this passport number in Kita yet.",
+    "invalid": "Kita could not check the passport number.",
+}
+# Every field of ``extract.DOC_TYPE_FIELDS`` that names a person or a company, and its role.
+NAME_ROLES = {
+    "name": "name",
+    "full_name": "name",
+    "account_holder": "account holder",
+    "payer_name": "payer",
+    "spouse_names": "spouses",
+    "members": "family members",
+    "parents": "parents",
+    "company_name": "company",
+    "directors": "directors",
+    "commissioners": "commissioners",
+    "sponsor": "sponsor",
+}
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _texts(value: Any) -> list[Any]:
+    """The texts of one field: a text, a list of them, or such a list written out as text."""
+    if isinstance(value, dict):
+        value = value.get("value")
+    if isinstance(value, str) and value.startswith("["):
+        # A model that gives a list for a single name leaves "['Ada', 'Bo']" behind.
+        try:
+            value = ast.literal_eval(value)
+        except (ValueError, SyntaxError):
+            return [value]
+    if isinstance(value, list):
+        return [one.get("value") if isinstance(one, dict) else one for one in value]
+    return [value]
+
+
+def names_read(fields: dict[str, Any]) -> dict[str, list[str]]:
+    """Every name the extraction read, by its role on the paper."""
+    read: dict[str, list[str]] = {}
+    for key, role in NAME_ROLES.items():
+        for one in _texts(fields.get(key)):
+            name = " ".join(one.split()) if isinstance(one, str) else ""
+            if name and name not in read.get(role, []):
+                read.setdefault(role, []).append(name)
+    return read
+
+
+def _in_common(found: list[dict[str, Any]], table: str, card_id: Any) -> str:
+    facts: list[str] = []
+    for one in found:
+        if one.get("table") != table or one.get("id") != card_id:
+            continue
+        # One candidate can carry two methods: "sender_phone+fuzzy_full_name".
+        for method in str(one.get("method") or "").split("+"):
+            fact = _MATCHED.get(method)
+            if fact and method in _CLIENT_NUMBERS and one.get("id_verified") is False:
+                fact += " (nobody has confirmed it on the card yet)"
+            if fact and fact not in facts:
+                facts.append(fact)
+    return ", ".join(facts) or "suggested card"
+
+
+def explain(
+    entity_resolution: dict[str, Any],
+    clients: list[dict[str, Any]],
+    names: dict[str, list[str]],
+) -> str:
+    """``clients`` are the live candidates the reviewer can choose, ``names`` those read."""
+    said = []
+    if names:
+        read = "; ".join(f"{role} {', '.join(found)}" for role, found in names.items())
+        said.append(f"Read on it: {read}.")
+    reason = entity_resolution.get("reason")
+    holder = reason.get("kita_holder") if isinstance(reason, dict) else None
+    if isinstance(holder, dict) and holder.get("state") in _KITA:
+        said.append(_KITA[holder["state"]])
+
+    found = [c for c in _list(entity_resolution.get("candidates")) if isinstance(c, dict)]
+    cards = [client["full_name"] for client in clients]
+    for client in clients:
+        card = client["full_name"] or "Client without a name"
+        if cards.count(client["full_name"]) > 1:
+            card += f" (card {client['client_id']})"
+        said.append(f"{card}: {_in_common(found, 'clients', client['client_id'])}.")
+    firms = {c.get("id"): c.get("name") for c in found if c.get("table") == "companies"}
+    for firm_id, firm in firms.items():
+        card = firm or "Company without a name"
+        said.append(f"{card} (company): {_in_common(found, 'companies', firm_id)}.")
+    return " ".join(said)

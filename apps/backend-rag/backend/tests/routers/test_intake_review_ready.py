@@ -1,0 +1,249 @@
+"""The short review list: what it asks the database, and the doubt in plain words."""
+
+import inspect
+import re
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.routers import intake_review
+from backend.services.intake import extract, review_doubt, routing
+from backend.services.intake.review_doubt import explain
+
+ADA = {"client_id": 1, "full_name": "Ada Example"}
+BO = {"client_id": 2, "full_name": "Bo Example"}
+ADA_TWIN = {"client_id": 2, "full_name": "Ada Example"}
+
+
+def hit(i, method, name="Ada Example", **more):
+    return {"table": "clients", "id": i, "method": method, "name": name, "score": 0.9, **more}
+
+
+def entity(*found, **reason):
+    return {"candidates": list(found), "reason": reason}
+
+
+PT_ALFA = {"table": "companies", "id": 1, "name": "PT Alfa Sample"}
+PT_BETA = {"table": "companies", "id": 2, "name": "PT Beta Sample"}
+
+
+@pytest.mark.parametrize(
+    ("found", "clients", "names", "why"),
+    [
+        ([], [], {"name": ["Cy"]}, "Read on it: name Cy."),
+        # Nothing was read: that is not said, the card speaks for itself.
+        (
+            [hit(1, "sender_phone")],
+            [ADA],
+            {},
+            "Ada Example: the WhatsApp number is this client's.",
+        ),
+        # The other card was archived since: only who can be chosen is listed.
+        (
+            [hit(1, "sender_phone"), hit(2, "sender_phone")],
+            [ADA],
+            {"family members": ["Cy Other", "Dee Other"]},
+            "Read on it: family members Cy Other, Dee Other. "
+            "Ada Example: the WhatsApp number is this client's.",
+        ),
+        # The same card found twice, by two methods: every fact, once.
+        (
+            [hit(1, "client_id_hint+fuzzy_full_name"), hit(1, "fuzzy_full_name")],
+            [ADA],
+            {"name": ["Ada"]},
+            "Read on it: name Ada. "
+            "Ada Example: the WhatsApp number is this client's, similar name.",
+        ),
+        # Two numbers on two cards: neither is hidden, and the doubt stays on its own card.
+        (
+            [hit(1, "passport_number", id_verified=True), hit(2, "npwp", id_verified=False)],
+            [ADA, BO],
+            {"name": ["Ada"], "sponsor": ["PT Alfa"]},
+            "Read on it: name Ada; sponsor PT Alfa. Ada Example: same passport number. "
+            "Bo Example: same tax number (nobody has confirmed it on the card yet).",
+        ),
+        # Two cards with one name stay two cards.
+        (
+            [hit(1, "passport_number"), hit(2, "folder_name")],
+            [ADA, ADA_TWIN],
+            {"name": ["Ada"]},
+            "Read on it: name Ada. Ada Example (card 1): same passport number. "
+            "Ada Example (card 2): it was in this client's folder.",
+        ),
+        # A company card says what it has in common too: its number, or only a likeness.
+        (
+            [
+                hit(1, "kitas_number"),
+                {**PT_ALFA, "method": "npwp_company"},
+                {**PT_BETA, "method": "fuzzy_company_name", "score": 0.42},
+            ],
+            [ADA],
+            {"company": ["PT Alfa"]},
+            "Read on it: company PT Alfa. Ada Example: same permit number. "
+            "PT Alfa Sample (company): same tax number. PT Beta Sample (company): similar name.",
+        ),
+        (
+            [hit(1, "something_new"), {"table": "companies", "id": 3}],
+            [{"client_id": 1, "full_name": None}],
+            {},
+            "Client without a name: suggested card. Company without a name (company): suggested card.",
+        ),
+    ],
+)
+def test_the_doubt_says_what_was_read_and_what_each_card_shares(found, clients, names, why):
+    assert explain(entity(*found), clients, names) == why
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("name_conflict", "Kita has this passport number with the name written differently."),
+        ("ambiguous", "More than one card in Kita has this passport number."),
+        ("unverified", "Nobody has confirmed this passport number in Kita yet."),
+        ("invalid", "Kita could not check the passport number."),
+        ("not_found", None),
+        ("exact", None),
+    ],
+)
+def test_what_kita_answered_is_said(state, said):
+    why = explain(entity(hit(1, "kitas_number"), kita_holder={"state": state}), [ADA], {})
+    assert why == " ".join(filter(None, [said, "Ada Example: same permit number."]))
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        # Two cards, one name; a sender who is not the subject; a weak likeness to the sender.
+        ([hit(1, "passport_number"), hit(2, "kitas_number")], [], []),
+        ([], [hit(2, "fuzzy_full_name", score=1.0)], [hit(1, "sender_phone")]),
+        ([], [hit(1, "fuzzy_full_name", score=0.42)], [hit(1, "sender_phone")]),
+        ([], [], [hit(1, "client_id_hint", basis="phone")]),
+    ],
+)
+def test_every_card_routing_really_returns_is_explained(asked):
+    _, candidates, reason = routing._classify_decision(*asked, subject_name="Jane Other")
+    found = {c["id"] for c in candidates}
+    cards = [c for c in (ADA, ADA_TWIN) if c["client_id"] in found]
+    why = explain({"candidates": candidates, "reason": reason}, cards, {"name": ["Jane Other"]})
+    assert why.startswith("Read on it: name Jane Other. ")
+    assert why.count("Ada Example") == len(cards) and "suggested card" not in why
+
+
+def test_every_method_of_routing_has_its_words():
+    source = inspect.getsource(routing)
+    methods = set(re.findall(r'"method": "(\w+)"', source))
+    methods |= {
+        f"fuzzy_{column}"
+        for column in re.findall(r'_match_fuzzy_name\(\s*conn, "\w+", "(\w+)"', source)
+    }
+    assert {"fuzzy_full_name", "fuzzy_company_name", "sender_phone"} <= methods
+    assert methods <= set(review_doubt._MATCHED)
+
+
+def test_every_field_that_names_somebody_has_its_role():
+    """A name field added to the extraction must be added here, or the list would hide it."""
+    asked = {
+        key
+        for fields in extract.DOC_TYPE_FIELDS.values()
+        for key, _, description in fields
+        if re.search(r"\bnames?\b", description)
+    }
+    nobody = {"bank_name", "insurer", "notary"}
+    assert asked - nobody == set(review_doubt.NAME_ROLES) - {"full_name"}
+
+
+def test_a_family_card_read_by_the_real_extractor_shows_its_members():
+    page = "KARTU KELUARGA\nNo. 1234567890123456\nAnggota Keluarga: Cy Other, Dee Other\n"
+    fields = extract._extract_family_card_label_fields([page])
+    assert review_doubt.names_read(fields) == {"family members": ["Cy Other", "Dee Other"]}
+
+
+@pytest.mark.parametrize(
+    ("fields", "names"),
+    [
+        (
+            {"name": {"value": None}, "company_name": {"value": " PT  Alfa "}},
+            {"company": ["PT Alfa"]},
+        ),
+        ({"payer_name": "Cy", "name": "", "sponsor": 7}, {"payer": ["Cy"]}),
+        ({"name": {"value": "Ada"}, "full_name": {"value": "Ada"}}, {"name": ["Ada"]}),
+        (
+            {"name": "Cy", "spouse_names": {"value": ["Cy", "Ada", None, {"x": 1}]}},
+            {"name": ["Cy"], "spouses": ["Cy", "Ada"]},
+        ),
+        ({"bank_name": "Bank Sample"}, {}),
+        # A list given for a single name is kept as text by the extraction.
+        ({"name": {"value": "['Cy Other', 'Dee Other']"}}, {"name": ["Cy Other", "Dee Other"]}),
+        ({"payer_name": {"value": "[{'value': 'Cy', 'source_page': 1}]"}}, {"payer": ["Cy"]}),
+        ({"name": "[unclear] Cy"}, {"name": ["[unclear] Cy"]}),
+    ],
+)
+def test_every_name_that_was_read_is_said_with_its_role(fields, names):
+    assert review_doubt.names_read(fields) == names
+
+
+@pytest.mark.parametrize("blob", [{}, {"reason": None, "candidates": None}, {"reason": "text"}])
+def test_an_unknown_shape_still_gives_a_reason(blob):
+    assert explain(blob, [ADA], {}) == "Ada Example: suggested card."
+
+
+def ask(monkeypatch, user, rows, clients):
+    conn = AsyncMock()
+    conn.fetch.side_effect = [rows, clients]
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    app = FastAPI()
+    app.include_router(intake_review.router)
+    app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_database_pool] = lambda: pool
+    monkeypatch.delenv("INTAKE_REVIEW_SOURCES", raising=False)
+    reply = TestClient(app).get("/api/intake/review/ready", params={"limit": 5})
+    assert reply.status_code == 200, reply.text
+    return reply.json(), conn.fetch.await_args_list
+
+
+WAITING = {
+    "id": 40,
+    "entity_resolution": entity(
+        hit(1, "sender_phone"), hit(9, "sender_phone"), hit(10**20, "sender_phone")
+    ),
+    "routing": {"doc_type": "passport", "client_id": 9},
+    "created_at": datetime(2027, 1, 2, tzinfo=UTC),
+    "stage_output": {"extract": {"fields": {"name": {"value": " Ada Example "}}}},
+    "total": 31,
+}
+CARD = {
+    "id": 1,
+    "full_name": "Ada Example",
+    "assigned_to": "staff@example.invalid",
+    "email": "ada@example.invalid",
+    "phone": None,
+    "nationality": "XX",
+}
+
+
+def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
+    user = {"email": "staff@example.invalid", "role": "team"}
+    body, asked = ask(monkeypatch, user, [WAITING], [CARD])
+    assert body["total"] == 31
+    item = body["items"][0]
+    assert [c["client_id"] for c in item["clients"]] == [1]
+    assert item["clients"][0]["phone"] is None
+    assert item["why"] == (
+        "Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's."
+    )
+    assert asked[1].args[1] == [1, 9]
+    assert "@" not in str(body) and "stage_output" not in item and "ocr_pages" not in item
+    assert asked[0].args[1:] == (["whatsapp"], False, "staff@example.invalid", 30, 5, 2147483647)
+
+
+def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
+    user = {"email": "boss@example.invalid", "role": "admin"}
+    body, asked = ask(monkeypatch, user, [], [])
+    assert body == {"total": 0, "items": []}
+    assert asked[0].args[2] is True
