@@ -36,6 +36,11 @@ export {
 } from "./PracticeBaton";
 
 export { PracticeRecapCard } from "./PracticeRecapCard";
+export {
+  PracticeHeroCard,
+  HandlerAvatar,
+  HandlerStrip,
+} from "./PracticeHeroCard";
 
 export { PortalNewsRail, relevantCategories } from "./PortalNewsRail";
 
