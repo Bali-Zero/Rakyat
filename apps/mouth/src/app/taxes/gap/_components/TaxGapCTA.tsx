@@ -32,7 +32,7 @@ const STEPS: { step: string; text: string }[] = [
   },
   {
     step: "4",
-    text: "Implementasi bersama konsultan pajak bersertifikat — terdaftar di DJP",
+    text: "Implementasi bersama mitra konsultan pajak berizin Menteri Keuangan",
   },
 ];
 
@@ -46,7 +46,7 @@ export function TaxGapCTA(): ReactElement {
           color: "var(--text-on-accent)",
         }}
       >
-        Perpajakan 2025
+        Perpajakan 2027
       </span>
 
       <h1
@@ -62,7 +62,7 @@ export function TaxGapCTA(): ReactElement {
       >
         Banyak bisnis di Indonesia membayar pajak lebih dari yang seharusnya —
         atau justru terekspos risiko pemeriksaan karena celah kepatuhan yang
-        tidak disadari. Tim konsultan pajak bersertifikat Bali Zero menganalisis
+        tidak disadari. Tim pajak Bali Zero bersama mitra konsultan pajak berizin menganalisis
         SPT, PPh, PPN, dan withholding tax bisnis Anda untuk menemukan celah dan
         peluang optimasi yang legal.
       </p>

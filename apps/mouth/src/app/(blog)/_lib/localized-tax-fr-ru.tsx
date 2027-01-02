@@ -154,7 +154,7 @@ const COPY: Record<TaxFrRuLocale, LocalizedTaxFrRuCopy> = {
     faqs: [
       {
         q: "Quelles sont les dates limites des déclarations annuelles (SPT) en Indonésie ?",
-        a: "Selon l'art. 4 du PER-3/PJ/2026, la déclaration annuelle personnelle (SPT Tahunan OP) doit être déposée dans les 3 mois suivant la fin de l'année fiscale (31 mars en année civile), et celle des sociétés (SPT Tahunan Badan) dans les 4 mois suivant la clôture de l'exercice (30 avril en année civile). Les échéances mensuelles suivent le calendrier DJP par impôt.",
+        a: "Selon les art. 3–4 du PER-3/PJ/2026, la déclaration annuelle personnelle (SPT Tahunan OP) doit être déposée dans les 3 mois suivant la fin de l'année fiscale ou de la fraction d'année (Bagian Tahun Pajak — 31 mars en année civile), et celle des sociétés (SPT Tahunan Badan) dans les 4 mois suivant la clôture de l'exercice ou de la fraction d'année (30 avril en année civile). Une prolongation électronique jusqu'à 2 mois peut être demandée sur CoreTax avant l'échéance (art. 5–6). Les échéances mensuelles suivent le calendrier DJP par impôt.",
       },
       {
         q: "Détenir un KITAS rend-il automatiquement résident fiscal indonésien ?",
@@ -273,7 +273,7 @@ const COPY: Record<TaxFrRuLocale, LocalizedTaxFrRuCopy> = {
     faqs: [
       {
         q: "В какие сроки сдаются годовые налоговые декларации (SPT) в Индонезии?",
-        a: "Согласно ст. 4 PER-3/PJ/2026 годовая декларация физического лица (SPT Tahunan OP) подаётся в течение 3 месяцев после окончания налогового года (до 31 марта при календарном годе), а корпоративная декларация PT PMA (SPT Tahunan Badan) — в течение 4 месяцев после окончания финансового года (до 30 апреля при календарном годе). Ежемесячные сроки устанавливаются календарём DJP по каждому виду налога.",
+        a: "Согласно ст. 3–4 PER-3/PJ/2026 годовая декларация физического лица (SPT Tahunan OP) подаётся в течение 3 месяцев после окончания налогового года или неполного налогового года (Bagian Tahun Pajak — до 31 марта при календарном годе), а корпоративная декларация PT PMA (SPT Tahunan Badan) — в течение 4 месяцев после окончания финансового года или его части (до 30 апреля при календарном годе). До истечения срока доступно электронное продление через CoreTax до 2 месяцев (ст. 5–6). Ежемесячные сроки устанавливаются календарём DJP по каждому виду налога.",
       },
       {
         q: "Делает ли наличие КИТАС иностранца автоматически налоговым резидентом?",

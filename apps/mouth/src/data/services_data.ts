@@ -412,8 +412,8 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
         description: "Mandatory health coverage",
         price: "Check live pricing",
         features: [
-          "Company BPJS Kesehatan registration",
-          "Minimum 2 employees",
+          "Company BPJS Kesehatan registration (Perpres 117/2026)",
+          "Package minimum: 2 employees (statutory employer duty starts from 1 employee; expats >= 6 months included)",
           "Employee enrollment",
           "Monthly administration",
         ],
@@ -486,7 +486,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "When is the tax filing deadline?",
         answer:
-          "Annual personal income tax (SPT Tahunan OP) is due March 31, and corporate income tax (SPT Tahunan Badan) is due April 30. Under PMK 81/2024, monthly PPh payments are due by the 15th of the following month, unified monthly PPh returns (SPT Masa) by the 20th, and VAT (PPN) payment and filing by the end of the following month.",
+          "Under PER-3/PJ/2026 Art. 4, annual personal income tax (SPT Tahunan OP) is due within 3 months after the tax year or partial tax year ends (March 31 for calendar years), and corporate income tax (SPT Tahunan Badan) within 4 months after the fiscal year or partial tax year ends (April 30 for calendar years), with up to a 2-month electronic extension available via CoreTax before the deadline (Art. 5-6). Under PMK 81/2024, monthly PPh payments are due by the 15th of the following month, unified monthly PPh returns (SPT Masa) by the 20th, and VAT (PPN) payment and filing by the end of the following month.",
       },
       {
         question: "Do expats need to file Indonesian taxes?",
