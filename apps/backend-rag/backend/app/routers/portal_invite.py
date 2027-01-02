@@ -27,6 +27,7 @@ from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_active_tax_department_member, verify_client_access
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.garuda_portal.customer_email import portal_email
 from backend.services.portal import InviteService
 from backend.services.portal.invite_service import (
@@ -282,7 +283,7 @@ async def send_invitation(
             )
 
         logger.info(
-            f"Invitation created for client {request.client_id} by {current_user.get('email')}",
+            f"Invitation created for client {request.client_id} by {redact_identifier_for_log(current_user.get('email'))}",
         )
 
         return {
@@ -302,7 +303,9 @@ async def send_invitation(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Failed to create invitation: %s", e)
+        logger.error(
+            "Failed to create invitation for client %s: %s", request.client_id, type(e).__name__
+        )
         raise HTTPException(
             status_code=500,
             detail="Failed to create invitation",
@@ -394,7 +397,9 @@ async def resend_invitation(
                 type(email_err).__name__,
             )
 
-        logger.info(f"Invitation resent for client {client_id} by {current_user.get('email')}")
+        logger.info(
+            f"Invitation resent for client {client_id} by {redact_identifier_for_log(current_user.get('email'))}"
+        )
 
         return {
             "success": True,
@@ -410,7 +415,7 @@ async def resend_invitation(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Failed to resend invitation: %s", e)
+        logger.error("Failed to resend invitation to client %s: %s", client_id, type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Failed to resend invitation",
@@ -458,7 +463,7 @@ async def validate_token(
         )
 
     except Exception as e:
-        logger.error("Token validation failed: %s", e)
+        logger.error("Token validation failed: %s", type(e).__name__)
         return ValidateTokenResponse(
             valid=False,
             error="server_error",
@@ -502,7 +507,7 @@ async def complete_registration(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Registration failed: %s", e)
+        logger.error("Registration failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Registration failed. Please try again or contact support.",

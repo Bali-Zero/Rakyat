@@ -28,6 +28,7 @@ from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = get_logger(__name__)
 
@@ -140,8 +141,9 @@ async def send_confirmation_email(
         )
     except Exception as e:
         logger.warning(
-            "Newsletter confirmation email failed (swallowed): %s",
-            e,
+            "Newsletter confirmation email to %s failed (swallowed): %s",
+            redact_identifier_for_log(email),
+            type(e).__name__,
         )
 
 
@@ -270,7 +272,7 @@ async def subscribe(
                     request.language,
                     request.name,
                 )
-                logger.info(f"Resubscribed: {request.email}")
+                logger.info(f"Resubscribed: {existing['id']}")
                 await invalidate_cache("zantara:newsletter:*")
                 # TODO(#80) closed: double-opt-in confirmation email via Brevo.
                 await send_confirmation_email(
@@ -303,7 +305,7 @@ async def subscribe(
                 request.language,
                 request.name,
             )
-            logger.info(f"Resent confirmation: {request.email}")
+            logger.info(f"Resent confirmation: {existing['id']}")
             await invalidate_cache("zantara:newsletter:*")
             # TODO(#80) closed: double-opt-in confirmation email via Brevo.
             await send_confirmation_email(
@@ -335,7 +337,7 @@ async def subscribe(
         )
 
         subscriber_id = row["id"]
-        logger.info(f"New subscriber: {request.email} (ID: {subscriber_id})")
+        logger.info(f"New subscriber: ID: {subscriber_id}")
         await invalidate_cache("zantara:newsletter:*")
 
         # TODO(#80) closed: double-opt-in confirmation email via Brevo
@@ -388,7 +390,7 @@ async def confirm_subscription(
             request.subscriberId,
         )
 
-        logger.info(f"Confirmed subscription: {row['email']}")
+        logger.info(f"Confirmed subscription: {row['id']}")
         await invalidate_cache("zantara:newsletter:*")
         return {"success": True, "message": "Subscription confirmed successfully"}
 
@@ -437,7 +439,7 @@ async def confirm_subscription_via_link(
             row["id"],
         )
 
-        logger.info(f"Confirmed subscription via link: {row['email']}")
+        logger.info(f"Confirmed subscription via link: {row['id']}")
         await invalidate_cache("zantara:newsletter:*")
         return {"success": True, "message": "Subscription confirmed successfully"}
 

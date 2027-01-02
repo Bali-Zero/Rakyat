@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.agents.graph import invoke_rag_workflow
 from backend.app.dependencies import get_current_user
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +143,7 @@ async def invoke_agent(
     ```
     """
     logger.info(
-        f"[AGENT_API] Received invoke request from user: {current_user.get('email', 'unknown')}",
+        f"[AGENT_API] Received invoke request from user: {redact_identifier_for_log(current_user.get('email', 'unknown'))}",
     )
     logger.info(f"[AGENT_API] Question: {request.question[:100]}")
 

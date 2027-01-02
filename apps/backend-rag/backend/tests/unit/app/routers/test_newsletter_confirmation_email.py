@@ -126,7 +126,8 @@ async def test_send_confirmation_email_swallows_failures(
     """The send must be fire-and-forget so subscribe() still succeeds when
     Brevo is briefly unavailable. The token row already persists; admin
     can trigger a re-send via the existing resend-confirmation path."""
-    mock_sender = AsyncMock(side_effect=RuntimeError("brevo down"))
+    diagnostic = "brevo rejected recipient@example.test"
+    mock_sender = AsyncMock(side_effect=RuntimeError(diagnostic))
     with patch(
         "backend.app.routers.newsletter.send_internal_email",
         new=mock_sender,
@@ -135,9 +136,11 @@ async def test_send_confirmation_email_swallows_failures(
             # Must not raise — the RuntimeError is caught and logged, not propagated.
             await send_confirmation_email(email="b@j.com", token="t")
 
-    assert any("brevo down" in record.message for record in caplog.records), (
+    assert any("RuntimeError" in record.message for record in caplog.records), (
         "send_confirmation_email must log the swallowed failure, not silently drop it"
     )
+    assert diagnostic not in caplog.text
+    assert "recipient@example.test" not in caplog.text
 
 
 @pytest.mark.asyncio

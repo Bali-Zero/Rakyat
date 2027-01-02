@@ -14,6 +14,7 @@ from jwt import PyJWTError
 from backend.app.core.config import settings
 from backend.app.services.api_key_auth import APIKeyAuth
 from backend.app.utils.jwt_decode import decode_jwt
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.security.token_revocation import (
     RevocationStoreUnavailable,
     is_session_revoked,
@@ -76,7 +77,9 @@ async def validate_auth_token(token: str | None) -> dict[str, Any] | None:
                 logger.warning("Rejected revoked JWT session")
                 return None
 
-            logger.info("✅ Local JWT validation successful for %s", email)
+            logger.info(
+                "✅ Local JWT validation successful for %s", redact_identifier_for_log(email)
+            )
             return {
                 "id": user_id,
                 "email": email,

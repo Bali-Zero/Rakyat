@@ -103,9 +103,7 @@ def register_handlers(
         if _is_duplicate(dedup_key):
             return
 
-        logger.info(
-            "🔔 Event client.changed: %s client_id=%s email=%s", operation, client_id, email
-        )
+        logger.info("🔔 Event client.changed: %s client_id=%s", operation, client_id)
 
         # Invalidate CRM cache
         try:
@@ -146,7 +144,7 @@ def register_handlers(
 
         # On new client: create Drive folder + log interaction
         if operation == "INSERT":
-            logger.info("🆕 New client created: id=%s, email=%s", client_id, email)
+            logger.info("🆕 New client created: id=%s", client_id)
             # Create Drive folder in background (non-blocking)
             spawn(
                 _create_drive_folder(db_pool, client_id),

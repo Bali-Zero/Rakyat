@@ -22,6 +22,8 @@ from typing import Any, TypedDict
 
 import asyncpg
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
+
 logger = logging.getLogger(__name__)
 
 
@@ -365,7 +367,7 @@ class AutonomousExecutor:
 
         logger.info(
             f"Created plan {plan_id}: {task_type} ({len(steps)} steps, "
-            f"priority={plan_priority}) for {user_email}",
+            f"priority={plan_priority}) for {redact_identifier_for_log(user_email)}",
         )
         return plan
 
@@ -532,7 +534,7 @@ class AutonomousExecutor:
                 clients = await self.crm_service.search_clients(user_email, limit=1)
                 if not clients:
                     raise ValueError(f"Client {user_email} not found in CRM")
-            logger.info("Verified client data for %s", user_email)
+            logger.info("Verified client data for %s", redact_identifier_for_log(user_email))
 
         elif action in (
             "check_npwp_eligibility",
@@ -556,7 +558,11 @@ class AutonomousExecutor:
             "register_oss",
             "schedule_biometrics",
         ):
-            logger.info("CRITICAL action executed (simulated): %s for %s", action, user_email)
+            logger.info(
+                "CRITICAL action executed (simulated): %s for %s",
+                action,
+                redact_identifier_for_log(user_email),
+            )
 
         elif action in ("track_npwp_status", "track_kitas_status", "obtain_nib"):
             logger.info("Tracking/finalizing: %s", action)
@@ -597,7 +603,7 @@ class AutonomousExecutor:
                     ],
                 )
             except Exception as e:
-                logger.error("Failed to send Telegram approval request: %s", e)
+                logger.error("Failed to send Telegram approval request: %s", type(e).__name__)
 
         logger.info("Approval requested for %s", approval_key)
 

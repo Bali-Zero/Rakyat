@@ -14,6 +14,8 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
+
 if TYPE_CHECKING:
     import asyncpg
 
@@ -99,7 +101,7 @@ class TeamTimesheetService:
             if result:
                 for row in result:
                     logger.info(
-                        f"🕕 Auto-logout: {row.get('out_email')} "
+                        f"🕕 Auto-logout: {redact_identifier_for_log(row.get('out_email'))} "
                         f"(clocked in at {row.get('out_clock_in_time')}, "
                         f"auto-logged out at {row.get('out_auto_logout_time')})",
                     )
@@ -147,7 +149,7 @@ class TeamTimesheetService:
                     }
                 logger.info(
                     "🔄 Stale session detected for %s. Last action: %s. Allowing new clock-in.",
-                    email,
+                    redact_identifier_for_log(email),
                     last_action_date,
                 )
 
@@ -163,7 +165,9 @@ class TeamTimesheetService:
                 json.dumps(metadata or {}),
             )
 
-            logger.info(f"🟢 Clock-in: {email} at {now.strftime('%H:%M')} Bali time")
+            logger.info(
+                f"🟢 Clock-in: {redact_identifier_for_log(email)} at {now.strftime('%H:%M')} Bali time"
+            )
 
             # Late check-in alert: fire-and-forget so the API response is not blocked
             # by the email call. AttendanceMonitor handles its own threshold and
@@ -235,13 +239,13 @@ class TeamTimesheetService:
             hours_worked = duration.total_seconds() / 3600
 
             logger.info(
-                f"🔴 Clock-out: {email} at {now.strftime('%H:%M')} Bali time "
+                f"🔴 Clock-out: {redact_identifier_for_log(email)} at {now.strftime('%H:%M')} Bali time "
                 f"({hours_worked:.2f}h worked)",
             )
 
             # NOTE: Admin notification removed - will be replaced by MCP
             logger.info(
-                f"📢 Admin notification: {email} clocked out, worked {hours_worked:.2f}h (MCP pending)",
+                f"📢 Admin notification: {redact_identifier_for_log(email)} clocked out, worked {hours_worked:.2f}h (MCP pending)",
             )
 
             return {

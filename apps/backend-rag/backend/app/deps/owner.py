@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import Depends, HTTPException
 
 from backend.app.deps.auth import get_current_user
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ async def require_owner(
     if email not in OWNER_EMAILS:
         logger.warning(
             "Owner-only access denied email=%s role=%s",
-            email,
+            redact_identifier_for_log(email),
             user.get("role"),
         )
         raise HTTPException(

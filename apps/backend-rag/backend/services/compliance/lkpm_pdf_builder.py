@@ -26,6 +26,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
+
 logger = logging.getLogger(__name__)
 
 # ── Colour palette ────────────────────────────────────────────────────────
@@ -273,7 +275,7 @@ class LkpmPdfBuilder:
         pdf_bytes = buf.getvalue()
         logger.debug(
             "LkpmPdfBuilder: built PDF for %s / %s — %d bytes",
-            data.client_name,
+            redact_identifier_for_log(data.client_name),
             data.period,
             len(pdf_bytes),
         )

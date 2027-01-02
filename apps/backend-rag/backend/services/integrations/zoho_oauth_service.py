@@ -22,6 +22,7 @@ import httpx
 
 from backend.app.core.config import settings
 from backend.app.core.constants import HttpTimeoutConstants
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -423,7 +424,10 @@ class ZohoOAuthService:
 
         # Final validation
         if not primary_email or "@" not in primary_email:
-            logger.error("Invalid email extracted from Zoho account: '%s'", primary_email)
+            logger.error(
+                "Invalid email extracted from Zoho account: '%s'",
+                redact_identifier_for_log(primary_email),
+            )
             raise ValueError("Could not extract valid email address from Zoho account")
 
         return {

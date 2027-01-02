@@ -11,6 +11,7 @@ from typing import Any
 import asyncpg
 
 from backend.app.core.config import settings
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,11 @@ class AuditService:
             metadata: Additional context
         """
         if not self.enabled or not self.pool:
-            logger.warning("⚠️ Audit log skipped (DB unavailable): %s for %s", action, email)
+            logger.warning(
+                "⚠️ Audit log skipped (DB unavailable): %s for %s",
+                action,
+                redact_identifier_for_log(email),
+            )
             return
 
         try:
@@ -94,7 +99,10 @@ class AuditService:
                     json.dumps(metadata) if metadata else None,
                 )
                 logger.debug(
-                    "📝 Auth audit logged: %s for %s (Success: %s)", action, email, success
+                    "📝 Auth audit logged: %s for %s (Success: %s)",
+                    action,
+                    redact_identifier_for_log(email),
+                    success,
                 )
 
         except Exception as e:

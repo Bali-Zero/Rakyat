@@ -24,6 +24,7 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.auth import require_team_member
 from backend.app.utils.crm_utils import is_super_admin
 from backend.core.cache import invalidate_cache
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.integrations.team_drive_service import (
     TeamDriveService,
     get_team_drive_service,
@@ -214,7 +215,7 @@ async def get_user_allowed_folders(
                     # Check for wildcard - user sees EVERYTHING
                     if "*" in folders:
                         has_wildcard = True
-                        logger.info("[TEAM_DRIVE] Wildcard access for %s", user_email)
+                        logger.info("[TEAM_DRIVE] Wildcard access for %s", redact_identifier_for_log(user_email))
                         break
                     allowed.update(folders)
 
@@ -232,7 +233,7 @@ async def get_user_allowed_folders(
             allowed.update(SHARED_FOLDERS)
 
             logger.info(
-                f"[TEAM_DRIVE] Permissions for {user_email} in context={context_folder}: {list(allowed)}",
+                f"[TEAM_DRIVE] Permissions for {redact_identifier_for_log(user_email)} in context={context_folder}: {list(allowed)}",
             )
 
             return list(allowed), False
@@ -571,7 +572,12 @@ async def delete_file(
         )
 
         action = "eliminato definitivamente" if permanent else "spostato nel cestino"
-        logger.info("[TEAM_DRIVE] %s deleted %s (permanent=%s)", user_email, file_id, permanent)
+        logger.info(
+            "[TEAM_DRIVE] %s deleted %s (permanent=%s)",
+            redact_identifier_for_log(user_email),
+            file_id,
+            permanent,
+        )
         await invalidate_cache("zantara:team_drive:*")
 
         return {"success": True, "message": f"File {action}"}
@@ -609,7 +615,9 @@ async def move_file(
             old_parent_id=request.old_parent_id,
         )
 
-        logger.info(f"[TEAM_DRIVE] {user_email} moved {file_id} to {request.new_parent_id}")
+        logger.info(
+            f"[TEAM_DRIVE] {redact_identifier_for_log(user_email)} moved {file_id} to {request.new_parent_id}"
+        )
         await invalidate_cache("zantara:team_drive:*")
 
         return OperationResponse(success=True, file=FileItem(**result), message="File spostato")
@@ -653,7 +661,7 @@ async def copy_file(
             shared_drive=shared_drive,
         )
 
-        logger.info("[TEAM_DRIVE] %s copied %s", user_email, file_id)
+        logger.info("[TEAM_DRIVE] %s copied %s", redact_identifier_for_log(user_email), file_id)
         await invalidate_cache("zantara:team_drive:*")
 
         return OperationResponse(success=True, file=FileItem(**result), message="File copiato")
@@ -877,14 +885,14 @@ async def add_permission(
         )
 
         logger.info(
-            f"[TEAM_DRIVE] {user_email} added {request.role} for {request.email} on {file_id}",
+            f"[TEAM_DRIVE] {redact_identifier_for_log(user_email)} added {request.role} for {redact_identifier_for_log(request.email)} on {file_id}",
         )
         await invalidate_cache("zantara:team_drive:*")
 
         return PermissionItem(**permission)
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error adding permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error adding permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -912,14 +920,14 @@ async def update_permission(
         )
 
         logger.info(
-            f"[TEAM_DRIVE] {user_email} updated permission {permission_id} to {request.role}",
+            f"[TEAM_DRIVE] {redact_identifier_for_log(user_email)} updated permission {permission_id} to {request.role}",
         )
         await invalidate_cache("zantara:team_drive:*")
 
         return PermissionItem(**permission)
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error updating permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error updating permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -945,12 +953,15 @@ async def remove_permission(
         )
 
         logger.info(
-            "[TEAM_DRIVE] %s removed permission %s from %s", user_email, permission_id, file_id
+            "[TEAM_DRIVE] %s removed permission %s from %s",
+            redact_identifier_for_log(user_email),
+            permission_id,
+            file_id,
         )
         await invalidate_cache("zantara:team_drive:*")
 
         return {"success": True, "message": "Permesso rimosso"}
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error removing permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error removing permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e

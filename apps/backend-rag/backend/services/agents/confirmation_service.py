@@ -39,6 +39,8 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
+
 logger = logging.getLogger(__name__)
 
 CONFIRMATION_KEY_PREFIX = "conf:"
@@ -220,9 +222,9 @@ class ConfirmationService:
         if payload.get("user_email") != user_email:
             logger.warning(
                 "ConfirmationService: resolve denied — user %s does not own request %s (owner: %s)",
-                user_email,
+                redact_identifier_for_log(user_email),
                 request_id,
-                payload.get("user_email"),
+                redact_identifier_for_log(payload.get("user_email")),
             )
             return False
 

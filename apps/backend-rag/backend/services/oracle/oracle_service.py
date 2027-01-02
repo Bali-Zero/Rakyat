@@ -28,6 +28,7 @@ from qdrant_client.http import exceptions as qdrant_exceptions
 
 from backend.llm.adapters.gemini import GeminiAdapter
 from backend.prompts.zantara_prompt_builder import PromptContext, ZantaraPromptBuilder
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.classification.intent_classifier import IntentClassifier
 from backend.services.memory import MemoryOrchestrator
 from backend.services.memory.memory_fact_extractor import MemoryFactExtractor
@@ -336,7 +337,7 @@ class OracleService:
             if result.success and result.facts_saved > 0:
                 logger.info(
                     f"💾 MemoryOrchestrator saved {result.facts_saved}/{result.facts_extracted} "
-                    f"facts for {user_email} ({result.processing_time_ms:.1f}ms)",
+                    f"facts for {redact_identifier_for_log(user_email)} ({result.processing_time_ms:.1f}ms)",
                 )
 
         except (asyncpg.PostgresError, asyncpg.InterfaceError, ValueError, RuntimeError) as e:

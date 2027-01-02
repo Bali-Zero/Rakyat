@@ -34,6 +34,7 @@ from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import verify_client_access
 from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.portal._rbac import ClientContext
 from backend.services.portal.invite_service import InvitationAddressNotOnRecord
 from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
@@ -349,7 +350,9 @@ async def send_portal_invite(
                 type(email_err).__name__,
             )
 
-        logger.info(f"Portal invite created for client {client_id} by {current_user.get('email')}")
+        logger.info(
+            f"Portal invite created for client {client_id} by {redact_identifier_for_log(current_user.get('email'))}"
+        )
 
         return {
             "success": True,
@@ -367,7 +370,7 @@ async def send_portal_invite(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Failed to send portal invite: %s", e)
+        logger.error("Failed to send portal invite to client %s: %s", client_id, type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Failed to send invitation",
@@ -618,7 +621,7 @@ async def send_message_to_client(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Failed to send message to client %s: %s", client_id, e)
+        logger.error("Failed to send message to client %s: %s", client_id, type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Failed to send message",
