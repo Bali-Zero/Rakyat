@@ -152,7 +152,7 @@ function Requests({ sub }: { sub: string }) {
     state === "open" && requests
       ? Object.entries(drafts).filter(
           ([reference, { note, problem, saved }]) =>
-            (problem || saved || (note && reference !== sending)) &&
+            (problem || saved || (note.trim() && reference !== sending)) &&
             !requests.some((request) => request.reference === reference),
         )
       : [];

@@ -498,6 +498,8 @@ async def list_ready(
     """Recent waiting documents that have a possible client, with the doubt in words.
 
     Newest first, and last the ones on which nothing was read: only the picture can tell there.
+    A file that came in several chats is shown once for the same type and possible clients, and not
+    at all when a copy of it is in Kita on one of them. ``/queue`` still has every copy.
     Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
     whole backlog, and no OCR text and no email address leaves this endpoint.
     """
@@ -509,13 +511,44 @@ async def list_ready(
             """
             WITH recent AS MATERIALIZED (
                 SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.commit_gate,
-                       p.created_at
+                       p.created_at, q.blob_hash, p.doc_index
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.status = 'review_pending'
                   AND q.source = ANY($1::text[])
                   AND ($2::boolean OR lower(q.received_by) = $3)
                   AND p.created_at > now() - make_interval(days => $4)
+            ), filed AS MATERIALIZED (
+                -- The last filing of each proposal; it can have failed to reach Kita.
+                SELECT DISTINCT ON (p.id) q.blob_hash, p.doc_index, a.client_id,
+                       a.plan->'crm_push'->>'status' IN ('pushed', 'already_delivered') AS in_kita
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                JOIN intake_commit_audit a ON a.proposal_id = p.id
+                WHERE p.status IN ('routed', 'auto_routed')
+                  AND a.outcome = 'committed' AND NOT a.dry_run
+                ORDER BY p.id, a.id DESC
+            ), single AS (
+                SELECT DISTINCT ON (r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids) r.*
+                FROM recent r
+                CROSS JOIN LATERAL (
+                    SELECT array_agg(DISTINCT c.id) AS ids
+                    FROM jsonb_path_query(
+                        r.entity_resolution,
+                        '$.candidates[*] ? (@.table == "clients"
+                           && @.id >= 1 && @.id <= $max).id',
+                        jsonb_build_object('max', $6::bigint)
+                    ) AS found(id)
+                    JOIN clients c ON c.id = found.id::bigint AND c.deleted_at IS NULL
+                ) c
+                WHERE c.ids IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM filed f
+                    WHERE (f.blob_hash, f.doc_index) = (r.blob_hash, r.doc_index)
+                      AND f.client_id = ANY(c.ids) AND f.in_kita
+                  )
+                ORDER BY r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids,
+                         r.created_at DESC, r.id DESC
             ), ready AS (
                 -- blank: the fields are the ones _extracted_fields would show.
                 SELECT r.*, count(*) OVER () AS total, NOT coalesce(jsonb_path_exists(
@@ -527,17 +560,8 @@ async def list_ready(
                                WHEN jsonb_typeof(q.stage_output->'route'->'fields')
                                    THEN q.stage_output->'route'->'fields'
                            END, '$.*.value ? (@ != null && @ != "")'), false) AS blank
-                FROM recent r
+                FROM single r
                 JOIN intake_queue q ON q.id = r.queue_id
-                WHERE EXISTS (
-                    SELECT 1 FROM jsonb_path_query(
-                        r.entity_resolution,
-                        '$.candidates[*] ? (@.table == "clients"
-                           && @.id >= 1 && @.id <= $max).id',
-                        jsonb_build_object('max', $6::bigint)
-                    ) AS found(id)
-                    JOIN clients c ON c.id = found.id::bigint AND c.deleted_at IS NULL
-                )
                 ORDER BY blank, r.created_at DESC, r.id DESC
                 LIMIT $5
             )

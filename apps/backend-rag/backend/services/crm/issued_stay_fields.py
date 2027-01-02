@@ -22,6 +22,12 @@ _HEADERS = {
     "352e2225d17470dc6d016a631233302e7efbfe810b1815451b33338b3503affc": "imk",
     "ebd7de1f31a439b6c6e3519c6846e37b0456d6447bd63669a56091913d7bd9fe": "imk",
 }
+# Limited stay editions whose title is only artwork: indexing only, never issuance.
+_CRM_HEADERS = {
+    **_HEADERS,
+    "02500950bc34fa48827d6d9a86c718b1267023d38d7eeaf2b10e278bc5aecadd": "itas",  # pragma: allowlist secret
+    "afd717a9d13dacaecfe82c4cdd5e2ea1f9d60941c4dab2544f0e33d40fe03ab8": "itas",  # pragma: allowlist secret
+}
 _TITLES = {
     "LIMITED STAY PERMIT": "itas",
     "ELECTRONIC LIMITED STAY PERMIT": "itas",
@@ -66,7 +72,8 @@ def _kind(data: bytes, headings: list[str], *, for_crm: bool = False) -> str | N
         width, height = page.get_size()
         if 595 <= width <= 596 and 841 <= height <= 843:
             bitmap = page.render(scale=1, crop=(0, height - 67, 0, 0), grayscale=True)
-            title = _HEADERS.get(hashlib.sha256(bitmap.to_pil().convert("L").tobytes()).hexdigest())
+            headers = _CRM_HEADERS if for_crm else _HEADERS
+            title = headers.get(hashlib.sha256(bitmap.to_pil().convert("L").tobytes()).hexdigest())
             if title:
                 kinds.add(title)
     if len(kinds) > 1:
@@ -143,7 +150,9 @@ def _parse_pdf(data: bytes, *, for_crm: bool = False) -> dict[str, str] | None:
     multiple = r"MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
     combined_row = any(re.match(combined + r"\s*:", line) for line in lines)
     multiple_row = any(re.match(multiple + r"\s*:", line) for line in lines)
-    if kind == "itas" and not (combined_row or multiple_row):
+    # The artwork editions print no re-entry row; the CRM reads them without one.
+    unprinted = for_crm and not any(line in _CRM_TITLES for line in head)
+    if kind == "itas" and not (combined_row or multiple_row or unprinted):
         return None
     if (combined_row or multiple_row) and kind != "itas":
         raise UnverifiedPermit("embedded_reentry_title_unverified")
@@ -178,13 +187,16 @@ def _parse_pdf(data: bytes, *, for_crm: bool = False) -> dict[str, str] | None:
     passport = field(r"PASSPORT (?:NUMBER|NO\.?)")
     if not all(re.fullmatch(r"[A-Z0-9][A-Z0-9./-]{4,39}", x) for x in (number, passport)):
         raise UnverifiedPermit("invalid_identifier")
-    birth = _date(field(r"(?:PLACE\s*/\s*)?DATE OF BIRTH").rsplit(" / ", 1)[-1])
+    birth_label = r"(?:PLACE\s*/\s*)?DATE OF BIRTH"
+    if for_crm:  # one edition prints the value on the translation row
+        birth_label = rf"(?:{birth_label}|TEMPAT\s*/\s*TANGGAL LAHIR)"
+    birth = _date(field(birth_label).rsplit(" / ", 1)[-1])
     expiry_label = r"(?:STAY PERMIT EXPIRY|RE-ENTRY PERMIT EXPIRY|PERMIT EXPIRY|DATE OF EXPIRY)"
     if combined_row:
         expiry_label = rf"(?:{expiry_label}|{combined})"
     expiry = _date(field(expiry_label))
     entitlement = {}
-    if kind == "itas":
+    if combined_row or multiple_row:
         if combined_row and multiple_row:
             raise UnverifiedPermit("repeated_reentry_expiry")
         reentry_expiry = expiry if combined_row else _date(field(multiple))
@@ -211,7 +223,7 @@ def _parse_pdf(data: bytes, *, for_crm: bool = False) -> dict[str, str] | None:
         or dates[0] > datetime.now(ZoneInfo("Asia/Makassar")).date()
     ):
         raise UnverifiedPermit("issue_date_unverified")
-    if kind == "itas" and not dates[0] <= reentry_expiry <= expiry:
+    if entitlement and not dates[0] <= reentry_expiry <= expiry:
         raise UnverifiedPermit("reentry_expiry_outside_stay")
     indexes = []
     for i, line in enumerate(lines):
