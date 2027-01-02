@@ -37,6 +37,7 @@ describe("GoogleTag", () => {
     ["my.balizero.com", "/portal/taxes"],
     ["my.balizero.com", "/"],
     ["balizero.com", "/portal/login"],
+    ["kita.balizero.com", "/clients"],
   ])("does not load Google's tag on %s%s", (host, path) => {
     visit(host, path);
     render(<GoogleTag gaId="G-TEST" />);

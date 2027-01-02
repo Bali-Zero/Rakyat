@@ -192,7 +192,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
 
         {/* Google Consent Mode v2 default — MUST be in <head> BEFORE gtag.js loads
-            (GoogleTag adds it after hydration, never on the portal). Without this,
+            (GoogleTag adds it after hydration, never on the portal or Kita). Without this,
             Google Tag defaults analytics_storage="denied" → /g/collect hits arrive
             with gcs=G100 and GA4 drops them from reports/Realtime. Empirically
             verified 2026-05-21 (subhi-activity-log.md): Next.js App Router IGNORES

@@ -5,8 +5,9 @@
  * behaviour: an automatic `analytics_storage: granted` update right after the
  * default. The client portal never gets that automatic grant — not on
  * my.balizero.com (or any subdomain of it) and not on any path that starts
- * with /portal (DAI-115: /portal, /portal/*, and /portal-anything alike). It
- * does not load Google's tag either: see `isPortal` and `GoogleTag`.
+ * with /portal (DAI-115: /portal, /portal/*, and /portal-anything alike). Kita,
+ * where staff work on client files, does not get it either. Neither of them
+ * loads Google's tag: see `isPrivateArea` and `GoogleTag`.
  *
  * Fail-closed: the grant is sent only when the host is positively known to be a
  * non-portal Bali Zero host. An unknown, empty or unreadable host (preview URLs,
@@ -16,8 +17,15 @@
  * ES5 and defines the global `gtag` the way Google's snippet does.
  */
 
-/** What the client portal is: these hosts, their subdomains, and these paths. */
-export const PORTAL_HOSTS = ["my.balizero.com", "www.my.balizero.com"] as const;
+/**
+ * Where people work on client data: the client portal (its hosts, their
+ * subdomains and its paths) and Kita.
+ */
+export const PRIVATE_HOSTS = [
+  "my.balizero.com",
+  "www.my.balizero.com",
+  "kita.balizero.com",
+] as const;
 const PORTAL_SUBDOMAIN = /\.my\.balizero\.com$/;
 const PORTAL_PATH_PREFIX = "/portal";
 
@@ -28,10 +36,10 @@ export const GRANT_EXACT_HOSTS = [
   "www.nuzantara.co.id",
 ] as const;
 
-export function isPortal(hostname: string, pathname: string): boolean {
+export function isPrivateArea(hostname: string, pathname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return (
-    (PORTAL_HOSTS as readonly string[]).includes(host) ||
+    (PRIVATE_HOSTS as readonly string[]).includes(host) ||
     PORTAL_SUBDOMAIN.test(host) ||
     pathname.toLowerCase().startsWith(PORTAL_PATH_PREFIX)
   );
@@ -41,7 +49,7 @@ export const consentModeScript =
   "window.dataLayer=window.dataLayer||[];" +
   "function gtag(){window.dataLayer.push(arguments);}" +
   "gtag('consent','default',{'analytics_storage':'denied','ad_storage':'denied','ad_user_data':'denied','ad_personalization':'denied','wait_for_update':500});" +
-  `(function(){try{var P=${JSON.stringify(PORTAL_HOSTS)};var G=${JSON.stringify(GRANT_EXACT_HOSTS)};` +
+  `(function(){try{var P=${JSON.stringify(PRIVATE_HOSTS)};var G=${JSON.stringify(GRANT_EXACT_HOSTS)};` +
   "var l=window.location||{};" +
   "var h=String(l.hostname||'').toLowerCase().replace(/\\.$/,'');" +
   "var p=String(l.pathname||'').toLowerCase();" +
