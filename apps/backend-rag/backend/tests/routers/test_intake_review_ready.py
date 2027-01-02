@@ -264,7 +264,7 @@ def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
     )
     assert asked[1].args[1] == [1, 9]
     # A document on which nothing was read comes last, on the page and in the query behind it.
-    assert re.findall(r"ORDER BY (.*)", asked[0].args[0]) == [
+    assert re.findall(r"ORDER BY (.*)", asked[0].args[0])[1:] == [
         "blank, r.created_at DESC, r.id DESC",
         "r.blank, r.created_at DESC, r.id DESC",
     ]
@@ -334,3 +334,83 @@ def test_a_second_document_of_a_type_is_said_of_its_own_card(monkeypatch, gate, 
         f"Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's{said}. "
         "Bo Example: same passport number."
     )
+
+
+TABLES = """
+CREATE TEMP TABLE clients (id int, deleted_at timestamptz);
+CREATE TEMP TABLE intake_queue (id bigint, source text, received_by text, blob_hash text,
+  stage_output jsonb);
+CREATE TEMP TABLE document_routing_proposal (id bigint, queue_id bigint, doc_index int, status text,
+  entity_resolution jsonb, routing jsonb, commit_gate jsonb, created_at timestamptz);
+CREATE TEMP TABLE intake_commit_audit (proposal_id bigint, client_id int, outcome text, dry_run bool);
+INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs Postgres")
+@pytest.mark.parametrize(
+    ("copies", "shown"),
+    [
+        # The same file, the same doubt: the last one that came. Another file is another document.
+        ([("a", [1, 2]), ("a", [2, 1]), ("b", [1, 2])], [3, 2]),
+        # Somebody else is possible on one copy: a person sees both.
+        ([("a", [1]), ("a", [1, 2])], [2, 1]),
+        # An archived client is nobody: the same doubt again, and no doubt left to settle.
+        ([("a", [1]), ("a", [1, 3]), ("b", [3])], [2]),
+        # Two documents in one file.
+        ([("a", [1]), ("a", [1], {"doc_index": 1})], [2, 1]),
+        # A copy is filed on one of the possible clients, or on somebody else.
+        ([("a", [1, 2]), ("a", [1], {"filed": 1})], []),
+        ([("a", [1, 2]), ("a", [1], {"filed": 1, "status": "auto_routed"})], []),
+        ([("a", [2]), ("a", [1], {"filed": 1})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "doc_index": 1})], [1]),
+        ([("a", [1]), ("b", [1], {"filed": 1})], [1]),
+        # The filing was tried only, failed, or was taken back: the copy waits as before.
+        ([("a", [1]), ("a", [1], {"filed": 1, "dry_run": True})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "outcome": "failed"})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "status": "rejected"})], [1]),
+        # A copy in a chat this person does not see stands for nothing.
+        ([("a", [1]), ("a", [1], {"received_by": "other@example.invalid"})], [1]),
+    ],
+)
+def test_a_file_that_came_twice_is_shown_once(monkeypatch, copies, shown):
+    user = {"email": "staff@example.invalid", "role": "team"}
+    _, asked = ask(monkeypatch, user, [], [])
+
+    async def answers():
+        conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        try:
+            await conn.execute(TABLES)
+            for i, (file, clients, *more) in enumerate(copies, 1):
+                more = more[0] if more else {}
+                filed = more.get("filed")
+                await conn.execute(
+                    "INSERT INTO intake_queue VALUES ($1, 'whatsapp', $2, $3, '{}')",
+                    i,
+                    more.get("received_by", "staff@example.invalid"),
+                    file,
+                )
+                await conn.execute(
+                    "INSERT INTO document_routing_proposal"
+                    " VALUES ($1, $1, $2, $3, $4, '{}', '{}', now() + $5 * interval '1 second')",
+                    i,
+                    more.get("doc_index", 0),
+                    more.get("status", "routed" if filed else "review_pending"),
+                    json.dumps(entity(*(hit(c, "sender_phone") for c in clients))),
+                    i,
+                )
+                if filed:
+                    await conn.execute(
+                        "INSERT INTO intake_commit_audit VALUES ($1, $2, $3, $4)",
+                        i,
+                        filed,
+                        more.get("outcome", "committed"),
+                        more.get("dry_run", False),
+                    )
+            rows = await conn.fetch(*asked[0].args)
+            assert all(row["total"] == len(rows) for row in rows)
+            return [row["id"] for row in rows]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(answers()) == shown
