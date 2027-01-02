@@ -16,6 +16,10 @@ by ``test_intake_writer.py`` against a schema-complete DB; this file owns the ga
 
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 from backend.services.intake import auto_attach
@@ -56,7 +60,7 @@ def _patch_phone(monkeypatch, matches):
 async def test_guilt_strong_id_and_phone_agree_is_concordant(monkeypatch):
     _patch_phone(monkeypatch, [{"id": 42, "full_name": "X"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is True
     assert v["phone_client_id"] == 42
@@ -71,7 +75,7 @@ async def test_innocence_phone_disagrees_with_strong_id(monkeypatch):
     """strong-id→client 42 but phone→client 99 → NOT concordant (the key safety)."""
     _patch_phone(monkeypatch, [{"id": 99, "full_name": "Other"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_client_id"] == 99
@@ -83,7 +87,7 @@ async def test_innocence_shared_phone_is_ambiguous(monkeypatch):
     """sender phone shared by >1 client (spouse/agent) → NOT concordant."""
     _patch_phone(monkeypatch, [{"id": 42, "full_name": "A"}, {"id": 43, "full_name": "B"}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_match_count"] == 2
@@ -98,7 +102,7 @@ async def test_innocence_phone_unknown_strong_id_only(monkeypatch):
     requires the SECOND concordant signal."""
     _patch_phone(monkeypatch, [])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=42, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert v["phone_match_count"] == 0
@@ -116,7 +120,7 @@ async def test_innocence_not_auto_attach_decision(monkeypatch):
     monkeypatch.setattr(auto_attach, "_match_sender_phone", _spy)
     for dec in ("LINK_CANDIDATE", "AMBIGUOUS", "NO_MATCH", None):
         v = await auto_attach.evaluate_concordance(
-            _StubConn(), decision=dec, client_id=42, sender_phone="0812..."
+            _StubConn(), decision=dec, client_id=42, sender_phone="0812...", extracted_name=None
         )
         assert v["concordant"] is False
     # Short-circuits BEFORE the phone lookup — no wasted query for non-AUTO_ATTACH.
@@ -128,7 +132,7 @@ async def test_innocence_auto_attach_without_resolved_client(monkeypatch):
     """AUTO_ATTACH but routing.client_id is None → NOT concordant (no target)."""
     _patch_phone(monkeypatch, [{"id": 42}])
     v = await auto_attach.evaluate_concordance(
-        _StubConn(), decision="AUTO_ATTACH", client_id=None, sender_phone="0812..."
+        _StubConn(), decision="AUTO_ATTACH", client_id=None, sender_phone="0812...", extracted_name=None
     )
     assert v["concordant"] is False
     assert "unresolved" in v["reason"]
@@ -446,6 +450,58 @@ async def test_try_auto_attach_noop_when_writer_off(monkeypatch):
     assert out["skipped"] == "writer_off"
 
 
+@pytest.mark.parametrize(
+    ("read", "card", "differs"),
+    [
+        ("1901-02-03", date(1902, 3, 4), True),
+        ("03/02/1901", date(1901, 2, 3), False),
+        (None, date(1901, 2, 3), False),
+        ("", date(1901, 2, 3), False),
+        ("['1901-02-03', '1902-03-04']", date(1901, 2, 3), True),  # two people, or unreadable
+        (["1901-02-03"], date(1901, 2, 3), True),
+        ("3 FEB 1901", date(1901, 2, 3), True),
+        ("1901-02-03", None, False),
+    ],
+)
+async def test_the_phone_gate_wants_the_same_birth_date_when_both_are_known(
+    monkeypatch, read, card, differs
+):
+    """A relative's document: the client's phone, a name that agrees, another birth date."""
+    for name in ("WRITER", "AUTO_ATTACH", "DIRECT_PHONE_AUTO_ATTACH"):
+        monkeypatch.setenv(f"INTAKE_{name}_ENABLED", "true")
+    fields = {"name": {"value": "JEKAG LOKAJE"}, "dob": {"value": read, "confidence": 0.9}}
+    row = {
+        "id": 7,
+        "status": "review_pending",
+        "routing": {"client_id": 42, "doc_type": "passport"},
+        "entity_resolution": {"decision": "LINK_CANDIDATE"},
+        "sender_phone": None,
+        "stage_output": {"extract": {"fields": fields}},
+    }
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    conn.fetchrow = AsyncMock(return_value=defaultdict(type(None), row))
+    conn.fetchval = AsyncMock(return_value=card)
+    conn.transaction.return_value.__aenter__ = AsyncMock()
+    conn.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    agree = AsyncMock(return_value={"concordant": True})
+    monkeypatch.setattr(auto_attach, "evaluate_direct_phone_concordance", agree)
+    monkeypatch.setattr(auto_attach, "_same_type_on_profile", AsyncMock(return_value=False))
+    planned = AsyncMock(side_effect=RuntimeError("it goes on to the filing"))
+    monkeypatch.setattr(auto_attach.intake_writer, "plan_commit", planned)
+    gate = auto_attach.try_direct_phone_auto_attach(
+        {"id": 7}, pool, sender_phone="0812", source_context={}
+    )
+    if differs:
+        assert (await gate)["skipped"] == "birth_date_differs"
+    else:
+        with pytest.raises(RuntimeError, match="goes on"):
+            await gate
+
+
 @pytest.mark.asyncio
 async def test_try_direct_phone_auto_attach_noop_when_killswitch_off(monkeypatch):
     monkeypatch.delenv("INTAKE_DIRECT_PHONE_AUTO_ATTACH_ENABLED", raising=False)
@@ -670,6 +726,77 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
     )
     assert v["concordant"] is False
     assert "name not concordant" in v["reason"]
+
+
+@pytest.mark.parametrize(
+    ("document", "card", "same"),
+    [
+        ("LOKAJE JEKAG", "Jekag Lokaje", True),
+        ("JEKAG PUM LOKAJE", "Jekag Lokaje", True),  # the passport has the middle name
+        ("LOKAJE/JEKAG MR", "Jekag Pum Lokaje", True),  # the ticket does not
+        ("LOKAJE, JÉKAG", "Jekag Lokàje", True),
+        ("JEKAG VAN DE LOKAJE", "Jekag Lokaje", True),
+        ("ZAGIK LOKAJE", "Jekag Lokaje", False),  # a relative: half of the words
+        ("ZAGIK DE LOKAJE PUM", "Jekag de Lokaje Pum", False),
+        ("VAN DE LOKAJE", "Jekag van de Lokaje", False),  # the family name alone
+        ("PT LOKAJE", "PT Lokaje Zagik", False),
+        ("JEKAG LOKAJE", "Jekag", False),  # one word can be anybody
+        ("JEKAG", "Jekag", False),
+        ("JEKAG LOKAJE", "Jekag L.", False),
+        ("MR JEKAG", "Mr Jekag", False),
+        ("JEKA LOKAJE", "Jekag Lokaje", False),  # a misspelling or a brother
+        ("['Jekag Lokaje', 'Pum Zagik']", "Jekag Lokaje", False),  # two people
+        ("JEKAG LOKAJE", "Jekag Lokaje & Pum Zagik", False),
+        ("JEKAG AND PUM LOKAJE", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE\nPUM ZAGIK", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE, PUM ZAGIK", "Jekag Lokaje", False),
+        ("JEKAG, PUM, LOKAJE", "Jekag Lokaje", False),
+        ("JEKAG LOKAJE", "Jekag Lokaje | Zagik", False),
+        ("JEKAG LOKAJE", "Jekag // Pum Lokaje", False),
+        ("JEKAG LOKAJE DAN PUM", "Jekag Lokaje", False),
+        ("DAN JEKAG LOKAJE", "Jekag Lokaje", True),  # a first name
+        ("TE LOKAJE", "Jekag te Lokaje", False),
+        ("NI WAYAN", "Ni Wayan Jekag Lokaje", False),  # a birth order, not a person
+        ("NI WAYAN JEKAG", "Ni Wayan Jekag Lokaje", False),
+        ("JEKAG LOEKAJE", "Jekag Løkaje", True),
+        ("JEKAG LOKAJE", "Jekag Łokaje", True),
+        ("LOKAJE PTY LTD", "Lokaje Zagik Pty Ltd", False),
+        ("Жекаг Локаже", "Jekag Lokaje", False),  # another alphabet
+        ("JEKAG LOKAJE Жекаг", "Jekag Lokaje", False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_every_gate_wants_the_whole_shorter_name(monkeypatch, document, card, same):
+    client = [{"id": 42, "full_name": card}]
+    _patch_phone(monkeypatch, client)
+    by_phone = await auto_attach.evaluate_direct_phone_concordance(
+        _StubConn(client_name=card),
+        decision="LINK_CANDIDATE",
+        client_id=42,
+        doc_type="birth_certificate",
+        sender_phone="0812...",
+        source_context=_DIRECT_SOURCE_CONTEXT,
+        reason={"reason": "sender phone match"},
+        extracted_name=document,
+    )
+    _patch_phone(monkeypatch, [])
+    by_number = await auto_attach.evaluate_nameid_concordance(
+        _StubConn(client_name=card),
+        decision="AUTO_ATTACH",
+        client_id=42,
+        sender_phone=None,
+        extracted_name=document,
+    )
+    _patch_phone(monkeypatch, client)
+    by_both = await auto_attach.evaluate_concordance(
+        _StubConn(client_name=card),
+        decision="AUTO_ATTACH",
+        client_id=42,
+        sender_phone="0812...",
+        extracted_name=document,
+    )
+    verdicts = (by_phone, by_number, by_both)
+    assert [v["concordant"] for v in verdicts] == [same] * 3
 
 
 @pytest.mark.asyncio

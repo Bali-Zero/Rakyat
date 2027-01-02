@@ -61,11 +61,14 @@ from backend.services.accounting.invoice_balance import (
 from backend.services.accounting.lights import YELLOW, _fits, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
+    DATE_WINDOW_DAYS,
+    PAYER_LINE_CHARS,
     MatchCandidate,
     OpenInvoice,
     _amount_signals,
     payer_line,
     payer_line_names_client,
+    payer_memory_key,
     rank_candidates,
     shown_payer_name,
 )
@@ -78,7 +81,7 @@ from backend.services.accounting.outgoing_justify import (
     undo_justification,
 )
 from backend.services.accounting.outgoings import load_outgoings
-from backend.services.accounting.payer_memory import load_payer_memory
+from backend.services.accounting.payer_memory import SenderReviews, load_payer_memory
 from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import (
     TRANSFER_APPLIED_SQL,
@@ -1078,11 +1081,46 @@ def _display_payer(name: str) -> str:
 _RecordedCheck = tuple[dict[str, Any], tuple[MatchCandidate, ...]]
 
 
+def _review_clue(
+    tx: dict[str, Any],
+    own_open: list[OpenInvoice],
+    own_recorded: list[OpenInvoice],
+    senders: SenderReviews,
+) -> dict[str, str | int] | None:
+    """Explain a doubt, never nominate an invoice or infer a payment from a bank label."""
+    memo = tx["description"]
+    if tx.get("applied_idr") or len(memo) > PAYER_LINE_CHARS:
+        return None
+    if tx.get("kind") == "interest" and memo == "PENDAPATAN BUNGA":
+        return {"reason": "interest"}
+    if re.fullmatch(r"EMPN BILLING REFUND [0-9]{15}", memo):
+        return {"reason": "refund"}
+
+    # A bank can omit the separators. Only repeat a unique, complete reference
+    # already on this company's invoice. A smaller transfer may have other causes.
+    line = memo.upper()
+    ref = re.search(r"\bINV[ -]?([0-9]{6})[ -]?([0-9]{5})\b", line)
+    if ref and line.count("INV") == 1:
+        number = f"INV-{ref[1]}-{ref[2]}"
+        hits = [i for pool in (own_open, own_recorded) for i in pool if i.invoice_number == number]
+        if len(hits) == 1:
+            inv = hits[0]
+            if (
+                inv.generated_at
+                and 0 <= (tx["txn_date"] - inv.generated_at).days <= DATE_WINDOW_DAYS
+                and _amount_signals(tx["amount_idr"], inv)[4] == "partial"
+                and not _fits(tx["amount_idr"], inv, fx=True)
+            ):
+                return {"reason": "less", "number": number}
+    return senders.get(payer_memory_key(memo))
+
+
 def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
     payer_memory: dict[str, int],
+    sender_reviews: SenderReviews | None = None,
 ) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
@@ -1155,13 +1193,17 @@ def _classify_inbox(
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
+        if res.suggestion is None:
+            clue = _review_clue(tx, own_open, own_recorded, sender_reviews or {})
+            if clue:
+                items[-1]["review"] = clue
         if res.recorded_ranked:
             checks.append((items[-1], res.recorded_ranked))
     return items, checks
 
 
 async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_RecordedCheck]) -> None:
-    """Suggest the first recorded invoice that can accept the transfer; none: "To choose".
+    """Suggest a recorded invoice only when exactly one strong match can take the transfer.
 
     A transfer with a standing confirmation is never linked (the link refuses it until its
     confirmations are undone), so it is not asked about at all.
@@ -1169,8 +1211,13 @@ async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_Recorded
     asked: dict[tuple[int, int, int], bool] = {}
     for item, ranked in checks:
         amount = item["amount_idr"]
-        # Only the invoices the candidates read can list are walked, so a suggestion is one of them.
-        for candidate in () if item["applied_idr"] > 0 else ranked[:CANDIDATE_LIMIT]:
+        # The panel cannot show all the strong matches beyond its limit. A choice
+        # among the visible ones alone would be unsafe even if only one fits.
+        item["suggestion"] = None
+        if item["applied_idr"] > 0 or len(ranked) > CANDIDATE_LIMIT:
+            item["light"] = YELLOW
+            continue
+        for candidate in ranked:
             key = (candidate.invoice_id, candidate.practice_id, amount)
             if key not in asked:
                 outcome = await link_outcome(
@@ -1181,11 +1228,12 @@ async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_Recorded
                 )
                 asked[key] = outcome is not None and outcome.allowed
             if asked[key]:
+                if item["suggestion"] is not None:
+                    item["suggestion"] = None
+                    break
                 item["suggestion"] = _candidate_json(candidate)
-                break
-        else:
+        if item["suggestion"] is None:
             item["light"] = YELLOW
-            item["suggestion"] = None
 
 
 @router.get("/reconciliation-inbox")
@@ -1204,7 +1252,7 @@ async def reconciliation_inbox(
         period = month_condition("bt.txn_date", month, params, since)
         rows = await conn.fetch(
             f"""
-            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.description, bs.account_number,
+            SELECT bt.id, bt.txn_date, bt.amount_idr, bt.description, bt.kind, bs.account_number,
                    {TRANSFER_APPLIED_SQL} AS applied_idr
             FROM bank_transactions bt
             LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
@@ -1216,7 +1264,8 @@ async def reconciliation_inbox(
         )
         open_invoices = await _fetch_invoice_pool(conn, recorded=False)
         recorded_invoices = await _fetch_invoice_pool(conn, recorded=True)
-        payer_memory = await load_payer_memory(conn)
+        sender_reviews: SenderReviews = {}
+        payer_memory = await load_payer_memory(conn, review=sender_reviews)
     txns = [
         {
             "id": r["id"],
@@ -1224,6 +1273,7 @@ async def reconciliation_inbox(
             "amount_idr": int(r["amount_idr"]),
             "applied_idr": int(r.get("applied_idr") or 0),
             "description": r["description"] or "",
+            "kind": r.get("kind"),
             "company_key": company_key_for_account(r["account_number"])
             or account_key_for_account(r["account_number"])
             or OTHER_KEY,
@@ -1231,7 +1281,7 @@ async def reconciliation_inbox(
         for r in rows
     ]
     items, checks = await asyncio.to_thread(
-        _classify_inbox, txns, open_invoices, recorded_invoices, payer_memory
+        _classify_inbox, txns, open_invoices, recorded_invoices, payer_memory, sender_reviews
     )
     if checks:
         async with db_pool.acquire() as conn:

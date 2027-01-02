@@ -24,10 +24,17 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle } from "lucide-react";
+import { usePortalCopy } from "@/lib/portal/i18n";
 
 // Day masthead (GARUDA Day Edition): copper rule + Cormorant serif headline
 // per concept (--font-serif, wired on <html>); Inter everywhere else.
-function MattersMasthead() {
+function MattersMasthead({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle: string;
+}) {
   return (
     <section>
       <div
@@ -38,16 +45,15 @@ function MattersMasthead() {
         className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
         style={{ fontFamily: "var(--font-serif)" }}
       >
-        Your matters
+        {title}
       </h1>
-      <p className="text-sm text-[var(--tx-secondary)] mt-1">
-        Visa, company, tax, property — everything we&apos;re working on for you.
-      </p>
+      <p className="text-sm text-[var(--tx-secondary)] mt-1">{subtitle}</p>
     </section>
   );
 }
 
 export default function PortalMattersPage() {
+  const copy = usePortalCopy();
   const { data, isLoading, isError, refetch } = usePortalMatters();
   const loadTimeout = usePortalLoadTimeout(isLoading);
 
@@ -57,8 +63,11 @@ export default function PortalMattersPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6 p-6">
-        <MattersMasthead />
+      <div className="space-y-6 py-2 sm:p-6">
+        <MattersMasthead
+          title={copy.matters.title}
+          subtitle={copy.matters.subtitle}
+        />
         <PortalListSkeleton count={5} />
       </div>
     );
@@ -66,18 +75,18 @@ export default function PortalMattersPage() {
 
   if (isError) {
     return (
-      <div className="space-y-6 p-6">
-        <MattersMasthead />
+      <div className="space-y-6 py-2 sm:p-6">
+        <MattersMasthead
+          title={copy.matters.title}
+          subtitle={copy.matters.subtitle}
+        />
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Unable to load matters</AlertTitle>
-          <AlertDescription>
-            We could not verify your matters. Check your connection and try
-            again.
-          </AlertDescription>
+          <AlertTitle>{copy.matters.unableTitle}</AlertTitle>
+          <AlertDescription>{copy.matters.unableDesc}</AlertDescription>
         </Alert>
         <Button onClick={() => void refetch()} variant="outline">
-          Retry
+          {copy.matters.retry}
         </Button>
       </div>
     );
@@ -86,15 +95,16 @@ export default function PortalMattersPage() {
   const matters = data?.matters ?? [];
 
   return (
-    <div className="space-y-6 p-6">
-      <MattersMasthead />
+    <div className="space-y-6 py-2 sm:p-6">
+      <MattersMasthead
+        title={copy.matters.title}
+        subtitle={copy.matters.subtitle}
+      />
 
       {matters.length === 0 ? (
         <Alert>
-          <AlertTitle>No open matters</AlertTitle>
-          <AlertDescription>
-            When we start working on something for you, it will appear here.
-          </AlertDescription>
+          <AlertTitle>{copy.matters.noOpenTitle}</AlertTitle>
+          <AlertDescription>{copy.matters.noOpenDesc}</AlertDescription>
         </Alert>
       ) : (
         <section className="flex flex-col gap-3">
@@ -113,9 +123,9 @@ export default function PortalMattersPage() {
                 <Link
                   href={`/portal/matters/${m.id}`}
                   prefetch={false}
-                  className="text-[10px] uppercase tracking-widest font-bold text-[var(--bz-copper-text,var(--tx-secondary))] hover:text-[var(--tx-pure)] transition-colors"
+                  className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-[10px] uppercase tracking-widest font-bold text-[var(--bz-copper-text,var(--tx-secondary))] hover:text-[var(--tx-pure)] transition-colors"
                 >
-                  Open →
+                  {copy.matters.openArrow}
                 </Link>
               }
             />

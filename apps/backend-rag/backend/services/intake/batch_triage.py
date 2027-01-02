@@ -431,6 +431,9 @@ async def classify_proposal_row(
     elif gate11_unverified:
         bucket = GIALLO
         reason_code = "gate_11_id_unverified"
+    elif commit_gate.get("same_type_on_profile"):
+        bucket = GIALLO
+        reason_code = "same_type_on_profile"
     elif decision == "AUTO_ATTACH":
         if target_kind == "none":
             bucket = GIALLO
@@ -829,6 +832,9 @@ async def apply_triage_plan(
                             decision=locked_item.decision,
                             client_id=locked_item.client_id,
                             sender_phone=prop_dict.get("sender_phone"),
+                            extracted_name=auto_attach._extracted_subject_name(
+                                prop_dict.get("stage_output")
+                            ),
                         )
                         if not verdict.get("concordant"):
                             skipped_ids.append(proposal_id)
@@ -842,6 +848,13 @@ async def apply_triage_plan(
                             skipped_ids.append(proposal_id)
                             continue
                     except client_enricher.StrongIdLockBusy:
+                        skipped_ids.append(proposal_id)
+                        continue
+                    if await auto_attach._same_type_on_profile(
+                        conn,
+                        locked_item.client_id,
+                        _as_dict(prop_dict.get("routing")).get("doc_type"),
+                    ):
                         skipped_ids.append(proposal_id)
                         continue
 

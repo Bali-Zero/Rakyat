@@ -45,6 +45,7 @@ interface SourceRow {
   verdict: Verdict;
   detail?: string;
   locator?: string | null;
+  verifiedAt?: string | null;
 }
 
 /**
@@ -114,6 +115,7 @@ export function buildRows(kbli: KBLICode, prov: KBLIProvenance): SourceRow[] {
       detail:
         "Risk category and licensing rows are KBLI-2025-native from the OSS Risk-Based Approach catalog.",
       locator: prov.licensing.locator,
+      verifiedAt: kbli.licensingVerifiedAt ?? null,
     });
   } else if (prov.licensing.status === "pending_crosswalk") {
     // Two honest readings of the no-scope set, discriminated by whether rows
@@ -180,6 +182,7 @@ export function buildRows(kbli: KBLICode, prov: KBLIProvenance): SourceRow[] {
           detail:
             "The current whole-code foreign-ownership verdict has an adjudicated official basis and source vintage in the canonical record.",
           locator: prov.pma.locator,
+          verifiedAt: kbli.pma?.verifiedAt ?? null,
         },
   );
 
@@ -241,6 +244,7 @@ export function buildRows(kbli: KBLICode, prov: KBLIProvenance): SourceRow[] {
           : moratoriumBasis
             ? `Conservative posture derived from the risk tier · confidence ${kbli.baliL4.confidence}.`
             : `This activity is ${baliBlockClause(kbli.baliL4.status)}${baliClosureQualifier(kbli.baliL4)} · confidence ${kbli.baliL4.confidence}.`,
+      verifiedAt: kbli.baliL4.verifiedAt ?? null,
     });
   }
 
@@ -322,6 +326,11 @@ export function KBLIProvenancePanel({
                 {row.locator && (
                   <p className="mt-1 font-mono text-[10px] text-[var(--foreground-muted)]">
                     locator: {row.locator}
+                  </p>
+                )}
+                {row.verifiedAt && (
+                  <p className="mt-1 text-[10px] text-[var(--foreground-muted)]">
+                    Verified {row.verifiedAt}
                   </p>
                 )}
               </div>

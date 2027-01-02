@@ -12,8 +12,15 @@ member):
 
 * Documents that are deleted, archived or rejected never count.
 * Immigration documents (stay permits, visit visas, EPO) supersede each other:
-  only the LATEST (max expiry; ties -> later issue date, then later upload) is
-  live; older ones produce no item. ITK stamps are not part of that race.
+  a client never holds two permits at once, so one given later replaces the one
+  before it, even when it ends earlier (a KITAS after a D12). Of those that
+  nothing surely replaced, only the one that ends last is live
+  (``live_permit``); the others produce no item. A visit visa does not replace
+  another. ITK stamps are not part of that race.
+* A limited-stay e-visa prints the last day to ENTER, 90 days after its issue.
+  That day is never the end of a stay: it produces no item and hides none
+  (2 January 2027).
+* When the reader of documents declares the kind of permit, that kind wins.
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
@@ -29,9 +36,9 @@ member):
   report on kita; a client-level report counts for the only linked company.
 
 The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_label``
-supplies the family / index, this module only maps that onto the owner's five
-buckets (stay / visit / itk / epo / other) and adds the few keywords the
-taxonomy has no family for (VOA, B211, EPO).
+supplies the family / index, this module only maps that onto the owner's
+buckets (stay / visit / itk / epo / entry / other) and adds the few keywords
+the taxonomy has no family for (VOA, B211, EPO).
 """
 
 from __future__ import annotations
@@ -75,6 +82,7 @@ STAY = "stay"
 VISIT = "visit"
 ITK = "itk"
 EPO = "epo"
+ENTRY = "entry"  # a limited-stay e-visa: its date is the last day to enter
 
 _STATE_ORDER = {
     "expired": 0,
@@ -89,6 +97,16 @@ _GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_doc
 
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
 _EPO_RE = re.compile(r"\bepo\b|exit permit only")
+# A file that the team named as the closing of the stay ("20260821 EPO - ...", "TSP - ...").
+_CLOSING_FILE_RE = re.compile(r"^[\d_\s-]*(?:epo|tsp)(?![a-z])", re.IGNORECASE)
+# "Must be used before": issue + 90 days, counted with or without the first day. Of the limited
+# stays on file only e-visas are that short; the next one lasts 96 days and is an exit.
+_ENTRY_DEADLINE_DAYS = frozenset({89, 90})
+# An exit is given for some days. With no issue date it was given at most this long before its day.
+_DAYS_TO_LEAVE = timedelta(days=30)
+# What the reader of documents declares (``permit_kind``). "imk" and "evisa" have their own branch.
+_DECLARED = {"itk": (ITK, "ITK"), "itas": (STAY, "KITAS"), "itap": (STAY, "KITAP")}
+_LIMITED_STAY_RE = re.compile(r"limited stay|tinggal\s+terbatas|\bvtt\b", re.IGNORECASE)
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^[A-E]\d")
@@ -191,6 +209,99 @@ class _Imm:
     document_id: int | None
 
 
+def classify_document(
+    doc: Mapping[str, Any], catalogue: Mapping[str, str] | None = None
+) -> tuple[str, str, str | None] | None:
+    """``classify_immigration`` for a whole document: its file name and its two dates count too."""
+    text, kind = _visa_text(doc), _read(doc).get("permit_kind")
+    if kind == "imk":  # the reader of documents says so: a re-entry permit, whatever index it has
+        return None
+    cls = classify_immigration(doc.get("document_type"), text, catalogue)
+    if kind in _DECLARED:
+        return (*_DECLARED[kind], cls[2] if cls else None)
+    filed = str(doc.get("document_type") or "").lower() in ("visa", "immigration_document")
+    if not kind and (cls or filed) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
+        return EPO, "EPO", None
+    issue, expiry = _as_date(doc.get("issue_date")), _as_date(doc.get("expiry_date"))
+    days = (expiry - issue).days if issue and expiry else None
+    to_enter = kind == "evisa" or (not kind and days in _ENTRY_DEADLINE_DAYS)
+    limited = bool(_LIMITED_STAY_RE.search(text or ""))
+    if cls is None:
+        # "VTT" alone is no title of a permit: it can say a last day to enter, never a stay.
+        return (ENTRY, "KITAS", None) if filed and limited and to_enter else None
+    bucket, label, code = cls
+    if bucket == VISIT and limited:
+        bucket, label = STAY, "KITAS"  # filed as an e-visa, read as a limited stay
+    return (ENTRY if bucket == STAY and to_enter else bucket), label, code
+
+
+def read_immigration(
+    doc: Mapping[str, Any], catalogue: Mapping[str, str] | None = None
+) -> _Imm | None:
+    """What one dated document says of the stay, or None when it says nothing.
+
+    The reader of documents keeps the last day to enter of an e-visa in a field of its own, and
+    leaves the expiry empty.
+    """
+    expiry = _as_date(doc.get("expiry_date"))
+    cls = classify_document(doc, catalogue)
+    if expiry is None and cls and cls[0] == ENTRY:
+        expiry = _as_date(_read(doc).get("entry_deadline"))
+    if expiry is None or cls is None:
+        return None
+    issue = _as_date(doc.get("issue_date"))
+    if issue and (issue > expiry or (issue == expiry and cls[0] != EPO)):
+        issue = None  # misread: no stay lasts zero days, only the days given to leave can
+    return _Imm(*cls, expiry, issue, _ts(doc.get("created_at")), doc.get("id"))
+
+
+def given_on(paper: _Imm) -> date:
+    """The day a paper was given. With no issue date, the last day on which it can have been."""
+    if paper.issue:
+        return paper.issue
+    if paper.uploaded == float("-inf"):
+        return paper.expiry
+    return min(paper.expiry, datetime.fromtimestamp(paper.uploaded, WITA).date())
+
+
+def given_after(new: _Imm, old: _Imm) -> bool:
+    """``new`` was surely given after ``old``. On one day the exit comes before a new permit."""
+    first = new.issue
+    if first is None and new.bucket == EPO:
+        first = given_on(new) - _DAYS_TO_LEAVE
+    if first is None:
+        return False  # a permit with no issue date may be older
+    return first > given_on(old) or (first == given_on(old) and old.bucket == EPO != new.bucket)
+
+
+def live_permit(immigration: Sequence[_Imm]) -> _Imm | None:
+    """The permit or the exit that speaks for the person; ITK stamps only extend it.
+
+    Nobody has two permits: of the papers that no other one surely replaced, it is the one that ends
+    last. A visit visa does not replace another: one for many entries outlives each visit. An e-visa
+    still to enter with is none of them.
+    """
+    pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
+    left = [i for i in pool if not any(_replaces(new, i) for new in pool)]
+    return max(
+        left,
+        key=lambda i: (i.expiry, i.issue or date.min, i.uploaded, i.bucket == STAY),
+        default=None,
+    )
+
+
+def _replaces(new: _Imm, old: _Imm) -> bool:
+    return not new.bucket == old.bucket == VISIT and given_after(new, old)
+
+
+def to_enter_with(immigration: Sequence[_Imm]) -> _Imm | None:
+    """The limited-stay e-visa that no permit followed: the person can still be about to enter."""
+    entries = [i for i in immigration if i.bucket == ENTRY]
+    entry = max(entries, key=lambda i: (i.expiry, given_on(i), i.uploaded), default=None)
+    permits = [i for i in immigration if i.bucket in (STAY, VISIT)]
+    return None if entry is None or any(given_after(i, entry) for i in permits) else entry
+
+
 def _days(target: date, today: date) -> int:
     return (target - today).days
 
@@ -234,13 +345,16 @@ def _usable(doc: Mapping[str, Any]) -> bool:
     )
 
 
-def _visa_text(doc: Mapping[str, Any]) -> str | None:
+def _read(doc: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What was read on the paper."""
     ocr = doc.get("ocr_extracted_data")
-    if isinstance(ocr, dict):
-        raw = ocr.get("raw_response")
-        if isinstance(raw, dict) and raw.get("visa_type"):
-            return str(raw["visa_type"])
-    return None
+    raw = ocr.get("raw_response") if isinstance(ocr, dict) else None
+    return raw if isinstance(raw, dict) else {}
+
+
+def _visa_text(doc: Mapping[str, Any]) -> str | None:
+    text = _read(doc).get("visa_type")
+    return str(text) if text else None
 
 
 def _person_permit_items(
@@ -250,11 +364,8 @@ def _person_permit_items(
     immigration: list[_Imm],
     today: date,
 ) -> list[dict[str, Any]]:
-    live_pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
-    if not live_pool:
-        return []
-    live = max(live_pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
-    if live.bucket == EPO:
+    live = live_permit(immigration)
+    if live is None or live.bucket == EPO:
         return []
 
     if live.bucket == STAY:
@@ -288,12 +399,14 @@ def _person_permit_items(
     for itk in (i for i in immigration if i.bucket == ITK):
         if live.issue is not None and itk.issue is not None:
             ok = itk.issue >= live.issue
-        elif live.uploaded != float("-inf"):
-            ok = itk.uploaded > live.uploaded
+        elif live.uploaded not in (float("-inf"), itk.uploaded):
+            # A stamp that ended before the issue of the permit is of an earlier stay.
+            ok = itk.uploaded > live.uploaded and itk.expiry > (live.issue or date.min)
         else:
             # A permit read from the family member's own fields has no issue or
-            # upload time, so nothing orders the two: an ITK is taken as its
-            # extension only when it runs at least to the permit's end.
+            # upload time, or those of the stamp it was copied from, so nothing
+            # orders the two: an ITK is taken as its extension only when it runs
+            # at least to the permit's end.
             ok = itk.expiry >= live.expiry
         if ok:
             candidates.append(itk)
@@ -510,7 +623,7 @@ def build_client_attention(
 ) -> dict[str, Any]:
     """Build ``{"attention": [...], "attention_stats": {...}}`` for one client.
 
-    ``documents`` rows carry ``document_type``, ``status``, ``expiry_date``,
+    ``documents`` rows carry ``document_type``, ``file_name``, ``status``, ``expiry_date``,
     ``issue_date``, ``fiscal_year``, ``family_member_id``, ``created_at``,
     ``deleted_at``, ``is_archived`` and the raw ``ocr_extracted_data``.
     ``lkpm_reports`` rows carry ``company_id``, ``quarter``, ``year``,
@@ -528,31 +641,20 @@ def build_client_attention(
 
     for subject, subject_id, name, fm_id, row in persons:
         mine = [d for d in docs if (d.get("family_member_id") or None) == fm_id]
-        immigration: list[_Imm] = []
-        for d in mine:
-            exp = _as_date(d.get("expiry_date"))
-            if exp is None:
-                continue
-            cls = classify_immigration(d.get("document_type"), _visa_text(d), catalogue)
-            if cls is None:
-                continue
-            bucket, label, code = cls
-            immigration.append(
-                _Imm(
-                    bucket,
-                    label,
-                    code,
-                    exp,
-                    _as_date(d.get("issue_date")),
-                    _ts(d.get("created_at")),
-                    d.get("id"),
-                )
-            )
+        immigration = [i for i in (read_immigration(d, catalogue) for d in mine) if i]
         if subject == "family_member":
             exp = _as_date(row.get("visa_expiry"))
             cls = classify_immigration("visa", row.get("current_visa_type"), catalogue)
-            if exp and cls:
-                immigration.append(_Imm(cls[0], cls[1], cls[2], exp, None, float("-inf"), None))
+            # A field that repeats the day of a paper was copied from it: the paper speaks, or the
+            # one that replaced it. A stamp says no permit, so the field does, as old as the stamp,
+            # also beside an e-visa with the same last day to enter.
+            same = [i for i in immigration if i.expiry == exp]
+            stamps = [i for i in same if i.bucket == ITK]
+            copied = any(i.bucket != ENTRY or not stamps for i in same if i.bucket != ITK)
+            if exp and cls and not copied:
+                given = [(i.issue, i.uploaded) for i in stamps] or [(None, _ts(None))]
+                issue, uploaded = max(given, key=lambda g: (g[0] or date.min, g[1]))
+                immigration.append(_Imm(cls[0], cls[1], cls[2], exp, issue, uploaded, None))
         items += _person_permit_items(subject, subject_id, name, immigration, today)
 
         passports = [d for d in mine if str(d.get("document_type") or "").lower() == "passport"]

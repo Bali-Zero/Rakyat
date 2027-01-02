@@ -59,6 +59,8 @@ interface AppSidebarProps {
   reviewCount?: number;
   /** Messages to clients that wait for this member. */
   messageCount?: number;
+  /** Open requests of people about their own data. */
+  privacyCount?: number;
   onLogout: () => void;
   navigationConfig?: NavSection[];
   isPortal?: boolean;
@@ -72,6 +74,12 @@ interface AppSidebarProps {
    * cleared; the portal never does.
    */
   prefetchRoute?: (href: string) => void;
+  /** Optional localized strings for the portal rail (`isPortal` only). */
+  portalLabels?: {
+    brandSubtitle?: string;
+    roleLabel?: string;
+    logoutLabel?: string;
+  };
 }
 
 export function AppSidebar({
@@ -79,6 +87,7 @@ export function AppSidebar({
   user,
   reviewCount = 0,
   messageCount = 0,
+  privacyCount = 0,
   onLogout,
   navigationConfig,
   isPortal = false,
@@ -86,6 +95,7 @@ export function AppSidebar({
   onZantaraToggle,
   isZantaraOpen = false,
   prefetchRoute,
+  portalLabels,
 }: AppSidebarProps) {
   const pathname = usePathname();
   // Never on the portal, whatever it is handed (see the Link comment below).
@@ -158,7 +168,9 @@ export function AppSidebar({
         ? reviewCount
         : item.href === "/messages"
           ? messageCount
-          : (item.badge ?? 0);
+          : item.href === "/privacy-requests"
+            ? privacyCount
+            : (item.badge ?? 0);
 
     // R19 kita rail v2 (K1c-bis): the workspace rail is now permanently ink
     // (globals.css --nav-rail-bg, invariant across light/dark — "the rail
@@ -429,7 +441,7 @@ export function AppSidebar({
                 Bali Zero
               </span>
               <span className="mt-[5px] text-[9px] font-[650] uppercase tracking-[.16em] text-[var(--tx-secondary)]">
-                Client portal
+                {portalLabels?.brandSubtitle ?? "Client portal"}
               </span>
             </span>
           )}
@@ -551,7 +563,9 @@ export function AppSidebar({
               }
               style={isPortal ? undefined : { color: "var(--nav-fg-muted)" }}
             >
-              {isPortal ? "Client Portal" : user.role || user.team || "Team"}
+              {isPortal
+                ? (portalLabels?.roleLabel ?? "Client Portal")
+                : user.role || user.team || "Team"}
             </div>
           </div>
         </div>
@@ -580,7 +594,7 @@ export function AppSidebar({
           }
         >
           <LogOut size={13} />
-          <span>Logout</span>
+          <span>{isPortal ? (portalLabels?.logoutLabel ?? "Logout") : "Logout"}</span>
         </button>
       </div>
     </aside>

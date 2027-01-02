@@ -5,6 +5,7 @@ import {
   isLicensingVerificationPending,
   isPmaVerdictVerified,
 } from "@/lib/kbli-provenance";
+import { primaryPmaRiskEntry } from "@/lib/kbli-derive";
 import { TransitionBadge } from "./TransitionBadge";
 import { BaliStatusBadge } from "./BaliStatusBadge";
 import type { KBLICode } from "@/lib/kbli-types";
@@ -103,13 +104,16 @@ export function KBLICard({ code, showTransition = false }: KBLICardProps) {
           baliAttentionFascia={code.baliL4?.status === "ATTENZIONE_FASCIA_BALI"}
           size="sm"
         />
-        {code.licensing[0] && (
-          <RiskBadge
-            riskCategory={code.licensing[0].riskCategory}
-            size="sm"
-            verificationPending={isLicensingVerificationPending(code)}
-          />
-        )}
+        {(() => {
+          const primary = primaryPmaRiskEntry(code.licensing);
+          return primary ? (
+            <RiskBadge
+              riskCategory={primary.riskCategory}
+              size="sm"
+              verificationPending={isLicensingVerificationPending(code)}
+            />
+          ) : null;
+        })()}
         {showTransition && <TransitionBadge transition={code.transition} />}
       </div>
     </Link>

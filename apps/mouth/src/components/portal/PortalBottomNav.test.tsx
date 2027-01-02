@@ -7,6 +7,7 @@ import {
   act,
 } from "@testing-library/react";
 import React from "react";
+import { PortalLanguageProvider, writeLanguageCookie } from "@/hooks/useLanguage";
 import { PortalBottomNav } from "./PortalBottomNav";
 
 // Hoisted mocks (must be defined before vi.mock)
@@ -258,6 +259,40 @@ describe("PortalBottomNav", () => {
 
     const nav = container.querySelector(".md\\:hidden");
     expect(nav).toBeInTheDocument();
+  });
+
+  it("localizes partner middle tabs in IT and RU", async () => {
+    try {
+      mockUsePathname.mockReturnValue("/portal/partner/dashboard");
+      writeLanguageCookie("it");
+      const itView = render(
+        <PortalLanguageProvider>
+          <PortalBottomNav variant="partner" />
+        </PortalLanguageProvider>,
+      );
+      expect(
+        await screen.findByRole("link", { name: "Segnalazioni" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Commissioni" }),
+      ).toBeInTheDocument();
+      itView.unmount();
+
+      writeLanguageCookie("ru");
+      render(
+        <PortalLanguageProvider>
+          <PortalBottomNav variant="partner" />
+        </PortalLanguageProvider>,
+      );
+      expect(
+        await screen.findByRole("link", { name: "Рефералы" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Комиссии" }),
+      ).toBeInTheDocument();
+    } finally {
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
   });
 });
 

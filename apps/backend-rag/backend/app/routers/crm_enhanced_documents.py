@@ -1001,6 +1001,9 @@ class DocumentUploadBase64(BaseModel):
     # phone. Optional — human/frontend uploads address a reviewed client id and
     # don't send it.
     expected_phone_core: str | None = None
+    # The client the caller resolved by uuid. Proved again in the transaction that attaches:
+    # the card can be archived or merged between the two requests.
+    expected_client_uuid: UUID | None = None
     # Explicit visibility of the new row on the client portal
     # (documents.client_visible). Absent (None) = the INSERT does not name the
     # column, so the database DEFAULT applies exactly as before; an explicit
@@ -1297,6 +1300,21 @@ async def upload_document_base64(
             if not client:
                 raise HTTPException(status_code=404, detail="Client not found")
 
+            async def _is_expected_client(*, lock: bool = False) -> bool:
+                if data.expected_client_uuid is None:
+                    return True
+                return bool(
+                    await conn.fetchval(
+                        "SELECT true FROM clients WHERE id = $1 AND uuid = $2"
+                        " AND deleted_at IS NULL" + (" FOR NO KEY UPDATE" if lock else ""),
+                        client_id,
+                        data.expected_client_uuid,
+                    )
+                )
+
+            if not await _is_expected_client():
+                raise HTTPException(status_code=409, detail="client_identity_changed")
+
             practice_id = await _resolve_upload_practice(
                 conn, client_id, data.practice_id, data.expected_phone_core
             )
@@ -1580,6 +1598,14 @@ async def upload_document_base64(
                                 "document NOT attached, re-resolve the client"
                             ),
                         )
+                if not await _is_expected_client(lock=True):
+                    logger.error(
+                        "orphaned_drive_file file_id=%s client_id=%s "
+                        "reason=client_identity_changed",
+                        upload_result.get("id"),
+                        client_id,
+                    )
+                    raise HTTPException(status_code=409, detail="client_identity_changed")
                 try:
                     current_practice_id = await _resolve_upload_practice(
                         conn, client_id, data.practice_id, data.expected_phone_core, lock=True

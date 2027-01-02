@@ -36,15 +36,9 @@ import { z } from "@/lib/zod";
 // ============================================
 
 /**
- * Supported UI languages.
- *
- * The BE does NOT enforce a strict enum on `language` (it's a plain str in
- * Python), but the portal only ships it/en/id translations. We keep this
- * as a union of known values plus a loose `.or(z.string())` fallback at
- * consumption sites for forward-compat when we schema-validate the BE
- * profile response.
+ * Supported UI languages for the client portal.
  */
-export const Language = z.enum(["it", "en", "id"]);
+export const Language = z.enum(["it", "en", "id", "fr", "ru"]);
 export type Language = z.infer<typeof Language>;
 
 // ============================================
