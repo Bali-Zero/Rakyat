@@ -123,6 +123,38 @@ describe("PrivacyRequestForm", () => {
     );
   });
 
+  it("takes a phone number with the marks a contact app adds around it", async () => {
+    const fetched = answer(201);
+    vi.stubGlobal("fetch", fetched);
+    render(<PrivacyRequestForm />);
+    fill("Your full name", "Contoh Orang");
+    fill(
+      "Phone or WhatsApp",
+      "\u200e\u202a+62 812\u22120000\u22120001\u202c\u2069",
+    );
+    fill("Your request", "Which data do you keep?");
+    expect(screen.getByLabelText("Phone or WhatsApp")).toBeValid();
+    press("Send the request");
+    await screen.findByRole("status");
+    expect(JSON.parse(fetched.mock.calls[0][1].body).phone).toBe(
+      "+62 812-0000-0001",
+    );
+  });
+
+  it("does not count marks alone as a way to answer", () => {
+    const fetched = answer(201);
+    vi.stubGlobal("fetch", fetched);
+    render(<PrivacyRequestForm />);
+    fill("Your full name", "Contoh Orang");
+    fill("Phone or WhatsApp", "\u202a\u202c\u202a\u202c\u202a\u202c");
+    fill("Your request", "Which data do you keep?");
+    press("Send the request");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Leave an e-mail or a phone number",
+    );
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it("still refuses a phone number with letters", () => {
     render(<PrivacyRequestForm />);
     fill("Phone or WhatsApp", "call me please");
@@ -136,7 +168,7 @@ describe("PrivacyRequestForm", () => {
     fill("Your request", "A copy of my data");
     press("Send the request");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "If you do not see it in your list, please send it again",
+      "If you do not find it further down this page, please send it again",
     );
     press("Send the request");
     const receipt = await screen.findByRole("status");
