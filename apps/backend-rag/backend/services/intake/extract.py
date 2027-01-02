@@ -2078,10 +2078,9 @@ async def extract_fields(
     ]
     name, number = kitas_holder.labeled_holder(pages)
     if not number and (holder := kitas_holder.permit_holder(pages)):
-        # The permit's own form, and only when the page labels the same name or the extraction
-        # read it by itself: a title alone could be a place.
-        read = {str(fields["name"].get("value") or ""), name[0] if name else ""}
-        if kitas_holder.letters(holder[0]) in map(kitas_holder.letters, read):
+        # Only when the extraction read the same name by itself: this reader states no name.
+        read = kitas_holder.letters(str(fields["name"].get("value") or ""))
+        if read and read == kitas_holder.letters(holder[0]):
             name, number = (holder[0], holder[2]), (holder[1], holder[2])
     empty = {"value": None, "confidence": 0.0, "source_page": None}
     fields["passport_no"] = empty.copy()

@@ -67,9 +67,9 @@ async def read_permit(doc_type, pages, name="Holder Example"):
         [TITLE + "Passport Number\r\nNomor Paspor : T12345678\r\nPassport Expiry"],
         [TITLE + "Passport Number\nNomor Paspor\n: T12345678\nPassport Expiry"],
         [TITLE + "Passport Number : T12345678"],
-        ["Full Name\nNama Lengkap : HOLDER EXAMPLE\n" + PERMIT + PASSPORT],
-        [TITLE + PASSPORT, "Terms and conditions of stay"],
-        [TITLE + PASSPORT, TITLE + PASSPORT],
+        ["ELECTRONIC LIMITED STAY PERMIT\n" + TITLE + PASSPORT],
+        ["RESIDENCE PERMIT\n" + TITLE + "Guarantor Name : OTHER EXAMPLE\n" + PASSPORT],
+        ["", TITLE + PASSPORT, " \n"],
     ],
 )
 async def test_an_official_permit_states_its_holder_and_passport(doc_type, pages):
@@ -78,9 +78,7 @@ async def test_an_official_permit_states_its_holder_and_passport(doc_type, pages
     assert fields["passport_no"]["value"] == "T12345678"
 
 
-async def test_a_kitas_needs_its_own_reading_of_the_name_too():
-    labelled = "Full Name\nNama Lengkap : HOLDER EXAMPLE\n" + PERMIT + PASSPORT
-    assert (await read_permit("kitas", [labelled]))["passport_no"]["value"] == "T12345678"
+async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():
     # The label reader takes this page without the model, and finds no name on it.
     assert (await read_permit("kitas", [TITLE + PASSPORT]))["passport_no"]["value"] is None
 
@@ -106,6 +104,18 @@ async def test_a_name_read_without_its_spaces_is_the_same_name():
         [TITLE + "Nomor Paspor\nPassport Number : T12345678"],
         [TITLE + "Passport Number : T23456789\nNomor Paspor : T12345678"],
         ["Full Name\nNama Penjamin HOLDER EXAMPLE\n" + PERMIT + PASSPORT],
+        [TITLE + PASSPORT + "Guarantor\nFull Name : OTHER EXAMPLE"],
+        [TITLE + PASSPORT + "Guarantor\nFull Name\nNama Lengkap : OTHER EXAMPLE"],
+        [TITLE + PASSPORT + "SPONSOR NAME OTHER EXAMPLE"],
+        # A second paper in the file, whatever it is.
+        [TITLE + PASSPORT, "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999\nSTAY PERMIT EXPIRY : 1"],
+        [TITLE + PASSPORT + "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999"],
+        [TITLE + PASSPORT, "Surname : OTHER\nGiven Names : PERSON\nDocument No : P9876543"],
+        [TITLE + PASSPORT, "KARTU TANDA PENDUDUK\n5171010101900001\nOTHER EXAMPLE"],
+        [TITLE + PASSPORT + "P<XXXOTHER<<EXAMPLE<<<<<<"],
+        # The title is somebody else's line: the heading is not right above it.
+        ["Guarantor\nPenjamin\n" + TITLE + PASSPORT],
+        ["Address\n" + TITLE + PASSPORT],
         # No number that can be a passport.
         [TITLE + "Passport Number\nNomor Paspor\nPassport Expiry : 12/03/2028"],
         [TITLE + "Passport Number : T1234567B90"],
@@ -130,13 +140,20 @@ async def test_a_permit_without_one_clear_holder_gives_no_passport(doc_type, pag
         "PT SAMPLE INDONESIA",
         "SPONSOR",
         "NONE",
+        "- -",
+        ". .",
+        "ELECTRONIC VISIT STAY PERMIT",
     ],
 )
 async def test_a_heading_above_the_permit_number_is_not_the_holder(line):
     page = f"{line}\n{PERMIT}{PASSPORT}"
-    assert kitas_holder.permit_holder([page]) is None
     fields = await read_permit("itk", [page])
     assert (fields["name"]["value"], fields["passport_no"]["value"]) == ("Holder Example", None)
+
+
+@pytest.mark.parametrize("line", ["- -", ". .", ", ,", "ITAS", "IZIN TINGGAL TERBATAS"])
+def test_a_line_without_two_words_of_a_name_states_nobody(line):
+    assert kitas_holder.permit_holder([f"{line}\n{PERMIT}{PASSPORT}"]) is None
 
 
 @pytest.mark.parametrize("name", [None, "Holder", "Other Example", "Denpasar Selatan"])

@@ -17,17 +17,21 @@ _PASSPORT = re.compile(
     re.I,
 )
 _NUMBER = re.compile(r"(?=[A-Z0-9]*[0-9])[A-Z0-9]{6,9}", re.ASCII)
-# The official electronic permit prints each label in English and then, mostly, in Indonesian;
-# the value follows either of them. The holder's name can be a title with no label.
-_PERMIT_NUMBER = re.compile(r"^permit number\s*:\s*\S.*$", re.I)
-_PERMIT_EXPIRY = re.compile(r"^stay(?:/multiple entries)? permit expiry\b.*$", re.I)
-_PERMIT_NAME = (r"full name", r"nama lengkap")
-_PERMIT_PASSPORT = (r"passport number", r"nomor paspor")
-_NOT_A_HOLDER = re.compile(
-    r"\b(?:p\.?t|cv|permit|stay|residence|izin|tinggal|terbatas|tetap|kunjungan|ele[ck]troni[ck]"
-    r"|immigration|imigrasi|republic|republik|indonesia|kementerian|ministry|direktorat|jenderal"
-    r"|directorate|general|kantor|office|sponsor|penjamin|passport|paspor|nationality|name|nama)\b",
+# The official electronic permit, as a closed form. Each label is printed in English and then,
+# mostly, in Indonesian, and the value follows either of them. The holder is a title without a
+# label, right under the heading. Nothing else on the page names a person but the guarantor's
+# own label; a page that labels a name is for ``labeled_holder``.
+_PERMIT_NUMBER = re.compile(r"permit number\s*:\s*\S.*", re.I)
+_PERMIT_EXPIRY = re.compile(r"stay(?:/multiple entries)? permit expiry\b.*", re.I)
+_PERMIT_HEADING = re.compile(
+    r"(?:electronic )?(?:limited |visit |permanent )?(?:stay|residence) permit"
+    r"|izin tinggal (?:terbatas|tetap|kunjungan)(?: elektronik)?|visa code\s*:.*",
     re.I,
+)
+_NAMES_SOMEBODY = re.compile(r"\b(?:name|nama|nik)\b|<<", re.I)
+_GUARANTOR = re.compile(r"(?:guarantor name|nama penjamin)\b.*", re.I)
+_ANY_PASSPORT = re.compile(
+    r"\b(?:passport|paspor)\s*(?:number|no)\b|\bno(?:mor|\.)?\s*paspor\b", re.I
 )
 _DATE = r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2})"
 
@@ -97,69 +101,66 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
     return name, number
 
 
-def _permit_value(lines: list[str], labels: tuple[str, str]) -> tuple[str | None, set[int]]:
-    """The value of a label the page prints once per language, and the lines that label took."""
-    found = [
-        [(i, m[1] or "") for i, line in enumerate(lines) if (m := re.fullmatch(form, line, re.I))]
-        for form in (rf"{label}(?:\s*:\s*(.*))?" for label in labels)
-    ]
-    english, indonesian = found
+def _permit_passport(lines: list[str]) -> tuple[str, set[int]]:
+    """The one value under the passport label of the form, and the lines the label took."""
+    english, indonesian = (
+        [
+            (i, (m[1] or "").strip())
+            for i, line in enumerate(lines)
+            if (m := re.fullmatch(rf"{label}(?:\s*:\s*(.*))?", line, re.I))
+        ]
+        for label in ("passport number", "nomor paspor")
+    )
     if len(english) != 1 or len(indonesian) > 1:
-        return None, set()
-    at = english[0][0]
-    if indonesian and indonesian[0][0] != at + 1:
-        return None, set()
+        return "", set()
+    if indonesian and indonesian[0][0] != english[0][0] + 1:
+        return "", set()
     taken = {i for i, _ in english + indonesian}
     values = {value for _, value in english + indonesian if value}
     after = max(taken) + 1
     if not values and after < len(lines) and lines[after].startswith(":"):
         values = {lines[after][1:].strip()}
-    return (values.pop() if len(values) == 1 else None), taken
-
-
-def _permit_page(text: str) -> tuple[str, str] | None:
-    lines = [line for raw in text.splitlines() if (line := raw.strip())]
-    permits = [i for i, line in enumerate(lines) if _PERMIT_NUMBER.fullmatch(line)]
-    number, number_at = _permit_value(lines, _PERMIT_PASSPORT)
-    name, name_at = _permit_value(lines, _PERMIT_NAME)
-    if len(permits) != 1 or portal_page(text) or not number:
-        return None
-    # Any other name or passport label is somebody else, or a page this rule does not know.
-    labels = {
-        i for i, line in enumerate(lines) if _NAME.fullmatch(line) or _PASSPORT.fullmatch(line)
-    }
-    if labels - number_at - name_at:
-        return None
-    at = permits[0]
-    if not name_at and 0 < at < len(lines) - 1 and _PERMIT_EXPIRY.fullmatch(lines[at + 1]):
-        name = lines[at - 1]
-    if (
-        not name
-        or len(name.split()) < 2
-        or not all(c.isalpha() or c in " .,'’‐-" for c in name)
-        or _NOT_A_HOLDER.search(name)
-        or not _NUMBER.fullmatch(number.upper())
-    ):
-        return None
-    return name, number.upper()
+    return (values.pop() if len(values) == 1 else ""), taken
 
 
 def permit_holder(pages: list[str]) -> tuple[str, str, int] | None:
-    """Name, passport number and page of the one holder of an official electronic permit.
+    """Name, passport number and page of the holder of an official electronic permit.
 
-    Every page that carries a permit number or a holder label has to state the same holder:
-    a file with two people, or with a page that cannot be read whole, states nobody.
+    The whole file has to be that one form: one page with text, one permit number with its expiry
+    under it, one passport label, one holder. Any line that could name somebody else, and any
+    line out of its place, and the file states nobody.
     """
-    stated: dict[tuple[str, str], tuple[str, str, int]] = {}
-    for page_no, text in enumerate(pages, 1):
-        lines = [line.strip() for line in text.splitlines()]
-        if not any(p.fullmatch(x) for p in (_PERMIT_NUMBER, _NAME, _PASSPORT) for x in lines):
-            continue
-        holder = _permit_page(text)
-        if holder is None:
+    written = [(page_no, text) for page_no, text in enumerate(pages, 1) if text.strip()]
+    if len(written) != 1:
+        return None
+    page_no, text = written[0]
+    lines = [line for raw in text.splitlines() if (line := raw.strip())]
+    permits = [i for i, line in enumerate(lines) if re.search(r"\bpermit number\b", line, re.I)]
+    expiries = [i for i, line in enumerate(lines) if re.search(r"\bpermit expiry\b", line, re.I)]
+    if len(permits) != 1 or expiries != [permits[0] + 1]:
+        return None
+    at = permits[0]
+    if not (_PERMIT_NUMBER.fullmatch(lines[at]) and _PERMIT_EXPIRY.fullmatch(lines[at + 1])):
+        return None
+
+    number, number_at = _permit_passport(lines)
+    for i, line in enumerate(lines):
+        if _ANY_PASSPORT.search(line) and i not in number_at:
             return None
-        stated.setdefault((name_key(holder[0]), holder[1]), (*holder, page_no))
-    return next(iter(stated.values())) if len(stated) == 1 else None
+        if _NAMES_SOMEBODY.search(line) and not _GUARANTOR.fullmatch(line):
+            return None
+    if at == 0 or (at > 1 and not _PERMIT_HEADING.fullmatch(lines[at - 2])):
+        return None
+    name = lines[at - 1]
+    words = [word for word in name.split() if letters(word)]
+    if (
+        len(words) < 2
+        or not all(c.isalpha() or c in " .,'’‐-" for c in name)
+        or _PERMIT_HEADING.fullmatch(name)
+        or not _NUMBER.fullmatch(number.upper())
+    ):
+        return None
+    return name, number.upper(), page_no
 
 
 def permit_expiry(text: str) -> str | None:
