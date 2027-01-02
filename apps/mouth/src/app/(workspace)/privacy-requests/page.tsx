@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import { cn } from "@/lib/utils";
 import {
@@ -20,6 +20,9 @@ import {
   RequestCard,
   type PrivacyRequest,
 } from "./_components/RequestCard";
+import { RequestSteps, type Draft } from "./_components/RequestSteps";
+
+const NOTHING: Draft = { note: "", problem: "", saved: "" };
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -29,6 +32,49 @@ function useNow(): number {
     return () => clearInterval(tick);
   }, []);
   return now;
+}
+
+/** A request this person was working on, whose card is not on the page any more. */
+function Left({
+  reference,
+  draft: { note, problem, saved },
+  more,
+  onRemove,
+}: {
+  reference: string;
+  draft: Draft;
+  /** There are requests further down that are not loaded. */
+  more: boolean;
+  onRemove: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const mine = Boolean(problem || saved);
+  useEffect(() => {
+    // The button that was pressed went away with the card: the keyboard goes on from here.
+    if (mine && document.activeElement === document.body) box.current?.focus();
+  }, [mine]);
+  return (
+    <div ref={box} tabIndex={-1} className="outline-none">
+      <Notice
+        role={note || problem ? "alert" : "status"}
+        tone={note || problem ? "you" : "ok"}
+        className="[overflow-wrap:anywhere]"
+      >
+        <p>
+          {reference}: {problem || saved}{" "}
+          {more
+            ? "It is not among the requests shown here: look further down with Show more, or under Closed."
+            : "It is not in this list any more: look under Closed, or ask the colleague who follows it now."}
+        </p>
+        {note && (
+          <p className="mt-2 whitespace-pre-wrap">What you wrote: {note}</p>
+        )}
+        <button type="button" className={cn(BUTTON, "mt-2")} onClick={onRemove}>
+          Remove {reference} from this page
+        </button>
+      </Notice>
+    </div>
+  );
 }
 
 export default function PrivacyRequestsPage() {
@@ -44,11 +90,20 @@ export default function PrivacyRequestsPage() {
 }
 
 function Requests({ sub }: { sub: string }) {
+  const queryClient = useQueryClient();
   const now = useNow();
   const [state, setState] = useState<"open" | "closed">("open");
+  // By request, and kept here: a card comes and goes with the list, half written words must not.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const keep = (reference: string, change: Partial<Draft>) =>
+    setDrafts((all) => ({
+      ...all,
+      [reference]: { ...NOTHING, ...all[reference], ...change },
+    }));
   const {
     data,
     isError,
+    errorUpdateCount,
     refetch,
     hasNextPage,
     isFetchingNextPage,
@@ -75,7 +130,25 @@ function Requests({ sub }: { sub: string }) {
     retry: false,
     networkMode: "always",
   });
-  const requests = data?.pages.flatMap((page) => page.items);
+  // While it asks again after a failure, the query says "pending": the notice and its button stay.
+  const failed = isError || (!data && errorUpdateCount > 0);
+  // One card for each, also when a new request pushed one from a page to the next.
+  const requests = data && [
+    ...new Map(
+      data.pages
+        .flatMap((page) => page.items)
+        .map((request) => [request.reference, request]),
+    ).values(),
+  ];
+  // Closed or passed on, here or by a colleague; or pushed further down than what is loaded.
+  const left =
+    state === "open" && requests
+      ? Object.entries(drafts).filter(
+          ([reference, { note, problem, saved }]) =>
+            (note || problem || saved) &&
+            !requests.some((request) => request.reference === reference),
+        )
+      : [];
 
   return (
     <div className="space-y-5 p-4 md:p-6">
@@ -95,7 +168,7 @@ function Requests({ sub }: { sub: string }) {
           />
         ))}
       </div>
-      {isError && (
+      {failed && (
         <Notice role="alert">
           Could not load the requests.{" "}
           <button
@@ -107,14 +180,23 @@ function Requests({ sub }: { sub: string }) {
           </button>
         </Notice>
       )}
-      {requests?.length === 0 && !isError && (
+      {left.map(([reference, draft]) => (
+        <Left
+          key={reference}
+          reference={reference}
+          draft={draft}
+          more={hasNextPage}
+          onRemove={() => keep(reference, NOTHING)}
+        />
+      ))}
+      {requests?.length === 0 && !failed && (
         <EmptyState>
           {state === "open"
             ? "There are no open requests for you to follow."
             : "There are no closed requests to show."}
         </EmptyState>
       )}
-      {!requests && !isError && (
+      {!requests && !failed && (
         <p role="status" className="text-sm text-[var(--tx-secondary)]">
           Loading requests…
         </p>
@@ -123,7 +205,21 @@ function Requests({ sub }: { sub: string }) {
         <ul aria-label="Data requests" className="space-y-4">
           {requests.map((request) => (
             <li key={request.reference}>
-              <RequestCard request={request} now={now} />
+              <RequestCard request={request} now={now}>
+                {!request.closed_at && (
+                  <RequestSteps
+                    sub={sub}
+                    request={request}
+                    draft={drafts[request.reference] ?? NOTHING}
+                    onDraft={(change) => keep(request.reference, change)}
+                    onChanged={() =>
+                      queryClient.invalidateQueries({
+                        queryKey: PRIVACY_REQUESTS,
+                      })
+                    }
+                  />
+                )}
+              </RequestCard>
             </li>
           ))}
         </ul>

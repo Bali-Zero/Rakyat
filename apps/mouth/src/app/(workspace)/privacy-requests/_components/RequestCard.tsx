@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { FOCUS, Notice, StatePill } from "@/components/workspace/r19";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
@@ -57,7 +58,7 @@ export interface PrivacyRequest {
 }
 
 export const BUTTON = cn(
-  "min-h-11 rounded border border-[var(--line-control)] px-3 py-2 text-sm text-[var(--tx-pure)] disabled:opacity-50",
+  "min-h-11 rounded border border-[var(--line-control)] px-3 py-2 text-sm text-[var(--tx-pure)] disabled:opacity-50 aria-disabled:opacity-50",
   FOCUS,
 );
 
@@ -91,9 +92,12 @@ const mailto = (email: string) =>
 export function RequestCard({
   request: r,
   now,
+  children,
 }: {
   request: PrivacyRequest;
   now: number;
+  /** What can be done with it. */
+  children?: ReactNode;
 }) {
   const { options: team } = useTeamMemberOptions();
   const late = new Date(r.due_at).getTime() < now;
@@ -191,6 +195,8 @@ export function RequestCard({
           ))}
         </ol>
       </details>
+
+      {children}
     </section>
   );
 }
