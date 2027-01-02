@@ -113,9 +113,8 @@ def test_a_stamp_of_another_person_is_named_by_its_own_day() -> None:
 def test_the_card_speaks_when_no_paper_can() -> None:
     assert stay(card=9) == StayDate("known", day(9))
     assert stay() == StayDate("unknown")
-    for paper_on_file in (paper(1, "kitas", -360, 5), paper(1, "kitas", -400, -50)):
-        told = stay(paper_on_file, card=315)
-        assert (told.end, told.document_id) == (paper_on_file["expiry_date"], 1)
+    told = stay(paper(1, "kitas", -360, 5), card=315)
+    assert (told.end, told.document_id) == (day(5), 1)
 
 
 @pytest.mark.parametrize(

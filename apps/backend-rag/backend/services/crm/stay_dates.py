@@ -36,9 +36,12 @@ with. It is read, as a visit visa, only when no permit that kita can place speak
 A case that the client may not see counts like a paper that they may not see: it can silence a date
 that is no longer true, and nothing of it is told.
 
-The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats
-the last day to enter of an e-visa, or is over and the person can still enter with one. It does not
-speak in the place of a missing stamp. The cases do not touch it yet.
+The date on the client card does not say when it was written. It is asked when no permit, stamp or
+exit paper speaks. It says nothing when it repeats the last day to enter of an e-visa or the date of
+a paper of somebody else, when it is over and the person can still enter with an e-visa, and in the
+place of a missing stamp. A card date still to come is ``known`` whatever the cases say: nothing
+proves that it is older than they are. One that is over is ``renewed`` or ``closed`` when the last
+case was completed near it or later.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -84,6 +87,9 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
+#: No visit is given for less. So a visit case completed nearer than this to a date did not give it,
+#: unless somebody closed it late: two days are enough for a visit of 30 days.
+_SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
 _STAY_CATEGORIES = (
     "visa",
@@ -117,7 +123,7 @@ class StayDate(NamedTuple):
     end: date | None = None  # only a date that is true today
     label: str | None = None  # KITAS, KITAP or Visit visa; EPO when misfiled
     document_id: int | None = None  # the paper that says it; None: the client card, or nothing
-    old_date: date | None = None  # the day of that paper, when it is not the end of the stay
+    old_date: date | None = None  # its day, or that of the card, when it is not the end of the stay
     case_id: int | None = None  # the completed case that is newer than what is on file
 
 
@@ -272,6 +278,15 @@ def _renewed_by(cases: Iterable[Case], said: _Imm, end: date) -> Case | None:
     return _last(c for c in cases if c.completed_on > renews_from)
 
 
+def _by_the_card(card: date, cases: Iterable[Case], today: date) -> StayDate:
+    """What the date on the client card says when no paper speaks."""
+    if card < today and (last := _last(cases)):
+        near = _RENEWAL_WINDOW if last.to_reside or last.closes else _SHORTEST_VISIT
+        if last.completed_on > card - near:
+            return StayDate("closed" if last.closes else "renewed", old_date=card, case_id=last.id)
+    return StayDate("known", card)
+
+
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
@@ -293,7 +308,7 @@ def decide_stay(
         silent |= {d["expiry_date"] for d in misfiled}
         waits = any(i.label == VISIT_LABEL or card < today <= i.expiry for i in entries)
         if card not in silent and not waits:
-            return StayDate("known", card)
+            return _by_the_card(card, cases, today)
     if live is None and not entries:
         last = _last(cases)
         if last and last.closes:

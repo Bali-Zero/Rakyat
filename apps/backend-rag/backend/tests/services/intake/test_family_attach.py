@@ -406,6 +406,7 @@ async def test_the_router_asks_only_when_the_person_gates_did_not_file(monkeypat
     family = AsyncMock(return_value={"committed": True, "status": "auto_routed"})
     monkeypatch.setattr(auto_attach, "try_direct_phone_auto_attach", AsyncMock(return_value=person))
     monkeypatch.setattr(family_attach, "try_family_auto_attach", family)
+    monkeypatch.setattr(family_attach, "a_person_decided", AsyncMock(return_value=False))
     verdict = await routing._try_auto_attach_after_route(
         proposal_id=5,
         proposal={
