@@ -195,6 +195,7 @@ function OwnerCashoutWeekDetailPageInner({
           >
             Week of{" "}
             {new Date(detail.week.week_start).toLocaleDateString("en-GB", {
+              timeZone: "UTC",
               day: "2-digit",
               month: "long",
               year: "numeric",
