@@ -10,6 +10,7 @@ import math
 from typing import Any
 
 from fastapi import HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -182,8 +183,10 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         or "unknown"
     )
 
-    # Get validation errors
-    errors = exc.errors() if hasattr(exc, "errors") else []
+    # Get validation errors and sanitize values that JSONResponse cannot encode
+    # (NaN/Infinity, lone surrogates, non-JSON ctx objects).
+    raw_errors = exc.errors() if hasattr(exc, "errors") else []
+    errors = _sanitize_value(list(raw_errors), frozenset())
     log_path = sanitize_log_path(request.url.path)
 
     logger.warning(
@@ -260,8 +263,9 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
 
 
 def register_exception_handlers(app: Any) -> None:
-    """The three global handlers every app instance carries (one place, so a test can mount
+    """The four global handlers every app instance carries (one place, so a test can mount
     the very same registration instead of a copy)."""
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.add_exception_handler(StarletteHTTPException, starlette_http_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(Exception, general_exception_handler)
