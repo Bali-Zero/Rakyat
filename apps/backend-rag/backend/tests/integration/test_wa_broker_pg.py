@@ -1861,3 +1861,61 @@ async def test_migration_500_rolls_back_on_a_table_that_holds_web_jobs(
     await conn.execute(rollback)
     assert await conn.fetchval("SELECT count(*) FROM broker_jobs") == 0
     await conn.execute(forward)
+
+
+async def test_whatsapp_health_requires_recent_polls_and_replies(conn: asyncpg.Connection) -> None:
+    """Use read-only fixtures so the query sees every signal independently."""
+    from backend.app.routers.channel_health import _WHATSAPP_REPLIES_OK
+
+    query = (
+        """
+        WITH wa_broker_gauge AS (
+            SELECT 1 AS id, NOW() - $1::interval AS broker_last_seen_at,
+                   $2::text AS breaker_state, $3::int AS consecutive_failures
+        ), wa_outbox AS (
+            SELECT 1 AS message_id, $4::boolean AS needs_generation, $5::text AS status,
+                   NOW() - $6::interval AS created_at, $7::text AS generation_fall_off_reason
+        ), meta_inbox_messages AS (
+            SELECT 1 AS id, $8::text AS status, $9::text AS error
+        )
+    """
+        + _WHATSAPP_REPLIES_OK
+    )
+
+    async def healthy(
+        poll=1,
+        breaker="closed",
+        errors=0,
+        auto=True,
+        job="done",
+        age=200,
+        reason=None,
+        message="read",
+        error=None,
+    ) -> bool:
+        return await conn.fetchval(
+            query,
+            datetime.timedelta(seconds=poll),
+            breaker,
+            errors,
+            auto,
+            job,
+            datetime.timedelta(seconds=age),
+            reason,
+            message,
+            error,
+        )
+
+    assert await healthy()
+    assert not await healthy(poll=91)
+    assert not await healthy(breaker="open")
+    assert not await healthy(errors=3)
+    for status in ("claimed", "pending", "generating"):
+        assert not await healthy(job=status)
+        assert await healthy(job=status, age=45)
+        assert await healthy(job=status, auto=False)
+    assert not await healthy(job="failed", message="failed")
+    assert not await healthy(message="failed")
+    assert await healthy(job="failed", reason="stand_down_drift", message="failed")
+    assert await healthy(job="failed", message="failed", error="superseded_by_coalescing")
+    assert await healthy(job="failed", message="failed", age=920)
