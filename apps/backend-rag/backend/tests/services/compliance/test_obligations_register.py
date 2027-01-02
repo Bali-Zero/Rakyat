@@ -246,10 +246,10 @@ def test_roll_none_keeps_the_weekend_date(catalog):
 
 
 def test_bpjs_kesehatan_rolls_off_a_saturday_on_its_own_clause(catalog):
-    """Perpres 82/2018 art. 39(4): a 10th falling on a hari libur moves to the next hari kerja.
+    """Perpres 117/2026 art. 125(4) (carrying forward revoked Perpres 82/2018 art. 39(4)):
+    a 10th falling on a hari libur moves to the next hari kerja.
 
-    Sat 10 Oct 2026 therefore becomes Mon 12 Oct. The first pass of the 2026-09 source sweep had
-    this rule on roll: none, having read only art. 39(1) to (3) — the article straddles a page break.
+    Sat 10 Oct 2026 therefore becomes Mon 12 Oct.
     """
     assert due_dates(catalog["bpjs_kesehatan_monthly"], PMA, date(2026, 10, 1), 30) == [
         ("2026-10", date(2026, 10, 12))
@@ -446,9 +446,10 @@ def test_the_holiday_gap_reason_appends_to_the_rules_own_reason(catalog):
 
 
 def test_a_next_business_day_rule_is_flagged_for_an_undecreed_year(catalog):
-    # bpjs_kesehatan_monthly is roll: next_business_day (#6336, M4 source sweep: Perpres 82/2018
-    # art. 39(4)). Sun 2028-09-10 rolls on the weekend alone to Mon 11 Sep, since 2028 has no
-    # decreed holiday table yet, and the proposal says so instead of presenting it as settled.
+    # bpjs_kesehatan_monthly is roll: next_business_day (#6336; Perpres 117/2026 art. 125(4),
+    # carrying forward revoked Perpres 82/2018 art. 39(4)). Sun 2028-09-10 rolls on the weekend
+    # alone to Mon 11 Sep, since 2028 has no decreed holiday table yet, and the proposal says so
+    # instead of presenting it as settled.
     rule = catalog["bpjs_kesehatan_monthly"]
     [proposed] = propose([rule], PMA, date(2028, 9, 1), 15)
     assert proposed.due_date == date(2028, 9, 11)

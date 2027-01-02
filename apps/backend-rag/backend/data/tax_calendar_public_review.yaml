@@ -21,16 +21,16 @@ reviews:
     rule_fingerprint: "5a8061eb1dfead17211b43808f2c0d069187e25187ca5f2948d385838112ce75" # pragma: allowlist secret
   - rule_id: spt_tahunan_badan
     reviewer: "Zero (owner)"
-    reviewed_on: "2026-09-29"
-    rule_fingerprint: "ac56d0888823b2bfd5eac5f6b2ef88db98a82e2f4b73192cae6811802468a0b7" # pragma: allowlist secret
+    reviewed_on: "2027-01-02"
+    rule_fingerprint: "a8c4f93e805ddfb4767ec9f43b3126e403157792c8f310d85ee3c05062be6f28" # pragma: allowlist secret
   - rule_id: rups_annual
     reviewer: "Zero (owner)"
     reviewed_on: "2026-09-29"
     rule_fingerprint: "a3c1a2398141e422748af04e0d00fb36cc8761df43aa9420600a81f879cda40f" # pragma: allowlist secret
   - rule_id: bpjs_kesehatan_monthly
     reviewer: "Zero (owner)"
-    reviewed_on: "2026-09-29"
-    rule_fingerprint: "c752eed414f1d3f36d7a04c1c5a5e9f5873cc956153b5c25cb6db2996f218481" # pragma: allowlist secret
+    reviewed_on: "2027-01-02"
+    rule_fingerprint: "fa25351ae2f9ba82a261638f6bfd1e11cfd5951c5742bf4b0bbcac69ea058b1f" # pragma: allowlist secret
   - rule_id: pse_registration
     reviewer: "Zero (owner)"
     reviewed_on: "2026-09-29"

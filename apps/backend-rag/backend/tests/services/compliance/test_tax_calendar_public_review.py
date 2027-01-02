@@ -37,9 +37,11 @@ def test_shipped_file_loads_and_every_clearance_matches_the_current_rule() -> No
     catalog = {r.id: r for r in load_catalog()}
 
     assert len(reviews) == 9
+    updated_on_2027 = {"spt_tahunan_badan", "bpjs_kesehatan_monthly"}
     for rule_id, review in reviews.items():
         assert review.reviewer == "Zero (owner)"
-        assert review.reviewed_on == date(2026, 9, 29)
+        expected_date = date(2027, 1, 2) if rule_id in updated_on_2027 else date(2026, 9, 29)
+        assert review.reviewed_on == expected_date
         assert is_publicly_cleared(catalog[rule_id], reviews)
 
 

@@ -98,7 +98,7 @@ rules:
   - id: spt_tahunan_badan
     name: SPT Tahunan PPh Badan, annual corporate income tax return
     authority: DJP via Coretax
-    legal_source: "UU KUP art. 3(3)(c): 'paling lama 4 (empat) bulan setelah akhir Tahun Pajak' — https://www.pajak.go.id/en/node/35330 ; roll per DJP: a deadline on a hari libur moves to the next hari kerja — https://www.pajak.go.id/en/node/113710"
+    legal_source: "UU KUP art. 3(3)(c): 'paling lama 4 (empat) bulan setelah akhir Tahun Pajak' — https://www.pajak.go.id/en/node/35330 ; implementing procedure PER-3/PJ/2026 art. 3-4 (4 months after Tahun Pajak or Bagian Tahun Pajak; wrong period type triggers deemed-unfiled deletion under art. 3(6)), art. 5-6 (electronic 2-month extension before due date, 5-working-day DJP decision), art. 7-8 (mandatory e-filing via CoreTax) — https://jdih.kemenkeu.go.id/dok/per-3pj2026 ; roll per DJP: a deadline on a hari libur moves to the next hari kerja — https://www.pajak.go.id/en/node/113710"
     verified: true
     applies_if:
       - {attr: company_type, op: in, value: [PT_PMA, PT_PMDN, CV]}
@@ -108,13 +108,13 @@ rules:
   - id: bpjs_kesehatan_monthly
     name: BPJS Kesehatan contributions (payment by the 10th of the month)
     authority: BPJS Kesehatan
-    legal_source: "Perpres 82/2018 art. 39(1): the employer withholds, adds its own share and remits to BPJS Kesehatan 'paling lambat tanggal 10 (sepuluh) setiap bulan'; art. 39(4): when the 10th falls on a hari libur the contribution is paid on the next hari kerja — https://peraturan.go.id/files/ps82-2018.pdf ; framework UU 24/2011"
+    legal_source: "Perpres 117/2026 art. 125(1) (in force 1 December 2026, revoking Perpres 82/2018, 75/2019, 64/2020 and 59/2024 via art. 136): the employer withholds, adds its own share and remits to BPJS Kesehatan 'paling lambat tanggal 10 setiap bulan'; art. 125(4): when the 10th falls on a hari libur the contribution is paid on the next hari kerja — https://jdih.setneg.go.id/detailperaturan?jns=PERPRES&no=117&thn=2026 ; foreign workers >= 6 months art. 1(2); BPJS Kes-TK integrated data exchange art. 12; framework UU 24/2011"
     verified: true
     applies_if:
       - {attr: has_employees, op: is_true}
       - {attr: company_type, op: in, value: [PT_PMA, PT_PMDN, CV, KP3A, KPPA, OTHER]}
     due: {frequency: monthly, day: 10, month: null, months_after_period_end: 0, roll: next_business_day}
-    notes: "The 10th of the month the contribution covers, not of the following month. roll is next_business_day on the authority of art. 39(4), which the first pass of this sweep missed by reading only art. 39(1) to (3) — the article is split across a page break in the PDF."
+    notes: "The 10th of the month the contribution covers, not of the following month. roll is next_business_day on the authority of Perpres 117/2026 art. 125(4) (carrying forward former Perpres 82/2018 art. 39(4))."
 
   - id: bpjs_ketenagakerjaan_monthly
     name: BPJS Ketenagakerjaan contributions, including foreign workers employed 6 months or more (payment by the 15th of the following month)
@@ -126,7 +126,7 @@ rules:
       - {attr: company_type, op: in, value: [PT_PMA, PT_PMDN, CV, KP3A, KPPA, OTHER]}
     needs_review_reason: "the date is confirmed for JKK and JKM (PP 44/2015) and for JHT (PP 46/2015); the JP contribution under PP 45/2015 was NOT read on its own regulation and is assumed to share the date"
     due: {frequency: monthly, day: 15, month: null, months_after_period_end: 1, roll: next_business_day}
-    notes: "roll is next_business_day because PP 44/2015 art. 21(3) and PP 46/2015 art. 19(3) both move a 15th falling on a hari libur to the next hari kerja — unlike BPJS Kesehatan. Late payment costs 2 percent per month (PP 44/2015 art. 22(1), PP 46/2015 art. 20(1)). Expat layer: check the enrolment anniversary per expat; payroll SaaS may disable BPJS fields for 'ekspatriat' tax status."
+    notes: "roll is next_business_day because PP 44/2015 art. 21(3) and PP 46/2015 art. 19(3) both move a 15th falling on a hari libur to the next hari kerja (matching BPJS Kesehatan under Perpres 117/2026 art. 125(4)). Late payment costs 2 percent per month (PP 44/2015 art. 22(1), PP 46/2015 art. 20(1)). Expat layer: check the enrolment anniversary per expat; payroll SaaS may disable BPJS fields for 'ekspatriat' tax status."
 
   - id: expat_tax_residency_review
     name: Expat tax residency review, PPh 21 versus PPh 26
