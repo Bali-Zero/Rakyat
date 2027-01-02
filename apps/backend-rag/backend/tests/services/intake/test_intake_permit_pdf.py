@@ -52,9 +52,14 @@ def extract(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("title", "token", "doc_type"),
-    [("itk", "D122B15", "itk"), ("itas", "E28A", "kitas"), ("itap", "E28A", "itap")],
+    [
+        ("itk", "D122B15", "itk"),
+        ("itas", "E28A", "kitas"),
+        ("itap", "E28A", "itap"),
+        ("imk", "E28A", "merp"),
+    ],
 )
-@pytest.mark.parametrize("guess", ["kitas", "itas", "itk", "itap"])
+@pytest.mark.parametrize("guess", ["kitas", "itas", "itk", "itap", "merp"])
 async def test_the_page_says_the_type_and_every_field(extract, title, token, doc_type, guess):
     out = await extract(pdf(stay(title, token)), guess)
 

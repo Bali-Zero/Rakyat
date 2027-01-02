@@ -6,6 +6,10 @@ only when the passport number printed on it belongs to exactly one relative and 
 the whole name and the birth date agree, the client is live, and the relative has no such paper.
 In doubt the paper waits. Nothing read from it is ever written on the client's card.
 
+A number that is on no card at all is often misread, or is that of a passport the card does not have
+yet. Then the paper is the client's own when one card only has the whole name and the same birth
+date, under the same walls.
+
 Armed by the same switch as the name-and-number gate.
 """
 
@@ -27,17 +31,26 @@ from backend.phone_lock import phone_core
 from backend.services.intake import auto_attach, client_enricher, routing
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
+from backend.services.intake.extract import _LOW_CONFIDENCE_THRESHOLD
 
 logger = logging.getLogger("zantara.intake.family_attach")
 
 ACTOR = "system:auto-family"
 DOC_TYPES = frozenset({"passport", "itk", "kitas", "itap", "visa"})
+CARD_ACTOR = "system:auto-birth"
+CARD_TYPES = DOC_TYPES | {"ktp"}  # a birth certificate prints the names and dates of three people
+
+# How a candidate was found, never its score: an identical name scores 1 too.
+_BY_NUMBER = frozenset(auto_attach._STRONG_ID_REVALIDATORS) | {"nib", "npwp_company"}
 
 # One permit under four names: the reader calls an ITAS "itap" often enough.
 _STAY_PERMITS = ("kitas", "itas", "itap", "kitap", "kitas_card")
 _RELATIVES = """SELECT f.id, f.client_id, f.full_name, f.passport_number, f.date_of_birth,
        c.deleted_at IS NULL AND lower(coalesce(c.status, '')) NOT IN ('inactive', 'archived') AS live
 FROM client_family_members f JOIN clients c ON c.id = f.client_id"""
+_CARDS = """SELECT NULL::int AS id, id AS client_id, full_name, passport_number, date_of_birth,
+       lower(coalesce(status, '')) NOT IN ('inactive', 'archived') AS live
+FROM clients WHERE deleted_at IS NULL AND date_of_birth = $1"""
 # A person undid a filing of this paper, or refused these bytes.
 # An undo names its proposal, not its queue row.
 _A_PERSON_SAID_NO = """SELECT 1 FROM intake_commit_audit a
@@ -59,11 +72,13 @@ _OTHER_SENDER = intake_crm_delivery._PHONE_DUP_OWNERS_SQL.replace(
     "WHERE id <> $1", "WHERE id <> $1 AND deleted_at IS NULL"
 )
 _HAS_ONE = "SELECT 1 FROM documents WHERE family_member_id = $1 AND document_type = ANY($2::text[]) LIMIT 1"
+# Of the client or of a relative: another one is for a person.
+_CARD_HAS_ONE = _HAS_ONE.replace("family_member_id", "client_id")
 
 
 @dataclass(frozen=True)
 class Relative:
-    id: int
+    id: int | None  # None: the client
     client_id: int
     name: str
     passport: str
@@ -75,6 +90,12 @@ def passport_key(value: object) -> str:
     """At least six characters and a digit, and not a blank such as 000000."""
     number = re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
     return number if len(number) >= 6 and len(set(number)) > 2 and re.search(r"\d", number) else ""
+
+
+def _numbers(fields: dict[str, Any]) -> list[str]:
+    """Every passport number of the paper, in the order in which they are locked."""
+    read = (routing._field_value(fields, key) for key in ("passport_no", "passport_number"))
+    return sorted({passport_key(number) for number in read} - {""})
 
 
 def names_for(doc_type: str) -> list[str]:
@@ -93,13 +114,10 @@ def assess(
     """Pure: the relative this paper is about, or None and why."""
     if doc_type not in DOC_TYPES:
         return None, "not_a_family_document"
-    read = {
-        passport_key(routing._field_value(fields, key))
-        for key in ("passport_no", "passport_number")
-    } - {""}
+    read = _numbers(fields)
     if len(read) != 1:
         return None, "two_passport_numbers" if read else "no_passport_number"
-    number = read.pop()
+    number = read[0]
     owners = [r for r in relatives if passport_key(r.passport) == number]
     if not owners:
         return None, "number_of_no_relative"
@@ -118,8 +136,27 @@ def assess(
     return relative, "number_and_name"
 
 
-async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
-    relatives = [
+def assess_card(
+    cards: list[Relative], numbers: set[str], doc_type: str | None, fields: dict[str, Any]
+) -> tuple[Relative | None, str]:
+    """Pure: the client this paper is about when its number says nothing, or None and why.
+
+    ``cards`` are the live ones with the birth date of the paper, ``numbers`` those of every card
+    and of every relative.
+    """
+    if doc_type not in CARD_TYPES:
+        return None, "not_a_paper_of_a_person"
+    if numbers & set(_numbers(fields)):
+        return None, "somebody_in_the_book_has_this_number"
+    name = routing._field_value(fields, "name")
+    same = [card for card in cards if not auto_attach._name_conflict(name, card.name)]
+    if len(same) != 1:
+        return None, "several_cards_with_this_name" if same else "nobody_in_the_book"
+    return (same[0], "name_and_birth_date") if same[0].client_live else (None, "client_not_live")
+
+
+def _people(rows: list[asyncpg.Record]) -> list[Relative]:
+    return [
         Relative(
             r["id"],
             r["client_id"],
@@ -128,8 +165,36 @@ async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
             r["date_of_birth"],
             r["live"],
         )
-        for r in await conn.fetch(_RELATIVES)
+        for r in rows
     ]
+
+
+def _birth_date(fields: dict[str, Any]) -> date | None:
+    """A birth date that tells people apart: read with confidence, and not the first of January."""
+    read = fields.get("dob")
+    sure = read.get("confidence", 1) if isinstance(read, dict) else 1
+    if not sure or sure < _LOW_CONFIDENCE_THRESHOLD:
+        return None
+    born = client_enricher._to_date(routing._field_value(fields, "dob") or "")
+    return born if born and (born.month, born.day) != (1, 1) else None
+
+
+async def _find(
+    conn: asyncpg.Connection, doc_type: str | None, fields: dict[str, Any], a_number_decides: bool
+) -> tuple[Relative | None, str]:
+    """The relative with the number, or else the client with the name and the birth date."""
+    relatives, numbers = await _book(conn)
+    person, why = assess(relatives, numbers, doc_type, fields)
+    none_has_it = ("not_a_family_document", "no_passport_number", "number_of_no_relative")
+    born = _birth_date(fields)
+    if person or why not in none_has_it or a_number_decides or not born:
+        return person, why
+    numbers |= {passport_key(relative.passport) for relative in relatives} - {""}
+    return assess_card(_people(await conn.fetch(_CARDS, born)), numbers, doc_type, fields)
+
+
+async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
+    relatives = _people(await conn.fetch(_RELATIVES))
     # Archived and deleted cards too: a number that was ever a client's is not a relative's alone.
     cards = await conn.fetch(
         "SELECT passport_number FROM clients WHERE passport_number IS NOT NULL"
@@ -211,25 +276,30 @@ async def _file(
             return skip("suppressed_pipeline_version")
         if await conn.fetchval(_A_PERSON_SAID_NO, locked["queue_id"], locked["blob_hash"]):
             return skip("a_person_decided")
-        reason = intake_writer._as_dict(locked["entity_resolution"]).get("reason")
+        resolution = intake_writer._as_dict(locked["entity_resolution"])
+        reason = resolution.get("reason")
         holder = intake_writer._as_dict(reason).get("kita_holder")
         if intake_writer._as_dict(holder).get("state") not in (None, "not_found"):
             return skip("a_client_holds_this_passport_in_kita")
         doc_type = intake_writer._as_dict(locked["routing"]).get("doc_type")
         extract = intake_writer._as_dict(locked["stage_output"]).get("extract") or {}
         fields = extract.get("fields") or {}
-        relative, why = assess(*await _book(conn), doc_type, fields)
+        # A tax or permit number that is on a card, or on two, is for the gates of the numbers.
+        by_number = any(
+            candidate.get("method") in _BY_NUMBER
+            for candidate in resolution.get("candidates") or []
+        )
+        relative, why = await _find(conn, doc_type, fields, by_number)
         if relative is not None:
             # The number, then the two rows: the order of every writer that takes this lock.
-            await client_enricher.acquire_strong_id_lock(
-                conn, "passport", passport_key(relative.passport)
-            )
+            for number in [passport_key(relative.passport)] if relative.id else _numbers(fields):
+                await client_enricher.acquire_strong_id_lock(conn, "passport", number)
             await conn.execute(
                 "SELECT 1 FROM client_family_members WHERE id = $1 FOR SHARE", relative.id
             )
             await conn.execute("SELECT 1 FROM clients WHERE id = $1 FOR SHARE", relative.client_id)
             held = (relative.id, relative.client_id)
-            relative, why = assess(*await _book(conn), doc_type, fields)
+            relative, why = await _find(conn, doc_type, fields, by_number)
             if relative is not None and (relative.id, relative.client_id) != held:
                 return skip("the_book_is_changing")
         if relative is None:
@@ -247,9 +317,16 @@ async def _file(
             f"intake-file:{relative.client_id}:{names[0]}",
         )
         if not alone or await conn.fetchval(
-            _HAS_ONE, relative.id, names + [f"relative:{name}" for name in names]
+            _HAS_ONE if relative.id else _CARD_HAS_ONE,
+            relative.id or relative.client_id,
+            names + [f"relative:{name}" for name in names],
         ):
-            return skip("the_relative_has_one")
+            return skip("the_relative_has_one" if relative.id else "the_card_has_one")
+        # The gates of the numbers lock the same card under the kind that was read.
+        if not relative.id and await auto_attach._same_type_on_profile(
+            conn, relative.client_id, doc_type
+        ):
+            return skip("the_card_has_one")
         if not await conn.fetchval(_HAS_HASH):
             return skip("the_book_has_no_fingerprints")
         if digest is None or locked["blob_path"] != path:
@@ -260,7 +337,7 @@ async def _file(
         plan = await intake_writer.plan_commit(
             locked,
             conn,
-            committed_by=ACTOR,
+            committed_by=ACTOR if relative.id else CARD_ACTOR,
             override_client_id=relative.client_id,
             client_explicit=True,
             practice_explicit=True,
@@ -274,7 +351,10 @@ async def _file(
             if plan.blocked
             else {"advance_from": "review_pending", "advance_to": auto_attach.AUTO_ROUTED_STATUS}
         )
-        result = await intake_writer.execute_commit(plan, conn, dry_run=False, **advance)
+        # The number of the paper is on no card: it stays on the paper.
+        result = await intake_writer.execute_commit(
+            plan, conn, dry_run=False, enrich=relative.id is not None, **advance
+        )
         if plan.blocked:
             return skip("plan_blocked", block_reasons=plan.block_reasons)
 

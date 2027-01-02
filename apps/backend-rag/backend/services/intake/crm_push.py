@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import asyncpg
 import httpx
 
 from backend.app.deps.crm_service_write import intake_attestation
@@ -233,6 +234,50 @@ async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | No
         except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
             pass
     return {"state": "unavailable"}
+
+
+async def find_kitas_holder(
+    conn: asyncpg.Connection,
+    name: str,
+    passport: str,
+    born: object = None,
+    *,
+    service_key: str | None = None,
+) -> tuple[dict, str]:
+    """Kita's answer on the holder of a permit, and the name it was asked with.
+
+    Kita compares the name letter by letter. When it knows the number under another name, Kita is
+    asked again with the spelling of the one local card with the number, if that is the same person:
+    the same birth date and the same name by the rule of the gates (a middle name more or less), or,
+    where a birth date is missing, the same words in another order, initials too.
+    """
+    from backend.services.intake.auto_attach import _name_conflict, _plain
+    from backend.services.intake.client_enricher import _to_date
+
+    def every_word(value: str) -> list[str]:
+        plain = _plain(value).encode("ascii", "ignore").decode()
+        return sorted(re.findall(r"[a-z0-9]+", plain.lower()))
+
+    key = {"service_key": service_key} if service_key else {}
+    found = await lookup_kitas_holder(name, passport, **key)
+    if found["state"] != "name_conflict":
+        return found, name
+    cards = await conn.fetch(
+        r"""SELECT full_name, date_of_birth FROM clients WHERE deleted_at IS NULL
+               AND upper(regexp_replace(passport_number, '[\s./-]', '', 'g')) = $1 LIMIT 2""",
+        re.sub(r"[\s./-]", "", passport.upper()),
+    )
+    if len(cards) != 1 or _name_conflict(name, spelled := cards[0]["full_name"]):
+        return found, name
+    if born and cards[0]["date_of_birth"]:
+        same = _to_date(born) == cards[0]["date_of_birth"]
+    else:
+        same = every_word(name) == every_word(spelled)
+    if same:
+        again = await lookup_kitas_holder(spelled, passport, **key)
+        if again["state"] in ("exact", "unavailable"):
+            return again, spelled
+    return found, name
 
 
 async def resolve_client_uuid(uuid: str, *, service_key: str | None = None) -> dict:

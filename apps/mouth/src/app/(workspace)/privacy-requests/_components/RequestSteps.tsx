@@ -73,6 +73,10 @@ export function RequestSteps({
     setHolder(r.assigned_to);
     setColleague("");
   }
+  // Nor when the one chosen has left the list.
+  const chosen = others.some(({ value }) => value === colleague)
+    ? colleague
+    : "";
   const line = useRef<HTMLParagraphElement>(null);
   const words = note.trim();
   const enough = words.length >= 3;
@@ -136,7 +140,7 @@ export function RequestSteps({
           aria-label="Colleague to pass it to"
           className={cn(BUTTON, "max-w-full bg-[var(--bz-card)]")}
           disabled={locked}
-          value={colleague}
+          value={chosen}
           onChange={(event) => {
             setColleague(event.target.value);
             onDraft({ saved: "" });
@@ -152,10 +156,10 @@ export function RequestSteps({
         <button
           type="button"
           className={BUTTON}
-          disabled={!colleague}
+          disabled={!chosen}
           aria-disabled={locked}
           onClick={() =>
-            take({ assigned_to: colleague, ...(enough && { note: words }) })
+            take({ assigned_to: chosen, ...(enough && { note: words }) })
           }
         >
           Pass it on
