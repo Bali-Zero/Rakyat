@@ -12,10 +12,11 @@ member):
 
 * Documents that are deleted, archived or rejected never count.
 * Immigration documents (stay permits, visit visas, EPO) supersede each other:
-  a client never holds two permits at once, so only the one given last is live
-  (``live_permit``), even when it ends earlier (a KITAS after a D12). When the
-  order cannot be told, or between two visit visas, it is the one that ends
-  last. Older ones produce no item. ITK stamps are not part of that race.
+  a client never holds two permits at once, so one given later replaces the one
+  before it, even when it ends earlier (a KITAS after a D12). Of those that
+  nothing surely replaced, only the one that ends last is live
+  (``live_permit``); the others produce no item. A visit visa does not replace
+  another. ITK stamps are not part of that race.
 * A limited-stay e-visa prints the last day to ENTER, 90 days after its issue.
   That day is never the end of a stay: it produces no item and hides none
   (2 January 2027).
@@ -35,9 +36,9 @@ member):
   report on kita; a client-level report counts for the only linked company.
 
 The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_label``
-supplies the family / index, this module only maps that onto the owner's five
-buckets (stay / visit / itk / epo / other) and adds the few keywords the
-taxonomy has no family for (VOA, B211, EPO).
+supplies the family / index, this module only maps that onto the owner's
+buckets (stay / visit / itk / epo / entry / other) and adds the few keywords
+the taxonomy has no family for (VOA, B211, EPO).
 """
 
 from __future__ import annotations
@@ -615,7 +616,7 @@ def build_client_attention(
 ) -> dict[str, Any]:
     """Build ``{"attention": [...], "attention_stats": {...}}`` for one client.
 
-    ``documents`` rows carry ``document_type``, ``status``, ``expiry_date``,
+    ``documents`` rows carry ``document_type``, ``file_name``, ``status``, ``expiry_date``,
     ``issue_date``, ``fiscal_year``, ``family_member_id``, ``created_at``,
     ``deleted_at``, ``is_archived`` and the raw ``ocr_extracted_data``.
     ``lkpm_reports`` rows carry ``company_id``, ``quarter``, ``year``,
