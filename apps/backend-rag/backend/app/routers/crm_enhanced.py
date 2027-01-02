@@ -1102,6 +1102,11 @@ async def get_client_profile(
             )
             stays = await fetch_stay_dates(conn, [client_id], today=today)
             stay = stays.get(client_id)  # None for a client who is not on the books
+            relative_stays = (
+                await fetch_stay_dates(conn, [client_id], today=today, relatives=True)
+                if family_members
+                else {}
+            )
             attention_payload = build_client_attention(
                 client=dict(client),
                 family_members=[dict(fm) for fm in family_members],
@@ -1113,6 +1118,10 @@ async def get_client_profile(
                 today=today,
                 # Fail closed: a missing stay result must never fall back to raw doc dates.
                 stay=stay if stay is not None else StayDate("unknown"),
+                relative_stays={
+                    fm["id"]: relative_stays.get(fm["id"], StayDate("unknown"))
+                    for fm in family_members
+                },
             )
             attention_payload["attention_error"] = None
             attention_payload["stay"] = stay and stay._asdict()

@@ -278,7 +278,9 @@ def test_what_a_case_gives_is_what_the_delivery_catalogue_says() -> None:
             for row in csv.DictReader(catalogue)
             if row["service_code"].startswith(("visa", "ext", "kita"))
         }
-    given.pop("kitas_born")  # never read: of a newborn
+    # of a newborn, never read for the parent: the e-ITAS comes with it, as the catalogue says
+    assert given.pop("kitas_born") == "service_delivered"
+    assert PERMIT_IN_HAND.search("kitas_born")
     by_evisa = {code for code, proof in given.items() if proof == "electronic_visa_issued"}
     assert len(by_evisa) > 30 and len(given) - len(by_evisa) > 10
     assert {code for code in given if not PERMIT_IN_HAND.search(code)} == by_evisa
