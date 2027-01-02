@@ -28,6 +28,7 @@ from googleapiclient.errors import HttpError as GoogleHttpError
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_crm_stats
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
 from backend.services.invoicing.client_email_outcome import (
@@ -638,11 +639,11 @@ class InvoiceAutomationService:
                         status="sent",
                         provider="brevo",
                     )
-                    logger.info(f"Invoice email sent to client {client_data['email']}")
+                    logger.info(f"Invoice email sent to client {client_data['id']}")
                 except Exception as email_error:
                     err_msg = format_send_error(email_error)
                     logger.warning(
-                        f"Failed to send invoice email to {client_data['email']}: {err_msg}",
+                        f"Failed to send invoice email to client {client_data['id']}: {err_msg}",
                     )
                     await record_email_result(
                         self.db_pool,
@@ -1122,7 +1123,11 @@ class InvoiceAutomationService:
         # The endpoint answers 200 when every provider failed: its body says so.
         raise_if_not_delivered(response)
 
-        logger.info("Invoice email sent to %s from zantara@ (cc: %s)", client_email, cc_emails)
+        logger.info(
+            "Invoice email sent to %s from zantara@ (cc count: %s)",
+            redact_identifier_for_log(client_email),
+            len(cc_emails),
+        )
         return True
 
     async def _send_accounting_notification(

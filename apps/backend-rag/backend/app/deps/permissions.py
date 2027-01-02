@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import Depends, HTTPException
 
 from backend.app.deps.auth import get_current_user
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ def require_permission(required: str) -> Any:
     def _check(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         if not check_permission(user, required):
             logger.warning(
-                f"S03: Permission denied — user={user.get('email')} "
+                f"S03: Permission denied — user={redact_identifier_for_log(user.get('email'))} "
                 f"required={required} has={user.get('permissions', [])}"
             )
             raise HTTPException(

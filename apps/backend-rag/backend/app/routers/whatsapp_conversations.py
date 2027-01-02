@@ -287,8 +287,8 @@ async def send_whatsapp_message(
     # Gate 2: team allowlist — staff numbers are sendable without a CRM record
     if _is_team_number(phone):
         logger.info(
-            "whatsapp send to team-allowlisted number (****%s)",
-            _normalize_phone(phone)[-4:],
+            "whatsapp send to team-allowlisted number (%s)",
+            redact_identifier_for_log(phone),
         )
     # Gate 2b: recipient validation — accept a known CRM client OR a Bali Zero
     # team member. Team-member numbers live in team_members.whatsapp (the HR
@@ -343,7 +343,7 @@ async def send_whatsapp_message(
         result = await whatsapp_service.send_message(phone=phone, text=body.message)
         logger.info(
             f"Outbound WA sent to {redact_identifier_for_log(phone)} "
-            f"by {current_user.get('email', 'unknown')}"
+            f"by {redact_identifier_for_log(current_user.get('email', 'unknown'))}"
         )
         return {"success": True, "data": result}
     except ValueError as e:
@@ -375,8 +375,8 @@ async def send_whatsapp_video(
 
     if _is_team_number(phone):
         logger.info(
-            "whatsapp video send to team-allowlisted number (****%s)",
-            _normalize_phone(phone)[-4:],
+            "whatsapp video send to team-allowlisted number (%s)",
+            redact_identifier_for_log(phone),
         )
     elif db:
         async with db.acquire() as conn:
@@ -432,7 +432,7 @@ async def send_whatsapp_video(
             "Outbound WA video %s sent to %s by %s",
             clip["video_id"],
             redact_identifier_for_log(phone),
-            current_user.get("email", "unknown"),
+            redact_identifier_for_log(current_user.get("email", "unknown")),
         )
         return {"success": True, "video_id": clip["video_id"], "message_id": wamid, "data": result}
     except ValueError as e:

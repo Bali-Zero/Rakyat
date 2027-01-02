@@ -270,7 +270,7 @@ async def subscribe(
                     request.language,
                     request.name,
                 )
-                logger.info(f"Resubscribed: {request.email}")
+                logger.info(f"Resubscribed: {existing['id']}")
                 await invalidate_cache("zantara:newsletter:*")
                 # TODO(#80) closed: double-opt-in confirmation email via Brevo.
                 await send_confirmation_email(
@@ -303,7 +303,7 @@ async def subscribe(
                 request.language,
                 request.name,
             )
-            logger.info(f"Resent confirmation: {request.email}")
+            logger.info(f"Resent confirmation: {existing['id']}")
             await invalidate_cache("zantara:newsletter:*")
             # TODO(#80) closed: double-opt-in confirmation email via Brevo.
             await send_confirmation_email(
@@ -335,7 +335,7 @@ async def subscribe(
         )
 
         subscriber_id = row["id"]
-        logger.info(f"New subscriber: {request.email} (ID: {subscriber_id})")
+        logger.info(f"New subscriber: ID: {subscriber_id}")
         await invalidate_cache("zantara:newsletter:*")
 
         # TODO(#80) closed: double-opt-in confirmation email via Brevo
@@ -388,7 +388,7 @@ async def confirm_subscription(
             request.subscriberId,
         )
 
-        logger.info(f"Confirmed subscription: {row['email']}")
+        logger.info(f"Confirmed subscription: {row['id']}")
         await invalidate_cache("zantara:newsletter:*")
         return {"success": True, "message": "Subscription confirmed successfully"}
 
@@ -437,7 +437,7 @@ async def confirm_subscription_via_link(
             row["id"],
         )
 
-        logger.info(f"Confirmed subscription via link: {row['email']}")
+        logger.info(f"Confirmed subscription via link: {row['id']}")
         await invalidate_cache("zantara:newsletter:*")
         return {"success": True, "message": "Subscription confirmed successfully"}
 

@@ -301,7 +301,7 @@ Zantara — Bali Zero Team
                 f"/invoices/{invoice_id}/email",
                 json_data=email_data,
             )
-            logger.info("Invoice %s email sent to %s", invoice_id, to_email)
+            logger.info("Invoice %s email sent", invoice_id)
             return True
         except Exception as e:
             logger.error("Failed to send invoice email: %s", e)

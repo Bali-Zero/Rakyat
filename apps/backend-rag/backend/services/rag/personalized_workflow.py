@@ -12,6 +12,7 @@ import logging
 from datetime import date, datetime, timezone
 from typing import Any
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.crm.enhanced_crm_service import EnhancedCRMService
 from backend.services.memory.orchestrator import MemoryOrchestrator
 
@@ -70,7 +71,9 @@ async def personalize_workflow(
 
                 if has_npwp:
                     logger.info(
-                        "⏭️ Skipping step '%s' for %s (Already has NPWP)", step_id, user_email
+                        "⏭️ Skipping step '%s' for %s (Already has NPWP)",
+                        step_id,
+                        redact_identifier_for_log(user_email),
                     )
                     continue
 
@@ -89,7 +92,7 @@ async def personalize_workflow(
                 if age < 55:
                     logger.warning(
                         "⚠️ User %s is under 55 (%s), retirement workflow may be invalid",
-                        user_email,
+                        redact_identifier_for_log(user_email),
                         age,
                     )
                     step["blocked_reason"] = "Age requirement (55+) not met"
@@ -112,10 +115,14 @@ async def personalize_workflow(
         personalized_workflow["is_personalized"] = True
         personalized_workflow["personalized_at"] = datetime.now(tz=timezone.utc).isoformat()
 
-        logger.info(f"✅ Workflow '{base_workflow.get('name')}' personalized for {user_email}")
+        logger.info(
+            f"✅ Workflow '{base_workflow.get('name')}' personalized for {redact_identifier_for_log(user_email)}"
+        )
         return personalized_workflow
 
     except Exception as e:
-        logger.error("❌ Failed to personalize workflow for %s: %s", user_email, e)
+        logger.error(
+            "❌ Failed to personalize workflow for %s: %s", redact_identifier_for_log(user_email), e
+        )
         # Return base workflow as safe fallback
         return base_workflow

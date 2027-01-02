@@ -558,7 +558,9 @@ class LkpmReadyPack:
                     email_sent_to = client_email
                     email_status = "sent"
                 else:
-                    logger.warning("LkpmReadyPack: Brevo send returned False for %s", client_email)
+                    logger.warning(
+                        "LkpmReadyPack: Brevo send returned False for client %s", client_id
+                    )
             except Exception as exc:
                 logger.warning(
                     "LkpmReadyPack: email send failed for client %d — %s", client_id, exc

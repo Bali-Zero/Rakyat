@@ -41,6 +41,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypedDict, TypeVar, cast
 
 from backend.core.exceptions import PortalAccessDenied, UnauthorizedError
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ def require_client_access(func: F) -> F:
                 logger.warning(
                     "portal_rbac.impersonation_mismatch",
                     extra={
-                        "actor_email": actor_email,
+                        "actor": redact_identifier_for_log(actor_email),
                         "actor_client_id": actor_client_id,
                         "target_client_id": target_client_id,
                         "method": method_name,
@@ -189,7 +190,7 @@ def require_client_access(func: F) -> F:
             logger.warning(
                 "portal_rbac.access_denied",
                 extra={
-                    "actor_email": actor_email,
+                    "actor": redact_identifier_for_log(actor_email),
                     "actor_client_id": actor_client_id,
                     "target_client_id": target_client_id,
                     "method": method_name,
