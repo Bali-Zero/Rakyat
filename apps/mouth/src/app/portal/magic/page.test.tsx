@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockVerify, mockSearchParams } = vi.hoisted(() => ({
   mockVerify: vi.fn(),
@@ -18,58 +18,71 @@ vi.mock("@/lib/api", () => ({
 
 import MagicVerifyPage from "./page";
 
-describe("MagicVerifyPage (WS3 day pass)", () => {
+const realLocation = window.location;
+const replace = vi.fn();
+
+describe("MagicVerifyPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockSearchParams.current = new URLSearchParams("token=tok-1");
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...realLocation, search: "", replace },
+    });
+  });
+  afterAll(() => {
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: realLocation,
+    });
   });
 
-  it("verifying state sits on the day card with token text", () => {
-    mockVerify.mockReturnValue(new Promise(() => {})); // never resolves
+  it("verifies inside the door shell", () => {
+    mockVerify.mockReturnValue(new Promise(() => {}));
     const { container } = render(<MagicVerifyPage />);
 
-    const shell = container.querySelector(".min-h-screen");
-    expect(shell?.className).toContain("bg-[var(--bz-base)]");
-
-    const card = container.querySelector(".rounded-2xl.border");
-    expect((card as HTMLElement).style.background).toBe("var(--bz-card)");
-
-    const status = screen.getByRole("status");
-    expect(status.className).toContain("text-[var(--tx-secondary)]");
+    expect(container.querySelector(".r19-gate .r19-hero")).not.toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("check your link");
   });
 
-  it("success state reads --state-success", async () => {
+  it("goes to the portal at once on success", async () => {
     mockVerify.mockResolvedValue(undefined);
     render(<MagicVerifyPage />);
 
-    const ok = await screen.findByText(/Taking you to your portal/);
-    expect(ok.className).toContain("text-[var(--state-success)]");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/portal"));
+    expect(mockVerify).toHaveBeenCalledWith("tok-1");
   });
 
-  it("error state offers the copper CTA recovery path", async () => {
-    mockSearchParams.current = new URLSearchParams(); // no token → error
+  it("does not pull back a person who left while the link was checked", async () => {
+    let verified = () => {};
+    mockVerify.mockReturnValue(
+      new Promise<void>((resolve) => {
+        verified = resolve;
+      }),
+    );
+    const { unmount } = render(<MagicVerifyPage />);
+    unmount();
+    await act(async () => verified());
+
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a refused link", "token=tok-1"],
+    ["no token", ""],
+  ])("shows the email form right there for %s", async (_, query) => {
+    mockSearchParams.current = new URLSearchParams(query);
+    mockVerify.mockRejectedValue(new Error("401"));
     render(<MagicVerifyPage />);
 
-    await screen.findByText("Link not valid");
-
-    const cta = screen.getByRole("link", { name: "Send me a new link" });
-    expect(cta.style.background).toBe("var(--bz-copper-text)");
-    expect(cta.style.color).toBe("var(--bz-on-warm)");
-
-    const back = screen.getByRole("link", {
-      name: "← Sign in with PIN instead",
+    const title = await screen.findByRole("heading", {
+      name: "That link no longer works.",
     });
-    expect(back.className).toContain("text-[var(--bz-copper-text)]");
-  });
-
-  it("drain guard: no forced-dark shell or gold hexes remain", async () => {
-    mockVerify.mockReturnValue(new Promise(() => {}));
-    const { container } = render(<MagicVerifyPage />);
-    const html = container.innerHTML;
-
-    expect(html).not.toContain("bg-black");
-    expect(html).not.toContain("#c9a96e"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#d9bd7a"); // token-lint-ok: drain-guard assertion string, not a color use
-    expect(html).not.toContain("#f0ece4"); // token-lint-ok: drain-guard assertion string, not a color use
+    expect(title).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Email" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Email me a sign-in link" }),
+    ).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

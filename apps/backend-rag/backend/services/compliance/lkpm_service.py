@@ -6,7 +6,7 @@ No AI here — pure arithmetic, DB queries, and calendar math.
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
@@ -71,6 +71,26 @@ QUARTER_DEADLINES = {
     "Q3": (10, 15),  # October 15
     "Q4": (1, 15),  # January 15 next year
 }
+
+# Periods OSS moved by official notice (PerBKPM 5/2025 art. 286(7), as amended by 7/2026). The
+# obligations catalog carries the same dates in `due.announced` of rule lkpm_quarterly; a test
+# keeps the two equal. An entry changes the computed dates only: `client_obligations` and
+# `compliance_alerts` rows already stored for that period keep the old date and need their own fix.
+# Q4 2026 and Semester II 2026: filed 1-10 January 2027, OSS notice of 14 December 2026,
+# https://oss.go.id/id/pengumuman/penyampaian-lkpm-triwulan-iv-dan-semester-ii-tahun-2026
+ANNOUNCED_DEADLINES = {
+    ("Q4", 2026): date(2027, 1, 10),
+}
+
+
+def quarter_deadline(quarter: str, year: int) -> date | None:
+    """The last filing day of a quarter's LKPM, or None for an unknown quarter."""
+    spec = QUARTER_DEADLINES.get(quarter)
+    if spec is None:
+        return None
+    month, day = spec
+    usual = date(year + 1 if quarter == "Q4" else year, month, day)
+    return ANNOUNCED_DEADLINES.get((quarter, year), usual)
 
 
 class LKPMDraftLockedError(RuntimeError):
@@ -1050,11 +1070,13 @@ class LKPMService:
         today = datetime.now(_WITA).date()
         deadlines: list[LKPMDeadline] = []
 
-        for quarter, (month, day) in QUARTER_DEADLINES.items():
+        for quarter in QUARTER_DEADLINES:
             for report_year in (today.year - 1, today.year):
-                deadline_year = report_year + 1 if quarter == "Q4" else report_year
-                deadline_dt = datetime(deadline_year, month, day, tzinfo=timezone.utc)
-                days_remaining = (deadline_dt.date() - today).days
+                due = quarter_deadline(quarter, report_year)
+                if due is None:
+                    continue
+                deadline_dt = datetime(due.year, due.month, due.day, tzinfo=timezone.utc)
+                days_remaining = (due - today).days
 
                 if -30 <= days_remaining <= days_ahead:
                     deadlines.append(
@@ -1362,14 +1384,8 @@ class LKPMService:
         # Compute days_to_deadline
         quarter = row["quarter"]
         year = row["year"]
-        if quarter in QUARTER_DEADLINES:
-            month, day = QUARTER_DEADLINES[quarter]
-            deadline_year = year + 1 if quarter == "Q4" else year
-            deadline_dt = datetime(deadline_year, month, day, tzinfo=timezone.utc)
-            now = datetime.now(tz=timezone.utc)
-            days_to_deadline = (deadline_dt.date() - now.date()).days
-        else:
-            days_to_deadline = None
+        due = quarter_deadline(quarter, year)
+        days_to_deadline = (due - datetime.now(tz=timezone.utc).date()).days if due else None
 
         return LKPMBatchItem(
             id=row["id"],

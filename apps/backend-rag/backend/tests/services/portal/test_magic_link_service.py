@@ -76,6 +76,7 @@ async def test_request_is_enumeration_safe_for_unknown_email() -> None:
     conn = AsyncMock()
     conn.fetchrow = AsyncMock(return_value=None)  # no portal user
     conn.execute = AsyncMock()
+    conn.transaction = MagicMock(return_value=_AsyncCtx())
     service = _service_with_conn(conn)
 
     result = await service.request_magic_link("nobody@example.com")

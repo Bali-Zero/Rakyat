@@ -8,19 +8,10 @@
 // ============================================================================
 
 export type ArticleStatus =
-  | "draft"
-  | "review"
-  | "scheduled"
-  | "published"
-  | "archived";
+  "draft" | "review" | "scheduled" | "published" | "archived";
 
 export type ArticleCategory =
-  | "visas"
-  | "business"
-  | "taxes"
-  | "property"
-  | "living"
-  | "trends";
+  "visas" | "business" | "taxes" | "property" | "living" | "trends";
 
 export type ArticleTone = "professional" | "casual" | "urgent";
 export type ArticleLength = "short" | "medium" | "long";
@@ -112,6 +103,8 @@ export interface ArticleListItem {
   trending: boolean;
   aiGenerated: boolean;
   locale?: "en" | "id" | "it" | "ru" | "fr";
+  /** Language of an inherited headline when it differs from the page. */
+  titleLocale?: ArticleListItem["locale"];
 }
 
 // ============================================================================

@@ -18,6 +18,8 @@ import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { generateArticleMetadata } from "@/lib/blog/metadata";
 import { CATEGORY_SEO } from "@/lib/blog/category-seo";
 import { stripImports } from "@/lib/blog/strip-imports";
+import { getRelatedArticles } from "@/lib/blog/related-articles";
+import { KeepReading } from "@/components/blog/KeepReading";
 import { renderMDXBody } from "@/components/blog/MDXContentRSC";
 import {
   ArticleClient,
@@ -28,6 +30,7 @@ import {
   EnhancedArticleJsonLd,
   BreadcrumbJsonLd,
 } from "@/components/seo";
+import { filterVisibleFaqItems } from "@/lib/seo/visible-faq";
 import {
   LOCALE_HUB_HOME_LABEL,
   type HubLocale,
@@ -294,6 +297,7 @@ export async function renderArticlePage({
 
   const articleUrl = articleLanguageUrl(category, slug, contentLocale);
   const locales = article.noIndex ? [] : indexableLocales(category, slug);
+  const related = await getRelatedArticles(category, slug, contentLocale);
 
   const isLocalizedHub =
     contentLocale === "id" ||
@@ -347,6 +351,8 @@ export async function renderArticlePage({
     );
   }
 
+  const visibleFaq = filterVisibleFaqItems(article.content, article.faq);
+
   return (
     <>
       {/* Declares the language this page's BODY was served in, and holds
@@ -354,8 +360,8 @@ export async function renderArticlePage({
           chrome's and can legitimately differ. See i18n/content-locale.ts. */}
       <ContentLangSync locale={contentLocale} />
       <BreadcrumbJsonLd items={breadcrumbItems} />
-      {articleProps && article?.faq?.length ? (
-        <ArticleWithFAQJsonLd {...articleProps} faq={article.faq} />
+      {articleProps && visibleFaq.length > 0 ? (
+        <ArticleWithFAQJsonLd {...articleProps} faq={visibleFaq} />
       ) : articleProps ? (
         <EnhancedArticleJsonLd {...articleProps} />
       ) : null}
@@ -402,6 +408,11 @@ export async function renderArticlePage({
         initialArticle={initialArticle}
         mdxBody={mdxBody}
         fallbackLinks={mdxBody ? undefined : bodyLinks}
+        keepReading={
+          related.length > 0 && (
+            <KeepReading articles={related} locale={contentLocale} />
+          )
+        }
       />
     </>
   );

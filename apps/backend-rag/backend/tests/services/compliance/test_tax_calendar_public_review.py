@@ -121,6 +121,24 @@ def test_fingerprint_changes_when_any_rule_field_changes(field: str) -> None:
     assert rule_fingerprint(edited) != rule_fingerprint(rule)
 
 
+def test_every_signed_review_still_matches_its_rule() -> None:
+    """A new engine field must not withdraw what the reviewer signed."""
+    rules = {rule.id: rule for rule in load_catalog()}
+    reviews = load_public_reviews()
+    assert reviews
+    stale = [
+        r for r, review in reviews.items() if review.rule_fingerprint != rule_fingerprint(rules[r])
+    ]
+    assert stale == []
+
+
+def test_an_announced_date_changes_the_fingerprint() -> None:
+    lkpm = next(r for r in load_catalog() if r.id == "lkpm_quarterly")
+    assert lkpm.due.announced
+    without = dataclasses.replace(lkpm, due=dataclasses.replace(lkpm.due, announced=()))
+    assert rule_fingerprint(without) != rule_fingerprint(lkpm)
+
+
 def test_unverified_rule_is_withheld_even_at_its_own_fingerprint() -> None:
     rule = dataclasses.replace(_pph21(), verified=False, needs_review_reason=None)
 

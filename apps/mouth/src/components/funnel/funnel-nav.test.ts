@@ -29,26 +29,35 @@ describe("getFunnelNavItems", () => {
       const items = getFunnelNavItems(f);
       const propertyItem = items.find((i) => i.label === "Property");
       expect(propertyItem).toBeDefined();
-      expect(propertyItem?.href).toBe("/property/eligibility");
+      expect(propertyItem?.href).toBe("https://balizero.com/property/eligibility");
     }
   });
 
-  it("matches expected URLs for each sibling", () => {
+  it("matches expected absolute URLs for each sibling (safe on tax.balizero.com)", () => {
     const onVisa = getFunnelNavItems("visa");
-    expect(onVisa.find((i) => i.label === "KBLI")?.href).toBe("/kbli");
+    expect(onVisa.find((i) => i.label === "KBLI")?.href).toBe(
+      "https://balizero.com/kbli",
+    );
     expect(onVisa.find((i) => i.label === "Tax")?.href).toBe(
       "https://tax.balizero.com/",
     );
     expect(onVisa.find((i) => i.label === "Property")?.href).toBe(
-      "/property/eligibility",
+      "https://balizero.com/property/eligibility",
     );
     const onKbli = getFunnelNavItems("kbli");
     expect(onKbli.find((i) => i.label === "Visa")?.href).toBe(
       "https://balizero.com/visa-oracle",
     );
     const onTax = getFunnelNavItems("tax");
+    expect(onTax.every((item) => item.href.startsWith("https://"))).toBe(true);
     expect(onTax.find((i) => i.label === "Visa")?.href).toBe(
       "https://balizero.com/visa-oracle",
+    );
+    expect(onTax.find((i) => i.label === "KBLI")?.href).toBe(
+      "https://balizero.com/kbli",
+    );
+    expect(onTax.find((i) => i.label === "Property")?.href).toBe(
+      "https://balizero.com/property/eligibility",
     );
   });
 });
