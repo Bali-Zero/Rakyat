@@ -16,7 +16,7 @@ import KBLIHomePage, { metadata as kbliHomeMeta } from "./(index)/page";
 import KBLICodePage, {
   generateMetadata as generateKbliCodeMeta,
 } from "./[code]/page";
-import { metadata as foreignIndexMeta } from "./foreign-ownership-index/page";
+import { generateMetadata as generateForeignIndexMeta } from "./foreign-ownership-index/page";
 
 vi.mock("@balizero/core", () => ({
   FunnelFrame: ({ children }: { children: React.ReactNode }) => (
@@ -209,7 +209,8 @@ describe("KBLI hub pages OG/Twitter metadata and CollectionPage JSON-LD", () => 
     expect(html).toContain('href="/services/company"');
   });
 
-  it("/kbli/foreign-ownership-index sets openGraph.siteName and omits bare twitter.images so twitter:image:alt inherits", () => {
+  it("/kbli/foreign-ownership-index sets openGraph.siteName and omits bare twitter.images so twitter:image:alt inherits", async () => {
+    const foreignIndexMeta = await generateForeignIndexMeta();
     expect(foreignIndexMeta.openGraph?.siteName).toBe("Bali Zero");
     const tw = foreignIndexMeta.twitter as
       | { card?: string; site?: string; creator?: string; images?: unknown }

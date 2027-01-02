@@ -26,7 +26,7 @@
 // research/seo/2026-07-05-batch3-title-meta-queue.md
 // =============================================================================
 
-import { riskLabelEn } from "./kbli-derive";
+import { primaryPmaRiskEntry, riskLabelEn } from "./kbli-derive";
 import { pmaCapShape } from "./kbli-pma-shape";
 import {
   formatPmaOwnership,
@@ -43,7 +43,7 @@ import type { KBLICode } from "./kbli-types";
 /** Risk label safe to state bare, or null when provenance does not back it. */
 export function verifiedRiskLabel(kbli: KBLICode): string | null {
   if (!isLicensingVerifiedForBareClaim(kbli)) return null;
-  return riskLabelEn(kbli.licensing[0]?.riskCategory);
+  return riskLabelEn(primaryPmaRiskEntry(kbli.licensing)?.riskCategory);
 }
 
 /**
@@ -64,7 +64,7 @@ export function verifiedRiskLabel(kbli: KBLICode): string | null {
 export function verifiedLicenseType(kbli: KBLICode): string | null {
   if (!verifiedRiskLabel(kbli)) return null;
   if (kbli.provenance?.licensing?.contentInheritedFrom) return null;
-  return kbli.licensing[0]?.licenseType || "NIB";
+  return primaryPmaRiskEntry(kbli.licensing)?.licenseType || "NIB";
 }
 
 /**

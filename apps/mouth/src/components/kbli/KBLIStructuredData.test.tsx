@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getAllCodes, getCode } from "@/lib/kbli-data";
+import { primaryPmaRiskEntry } from "@/lib/kbli-derive";
 import type { KBLICode } from "@/lib/kbli-types";
 import { KBLICodeJsonLd, KBLIFaqJsonLd } from "./KBLIStructuredData";
 
@@ -240,7 +241,9 @@ describe("structured data — a sourced Bali closure on an unverified national r
 describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", () => {
   it("guilt: a Bahasa tier reaches the JSON-LD in English, not raw", () => {
     const code = getAllCodes().find((c) =>
-      /menengah\s+rendah/i.test(c.licensing[0]?.riskCategory ?? ""),
+      /menengah\s+rendah/i.test(
+        primaryPmaRiskEntry(c.licensing)?.riskCategory ?? "",
+      ),
     ) as KBLICode;
     expect(code).toBeDefined();
 
@@ -251,14 +254,13 @@ describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", ()
 
   it("innocence: a tier the translator does not recognise is kept verbatim, never dropped", () => {
     const base = getAllCodes().find(
-      (c) => !!c.licensing[0]?.riskCategory,
+      (c) => c.licensing.length === 1 && !!c.licensing[0]?.riskCategory,
     ) as KBLICode;
     expect(base).toBeDefined();
     const exotic = {
       ...base,
       licensing: [
         { ...base.licensing[0], riskCategory: "Kategori Baru 2027" },
-        ...base.licensing.slice(1),
       ],
     } as KBLICode;
 
@@ -269,14 +271,11 @@ describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", ()
 
   it("innocence: a code with no risk tier at all still falls back to Unknown", () => {
     const base = getAllCodes().find(
-      (c) => !!c.licensing[0]?.riskCategory,
+      (c) => c.licensing.length === 1 && !!c.licensing[0]?.riskCategory,
     ) as KBLICode;
     const bare = {
       ...base,
-      licensing: [
-        { ...base.licensing[0], riskCategory: undefined },
-        ...base.licensing.slice(1),
-      ],
+      licensing: [{ ...base.licensing[0], riskCategory: undefined }],
     } as unknown as KBLICode;
 
     expect(JSON.stringify(jsonLdOf(bare))).toContain("Unknown");
