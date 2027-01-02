@@ -2,9 +2,12 @@
 
 import json
 
+import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field
 
 from backend.app.setup.exception_handlers import register_exception_handlers, sanitize_detail
 
@@ -85,3 +88,112 @@ def test_very_deep_value_ends_in_a_marker():
 
 def test_list_as_the_whole_detail_stays_text():
     assert sanitize_detail([{"id": 1}]) == "[{'id': 1}]"
+
+
+@pytest.mark.parametrize(
+    ("raw_body", "expected_input"),
+    [
+        (b'{"x": NaN}', "nan"),
+        (b'{"x": Infinity}', "inf"),
+        (b'{"x": -Infinity}', "-inf"),
+    ],
+)
+def test_validation_error_with_non_finite_float_returns_422_not_500(raw_body, expected_input):
+    class Payload(BaseModel):
+        x: float = Field(gt=0, le=90)
+
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.post("/number")
+    async def accept_number(body: Payload):
+        return {"x": body.x}
+
+    response = TestClient(app, raise_server_exceptions=False).post(
+        "/number", content=raw_body, headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    body = response.json()
+    assert isinstance(body["detail"], list)
+    assert body["detail"][0]["input"] == expected_input
+    assert body["correlation_id"]
+    assert response.headers["X-Correlation-ID"] == body["correlation_id"]
+
+
+def test_validation_error_with_unserializable_ctx_surrogate_and_bytes_returns_422():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/bad-error")
+    async def bad_error():
+        raise RequestValidationError(
+            errors=[
+                {
+                    "loc": ["body", "note"],
+                    "msg": "invalid \ud800 value",
+                    "type": "value_error",
+                    "input": b"raw-bytes",
+                    "ctx": {"error": ValueError("bad")},
+                }
+            ]
+        )
+
+    response = TestClient(app, raise_server_exceptions=False).get("/bad-error")
+
+    assert response.status_code == 422
+    body = _strict_json_roundtrip(response.json())
+    assert isinstance(body["detail"], list)
+    assert body["detail"][0]["msg"] == "invalid \\ud800 value"
+    assert body["detail"][0]["input"] == "b'raw-bytes'"
+    assert body["detail"][0]["ctx"]["error"] == "bad"
+
+
+def test_normal_validation_error_keeps_structured_list_detail():
+    class Payload(BaseModel):
+        count: int
+
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.post("/count")
+    async def accept_count(body: Payload):
+        return {"count": body.count}
+
+    response = TestClient(app, raise_server_exceptions=False).post("/count", json={})
+
+    assert response.status_code == 422
+    body = response.json()
+    assert isinstance(body["detail"], list)
+    assert body["detail"][0]["loc"] == ["body", "count"]
+    assert body["correlation_id"]
+
+
+def test_real_api_and_rag_apps_register_validation_handler_and_kbli_nan_is_422():
+    from backend.app.dependencies import get_optional_database_pool, get_search_service
+    from backend.app.main_api import create_api_app
+    from backend.app.main_rag import create_rag_app
+    from backend.app.setup.exception_handlers import validation_exception_handler
+
+    api_app = create_api_app()
+    rag_app = create_rag_app()
+
+    assert api_app.exception_handlers[RequestValidationError] is validation_exception_handler
+    assert rag_app.exception_handlers[RequestValidationError] is validation_exception_handler
+
+    rag_app.dependency_overrides[get_search_service] = lambda: object()
+    rag_app.dependency_overrides[get_optional_database_pool] = lambda: None
+
+    response = TestClient(rag_app, raise_server_exceptions=False).post(
+        "/api/v1/kbli-notebook/chat",
+        content=b'{"query": NaN}',
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == 422
+    body = _strict_json_roundtrip(response.json())
+    assert isinstance(body["detail"], list)
+    assert body["detail"][0]["loc"] == ["body", "query"]
+    assert body["detail"][0]["input"] == "nan"
+    assert body["correlation_id"]
+    assert response.headers["X-Correlation-ID"] == body["correlation_id"]

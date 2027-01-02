@@ -1406,15 +1406,8 @@ async def lifespan_light(app: FastAPI):
 
 
 def create_api_app() -> FastAPI:
-    from fastapi import HTTPException
-    from starlette.exceptions import HTTPException as StarletteHTTPException
-
     from backend.app.core.config import settings
-    from backend.app.setup.exception_handlers import (
-        general_exception_handler,
-        http_exception_handler,
-        starlette_http_exception_handler,
-    )
+    from backend.app.setup.exception_handlers import register_exception_handlers
     from backend.app.setup.logging_config import configure_logging
     from backend.app.setup.middleware_config import register_middleware
     from backend.app.setup.router_registration import include_light_routers
@@ -1434,9 +1427,7 @@ def create_api_app() -> FastAPI:
         default_response_class=PlainJSONResponse,
     )
 
-    api.add_exception_handler(HTTPException, http_exception_handler)
-    api.add_exception_handler(StarletteHTTPException, starlette_http_exception_handler)
-    api.add_exception_handler(Exception, general_exception_handler)
+    register_exception_handlers(api)
 
     register_middleware(api)
     include_light_routers(api)
