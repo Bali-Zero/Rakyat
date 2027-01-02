@@ -1865,6 +1865,9 @@ async def get_practice(
     is in the detail only, and only for the practice's creator, the client's
     lead and full viewers.
     """
+    if practice_id > MAX_PRACTICE_ID:
+        raise HTTPException(status_code=404, detail="Practice not found")
+
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)

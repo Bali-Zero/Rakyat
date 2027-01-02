@@ -828,8 +828,24 @@ class TestGetPractice:
         assert result["id"] == 1
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("practice_id", [2**31, 2**63])
+    async def test_oversized_id_is_not_found_before_any_database_read(
+        self, practice_id: int, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import get_practice
+
+        pool = MagicMock()
+        with pytest.raises(HTTPException) as exc:
+            await get_practice(
+                request=MagicMock(), practice_id=practice_id, db_pool=pool, current_user=admin_user
+            )
+        assert (exc.value.status_code, exc.value.detail) == (404, "Practice not found")
+        pool.acquire.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("practice_id", [999, 2**31 - 1])
     async def test_get_practice_not_found(
-        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+        self, practice_id: int, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
     ) -> None:
         from fastapi import HTTPException
 
@@ -841,11 +857,12 @@ class TestGetPractice:
             with pytest.raises(HTTPException) as exc_info:
                 await get_practice(
                     request=MagicMock(),
-                    practice_id=999,
+                    practice_id=practice_id,
                     db_pool=mock_db_pool,
                     current_user=admin_user,
                 )
             assert exc_info.value.status_code == 404
+            mock_db_conn.fetchrow.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_get_practice_rbac_filtered(
