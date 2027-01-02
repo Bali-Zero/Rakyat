@@ -28,7 +28,7 @@ describe("PrivacyRequestForm", () => {
     vi.stubGlobal("fetch", fetched);
     render(<PrivacyRequestForm />);
     fill("What do you want to ask?", "delete");
-    fill("Full name", "Contoh Orang");
+    fill("Your full name", "Contoh Orang");
     fill("Phone or WhatsApp", "+62 812 0000 0001");
     fill("Your request", "Please delete my old file.");
     press("Send the request");
@@ -53,7 +53,7 @@ describe("PrivacyRequestForm", () => {
     const fetched = answer(201);
     vi.stubGlobal("fetch", fetched);
     render(<PrivacyRequestForm />);
-    fill("Full name", "Contoh Orang");
+    fill("Your full name", "Contoh Orang");
     fill("Your request", "Which data do you keep?");
     press("Send the request");
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -72,7 +72,7 @@ describe("PrivacyRequestForm", () => {
     async (status, words) => {
       vi.stubGlobal("fetch", answer(status, {}));
       render(<PrivacyRequestForm />);
-      fill("Full name", "Contoh Orang");
+      fill("Your full name", "Contoh Orang");
       fill("E-mail", "orang@example.com");
       fill("Your request", "Which data do you keep?");
       press("Send the request");
@@ -87,7 +87,7 @@ describe("PrivacyRequestForm", () => {
     const fetched = vi.fn().mockRejectedValue(new TypeError("network"));
     vi.stubGlobal("fetch", fetched);
     render(<PrivacyRequestForm />);
-    fill("Full name", "Contoh Orang");
+    fill("Your full name", "Contoh Orang");
     fill("E-mail", "orang@example.com");
     fill("Your request", "Which data do you keep?");
     press("Send the request");
@@ -112,7 +112,7 @@ describe("PrivacyRequestForm", () => {
     const fetched = answer(201);
     vi.stubGlobal("fetch", fetched);
     render(<PrivacyRequestForm />);
-    fill("Full name", "Contoh Orang");
+    fill("Your full name", "Contoh Orang");
     fill("E-mail", "orang@example.com");
     fill("Your request", "     ");
     press("Send the request");
@@ -136,7 +136,7 @@ describe("PrivacyRequestForm", () => {
   it("on the portal asks only for the request, and sends no name", async () => {
     post.mockResolvedValue(RECEIPT);
     render(<PrivacyRequestForm portal />);
-    expect(screen.queryByLabelText("Full name")).toBeNull();
+    expect(screen.queryByLabelText("Your full name")).toBeNull();
     fill("Your request", "A copy of my data");
     press("Send the request");
     await screen.findByRole("status");

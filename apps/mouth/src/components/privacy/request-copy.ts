@@ -70,7 +70,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       object: "Object to a decision made only by a computer",
       other: "Something else about my data",
     },
-    name: "Full name",
+    name: "Your full name",
     email: "E-mail",
     phone: "Phone or WhatsApp",
     contactHint:
@@ -83,14 +83,14 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Your request",
     detailsHint:
-      "Say it in your own words. Please do not write passwords or card numbers.",
+      "Say it in your own words. If the data is about somebody else, write their name too. Please do not write passwords or card numbers.",
     send: "Send the request",
     sending: "Sending…",
     sentTitle: "We have received your request",
     sentNumber: "Your request number is {reference}. Please keep it.",
     sentDeadline: "We answer within 3 x 24 hours: by {due}, Bali time.",
     sentNext:
-      "A person of our team follows it. They may first ask you to show that it is really you, so nobody else can get or change your data.",
+      "A member of our team follows it. Before they send or change anything they check that it is really you, so nobody else can get or change your data.",
     another: "Send another request",
     contactMissing: "Leave an e-mail or a phone number, so we can answer you.",
     detailsMissing: "Write your request in a few words.",
@@ -101,7 +101,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       "We cannot tell if your request arrived. Please send it again (twice does no harm), or write to us at",
     portal: {
       intro:
-        "You can see, copy, correct or delete the personal data we keep about you. A person of our team answers within 3 x 24 hours.",
+        "You can see, copy, correct or delete the personal data we keep about you. A member of our team answers within 3 x 24 hours.",
       policy: "What we keep, why and for how long",
       readOnly:
         "You are looking at the portal as this client. Only the client can send a request from here.",
@@ -131,12 +131,12 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
         "Mengajukan keberatan atas keputusan yang dibuat hanya oleh komputer",
       other: "Hal lain tentang data saya",
     },
-    name: "Nama lengkap",
-    email: "E-mail",
+    name: "Nama lengkap Anda",
+    email: "Email",
     phone: "Telepon atau WhatsApp",
     contactHint:
       "Cukup salah satu. Jika Anda klien kami, gunakan yang sudah ada pada kami.",
-    behalfLabel: "Data ini tentang siapa?",
+    behalfLabel: "Data siapa yang dimaksud?",
     behalf: {
       self: "Saya sendiri",
       child: "Anak saya, atau anak di bawah perwalian saya",
@@ -144,7 +144,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Permintaan Anda",
     detailsHint:
-      "Tulis dengan kata-kata Anda sendiri. Mohon jangan menulis kata sandi atau nomor kartu.",
+      "Tulis dengan kata-kata Anda sendiri. Jika datanya tentang orang lain, tulis juga namanya. Mohon jangan menulis kata sandi atau nomor kartu.",
     send: "Kirim permintaan",
     sending: "Mengirim…",
     sentTitle: "Permintaan Anda sudah kami terima",
@@ -152,13 +152,13 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sentDeadline:
       "Kami menjawab dalam 3 x 24 jam: paling lambat {due}, waktu Bali.",
     sentNext:
-      "Seorang anggota tim kami menanganinya. Kami mungkin lebih dulu meminta bukti bahwa ini benar-benar Anda, supaya orang lain tidak bisa mengambil atau mengubah data Anda.",
+      "Seorang anggota tim kami menanganinya. Sebelum mengirim atau mengubah apa pun, ia memastikan bahwa ini benar-benar Anda, supaya orang lain tidak bisa mengambil atau mengubah data Anda.",
     another: "Kirim permintaan lain",
     contactMissing:
-      "Tulis e-mail atau nomor telepon, supaya kami bisa menjawab Anda.",
+      "Tulis email atau nomor telepon, supaya kami bisa menjawab Anda.",
     detailsMissing: "Tulis permintaan Anda dalam beberapa kata.",
     check:
-      "Periksa nama, e-mail dan telepon Anda: salah satunya belum lengkap.",
+      "Periksa nama, email, dan telepon Anda: salah satunya belum lengkap.",
     tooMany:
       "Terlalu banyak permintaan sekaligus. Mohon tunggu satu menit, lalu kirim lagi.",
     failed:
@@ -167,7 +167,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       "Kami belum tahu apakah permintaan Anda sudah masuk. Silakan kirim lagi (terkirim dua kali tidak masalah), atau tulis kepada kami di",
     portal: {
       intro:
-        "Anda dapat melihat, menyalin, memperbaiki atau menghapus data pribadi Anda yang kami simpan. Seorang anggota tim kami menjawab dalam 3 x 24 jam.",
+        "Anda dapat melihat, menyalin, memperbaiki, atau menghapus data pribadi Anda yang kami simpan. Seorang anggota tim kami menjawab dalam 3 x 24 jam.",
       policy: "Data apa yang kami simpan, mengapa dan berapa lama",
       readOnly:
         "Anda melihat portal sebagai klien ini. Hanya klien yang dapat mengirim permintaan dari sini.",
@@ -196,8 +196,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       object: "Oppormi a una decisione presa solo da un computer",
       other: "Altro sui miei dati",
     },
-    name: "Nome e cognome",
-    email: "E-mail",
+    name: "Il tuo nome e cognome",
+    email: "Email",
     phone: "Telefono o WhatsApp",
     contactHint:
       "Ne basta uno. Se sei nostro cliente, usa quello che abbiamo già.",
@@ -209,19 +209,19 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "La tua richiesta",
     detailsHint:
-      "Scrivila con parole tue. Non scrivere password o numeri di carta.",
+      "Scrivila con parole tue. Se i dati sono di un'altra persona, scrivi anche il suo nome. Non scrivere password o numeri di carta.",
     send: "Invia la richiesta",
     sending: "Invio in corso…",
     sentTitle: "Abbiamo ricevuto la tua richiesta",
     sentNumber: "Il numero della richiesta è {reference}. Conservalo.",
-    sentDeadline: "Ti rispondiamo in 3 x 24 ore: entro il {due}, ora di Bali.",
+    sentDeadline: "Ti rispondiamo in 3 x 24 ore. Scadenza: {due}, ora di Bali.",
     sentNext:
-      "La segue una persona del nostro team. Prima potrebbe chiederti di dimostrare che sei davvero tu, così nessun altro può avere o cambiare i tuoi dati.",
+      "La segue una persona del nostro team. Prima di mandare o cambiare qualcosa controlla che a chiederlo sia davvero tu, così nessun altro può avere o cambiare i tuoi dati.",
     another: "Invia un'altra richiesta",
     contactMissing:
-      "Lascia un'e-mail o un numero di telefono, così possiamo risponderti.",
+      "Lascia un'email o un numero di telefono, così possiamo risponderti.",
     detailsMissing: "Scrivi la tua richiesta in poche parole.",
-    check: "Controlla nome, e-mail e telefono: uno dei tre è incompleto.",
+    check: "Controlla nome, email e telefono: uno dei tre è incompleto.",
     tooMany: "Troppe richieste insieme. Aspetta un minuto e invia di nuovo.",
     failed: "La richiesta non è partita. Riprova, oppure scrivici a",
     unsure:
@@ -239,7 +239,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
         done: "Risposta inviata",
         refused: "Rifiutata, con il motivo nella nostra risposta",
       },
-      answerBy: "rispondiamo entro il {due}, ora di Bali",
+      answerBy: "scadenza della risposta: {due}, ora di Bali",
       loadFailed: "Non è stato possibile caricare le tue richieste precedenti.",
       tryAgain: "Riprova",
     },
@@ -257,7 +257,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       object: "Возразить против решения, принятого только компьютером",
       other: "Другое о моих данных",
     },
-    name: "Имя и фамилия",
+    name: "Ваши имя и фамилия",
     email: "E-mail",
     phone: "Телефон или WhatsApp",
     contactHint:
@@ -270,15 +270,15 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Ваш запрос",
     detailsHint:
-      "Напишите своими словами. Пожалуйста, не указывайте пароли и номера карт.",
+      "Напишите своими словами. Если данные касаются другого человека, укажите и его имя. Пожалуйста, не указывайте пароли и номера карт.",
     send: "Отправить запрос",
     sending: "Отправляем…",
     sentTitle: "Мы получили ваш запрос",
     sentNumber: "Номер запроса: {reference}. Сохраните его.",
     sentDeadline:
-      "Мы ответим в течение 3 x 24 часов: до {due} по времени Бали.",
+      "Мы ответим в течение 3 x 24 часов. Крайний срок: {due} по времени Бали.",
     sentNext:
-      "Запросом занимается сотрудник нашей команды. Сначала он может попросить вас подтвердить, что это действительно вы, чтобы никто другой не смог получить или изменить ваши данные.",
+      "Запросом занимается сотрудник нашей команды. Прежде чем что-либо отправить или изменить, он проверит, что это действительно вы, чтобы никто другой не смог получить или изменить ваши данные.",
     another: "Отправить ещё один запрос",
     contactMissing:
       "Оставьте e-mail или номер телефона, чтобы мы могли ответить.",
@@ -302,7 +302,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
         done: "Ответ дан",
         refused: "Отклонён, причина указана в нашем ответе",
       },
-      answerBy: "ответим до {due} по времени Бали",
+      answerBy: "крайний срок ответа: {due} по времени Бали",
       loadFailed: "Не удалось загрузить ваши предыдущие запросы.",
       tryAgain: "Попробовать ещё раз",
     },
@@ -320,20 +320,20 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       object: "M'opposer à une décision prise uniquement par un ordinateur",
       other: "Autre chose sur mes données",
     },
-    name: "Nom complet",
+    name: "Votre nom complet",
     email: "E-mail",
     phone: "Téléphone ou WhatsApp",
     contactHint:
       "Un seul suffit. Si vous êtes notre client, indiquez celui que nous avons déjà.",
-    behalfLabel: "De qui sont ces données ?",
+    behalfLabel: "Qui ces données concernent-elles ?",
     behalf: {
-      self: "De moi",
-      child: "De mon enfant, ou d'un mineur dont je suis le tuteur",
-      represented: "D'une personne que je représente",
+      self: "Moi",
+      child: "Mon enfant, ou un mineur dont je suis le tuteur",
+      represented: "Une personne que je représente",
     },
     details: "Votre demande",
     detailsHint:
-      "Écrivez-la avec vos mots. N'indiquez ni mot de passe ni numéro de carte.",
+      "Écrivez-la avec vos mots. Si les données concernent une autre personne, indiquez aussi son nom. N'indiquez ni mot de passe ni numéro de carte.",
     send: "Envoyer la demande",
     sending: "Envoi en cours…",
     sentTitle: "Nous avons reçu votre demande",
@@ -341,7 +341,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sentDeadline:
       "Nous répondons sous 3 x 24 heures : au plus tard le {due}, heure de Bali.",
     sentNext:
-      "Une personne de notre équipe la suit. Elle peut d'abord vous demander de prouver que c'est bien vous, pour que personne d'autre ne puisse obtenir ou modifier vos données.",
+      "Une personne de notre équipe la suit. Avant d'envoyer ou de modifier quoi que ce soit, elle vérifie que c'est bien vous, pour que personne d'autre ne puisse obtenir ou modifier vos données.",
     another: "Envoyer une autre demande",
     contactMissing:
       "Laissez un e-mail ou un numéro de téléphone, pour que nous puissions vous répondre.",
