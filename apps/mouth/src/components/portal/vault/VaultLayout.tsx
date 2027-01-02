@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { VaultSidebar } from "./VaultSidebar";
 import { VaultFileGrid } from "./VaultFileGrid";
 import { VaultSearchBar } from "./VaultSearchBar";
@@ -17,6 +17,7 @@ import {
   uploadNeedsPractice,
   type UploadPracticeChoice,
 } from "@/lib/vault/uploadPractice";
+import { DOCUMENT_TYPE_OPTIONS } from "@/lib/types/required-documents";
 import type { VaultFile } from "@/lib/schemas/vault";
 
 export function VaultLayout() {
@@ -33,6 +34,25 @@ export function VaultLayout() {
   const matters = usePortalMatters();
   const [uploadChoice, setUploadChoice] =
     useState<UploadPracticeChoice>(undefined);
+  const [initialDocumentType, setInitialDocumentType] = useState<
+    string | undefined
+  >(undefined);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const practiceParam = params.get("practice")?.trim();
+    if (practiceParam && /^\d+$/.test(practiceParam)) {
+      setUploadChoice(practiceParam);
+    }
+    const typeParam = params.get("type")?.trim();
+    if (
+      typeParam &&
+      DOCUMENT_TYPE_OPTIONS.some((option) => option.value === typeParam)
+    ) {
+      setInitialDocumentType(typeParam);
+    }
+  }, []);
 
   const active = useMemo(
     () => activeMatters(matters.data?.matters ?? []),
@@ -146,6 +166,7 @@ export function VaultLayout() {
         )}
         <VaultUploadZone
           practiceId={uploadPracticeId}
+          initialDocumentType={initialDocumentType}
           disabled={uploadBlockedReason !== undefined}
           disabledReason={uploadBlockedReason}
           onDone={() => mutate()}
