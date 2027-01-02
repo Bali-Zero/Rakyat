@@ -1,0 +1,129 @@
+"""Unit tests for KBLI assistant, inspect, and Prime search parity."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from backend.app.routers.kbli_notebook import (
+    KBLIDetail,
+    KBLISearchResult,
+    _official_scope,
+)
+from backend.app.routers.kbli_notebook_chat import (
+    KBLI_MASTER_PROMPT,
+    _fill_bali_verdicts,
+)
+from backend.app.routers.prime import search_kbli
+from backend.services.kbli_canonical_reader import (
+    get_canonical_bali_fields,
+    get_canonical_besar_risk,
+    get_canonical_uraian,
+)
+
+
+def test_canonical_reader_returns_besar_risk_and_uraian() -> None:
+    assert get_canonical_besar_risk("93114", require_oss_native=True) == "Tinggi"
+    assert get_canonical_besar_risk("56101", require_oss_native=True) == "Menengah Tinggi"
+    assert get_canonical_besar_risk("00000") is None
+    uraian_56101 = get_canonical_uraian("56101")
+    assert uraian_56101 is not None and len(uraian_56101) > 20
+
+
+def test_canonical_reader_bali_sourced_closure_survives_unverified_pma() -> None:
+    bali_68111 = get_canonical_bali_fields("68111")
+    assert bali_68111["bali_status"] == "CHIUSO_BALI"
+    assert bali_68111["bali_blocked"] is True
+    assert isinstance(bali_68111["bali_closure_url"], str)
+    assert bali_68111["bali_closure_url"].startswith("https://")
+
+    detail = KBLIDetail(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        licensing_status="REGULATED",
+        sector="L",
+        risk_profile="Menengah Tinggi",
+        licenses=[],
+        pma_verification_status="declared_gap",
+        **bali_68111,
+    )
+    assert detail.pma_status == "NOT_VERIFIED"
+    assert detail.bali_status == "CHIUSO_BALI"
+    assert detail.bali_blocked is True
+
+
+def test_detail_withholds_unsourced_bali_when_pma_unverified() -> None:
+    detail = KBLIDetail(
+        code="99999",
+        title="Synthetic",
+        description="Test",
+        licensing_status="REGULATED",
+        sector="M",
+        risk_profile="Rendah",
+        licenses=[],
+        pma_verification_status="declared_gap",
+        bali_status="ATTENZIONE_FASCIA_BALI",
+        bali_blocked=False,
+        bali_needs_review=True,
+    )
+    assert detail.bali_status is None
+    assert detail.bali_blocked is None
+
+
+def test_official_scope_falls_back_to_canonical_uraian() -> None:
+    snippet = _official_scope({}, "56101")
+    assert not snippet.startswith("Official BPS description unavailable")
+    assert _official_scope({}, "00000") == "Official BPS description unavailable for KBLI 00000."
+
+
+@pytest.mark.asyncio
+async def test_fill_bali_verdicts_falls_back_to_canonical_when_qdrant_missing() -> None:
+    result = KBLISearchResult(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        score=1.0,
+        pma_verification_status="declared_gap",
+    )
+    with patch(
+        "backend.app.routers.kbli_notebook_chat._get_kbli_payload_from_qdrant",
+        new=AsyncMock(return_value=None),
+    ):
+        await _fill_bali_verdicts([result])
+
+    assert result.bali_status == "CHIUSO_BALI"
+    assert result.bali_blocked is True
+
+
+def test_master_prompt_cites_bkpm_7_2026_and_5_2025() -> None:
+    prompt = KBLI_MASTER_PROMPT.format(lang="English")
+    assert "BKPM 5/2025" in prompt
+    assert "BKPM 7/2026" in prompt
+    assert "2026-11-19" in prompt
+    assert "Pasal 26" in prompt
+    assert "Pasal 27" in prompt
+    assert "12 months" in prompt or "12-month" in prompt
+
+
+@pytest.mark.asyncio
+async def test_prime_search_kbli_handles_dict_hybrid_search_result() -> None:
+    fake_service = MagicMock()
+    fake_service.search_hybrid = AsyncMock(
+        return_value={
+            "results": [
+                {"text": "Restaurant allowed in zone K-2 and C-1", "score": 0.9},
+                "malformed non-dict item ignored safely",
+            ],
+            "query": "restaurant",
+            "total_results": 1,
+        }
+    )
+    with patch("backend.app.routers.prime.HybridSearchService", return_value=fake_service):
+        resp = await search_kbli(q="restaurant")
+
+    assert resp["status"] == "success"
+    assert "K-1" in resp["matching_zone_codes"]
+    assert "K-2" in resp["matching_zone_codes"]
+    assert "K-3" in resp["matching_zone_codes"]
