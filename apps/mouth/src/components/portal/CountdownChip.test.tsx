@@ -59,8 +59,10 @@ describe("CountdownChip day basis (WITA)", () => {
     expect(id.textContent).toBe("⏰ 3 hari lagi");
     expect(id.querySelector("span")?.getAttribute("title")).toMatch(/Desember/);
     mockLang = "ru";
+    const ruOneYear = chip("2027-12-12T00:00:00+00:00");
+    expect(ruOneYear.textContent).toBe("Осталось 1 г.");
     const ruLong = chip("2032-12-10T00:00:00+00:00");
-    expect(ruLong.textContent).toMatch(/л\./);
+    expect(ruLong.textContent).toBe("Осталось 6 л.");
   });
 
   it("uses singular agreement for 1 year spans in IT and FR", () => {
