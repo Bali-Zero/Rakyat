@@ -11,8 +11,15 @@ from typing import Any
 
 logger = logging.getLogger("zantara.intake.model_roles")
 
-_DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[5]
 _TOPOLOGY_FILE = "MODEL_TOPOLOGY.json"
+
+
+def _repo_root(module: Path) -> Path:
+    """The checkout that holds the module; in the image (/app/backend/...) the top of the disk."""
+    return module.parents[min(5, len(module.parents) - 1)]
+
+
+_DEFAULT_REPO_ROOT = _repo_root(Path(__file__).resolve())
 
 
 def _topology_path() -> Path:
