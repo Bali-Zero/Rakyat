@@ -1,7 +1,8 @@
 """The dates of a client that the portal may tell: the end of the stay and the passport.
 
 One rule for the home, the visa card and the Visa page: a document of the client says the date;
-the client card speaks only when no document can. The expiry date of a matter
+the client card speaks only when no document can. A permit on which another person was read says
+nothing, and neither does the client card when it repeats its date. The expiry date of a matter
 (`practices.expiry_date`) is never told: it is not read off a document.
 """
 
@@ -27,11 +28,15 @@ from backend.services.crm.client_attention import (
     to_enter_with,
 )
 from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX, CLIENT_DOCUMENT_DATE_MIN
+from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     practice_visible_clause,
 )
+
+#: What says something of a stay. A "visa" is a file whose text kita cannot place.
+_STAY_PAPERS = {STAY, VISIT, ITK, EPO, ENTRY, "visa"}
 
 
 class Stay(NamedTuple):
@@ -88,7 +93,9 @@ async def _read(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The live dated documents of the client, and what the rule of kita makes of them."""
     card = await conn.fetchrow(
-        "SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1", client_id
+        "SELECT full_name, client_type, visa_expiry_date, passport_expiry"
+        " FROM clients WHERE id = $1",
+        client_id,
     )
     rows = await conn.fetch(
         f"""
@@ -96,6 +103,8 @@ async def _read(
                d.created_at, d.deleted_at, d.is_archived,
                d.ocr_extracted_data->'raw_response'->>'permit_kind' AS permit_kind,
                d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+               d.ocr_extracted_data->'raw_response'->>'full_name' AS full_name,
+               d.ocr_extracted_data->'raw_response'->>'holder_name' AS holder_name,
                d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor,
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
@@ -109,16 +118,23 @@ async def _read(
         {
             **d,
             "ocr_extracted_data": {
-                "raw_response": {"visa_type": d["visa_type"], "permit_kind": d["permit_kind"]}
+                "raw_response": {
+                    key: d[key] for key in ("visa_type", "permit_kind", "full_name", "holder_name")
+                }
             },
         }
         for d in rows
         if _usable(d)
     ]
+    others = [d for d in documents if _says(d)[0] in _STAY_PAPERS and names_another(d, card)]
+    documents = [d for d in documents if d not in others]
+    card_date = card["visa_expiry_date"]
+    if card_date in {d["expiry_date"] for d in others}:
+        card_date = None
     items = build_client_attention(
         client={"passport_expiry": card["passport_expiry"]},
         family_members=[],
-        documents=_with_a_permit(documents, card["visa_expiry_date"]),
+        documents=_with_a_permit(documents, card_date),
         company_links=[],
         lkpm_reports=[],
         today=today,

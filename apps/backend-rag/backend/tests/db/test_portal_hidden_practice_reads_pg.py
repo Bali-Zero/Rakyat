@@ -29,7 +29,7 @@ HIDDEN, VISIBLE, UNSET, ORPHAN = 1, 2, 3, 99
 
 TABLES = """
 CREATE TEMP TABLE clients (id int PRIMARY KEY, full_name text, email text, deleted_at timestamptz,
-    visa_expiry_date date, passport_expiry date);
+    visa_expiry_date date, passport_expiry date, client_type text);
 CREATE TEMP TABLE practice_types (id int PRIMARY KEY, code text, name text, category text);
 CREATE TEMP TABLE practices (
     id int PRIMARY KEY, client_id int, client_visible boolean, status text, start_date date,
