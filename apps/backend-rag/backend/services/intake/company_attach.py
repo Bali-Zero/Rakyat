@@ -11,14 +11,18 @@ number: the business registration (NIB) and the tax card or letter (NPWP, SKT). 
   * the bearer's name is that company's name, whole. A name that is cut, longer or only similar
     is another name: a parent and its subsidiary differ by one word.
 
-Anything that speaks for somebody else and the paper stays in review: a page that is
-not the annex of that NIB or the back of that card, a second number that is not this company's, another known
-company in the text, or a second company with this name. And a paper that names a
-company, or carries a company's number, is never offered to the gates that file on a person: the
-director who sent it, or whose card holds the company's tax number, is not its bearer. That stop
-holds also when the switch of this gate is off. Deeds, decrees and company profiles
-are not here on purpose. They name founders, shareholders and counterparties, often more than
-the company they are about, and no rule on the text told them apart safely.
+Anything that speaks for somebody else and the paper stays in review: a page that is not the annex
+of that NIB or the back of that card, a second number that is not this company's, another known
+company in the text, or a second company with this name. So does a paper of a kind that the company
+has already: it is a copy, or a new edition that a person puts in the place of the old one.
+
+A paper that names a company, or carries a company's number, is never offered to the gates that
+file on a person: the director who sent it, or whose card holds the company's tax number, is not
+its bearer. That stop holds also when the switch of this gate is off.
+
+Deeds, decrees and company profiles are not here on purpose. They name founders, shareholders and
+counterparties, often more than the company they are about, and no rule on the text told them
+apart safely.
 """
 
 from __future__ import annotations
@@ -48,6 +52,7 @@ NO_NUMBER, NO_COMPANY = "no_number_of_its_own", "number_in_kita_on_no_company"
 SEVERAL_COMPANIES = "number_in_kita_on_several_companies"
 NOT_THE_PAPER = "not_the_paper_itself"
 
+_HAS_ONE = "SELECT 1 FROM company_documents WHERE company_id = $1 AND document_type = $2 LIMIT 1"
 _FORM = re.compile(r"\b(?:P\.?\s?T\.?|PERSEROAN|TERBATAS|TBK|PMA)(?![A-Z0-9])")
 
 
@@ -56,11 +61,16 @@ _NIB_ANNEX = re.compile(
     r"\bNOMOR INDUK BERUSAHA ?: ?(\d{13}) LAMPIRAN BERIKUT INI MEMUAT DAFTAR BIDANG USAHA UNTUK"
     r" ?(.{0,120}?) ?:"
 )
-_TAX_LETTER = re.compile(r"\bSURAT KETERANGAN TERDAFTAR ?NOMOR ?: ?S ?- ?\d+ ?/ ?S?KT\b")
+_TAX_LETTER = re.compile(r"\bSURAT KETERANGAN TERDAFTAR ?NOMOR ?: ?S ?- ?\d+ ?/? ?S?KT\b")
 _TAX_OFFICE = re.compile(r"\b(?:KPP|KANTOR PELAYANAN PAJAK) (?:PRATAMA|MADYA)\b")
+_PERSON = re.compile(r"\bNIK\b")
 # The longest certificate and the longest card seen, with room. A text that is longer has more in it.
 _PAGE, _CARD = 3000, 700
-_NPWP_PRINTED = re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}\b")
+_NIB_PRINTED = re.compile(r"\b(?:NOMOR INDUK BERUSAHA|NIB)\b(?: ?\(NIB\))? ?[:;.]? ?(\d{13})\b")
+# The dotted form, and the sixteen digits that tax offices print since 2024.
+_NPWP_PRINTED = re.compile(
+    r"\b(?:\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}|\d{4} ?\d{4} ?\d{4} ?\d{4})\b"
+)
 
 
 @dataclass(frozen=True)
@@ -121,14 +131,18 @@ def is_the_paper_itself(doc_type: str, pages: list[str], number: str, own_name: 
     ):
         return False
     if doc_type == "skt":
-        return not rest and bool(_TAX_LETTER.search(first))
+        return not rest and len(_TAX_LETTER.findall(first)) == 1
     if doc_type == "npwp":
         back = not rest or (
             len(rest) == 1 and "PAJAK KITA UNTUK KITA" in rest[0] and not re.search(r"\d", rest[0])
         )
-        card = len(first) <= _CARD and "TANGGAL TERDAFTAR" in first and _TAX_OFFICE.search(first)
-        return bool(back and card and not re.search(r"\bNIK\b", first))
-    if not _NIB_ISSUED.search(first) or len(rest) > 2:
+        card = len(first) <= _CARD and first.count("TANGGAL TERDAFTAR") == 1
+        return bool(back and card and _TAX_OFFICE.search(first) and not _PERSON.search(first))
+    # The portal prints its foot once on each page: twice, and two papers are on one page.
+    foot = "DITERBITKAN SISTEM OSS"
+    if len(_NIB_ISSUED.findall(first)) != 1 or first.count(foot) > 1 or len(rest) > 2:
+        return False
+    if any(page.count(foot) != 1 for page in rest):
         return False
     if rest:
         annex = _NIB_ANNEX.search(rest[0])
@@ -136,9 +150,7 @@ def is_the_paper_itself(doc_type: str, pages: list[str], number: str, own_name: 
         if not annex or annex[1] != number or name_words(annex[2]) not in ("", own_name):
             return False
     # After the annex only the notes the portal prints under it: no value, and no number.
-    return all(
-        "DITERBITKAN SISTEM OSS" in page and not re.search(r":|\d\d", page) for page in rest[1:]
-    )
+    return not any(re.search(r":|\d\d", page) for page in rest[1:])
 
 
 def assess(
@@ -175,9 +187,12 @@ def assess(
     if [name_words(c.name) for c in companies].count(own_name) > 1:
         return None, "several_companies_with_this_name"
     printed = {"nib": {read["nib"]}, "npwp": {read["npwp"]}}
-    printed["npwp"] |= {npwp_key(number) for number in _NPWP_PRINTED.findall(text)}
-    for other_kind, others in printed.items():
-        if (own := held[target.id][other_kind]) and others - {"", own}:
+    flat = " ".join(text.upper().split())
+    printed["nib"] |= set(_NIB_PRINTED.findall(flat))
+    printed["npwp"] |= {npwp_key(number) for number in _NPWP_PRINTED.findall(flat)}
+    for other_kind, numbers in printed.items():
+        # One number of each kind, and the one in Kita when Kita has it.
+        if len({*numbers, held[target.id][other_kind]} - {""}) > 1:
             return None, "a_second_number_disagrees"
 
     for company in companies:
@@ -274,6 +289,8 @@ async def _file(
         if company is None:
             a_person_s = may_be_a_persons(companies, doc_type, why, fields)
             return skip(why, not_for_a_person=not a_person_s)
+        if await conn.fetchval(_HAS_ONE, company.id, doc_type):
+            return skip("the_company_has_one", not_for_a_person=True)
         plan = await intake_writer.plan_commit(
             locked,
             conn,

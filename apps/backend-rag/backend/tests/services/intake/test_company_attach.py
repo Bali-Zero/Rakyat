@@ -92,6 +92,9 @@ def test_a_paper_that_names_several_companies_is_for_a_person(doc_type):
         ),
         ("npwp", paper(npwp_number=NPWP, nib_number="9" * 13), "", "a_second_number_disagrees"),
         ("nib", paper(nib_number=NIB), "NPWP 01.234.567.8-999.234", "a_second_number_disagrees"),
+        ("nib", paper(nib_number=NIB), "NPWP : 9999 9999 9999 9999", "a_second_number_disagrees"),
+        ("nib", paper(nib_number=NIB), "NIB : 9999999999999", "a_second_number_disagrees"),
+        ("npwp", paper(npwp_number=NPWP), "9999999999999999", "a_second_number_disagrees"),
         # Another company that Kita knows is in the text, by name or by number.
         ("nib", paper(nib_number=NIB), "Pemegang saham: Pt. Beta\nSample Trading", OTHER),
         ("nib", paper(nib_number=NIB), "NPWP 9876.5432.1098.7654", OTHER),
@@ -149,6 +152,12 @@ WHO = f"PT ALFA SAMPLE STUDIO {NIB} 01.234.567.8-901.234"
         ("nib", [ISSUED["nib"], ANNEX, f"{FOOT} NIB {'9' * 13}"]),
         ("nib", [ISSUED["nib"], ANNEX, "PT GAMMA SAMPLE"]),
         ("nib", [ISSUED["nib"], ANNEX, NOTES, NOTES]),
+        # Two papers on one page.
+        ("nib", [f"{FOOT} {ISSUED['nib']} {FOOT} SERTIFIKAT STANDAR"]),
+        ("nib", [f"{ISSUED['nib']} menerbitkan NIB kepada: PT GAMMA SAMPLE"]),
+        ("nib", [ISSUED["nib"], f"{ANNEX} {FOOT} SERTIFIKAT STANDAR PT GAMMA SAMPLE"]),
+        ("npwp", [f"{ISSUED['npwp']} GAMMA SAMPLE Tanggal Terdaftar 01/02/2023"]),
+        ("skt", [f"{ISSUED['skt']} SURAT KETERANGAN TERDAFTAR Nomor : S-9/KT/KPP GAMMA SAMPLE"]),
         # The number or the name that was read is not on the certificate, or much more is.
         ("nib", [ISSUED["nib"].replace(NIB, "")]),
         ("nib", [ISSUED["nib"].replace(NIB, ""), ANNEX]),
@@ -192,6 +201,15 @@ def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
     assert assess(BOOK, {NPWP}, "nib", fields, [ISSUED["nib"]]) == (None, why)
     only_printed = paper(nib_number=NIB), [f"{ISSUED['nib']} NPWP 01.234.567.8-901.234"]
     assert assess(BOOK, {NPWP}, "nib", *only_printed) == (None, why)
+
+
+def test_two_tax_numbers_stop_a_company_without_one_in_kita():
+    book = [Company(1, ALFA.name, NIB, ""), BETA]
+    fields = paper(nib_number=NIB)
+    same = f"{ISSUED['nib']} NPWP 01.234.567.8-901.234 NPWP16 0012 3456 7890 1234"
+    assert assess(book, set(), "nib", fields, [same]) == (book[0], "number_and_name")
+    why = "a_second_number_disagrees"
+    assert assess(book, set(), "nib", fields, [f"{same} 9999999999999999"]) == (None, why)
 
 
 @pytest.mark.parametrize("name", ["PT Alfa Sample Studio", "PT. ALFA SAMPLE STUDIO (PMA)"])
@@ -243,6 +261,7 @@ def gate(monkeypatch):
     conn = AsyncMock()
     conn.transaction = MagicMock()
     conn.fetchrow.return_value = row
+    conn.fetchval.return_value = None  # the company has no such paper yet
     pool = MagicMock()
     pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -302,6 +321,14 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
     assert verdict.get("not_for_a_person", False) is (
         why in ("company_killswitch_off", NOT_THE_PAPER)
     )
+    gate.calls.plan.assert_not_awaited()
+
+
+async def test_a_second_paper_of_a_kind_is_for_a_person(gate):
+    gate.conn.fetchval.return_value = 1
+    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    assert (verdict["skipped"], verdict["not_for_a_person"]) == ("the_company_has_one", True)
+    assert gate.conn.fetchval.await_args.args[1:] == (1, "nib")
     gate.calls.plan.assert_not_awaited()
 
 
