@@ -183,9 +183,34 @@ describe("SetAside", () => {
     for (const { why } of set)
       expect(screen.getByText(new RegExp(why))).toBeInTheDocument();
     expect(more).toHaveFocus();
-    expect(more).toHaveTextContent("These are all of them");
+    expect(more).toHaveTextContent("End of the list");
     const asked = apiMock.get.mock.calls.length;
-    await tap("These are all of them");
+    await tap("End of the list");
     expect(apiMock.get.mock.calls).toHaveLength(asked);
+  });
+
+  it.each([
+    ["goes out", 1],
+    ["comes in", -1],
+  ])("skips none when one %s between two answers", async (_, by) => {
+    const all = papers(112);
+    set = all.slice(1, 111);
+    await show();
+    await tap(/Set aside by the system/);
+    for (let i = 0; i < 4; i += 1) await tap("Show more");
+    expect(screen.getAllByRole("listitem")).toHaveLength(100);
+    const answer = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (url: string) => {
+      const page = await answer(url);
+      if (url.endsWith("offset=0")) set = all.slice(1 + by, 111);
+      return page;
+    });
+    await tap("Show more");
+    expect(screen.getAllByRole("listitem")).toHaveLength(set.length);
+    for (const { why } of set)
+      expect(screen.getByText(new RegExp(why))).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "End of the list" }),
+    ).toBeInTheDocument();
   });
 });

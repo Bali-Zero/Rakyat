@@ -95,16 +95,26 @@ export function SetAside() {
   const [noAnswer, setNoAnswer] = useState(false);
 
   // Documents come in and go out while the list is open, so each time it is read again from the
-  // top: none is skipped.
+  // top, and once more from the top when it changed between two answers.
   const read = useCallback(async (want: number) => {
     const items = new Map<number, Parked>();
     let last: ParkedPage | null = null;
+    let again = 3;
     try {
       for (let at = 0; at < want && last?.more !== false; at += AT_ONCE) {
         const limit = Math.min(AT_ONCE, want - at);
         const next = await api.get<Omit<ParkedPage, "more">>(
           `/api/intake/review/parked?limit=${limit}&offset=${at}`,
         );
+        const changed =
+          (last && last.total !== next.total) ||
+          next.items.some((item) => items.has(item.proposal_id));
+        if (changed && (again -= 1) >= 0) {
+          items.clear();
+          last = null;
+          at = -AT_ONCE;
+          continue;
+        }
         next.items.forEach((item) => items.set(item.proposal_id, item));
         last = { ...next, more: at + next.items.length < next.total };
       }
@@ -153,7 +163,9 @@ export function SetAside() {
         </span>
         <span className="block text-[13px] text-[var(--tx-secondary)]">
           Nothing to do here. {open ? "Close" : "Open"} the list
-          {open ? "." : " if a document is missing."}
+          {open
+            ? ". Only documents you may see are in it."
+            : " if a document is missing."}
         </span>
       </button>
       {open && (
@@ -198,7 +210,7 @@ export function SetAside() {
                 if (!busy && page.more) void showMore(page.items.length);
               }}
             >
-              {page.more ? "Show more" : "These are all of them"}
+              {page.more ? "Show more" : "End of the list"}
             </button>
           )}
           {noAnswer && (

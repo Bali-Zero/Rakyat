@@ -79,6 +79,21 @@ async function stubApi(context: BrowserContext) {
           return route.fulfill({
             json: { items: QUEUE, total: QUEUE.length },
           });
+        if (path === "review/parked")
+          return route.fulfill({
+            json: {
+              total: 1,
+              days: 30,
+              items: [
+                {
+                  proposal_id: 9,
+                  doc_type: "invoice",
+                  why: "One of our own invoices.",
+                  created_at: "2027-01-02T10:00:00+00:00",
+                },
+              ],
+            },
+          });
         if (path === "review/document-categories")
           return route.fulfill({ json: { items: [] } });
         const blob = /^review\/(\d+)\/blob$/.exec(path);
@@ -141,6 +156,10 @@ test("@offline quick review on a phone shows the next document after a decision"
   await expect(quick.getByText(DOCS[0].why)).toBeVisible();
   await expect(quick.getByText("3 documents to settle")).toBeVisible();
   await expect(image).toHaveJSProperty("naturalWidth", 601);
+  const aside = page.getByRole("button", {
+    name: /Set aside by the system: 1 document in the last 30 days/,
+  });
+  await expect(aside).toHaveAttribute("aria-expanded", "false");
   for (const name of [
     /Ada Example/,
     /Ben Example/,
