@@ -8,6 +8,7 @@ import type {
   ClientStay,
 } from "@/lib/api/crm/crm.types";
 import { buildLedger } from "./attention";
+import { ImmigrationTab } from "./ImmigrationTab";
 import { VisaCard } from "./VisaCard";
 
 vi.mock("@/lib/api", () => ({
@@ -191,6 +192,7 @@ describe("the ledger's own permit row follows it", () => {
     expect(ledger.rows[0].tone).toBe("info");
     expect(ledger.rows[0].word).toBe("To do");
     expect(ledger.rows[0].title).not.toMatch(/expired/i);
+    expect(ledger.rows).toHaveLength(1);
     expect(ledger.more).toHaveLength(0);
   });
 
@@ -203,6 +205,7 @@ describe("the ledger's own permit row follows it", () => {
     );
     expect(ledger.rows[0].title).toContain("valid until 1 May");
     expect(ledger.rows[0].tone).toBe("calm");
+    expect(ledger.rows).toHaveLength(1);
     expect(ledger.more).toHaveLength(0);
   });
 
@@ -233,5 +236,149 @@ describe("the ledger's own permit row follows it", () => {
     const seventyFiveDays = row(stay({ end: "2027-03-18" }));
     expect(seventyFiveDays.word).toBe("Valid");
     expect(seventyFiveDays.tone).toBe("calm");
+  });
+});
+
+describe("the Visas tab's current permit follows it", () => {
+  const tab = (value?: ClientStay, documents: ClientDocument[] = [paper]) =>
+    render(
+      <ImmigrationTab
+        clientId={42}
+        documents={documents}
+        formatDate={(d) => d}
+        onAddClick={vi.fn()}
+        onEditClick={vi.fn()}
+        onRefresh={vi.fn()}
+        day={DAY}
+        stay={value}
+      />,
+    );
+
+  it("counts down to the paper without stay", () => {
+    tab();
+    expect(screen.getByText("Days to expiry")).toBeInTheDocument();
+  });
+
+  it("counts down to the server's day", () => {
+    tab(stay({ end: "2027-05-01", document_id: null }));
+    expect(screen.getByText("Days to expiry")).toBeInTheDocument();
+    expect(screen.getByText(/from the client card/)).toHaveTextContent(
+      "Expires 2027-05-01",
+    );
+  });
+
+  it.each(NO_END)("%j: words, and no countdown", (over, text) => {
+    tab(stay(over));
+    expect(screen.queryByText(/Days (to|past) expiry/)).toBeNull();
+    expect(
+      screen.getByText((_, e) => e?.tagName === "P" && e.textContent === text),
+    ).toBeInTheDocument();
+  });
+
+  it("renders a known stay even without a paper on file", () => {
+    tab(stay({ end: "2027-05-01", document_id: null }), []);
+    expect(screen.getByText("Current permit")).toBeInTheDocument();
+    expect(screen.getByText("Days to expiry")).toBeInTheDocument();
+    expect(screen.getByText(/from the client card/)).toHaveTextContent(
+      "Expires 2027-05-01",
+    );
+  });
+
+  it("renders a closed stay without a paper on file and no countdown", () => {
+    tab(stay({ state: "closed", document_id: null }), []);
+    expect(screen.getByText("Left Indonesia")).toBeInTheDocument();
+    expect(screen.queryByText(/Days (to|past) expiry/)).toBeNull();
+  });
+
+  it("hides Start Renewal on main panel and history when stay is renewed or far away", () => {
+    const kitasPaper: ClientDocument = {
+      ...paper,
+      id: 7,
+      document_type: "kitas",
+      expiry_date: "2027-01-20",
+    };
+    const olderPaper: ClientDocument = {
+      ...paper,
+      id: 6,
+      document_type: "kitas",
+      expiry_date: "2026-01-20",
+    };
+    tab(stay({ state: "renewed", old_date: "2027-01-20" }), [
+      kitasPaper,
+      olderPaper,
+    ]);
+    expect(screen.queryByRole("button", { name: "Start Renewal" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start renewal for kitas" }),
+    ).toBeNull();
+    cleanup();
+    tab(stay({ state: "known", end: "2027-12-01", document_id: null }), [
+      kitasPaper,
+      olderPaper,
+    ]);
+    expect(screen.queryByRole("button", { name: "Start Renewal" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Start renewal for kitas" }),
+    ).toBeNull();
+  });
+
+  it("shows Start Renewal when server stay is within the renewal window even if paper is far away", () => {
+    const farPaper: ClientDocument = {
+      ...paper,
+      id: 7,
+      document_type: "kitas",
+      expiry_date: "2027-12-01",
+    };
+    const olderPaper: ClientDocument = {
+      ...paper,
+      id: 6,
+      document_type: "kitas",
+      expiry_date: "2026-01-20",
+    };
+    tab(stay({ state: "known", end: "2027-02-15", document_id: 7 }), [
+      farPaper,
+      olderPaper,
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Start Renewal" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Start renewal for kitas" }),
+    ).toHaveLength(1);
+  });
+
+  it("treats day 0 as expired on ImmigrationTab with and without a paper", () => {
+    tab(stay({ end: DAY, document_id: 7 }));
+    expect(screen.getByText("Days past expiry")).toBeInTheDocument();
+    expect(screen.getByText(/Expired today/)).toBeInTheDocument();
+    expect(screen.queryByText("Days to expiry")).toBeNull();
+    expect(screen.queryByText(/Expires today/)).toBeNull();
+    cleanup();
+    tab(stay({ end: DAY, document_id: null }), []);
+    expect(screen.getByText("Days past expiry")).toBeInTheDocument();
+    expect(screen.getByText(/Expired today/)).toBeInTheDocument();
+    expect(screen.queryByText("Days to expiry")).toBeNull();
+    expect(screen.queryByText(/Expires today/)).toBeNull();
+  });
+
+  it("hides Days on this permit for every non-known stay while keeping Issued and known counts", () => {
+    for (const [over, text] of NO_END) {
+      tab(stay(over));
+      expect(
+        screen.getByText(
+          (_, e) => e?.tagName === "P" && e.textContent === text,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Days on this permit")).toBeNull();
+      if (over.state === "closed") {
+        expect(screen.getByText(/Issued/)).toBeInTheDocument();
+      }
+      cleanup();
+    }
+    tab(stay({ end: "2027-05-01", document_id: 7 }));
+    expect(screen.getByText("Days on this permit")).toBeInTheDocument();
+    cleanup();
+    tab();
+    expect(screen.getByText("Days on this permit")).toBeInTheDocument();
   });
 });
