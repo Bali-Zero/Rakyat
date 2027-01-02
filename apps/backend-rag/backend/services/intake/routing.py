@@ -1606,7 +1606,7 @@ async def _try_auto_attach_after_route(
             source_context=source_context,
         )
     if (
-        proposal["routing"].get("doc_type") in family_attach.DOC_TYPES
+        proposal["routing"].get("doc_type") in family_attach.CARD_TYPES
         and not (verdict or {}).get("committed")
     ):
         family_verdict = await family_attach.try_family_auto_attach(payload, pool)

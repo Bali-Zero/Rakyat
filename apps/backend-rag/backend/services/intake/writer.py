@@ -414,6 +414,7 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
     if not confirmed and (plan.doc_type or "").strip().lower() not in PERMIT_DOC_TYPES:
         return None
     from backend.services.intake.crm_push import lookup_kitas_holder
+    from backend.services.intake.family_attach import CARD_ACTOR
 
     original = _holder_fields(plan.original_fields)
     reviewed = _holder_fields(plan.payload["extracted_fields"])
@@ -424,8 +425,9 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
             return KITAS_LOOKUP_UNAVAILABLE
         if previous["state"] == "exact":
             confirmed = previous
-    # A relative's permit goes on only when Kita can be asked and knows no holder of the number.
-    relative = plan.payload.get("family_member_id") is not None
+    # A relative's permit, or one filed by name and birth date, goes on only when Kita can be asked
+    # and knows no holder of the number.
+    relative = plan.payload.get("family_member_id") is not None or plan.committed_by == CARD_ACTOR
     if not all(reviewed):
         return KITAS_EVIDENCE_CONFLICT if confirmed or relative else None
     current = await lookup_kitas_holder(*reviewed)

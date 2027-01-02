@@ -6,6 +6,10 @@ only when the passport number printed on it belongs to exactly one relative and 
 the whole name and the birth date agree, the client is live, and the relative has no such paper.
 In doubt the paper waits. Nothing read from it is ever written on the client's card.
 
+A number that is on no card at all is often misread, or is that of a passport the card does not have
+yet. Then the paper is the client's own when one card only has the whole name and the same birth
+date, under the same walls.
+
 Armed by the same switch as the name-and-number gate.
 """
 
@@ -32,12 +36,17 @@ logger = logging.getLogger("zantara.intake.family_attach")
 
 ACTOR = "system:auto-family"
 DOC_TYPES = frozenset({"passport", "itk", "kitas", "itap", "visa"})
+CARD_ACTOR = "system:auto-birth"
+CARD_TYPES = DOC_TYPES | {"ktp", "birth_certificate"}
 
 # One permit under four names: the reader calls an ITAS "itap" often enough.
 _STAY_PERMITS = ("kitas", "itas", "itap", "kitap", "kitas_card")
 _RELATIVES = """SELECT f.id, f.client_id, f.full_name, f.passport_number, f.date_of_birth,
        c.deleted_at IS NULL AND lower(coalesce(c.status, '')) NOT IN ('inactive', 'archived') AS live
 FROM client_family_members f JOIN clients c ON c.id = f.client_id"""
+_CARDS = """SELECT NULL::int AS id, id AS client_id, full_name, passport_number, date_of_birth,
+       lower(coalesce(status, '')) NOT IN ('inactive', 'archived') AS live
+FROM clients WHERE deleted_at IS NULL AND date_of_birth = $1"""
 # A person undid a filing of this paper, or refused these bytes.
 # An undo names its proposal, not its queue row.
 _A_PERSON_SAID_NO = """SELECT 1 FROM intake_commit_audit a
@@ -59,11 +68,13 @@ _OTHER_SENDER = intake_crm_delivery._PHONE_DUP_OWNERS_SQL.replace(
     "WHERE id <> $1", "WHERE id <> $1 AND deleted_at IS NULL"
 )
 _HAS_ONE = "SELECT 1 FROM documents WHERE family_member_id = $1 AND document_type = ANY($2::text[]) LIMIT 1"
+# Of the client or of a relative: another one is for a person.
+_CARD_HAS_ONE = _HAS_ONE.replace("family_member_id", "client_id")
 
 
 @dataclass(frozen=True)
 class Relative:
-    id: int
+    id: int | None  # None: the client
     client_id: int
     name: str
     passport: str
@@ -118,8 +129,27 @@ def assess(
     return relative, "number_and_name"
 
 
-async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
-    relatives = [
+def assess_card(
+    cards: list[Relative], numbers: set[str], doc_type: str | None, fields: dict[str, Any]
+) -> tuple[Relative | None, str]:
+    """Pure: the client this paper is about when its number says nothing, or None and why.
+
+    ``cards`` are the live ones with the birth date of the paper, ``numbers`` those of every card.
+    """
+    if doc_type not in CARD_TYPES:
+        return None, "not_a_paper_of_a_person"
+    for key in ("passport_no", "passport_number"):
+        if passport_key(routing._field_value(fields, key)) in numbers:
+            return None, "a_client_card_holds_this_number"
+    name = routing._field_value(fields, "name")
+    same = [card for card in cards if not auto_attach._name_conflict(name, card.name)]
+    if len(same) != 1:
+        return None, "several_cards_with_this_name" if same else "nobody_in_the_book"
+    return (same[0], "name_and_birth_date") if same[0].client_live else (None, "client_not_live")
+
+
+def _people(rows: list[asyncpg.Record]) -> list[Relative]:
+    return [
         Relative(
             r["id"],
             r["client_id"],
@@ -128,8 +158,25 @@ async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
             r["date_of_birth"],
             r["live"],
         )
-        for r in await conn.fetch(_RELATIVES)
+        for r in rows
     ]
+
+
+async def _find(
+    conn: asyncpg.Connection, doc_type: str | None, fields: dict[str, Any], a_number_decides: bool
+) -> tuple[Relative | None, str]:
+    """The relative with the number, or else the client with the name and the birth date."""
+    relatives, numbers = await _book(conn)
+    person, why = assess(relatives, numbers, doc_type, fields)
+    none_has_it = ("not_a_family_document", "no_passport_number", "number_of_no_relative")
+    born = client_enricher._to_date(routing._field_value(fields, "dob") or "")
+    if person or why not in none_has_it or a_number_decides or not born:
+        return person, why
+    return assess_card(_people(await conn.fetch(_CARDS, born)), numbers, doc_type, fields)
+
+
+async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
+    relatives = _people(await conn.fetch(_RELATIVES))
     # Archived and deleted cards too: a number that was ever a client's is not a relative's alone.
     cards = await conn.fetch(
         "SELECT passport_number FROM clients WHERE passport_number IS NOT NULL"
@@ -211,25 +258,30 @@ async def _file(
             return skip("suppressed_pipeline_version")
         if await conn.fetchval(_A_PERSON_SAID_NO, locked["queue_id"], locked["blob_hash"]):
             return skip("a_person_decided")
-        reason = intake_writer._as_dict(locked["entity_resolution"]).get("reason")
+        resolution = intake_writer._as_dict(locked["entity_resolution"])
+        reason = resolution.get("reason")
         holder = intake_writer._as_dict(reason).get("kita_holder")
         if intake_writer._as_dict(holder).get("state") not in (None, "not_found"):
             return skip("a_client_holds_this_passport_in_kita")
         doc_type = intake_writer._as_dict(locked["routing"]).get("doc_type")
         extract = intake_writer._as_dict(locked["stage_output"]).get("extract") or {}
         fields = extract.get("fields") or {}
-        relative, why = assess(*await _book(conn), doc_type, fields)
+        # A tax or permit number that names a card is for the gates of the numbers.
+        by_number = resolution.get("decision") == routing.DECISION_AUTO_ATTACH
+        relative, why = await _find(conn, doc_type, fields, by_number)
         if relative is not None:
             # The number, then the two rows: the order of every writer that takes this lock.
-            await client_enricher.acquire_strong_id_lock(
-                conn, "passport", passport_key(relative.passport)
+            number = (
+                relative.passport if relative.id else routing._field_value(fields, "passport_no")
             )
+            if key := passport_key(number):
+                await client_enricher.acquire_strong_id_lock(conn, "passport", key)
             await conn.execute(
                 "SELECT 1 FROM client_family_members WHERE id = $1 FOR SHARE", relative.id
             )
             await conn.execute("SELECT 1 FROM clients WHERE id = $1 FOR SHARE", relative.client_id)
             held = (relative.id, relative.client_id)
-            relative, why = assess(*await _book(conn), doc_type, fields)
+            relative, why = await _find(conn, doc_type, fields, by_number)
             if relative is not None and (relative.id, relative.client_id) != held:
                 return skip("the_book_is_changing")
         if relative is None:
@@ -247,9 +299,11 @@ async def _file(
             f"intake-file:{relative.client_id}:{names[0]}",
         )
         if not alone or await conn.fetchval(
-            _HAS_ONE, relative.id, names + [f"relative:{name}" for name in names]
+            _HAS_ONE if relative.id else _CARD_HAS_ONE,
+            relative.id or relative.client_id,
+            names + [f"relative:{name}" for name in names],
         ):
-            return skip("the_relative_has_one")
+            return skip("the_relative_has_one" if relative.id else "the_card_has_one")
         if not await conn.fetchval(_HAS_HASH):
             return skip("the_book_has_no_fingerprints")
         if digest is None or locked["blob_path"] != path:
@@ -260,7 +314,7 @@ async def _file(
         plan = await intake_writer.plan_commit(
             locked,
             conn,
-            committed_by=ACTOR,
+            committed_by=ACTOR if relative.id else CARD_ACTOR,
             override_client_id=relative.client_id,
             client_explicit=True,
             practice_explicit=True,
@@ -274,7 +328,10 @@ async def _file(
             if plan.blocked
             else {"advance_from": "review_pending", "advance_to": auto_attach.AUTO_ROUTED_STATUS}
         )
-        result = await intake_writer.execute_commit(plan, conn, dry_run=False, **advance)
+        # The number of the paper is on no card: it stays on the paper.
+        result = await intake_writer.execute_commit(
+            plan, conn, dry_run=False, enrich=relative.id is not None, **advance
+        )
         if plan.blocked:
             return skip("plan_blocked", block_reasons=plan.block_reasons)
 
