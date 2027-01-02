@@ -21,8 +21,10 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Literal
+
+import asyncpg
 
 from backend.app.services.hr.hr_leave_routing import (
     SETUP_DIRECTOR_EMAIL,
@@ -31,9 +33,14 @@ from backend.app.services.hr.hr_leave_routing import (
     TAX_TEAM_EMAILS,
 )
 from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import fetch_open_cases, fetch_stay_dates
 
 OPERATIONS_LEAD_EMAIL = "subhi@balizero.com"
 SUPERVISORS = frozenset({SETUP_DIRECTOR_EMAIL, TAX_SUPERVISOR_EMAIL})
+
+#: A client is written about the end of the stay at most this long before it.
+EXPIRY_WINDOW_DAYS = 90
 
 Kind = Literal["invoice", "documents", "progress", "inquiry", "expiry"]
 _KIND_OF_CASE_STATUS: dict[str, Kind] = {
@@ -53,8 +60,7 @@ _NAMELESS_SERVICES = frozenset({"", "custom", "other"})
 
 #: One row per draft with the facts of this moment. $1: one draft, or NULL for every one waiting.
 #: The case, the invoice and the alert count only when they are this client's (an invoice can carry
-#: another client than its case); a visa date counts only while it is the one on the client's file, so
-#: a renewal silences the alert written before it.
+#: another client than its case). ``read_facts`` puts the true date in the place of the stored one.
 FACTS_SQL = f"""
     SELECT d.id, d.client_id, d.practice_id, d.channel, d.language, d.subject, d.body,
            d.dedup_marker, d.owner_team, d.status, d.created_by, d.created_at, d.updated_at,
@@ -64,8 +70,7 @@ FACTS_SQL = f"""
            pt.category,
            inv.invoice_number, inv.invoice_sent, inv.invoice_amount_idr, inv.invoice_paid_idr,
            inv.invoice_pph_idr,
-           ca.status AS alert_status, ca.deadline AS alert_deadline,
-           ca.deadline IN (c.visa_expiry_date, c.kitas_expiry_date) AS alert_current
+           ca.status AS alert_status, ca.deadline AS alert_deadline
     FROM client_outbound_drafts d
     JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
     LEFT JOIN practices p ON p.id = d.practice_id AND p.client_id = d.client_id
@@ -87,6 +92,28 @@ FACTS_SQL = f"""
       AND ($1::bigint IS NULL OR d.id = $1::bigint)
     ORDER BY d.created_at DESC, d.id DESC
 """
+
+
+async def read_facts(
+    conn: asyncpg.Connection, draft_id: int | None = None, *, today: date | None = None
+) -> list[dict[str, Any]]:
+    """The facts of one draft, or of every one waiting.
+
+    An alert is only the reason to write. The day is the one on which the stay really ends
+    (``stay_dates``), whatever the alert has stored; it is ``alert_current`` while that day is
+    within the reminder window and no case for the next stay is under way.
+    """
+    last = (today or today_wita()) + timedelta(days=EXPIRY_WINDOW_DAYS)
+    rows = [dict(row) for row in await conn.fetch(FACTS_SQL, draft_id)]
+    clients = sorted({r["client_id"] for r in rows if r["alert_deadline"]})
+    stays = await fetch_stay_dates(conn, clients, today=today) if clients else {}
+    under_way = await fetch_open_cases(conn, clients) if clients else {}
+    for row in rows:
+        stay = stays.get(row["client_id"])
+        end = stay.end if stay and row["alert_deadline"] else None
+        row["alert_current"] = bool(end and end <= last and row["client_id"] not in under_way)
+        row["alert_deadline"] = end
+    return rows
 
 
 def _clean(email: Any) -> str:

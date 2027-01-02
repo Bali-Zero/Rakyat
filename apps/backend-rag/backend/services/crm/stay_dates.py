@@ -92,6 +92,14 @@ _RENEWAL_WINDOW = timedelta(days=90)
 #: unless somebody closed it late: two days are enough for a visit of 30 days.
 _SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
+_STAY_CATEGORIES = (
+    "visa",
+    "kitas",
+    "kitap",
+    "single_entry_visa",
+    "multiple_entry_visa",
+    "visa_extension",
+)
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
 #: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
 PERMIT_IN_HAND = re.compile(r"^(ext|extension|kitap)_|_(extend|extension)$|^visa_bridging$")
@@ -438,16 +446,38 @@ async def fetch_completed_cases(
         WHERE p.status = 'completed'
           AND (p.completion_date AT TIME ZONE 'Asia/Makassar')::date <= $3
           AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
-          AND (t.code = ANY($2::text[])
-               OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
-                                 'multiple_entry_visa', 'visa_extension'))
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($5::text[]))
           AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
         """,
         client_ids,
         list(_CLOSING_CASES),
         today,
         PERMIT_IN_HAND.pattern,
+        list(_STAY_CATEGORIES),
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["client_id"]].append(case)
     return cases
+
+
+async def fetch_open_cases(
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+) -> dict[int, dict[str, Any]]:
+    """The newest case under way for the client's own next stay, or exit, when there is one."""
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT ON (p.client_id) p.client_id, p.id, p.status, t.name
+        FROM practices p
+        JOIN practice_types t ON t.id = p.practice_type_id
+          OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
+        WHERE p.status NOT IN ('completed', 'cancelled', 'expired', 'renewed', 'declined')
+          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($3::text[]))
+          AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
+        ORDER BY p.client_id, p.created_at DESC, p.id DESC
+        """,
+        client_ids,
+        list(_CLOSING_CASES),
+        list(_STAY_CATEGORIES),
+    )
+    return {row["client_id"]: dict(row) for row in rows}

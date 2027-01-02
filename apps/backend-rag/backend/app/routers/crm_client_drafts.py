@@ -37,7 +37,6 @@ from backend.app.utils.service_accounts import is_human_team_member
 from backend.core.cache import invalidate_cache
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.crm.client_messages import (
-    FACTS_SQL,
     has_blank_item,
     is_automatic,
     is_tax_service,
@@ -45,6 +44,7 @@ from backend.services.crm.client_messages import (
     lead_of,
     may_send_for,
     message_key,
+    read_facts,
     supervisor_of,
 )
 from backend.services.integrations.zoho_email_service import ZohoEmailService
@@ -365,7 +365,7 @@ async def _verify_draft_write(
     except HTTPException as denied:
         if denied.status_code != 403:
             raise
-        facts = await conn.fetchrow(FACTS_SQL, draft_id)
+        facts = next(iter(await read_facts(conn, draft_id)), None)
         if facts is None or int(facts["client_id"]) != client_id:
             raise
         tax = is_tax_service(facts["category"], facts["owner_team"])
@@ -1296,7 +1296,7 @@ async def approve_and_send_client_draft(
                         channel != "note" and not payload.confirm_manual_whatsapp
                     ):
                         # Something is about to leave, a retry included.
-                        facts = await conn.fetchrow(FACTS_SQL, draft_id)
+                        facts = next(iter(await read_facts(conn, draft_id)), None)
                         copied = supervisor_of(
                             sender,
                             tax_service=facts is not None
