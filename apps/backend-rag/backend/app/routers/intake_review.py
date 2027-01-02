@@ -184,15 +184,12 @@ async def _require_own_chat_or_admin(
         caller_email = user_email.lower().strip()
         received_by_value = row["received_by"]
         received_by = (
-            received_by_value.lower().strip()
-            if isinstance(received_by_value, str)
-            else ""
+            received_by_value.lower().strip() if isinstance(received_by_value, str) else ""
         )
         if not caller_email or not received_by or received_by != caller_email:
             # Hide existence from non-authorised team members.
             raise HTTPException(status_code=403, detail="Not authorised for this proposal")
     return row
-
 
 
 # --------------------------------------------------------------------------- #
@@ -373,7 +370,8 @@ async def list_review_queue(
         ),
     ),
     decision: str | None = Query(
-        None, description="Filter by entity_resolution.decision (AUTO_ATTACH|LINK_CANDIDATE|AMBIGUOUS|NO_MATCH)"
+        None,
+        description="Filter by entity_resolution.decision (AUTO_ATTACH|LINK_CANDIDATE|AMBIGUOUS|NO_MATCH)",
     ),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -466,8 +464,7 @@ async def list_review_queue(
                     "routing": routing,
                     "commit_gate": commit_gate,
                     "extracted_fields": _extracted_fields(stage_output, routing),
-                    "confidence": routing.get("type_confidence")
-                    or entity_resolution.get("score"),
+                    "confidence": routing.get("type_confidence") or entity_resolution.get("score"),
                     "lease_owner": row["lease_owner"],
                     "lease_expires_at": _iso(row["lease_expires_at"]),
                     "created_at": _iso(row["created_at"]),
@@ -615,15 +612,28 @@ async def list_ready(
 # --------------------------------------------------------------------------- #
 # GET /parked — what the machine set aside, and why
 # --------------------------------------------------------------------------- #
-def _why_parked(status: str, gate: dict[str, Any], client: str | None) -> str:
-    """The reason in words; what is not known is said as it is, never guessed."""
+def _why_parked(row: Any) -> str:
+    """The reason in words; what is not known is said as it is, never guessed.
+
+    Until 2 January 2027 "duplicate" was any second document of a kind, so only a copy of the same
+    file that was filed on the card proves that the client has this one.
+    """
+    gate, client = _as_dict(row["commit_gate"]), row["full_name"]
     if gate.get("own_invoice"):
         return "One of our own invoices."
-    if reason := gate.get("parked_reason"):
-        return f"{str(reason).rstrip('.')}."
-    if status == "duplicate":
-        return f"{client or 'The client'} already has this document."
-    return "Nothing could be read on it."
+    if isinstance(reason := gate.get("parked_reason"), str) and reason:
+        return f"{reason.rstrip('.')}."
+    if row["status"] == "duplicate" and row["client_id"]:
+        if not client:
+            return "It was matched to a card that no longer exists."
+        if row["in_kita"]:
+            return f"{client} already has this file."
+        if row["in_kita"] is False:
+            return f"This file was filed for {client}, but it did not reach Kita."
+        return f"{client} already had a document of this type. This can be another one."
+    if gate.get("noise") is True:
+        return "Almost nothing could be read on it."
+    return "No reason was written down."
 
 
 @router.get("/parked")
@@ -645,7 +655,7 @@ async def list_parked(
             """
             WITH parked AS MATERIALIZED (
                 SELECT p.id, p.status, p.routing->>'doc_type' AS doc_type, p.commit_gate,
-                       p.routing->>'client_id' AS client_id, q.created_at
+                       p.routing->>'client_id' AS client_id, q.created_at, q.blob_hash
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.status IN ('quarantine', 'duplicate')
@@ -653,13 +663,29 @@ async def list_parked(
                   AND ($2::boolean OR lower(q.received_by) = $3)
                   AND q.created_at > now() - make_interval(days => $4)
             ), page AS (
-                SELECT *, count(*) OVER () AS total FROM parked
-                ORDER BY created_at DESC, id DESC
-                LIMIT $5 OFFSET $6
+                SELECT * FROM parked ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6
+            ), filed AS MATERIALIZED (
+                -- The last filing of each proposal; it can have failed to reach Kita.
+                SELECT DISTINCT ON (p.id) q.blob_hash, a.client_id, coalesce(
+                       a.plan->'crm_push'->>'status' IN ('pushed', 'already_delivered'), false
+                       ) AS in_kita
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                JOIN intake_commit_audit a ON a.proposal_id = p.id
+                WHERE p.status IN ('routed', 'auto_routed')
+                  AND a.outcome = 'committed' AND NOT a.dry_run
+                ORDER BY p.id, a.id DESC
             )
-            SELECT page.*, c.full_name
-            FROM page
+            SELECT page.*, c.full_name, copy.in_kita, n.total
+            FROM (SELECT count(*) AS total FROM parked) n
+            LEFT JOIN page ON true
             LEFT JOIN clients c ON c.id::text = page.client_id AND c.deleted_at IS NULL
+            LEFT JOIN LATERAL (
+                -- The same file filed on that card: NULL when there is none.
+                SELECT bool_or(f.in_kita) AS in_kita FROM filed f
+                WHERE page.status = 'duplicate' AND f.blob_hash = page.blob_hash
+                  AND f.client_id::text = page.client_id
+            ) copy ON true
             ORDER BY page.created_at DESC, page.id DESC
             """,
             list(_review_source_allowlist()),
@@ -670,16 +696,17 @@ async def list_parked(
             offset,
         )
     return {
-        "total": rows[0]["total"] if rows else 0,
+        "total": rows[0]["total"],
         "days": READY_DAYS,
         "items": [
             {
                 "proposal_id": row["id"],
                 "doc_type": row["doc_type"],
-                "why": _why_parked(row["status"], _as_dict(row["commit_gate"]), row["full_name"]),
+                "why": _why_parked(row),
                 "created_at": _iso(row["created_at"]),
             }
             for row in rows
+            if row["id"] is not None  # a page past the end has the total only
         ],
     }
 
@@ -967,9 +994,7 @@ async def claim_review(
     async with pool.acquire() as conn:
         # RBAC gate up-front (own-chat axis, shared helper): a non-admin may
         # claim ONLY a proposal that came from their own chat.
-        await _require_own_chat_or_admin(
-            conn, proposal_id, admin=admin, user_email=user_email
-        )
+        await _require_own_chat_or_admin(conn, proposal_id, admin=admin, user_email=user_email)
 
         # Atomic claim: steal a claim that is unclaimed OR expired, OR renew
         # the caller's OWN still-live claim (P0#4 idempotent re-claim). A live
@@ -1033,7 +1058,9 @@ async def claim_review(
 @router.post("/{proposal_id}/release")
 async def release_review(
     proposal_id: int = Path(..., ge=1),
-    claim_token: str | None = Query(None, description="Token returned by /claim (required for non-admins)"),
+    claim_token: str | None = Query(
+        None, description="Token returned by /claim (required for non-admins)"
+    ),
     user: dict[str, Any] = Depends(get_current_user),
     pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
@@ -1172,7 +1199,9 @@ async def recover_from_quarantine(
 
     logger.info(
         "intake.review.recovered proposal=%s reviewer=%s admin=%s (parked→review_pending)",
-        proposal_id, user_email, admin,
+        proposal_id,
+        user_email,
+        admin,
     )
     return {"proposal_id": updated["id"], "status": "review_pending"}
 
@@ -1211,9 +1240,7 @@ async def _require_active_claim(
         caller_email = user_email.lower().strip()
         lease_owner_value = prop["lease_owner"]
         lease_owner = (
-            lease_owner_value.lower().strip()
-            if isinstance(lease_owner_value, str)
-            else ""
+            lease_owner_value.lower().strip() if isinstance(lease_owner_value, str) else ""
         )
         if not caller_email or not lease_owner or lease_owner != caller_email:
             raise HTTPException(status_code=403, detail="You do not hold this claim.")
@@ -1367,7 +1394,10 @@ async def approve_review(
 
             # P0#5 — claim/lease enforcement (shared with reject).
             await _require_active_claim(
-                prop, admin=admin, user_email=user_email, claim_token=claim_token,
+                prop,
+                admin=admin,
+                user_email=user_email,
+                claim_token=claim_token,
             )
 
             plan = await intake_writer.plan_commit(
@@ -1402,7 +1432,10 @@ async def approve_review(
             if reason == intake_writer.KITAS_LOOKUP_UNAVAILABLE:
                 http_response.status_code = 503
                 return {"code": "kitas_holder_lookup_unavailable", "detail": reason}
-            if reason in {intake_writer.KITAS_TARGET_CONFLICT, intake_writer.KITAS_EVIDENCE_CONFLICT}:
+            if reason in {
+                intake_writer.KITAS_TARGET_CONFLICT,
+                intake_writer.KITAS_EVIDENCE_CONFLICT,
+            }:
                 http_response.status_code = 409
                 return {"code": "kitas_holder_conflict", "detail": reason}
 
@@ -1434,7 +1467,11 @@ async def approve_review(
 
     logger.info(
         "intake.review.approve proposal=%s reviewer=%s dry_run=%s outcome=%s status=%s",
-        proposal_id, user_email, result.dry_run, result.outcome, response_status,
+        proposal_id,
+        user_email,
+        result.dry_run,
+        result.outcome,
+        response_status,
     )
     response: dict[str, Any] = {
         "proposal_id": proposal_id,
@@ -1492,7 +1529,10 @@ async def reject_review(
                 raise HTTPException(status_code=404, detail="Proposal not found")
 
             await _require_active_claim(
-                prop, admin=admin, user_email=user_email, claim_token=claim_token,
+                prop,
+                admin=admin,
+                user_email=user_email,
+                claim_token=claim_token,
             )
 
             # Terminal transition + lease clear. Reuse the release_review lease-clear
@@ -1538,7 +1578,10 @@ async def reject_review(
 
     logger.info(
         "intake.review.rejected proposal=%s reviewer=%s admin=%s reason=%s",
-        proposal_id, user_email, admin, (reason or "")[:200],
+        proposal_id,
+        user_email,
+        admin,
+        (reason or "")[:200],
     )
     return {"proposal_id": proposal_id, "status": "rejected"}
 
@@ -1572,16 +1615,12 @@ def _iso(value: datetime | None) -> str | None:
 # `server_error`, `denied_rbac`, `rejected`, `too_large`, `no_token`,
 # `missing_blob`, `error`) means: committed in the Pro DB but ABSENT from
 # kita.balizero — a divergence the operator must see.
-_DELIVERY_OK_OR_NEUTRAL: frozenset[str] = frozenset(
-    {"pushed", "disabled", "already_delivered"}
-)
+_DELIVERY_OK_OR_NEUTRAL: frozenset[str] = frozenset({"pushed", "disabled", "already_delivered"})
 
 DELIVERY_FAILED_STATUS = "committed_local_delivery_failed"
 
 
-def _delivery_aware_status(
-    base_status: str, crm_push_info: dict[str, Any] | None
-) -> str:
+def _delivery_aware_status(base_status: str, crm_push_info: dict[str, Any] | None) -> str:
     """Downgrade a 'routed' approve to a delivery-failure status when the
     Pro→Fly/Drive push did not actually deliver the committed document.
 
