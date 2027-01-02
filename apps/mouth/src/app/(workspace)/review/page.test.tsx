@@ -416,7 +416,7 @@ describe("ReviewPage", () => {
     expect(screen.getByLabelText("Passport number")).toHaveValue("T12345678");
   });
 
-  it.each(["kitas", "itk", "itap"])(
+  it.each(["kitas", "itk", "itap", "merp"])(
     "uses the Clients workflow for an unconfirmed complete %s identity pair",
     async (docType) => {
       await openKitasDetail({
@@ -435,6 +435,7 @@ describe("ReviewPage", () => {
     ["kitas", null, ""],
     ["itk", null, ""],
     ["itap", null, ""],
+    ["merp", null, ""],
   ])(
     "uses only the passport expiry in an incomplete %s registration (%s)",
     async (docType, passportExpiry, expected) => {
