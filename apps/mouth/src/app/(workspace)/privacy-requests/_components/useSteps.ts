@@ -58,12 +58,6 @@ function put(next: Partial<Memory>) {
   readers.forEach((read) => read());
 }
 
-/** An e-mail address opens the mail program, and the browser asks as if the page was left. */
-export function openMail() {
-  window.removeEventListener("beforeunload", askBeforeLosing);
-  setTimeout(() => put({}), 500);
-}
-
 const keep = (reference: string, draft: Partial<Draft>) =>
   put({
     drafts: {

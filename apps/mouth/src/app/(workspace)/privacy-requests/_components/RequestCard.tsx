@@ -92,13 +92,10 @@ const mailto = (email: string) =>
 export function RequestCard({
   request: r,
   now,
-  onMail,
   children,
 }: {
   request: PrivacyRequest;
   now: number;
-  /** The address of the person was pressed. */
-  onMail?: () => void;
   /** What can be done with it. */
   children?: ReactNode;
 }) {
@@ -145,10 +142,12 @@ export function RequestCard({
           </span>
         )}
         {r.email && (
+          // In a new tab: webmail would take the place of this page, and of the words in it.
           <a
             className={cn("underline", FOCUS)}
             href={mailto(r.email)}
-            onClick={onMail}
+            target="_blank"
+            rel="noopener noreferrer"
           >
             {r.email}
           </a>

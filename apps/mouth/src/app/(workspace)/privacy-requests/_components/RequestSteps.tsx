@@ -66,9 +66,13 @@ export function RequestSteps({
   const id = useId();
   const { options: team } = useTeamMemberOptions();
   const others = team.filter((member) => member.value !== r.assigned_to);
-  const [picked, setPicked] = useState("");
-  // Somebody else may have passed it to the same colleague meanwhile.
-  const colleague = others.some(({ value }) => value === picked) ? picked : "";
+  const [colleague, setColleague] = useState("");
+  // A choice is for who holds it now: when the request changes hands, nobody is chosen.
+  const [holder, setHolder] = useState(r.assigned_to);
+  if (holder !== r.assigned_to) {
+    setHolder(r.assigned_to);
+    setColleague("");
+  }
   const line = useRef<HTMLParagraphElement>(null);
   const words = note.trim();
   const enough = words.length >= 3;
@@ -134,7 +138,7 @@ export function RequestSteps({
           disabled={locked}
           value={colleague}
           onChange={(event) => {
-            setPicked(event.target.value);
+            setColleague(event.target.value);
             onDraft({ saved: "" });
           }}
         >

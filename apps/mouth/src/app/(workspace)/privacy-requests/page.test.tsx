@@ -376,9 +376,27 @@ describe("The steps of a request", () => {
     const close = screen.getByRole("button", { name: "Close as done" });
     expect(close).toBeDisabled();
     expect(close).toHaveAccessibleDescription(/checked who is asking/);
+    ask.mockResolvedValue({
+      items: [request({ identity_checked_at: hours(0) })],
+      more: false,
+    });
     click("I checked who is asking");
     await waitFor(() =>
       expect(take).toHaveBeenCalledWith(PATH, { identity_confirmed: true }),
+    );
+    await waitFor(() => expect(close).toBeEnabled());
+    expect(screen.queryByText(/You can close it as done once/)).toBeNull();
+    await waitFor(() =>
+      expect(close).toHaveAttribute("aria-disabled", "false"),
+    );
+    // Three letters are enough words.
+    write("Yes");
+    click("Close as done");
+    await waitFor(() =>
+      expect(take).toHaveBeenLastCalledWith(PATH, {
+        status: "done",
+        note: "Yes",
+      }),
     );
   });
 
@@ -465,6 +483,27 @@ describe("The steps of a request", () => {
       expect(screen.getByRole("button", { name: "Pass it on" })).toBeDisabled(),
     );
     expect(screen.getByLabelText("Colleague to pass it to")).toHaveValue("");
+  });
+
+  it("chooses nobody again when the request changed hands twice", async () => {
+    await show(request());
+    const choice = screen.getByLabelText("Colleague to pass it to");
+    fireEvent.change(choice, { target: { value: "budi@example.test" } });
+    for (const holder of ["budi@example.test", "dewi@example.test"]) {
+      ask.mockResolvedValue({
+        items: [request({ assigned_to: holder })],
+        more: false,
+      });
+      comeBack();
+      // Whoever holds it is not in the list of who can get it.
+      await waitFor(() =>
+        expect(
+          [...choice.querySelectorAll("option")].map(({ value }) => value),
+        ).not.toContain(holder),
+      );
+    }
+    expect(choice).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Pass it on" })).toBeDisabled();
   });
 
   it("passes on without a note too short to keep, and says it was not saved", async () => {
@@ -770,15 +809,14 @@ describe("The steps of a request", () => {
     expect(leaves()).toBe(true);
   });
 
-  it("does not ask when the mail program is opened, nor who is signed out already", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it("keeps the page and its words when the person's address is pressed, and asks nobody signed out", async () => {
     const asked = () =>
       !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
     await show(request());
     write("Called, no answer.");
-    fireEvent.click(screen.getByRole("link", { name: "orang@example.test" }));
-    expect(asked()).toBe(false);
-    await act(() => vi.advanceTimersByTimeAsync(600));
+    const address = screen.getByRole("link", { name: "orang@example.test" });
+    expect(address).toHaveAttribute("target", "_blank");
+    fireEvent.click(address);
     expect(asked()).toBe(true);
     // The sign-in ran out by itself: nothing said so, and the words cannot be saved any more.
     session.sub = "";

@@ -21,12 +21,7 @@ import {
   type PrivacyRequest,
 } from "./_components/RequestCard";
 import { RequestSteps } from "./_components/RequestSteps";
-import {
-  NOTHING,
-  openMail,
-  useSteps,
-  type Draft,
-} from "./_components/useSteps";
+import { NOTHING, useSteps, type Draft } from "./_components/useSteps";
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -228,7 +223,7 @@ function Requests({ sub }: { sub: string }) {
         <ul aria-label="Data requests" className="space-y-4">
           {requests.map((request) => (
             <li key={request.reference}>
-              <RequestCard request={request} now={now} onMail={openMail}>
+              <RequestCard request={request} now={now}>
                 {!request.closed_at && (
                   <RequestSteps
                     request={request}
