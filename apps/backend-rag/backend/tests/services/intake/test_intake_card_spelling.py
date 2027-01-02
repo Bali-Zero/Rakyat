@@ -25,9 +25,9 @@ from backend.tests.services.intake.test_intake_certain_permit import (  # noqa: 
 
 pytestmark = pytest.mark.asyncio
 
-ON_CARD = "Example Zoë-Ann Holder"
-ON_PERMIT = "HOLDER ZOE ANN MIDDLE EXAMPLE"
-SAME_WORDS = "HOLDER ZOE ANN EXAMPLE"
+ON_CARD = "Example Zélie-Ann Holder"
+ON_PERMIT = "HOLDER ZELIE ANN MIDDLE EXAMPLE"
+SAME_WORDS = "HOLDER ZELIE ANN EXAMPLE"
 
 
 @pytest.fixture
@@ -62,7 +62,12 @@ async def test_the_router_finds_the_card(pool, card, kita, more):  # noqa: F811
 
 async def test_a_card_without_a_birth_date_needs_the_same_words(pool, card, kita):  # noqa: F811
     await _run(pool, "UPDATE clients SET date_of_birth = NULL WHERE id = $1", card["id"])
-    for name, decision in ((SAME_WORDS, "AUTO_ATTACH"), (ON_PERMIT, "AMBIGUOUS")):
+    for name, decision in (
+        (SAME_WORDS, "AUTO_ATTACH"),
+        (ON_PERMIT, "AMBIGUOUS"),
+        (f"{SAME_WORDS} M", "AMBIGUOUS"),
+        (f"{SAME_WORDS} ANN", "AMBIGUOUS"),
+    ):
         found = await routing.resolve_entity(_read(card, name), "itk", pool)
         assert found["decision"] == decision
 
@@ -75,7 +80,7 @@ async def test_a_card_without_a_birth_date_needs_the_same_words(pool, card, kita
         {"dob": None},
         {"name": "OTHER EXAMPLE"},
         {"name": "HOLDER"},
-        {"name": "EXAMPEL ZOE ANN HOLDER"},
+        {"name": "EXAMPEL ZELIE ANN HOLDER"},
     ],
 )
 async def test_two_people_are_not_one(pool, card, kita, more):  # noqa: F811

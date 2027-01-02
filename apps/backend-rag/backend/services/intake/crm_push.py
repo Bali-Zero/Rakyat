@@ -249,10 +249,14 @@ async def find_kitas_holder(
     Kita compares the name letter by letter. When it knows the number under another name, Kita is
     asked again with the spelling of the one local card with the number, if that is the same person:
     the same birth date and the same name by the rule of the gates (a middle name more or less), or,
-    where a birth date is missing, the same words in another order.
+    where a birth date is missing, the same words in another order, initials too.
     """
-    from backend.services.intake.auto_attach import _name_conflict, _name_tokens
+    from backend.services.intake.auto_attach import _name_conflict, _plain
     from backend.services.intake.client_enricher import _to_date
+
+    def every_word(value: str) -> list[str]:
+        plain = _plain(value).encode("ascii", "ignore").decode()
+        return sorted(re.findall(r"[a-z0-9]+", plain.lower()))
 
     key = {"service_key": service_key} if service_key else {}
     found = await lookup_kitas_holder(name, passport, **key)
@@ -268,7 +272,7 @@ async def find_kitas_holder(
     if born and cards[0]["date_of_birth"]:
         same = _to_date(born) == cards[0]["date_of_birth"]
     else:
-        same = _name_tokens(name) == _name_tokens(spelled)
+        same = every_word(name) == every_word(spelled)
     if same:
         again = await lookup_kitas_holder(spelled, passport, **key)
         if again["state"] in ("exact", "unavailable"):
