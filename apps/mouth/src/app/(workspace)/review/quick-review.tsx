@@ -49,7 +49,7 @@ interface ReadyItem {
   clients: ReadyClient[];
 }
 
-interface Preview {
+export interface Preview {
   url?: string;
   pdf?: boolean;
   text?: string;
@@ -89,7 +89,7 @@ function cardName(client: ReadyClient, { clients }: ReadyItem): string {
   return twin ? `${name} (card ${client.client_id})` : name;
 }
 
-async function loadText(proposalId: number): Promise<Preview> {
+export async function loadText(proposalId: number): Promise<Preview> {
   try {
     const detail = await api.get<{ ocr_pages?: Array<{ text: string }> }>(
       `/api/intake/review/${proposalId}`,
@@ -100,7 +100,7 @@ async function loadText(proposalId: number): Promise<Preview> {
   }
 }
 
-async function loadPreview(proposalId: number): Promise<Preview> {
+export async function loadPreview(proposalId: number): Promise<Preview> {
   const token = api.getToken();
   try {
     const res = await fetch(`/api/intake/review/${proposalId}/blob`, {
@@ -119,6 +119,57 @@ async function loadPreview(proposalId: number): Promise<Preview> {
     });
   }
   return loadText(proposalId);
+}
+
+export function DocumentPreview({
+  name,
+  preview,
+  onBroken,
+}: {
+  name: string;
+  preview: Preview | undefined;
+  /** The browser cannot draw the picture. */
+  onBroken: () => void;
+}) {
+  if (!preview)
+    return (
+      <p className="text-[13px] text-[var(--tx-secondary)]">
+        Loading the document…
+      </p>
+    );
+  if (!preview.url)
+    return (
+      <pre className="max-h-[60vh] overflow-auto text-[12px] break-words whitespace-pre-wrap text-[var(--tx-secondary)]">
+        {preview.text || "The document cannot be shown here."}
+      </pre>
+    );
+  if (!preview.pdf)
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={preview.url}
+        alt={name}
+        className="max-h-[60vh] w-full rounded-md object-contain"
+        onError={onBroken}
+      />
+    );
+  return (
+    <>
+      <iframe
+        src={preview.url}
+        title={name}
+        className="h-[60vh] w-full rounded-md border border-[var(--bz-border)] max-md:hidden"
+      />
+      <a
+        href={preview.url}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(BUTTON, "inline-block md:hidden")}
+      >
+        Open the PDF
+      </a>
+    </>
+  );
 }
 
 /** What to tell the reviewer, or null when the document is where they sent it. */
@@ -500,49 +551,18 @@ export function QuickReview({
           </p>
           <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="min-h-40 min-w-0">
-              {!preview && (
-                <p className="text-[13px] text-[var(--tx-secondary)]">
-                  Loading the document…
-                </p>
-              )}
-              {preview?.url && !preview.pdf && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={preview.url}
-                  alt={docName(item)}
-                  className="max-h-[60vh] w-full rounded-md object-contain"
-                  onError={() =>
-                    void loadText(item.proposal_id).then((text) =>
-                      setPreviews((prev) => ({
-                        ...prev,
-                        [item.proposal_id]: text,
-                      })),
-                    )
-                  }
-                />
-              )}
-              {preview?.url && preview.pdf && (
-                <>
-                  <iframe
-                    src={preview.url}
-                    title={docName(item)}
-                    className="h-[60vh] w-full rounded-md border border-[var(--bz-border)] max-md:hidden"
-                  />
-                  <a
-                    href={preview.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={cn(BUTTON, "inline-block md:hidden")}
-                  >
-                    Open the PDF
-                  </a>
-                </>
-              )}
-              {preview && !preview.url && (
-                <pre className="max-h-[60vh] overflow-auto text-[12px] break-words whitespace-pre-wrap text-[var(--tx-secondary)]">
-                  {preview.text || "The document cannot be shown here."}
-                </pre>
-              )}
+              <DocumentPreview
+                name={docName(item)}
+                preview={preview}
+                onBroken={() =>
+                  void loadText(item.proposal_id).then((text) =>
+                    setPreviews((prev) => ({
+                      ...prev,
+                      [item.proposal_id]: text,
+                    })),
+                  )
+                }
+              />
             </div>
             {sending ? (
               <p role="status" className="text-[14px] text-[var(--tx-pure)]">
