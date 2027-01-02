@@ -65,6 +65,7 @@ export const INTERNAL_ROUTES = [
   "/messages",
   "/bot",
   "/renewals",
+  "/layanan",
 ];
 
 // Exact-segment match over the FULL route list (unlike SESSION_GATED_ROUTES,
@@ -920,6 +921,6 @@ export const config = {
     // single path segment. workspace-session-gate.test.ts parses this string
     // back out and asserts it against INTERNAL_ROUTES in both directions —
     // add a route to one without the other and that test goes red.
-    "/(accounting|admin|agents|analytics|bot|clients|dashboard|garuda-voa|hr|intelligence|lkpm|login|messages|notifications|obligations|omnichannel|partners|portal|privacy-requests|process|renewals|review|second-home|settings|terminal)/:path*",
+    "/(accounting|admin|agents|analytics|bot|clients|dashboard|garuda-voa|hr|intelligence|layanan|lkpm|login|messages|notifications|obligations|omnichannel|partners|portal|privacy-requests|process|renewals|review|second-home|settings|terminal)/:path*",
   ],
 };
