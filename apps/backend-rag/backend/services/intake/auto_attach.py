@@ -44,6 +44,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import unicodedata
 from typing import Any
 
 import asyncpg
@@ -457,23 +458,23 @@ def _has_subject_mismatch(reason: Any) -> bool:
 _FUNNEL_MIN_DOCS = int(os.getenv("INTAKE_FUNNEL_MIN_DOCS", "8") or "8")
 _FUNNEL_MIN_DISTINCT_TYPES = int(os.getenv("INTAKE_FUNNEL_MIN_DISTINCT_TYPES", "5") or "5")
 
-# Names below this token-overlap ratio are treated as NOT the same person.
-_NAME_MATCH_MIN_RATIO = float(os.getenv("INTAKE_NAME_MATCH_MIN_RATIO", "0.5") or "0.5")
-
 _NAME_NOISE = re.compile(r"[^a-z0-9\s]+")
+_TITLES = frozenset({"mr", "mrs", "ms", "miss", "mstr", "dr"})
 
 
 def _name_tokens(value: object) -> frozenset[str]:
-    """Lowercased word-token set of a person name (diacritics/punct stripped).
+    """The words of a person name, lowercase and without accents.
 
-    Returns tokens of length >= 2 so single-letter initials don't create false
-    overlaps. Used for order-insensitive name comparison (Indonesian names and
-    passport MRZ frequently reorder given/family parts).
+    Left out: single letters (initials), titles (tickets carry them) and words with a digit
+    (codes read next to the name). Order does not count: passports and tickets put the family
+    name first.
     """
-    if not value:
-        return frozenset()
-    text = _NAME_NOISE.sub(" ", str(value).strip().lower())
-    return frozenset(t for t in text.split() if len(t) >= 2)
+    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    return frozenset(
+        word
+        for word in _NAME_NOISE.sub(" ", text.lower()).split()
+        if len(word) >= 2 and word.isalpha() and word not in _TITLES
+    )
 
 
 def _extracted_subject_name(stage_output: Any) -> str | None:
@@ -497,21 +498,23 @@ def _extracted_subject_name(stage_output: Any) -> str | None:
     return str(name).strip() if name and str(name).strip() else None
 
 
-def _name_concordant(extracted_name: object, client_name: object) -> tuple[bool, float]:
-    """True when the document's subject name plausibly matches the client name.
+def _name_conflict(extracted_name: object, client_name: object) -> str | None:
+    """Why the name on the document is not the client's, or None when it is.
 
-    Order-insensitive token overlap (Jaccard-ish, normalized by the SMALLER set so
-    a short CRM name still matches a longer full passport name). Returns
-    (is_match, ratio). Empty either side → (False, 0.0): we cannot verify the
-    subject, so we must NOT auto-attach.
+    One name must be the other, or contain it whole with at least two words: a passport adds
+    middle names to a card and a card adds them to a ticket. Half of the words was enough
+    before, and that filed relatives on each other's card, because the family name is half of a
+    short name. One word in common, a nickname or a misspelling is a question for a person.
     """
-    a = _name_tokens(extracted_name)
-    b = _name_tokens(client_name)
-    if not a or not b:
-        return (False, 0.0)
-    overlap = len(a & b)
-    ratio = overlap / min(len(a), len(b))
-    return (ratio >= _NAME_MATCH_MIN_RATIO, ratio)
+    document, client = _name_tokens(extracted_name), _name_tokens(client_name)
+    if not document:
+        return "document carries no extractable subject name"
+    if not client:
+        return "resolved client has no name to verify against"
+    shared = document & client
+    if document == client or (len(shared) >= 2 and shared in (document, client)):
+        return None
+    return "document subject name does not match client"
 
 
 async def evaluate_direct_phone_concordance(
@@ -664,14 +667,8 @@ async def evaluate_direct_phone_concordance(
         "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
         phone_client_id,
     )
-    name_ok, ratio = _name_concordant(extracted_name, client_name)
-    if not name_ok:
-        if not _name_tokens(extracted_name):
-            why = "document carries no extractable subject name"
-        elif not _name_tokens(client_name):
-            why = "resolved client has no name to verify against"
-        else:
-            why = f"document subject name does not match client (overlap {ratio:.2f})"
+    why = _name_conflict(extracted_name, client_name)
+    if why:
         return {
             "concordant": False,
             "reason": f"name not concordant: {why}",
@@ -683,7 +680,7 @@ async def evaluate_direct_phone_concordance(
         "concordant": True,
         "reason": (
             "direct WA sender phone resolves to the same single routed client "
-            f"and document subject name matches (overlap {ratio:.2f})"
+            "and document subject name matches"
         ),
         "phone_client_id": phone_client_id,
         "phone_match_count": 1,
@@ -704,8 +701,8 @@ async def evaluate_nameid_concordance(
     (Drive/Dropbox bulk, scans with no transport sender). Two independent
     signals are still required: the document's strong identifier resolves to
     exactly ONE client (decision==AUTO_ATTACH) AND the OCR-extracted subject
-    name matches that client's CRM name (order-insensitive token overlap,
-    same ``_name_concordant`` the direct-phone gate uses).
+    name is that client's CRM name (``_name_conflict``, the same rule the
+    direct-phone gate uses).
 
     A sender phone that resolves to ANY client makes this gate abstain:
     every present-phone verdict (agree / disagree / shared) belongs to LEVA 2,
@@ -730,21 +727,15 @@ async def evaluate_nameid_concordance(
         "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
         client_id,
     )
-    name_ok, ratio = _name_concordant(extracted_name, client_name)
-    if not name_ok:
-        if not _name_tokens(extracted_name):
-            why = "document carries no extractable subject name"
-        elif not _name_tokens(client_name):
-            why = "resolved client has no name to verify against"
-        else:
-            why = f"document subject name does not match client (overlap {ratio:.2f})"
+    why = _name_conflict(extracted_name, client_name)
+    if why:
         return {"concordant": False, "reason": f"name not concordant: {why}"}
 
     return {
         "concordant": True,
         "reason": (
             "no phone signal exists for this source; strong-id resolves to a single "
-            f"client and document subject name matches (overlap {ratio:.2f})"
+            "client and document subject name matches"
         ),
     }
 

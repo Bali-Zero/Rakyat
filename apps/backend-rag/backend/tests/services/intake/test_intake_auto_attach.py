@@ -672,6 +672,48 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
     assert "name not concordant" in v["reason"]
 
 
+@pytest.mark.parametrize(
+    ("document", "card", "same"),
+    [
+        ("LOKAJE JEKAG", "Jekag Lokaje", True),
+        ("JEKAG PUM LOKAJE", "Jekag Lokaje", True),  # the passport has the middle name
+        ("LOKAJE/JEKAG MR", "Jekag Pum Lokaje", True),  # the ticket does not
+        ("Jékag Lokàje D12", "Jekag Lokaje", True),
+        ("LOKAJE", "Lokaje", True),
+        ("ZAGIK LOKAJE", "Jekag Lokaje", False),  # a relative: half of the words
+        ("ZAGIK DE LOKAJE PUM", "Jekag de Lokaje Pum", False),
+        ("JEKAG LOKAJE", "Jekag", False),  # one word in common can be anybody
+        ("JEKAG LOKAJE", "Jekag L.", False),
+        ("MR JEKAG", "Mr Lokaje", False),
+        ("MR", "Mr", False),
+        ("JEKA LOKAJE", "Jekag Lokaje", False),  # a misspelling or a brother
+    ],
+)
+@pytest.mark.asyncio
+async def test_both_name_gates_want_the_whole_shorter_name(monkeypatch, document, card, same):
+    client = [{"id": 42, "full_name": card}]
+    _patch_phone(monkeypatch, client)
+    by_phone = await auto_attach.evaluate_direct_phone_concordance(
+        _StubConn(client_name=card),
+        decision="LINK_CANDIDATE",
+        client_id=42,
+        doc_type="birth_certificate",
+        sender_phone="0812...",
+        source_context=_DIRECT_SOURCE_CONTEXT,
+        reason={"reason": "sender phone match"},
+        extracted_name=document,
+    )
+    _patch_phone(monkeypatch, [])
+    by_number = await auto_attach.evaluate_nameid_concordance(
+        _StubConn(client_name=card),
+        decision="AUTO_ATTACH",
+        client_id=42,
+        sender_phone=None,
+        extracted_name=document,
+    )
+    assert (by_phone["concordant"], by_number["concordant"]) == (same, same)
+
+
 @pytest.mark.asyncio
 async def test_innocence_nameid_no_extractable_name_abstains(monkeypatch):
     """ktp/bank_statement carry no extractable subject name → unverifiable → review."""
