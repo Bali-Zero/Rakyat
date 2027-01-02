@@ -8,6 +8,7 @@ GET /api/crm/clients/{id}/avatar.
 """
 
 import base64
+import traceback
 
 import pytest
 from fastapi import HTTPException
@@ -151,6 +152,8 @@ class TestAvatarEndpoint:
             )
         assert exc.value.status_code == 502
         assert "ab12cd34" not in caplog.text + str(exc.value.detail)
+        # Nor in the chain of errors, which is what the error tracker records.
+        assert "ab12cd34" not in "".join(traceback.format_exception(exc.value))
 
     @pytest.mark.asyncio
     async def test_photo_missing_from_the_storage_is_no_photo(self, monkeypatch, caplog):
