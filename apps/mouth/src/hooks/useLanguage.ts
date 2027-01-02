@@ -1,21 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { api } from "@/lib/api";
 import { Language } from "@/lib/schemas/settings";
 import { logger } from "@/lib/logger";
 
 const COOKIE_NAME = "bz_lang";
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+export const LANGUAGE_CHANGE_EVENT = "bz:lang-change";
 
-/**
- * Production cookie domain. All subdomains under `.balizero.com` share
- * the same `bz_lang` cookie so a language choice on kita.balizero.com
- * carries across to my./prime./etc.
- *
- * In non-prod environments (localhost, Vercel preview) we intentionally
- * omit the Domain attribute so the cookie is host-scoped.
- */
 function cookieDomainAttr(): string {
   if (typeof window === "undefined") return "";
   const host = window.location.hostname;
@@ -26,8 +27,7 @@ function cookieDomainAttr(): string {
 }
 
 /**
- * Read `bz_lang` from document.cookie. Returns `null` if missing or when
- * running SSR.
+ * Read `bz_lang` from document.cookie. Returns `null` if missing or SSR.
  */
 export function readLanguageCookie(): Language | null {
   if (typeof document === "undefined") return null;
@@ -38,15 +38,18 @@ export function readLanguageCookie(): Language | null {
 }
 
 /**
- * Write `bz_lang` to document.cookie on the appropriate domain. Fails
- * silently when running SSR (no document).
- *
- * Cookie attributes:
- *   - Domain=.balizero.com (prod only — cross-subdomain SSO)
- *   - Path=/
- *   - Max-Age=1 year
- *   - SameSite=Lax (portal flows are same-site)
- *   - Secure (prod only — https everywhere)
+ * Detect preferred portal language from `navigator.language` when no cookie is saved.
+ */
+export function detectBrowserLanguage(): Language {
+  if (typeof navigator === "undefined" || !navigator.language) return "en";
+  const prefix = navigator.language.toLowerCase().split(/[-_]/)[0];
+  const parsed = Language.safeParse(prefix);
+  return parsed.success ? parsed.data : "en";
+}
+
+/**
+ * Write `bz_lang` to document.cookie and broadcast `bz:lang-change` so every
+ * mounted portal component updates immediately.
  */
 export function writeLanguageCookie(lang: Language): void {
   if (typeof document === "undefined") return;
@@ -60,19 +63,17 @@ export function writeLanguageCookie(lang: Language): void {
   ];
   if (isSecure) parts.push("Secure");
   parts.push(cookieDomainAttr().replace(/^; /, ""));
-  // Filter out accidental empty segments from cookieDomainAttr() on non-prod.
   document.cookie = parts.filter(Boolean).join("; ");
+  if (typeof document.documentElement !== "undefined") {
+    document.documentElement.lang = lang;
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<Language>(LANGUAGE_CHANGE_EVENT, { detail: lang }),
+    );
+  }
 }
 
-/**
- * Best-effort PATCH to `/api/portal/settings` to sync the chosen
- * language into `client_preferences`. Never throws — the cookie is the
- * source of truth for the UI, BE sync is opportunistic so that a
- * logged-in user's preference survives across devices.
- *
- * Returns `true` when the BE accepted the update, `false` otherwise
- * (including when the caller isn't a portal client).
- */
 async function syncLanguageToBackend(lang: Language): Promise<boolean> {
   try {
     await api.patch("/api/portal/settings", { language: lang });
@@ -88,7 +89,7 @@ async function syncLanguageToBackend(lang: Language): Promise<boolean> {
 }
 
 export interface UseLanguageResult {
-  /** Current language (cookie-first, falls back to `en`). */
+  /** Current language (cookie-first, then browser locale, falls back to `en`). */
   language: Language;
   /** Set language: writes cookie synchronously, fires BE sync in background. */
   setLanguage: (lang: Language) => void;
@@ -96,39 +97,90 @@ export interface UseLanguageResult {
   isSyncing: boolean;
 }
 
-/**
- * Cookie-first language preference hook.
- *
- * Semantics:
- *   - Cookie write is the source of truth and is synchronous.
- *   - BE PATCH is best-effort; failures do NOT revert the cookie.
- *   - Initial value reads the cookie; falls back to `"en"`.
- */
-export function useLanguage(): UseLanguageResult {
+const PortalLanguageContext = createContext<UseLanguageResult | null>(null);
+
+function useLanguageState(active: boolean = true): UseLanguageResult {
   const [language, setLanguageState] = useState<Language>("en");
   const [isSyncing, setIsSyncing] = useState(false);
+  const syncSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  // Hydrate from the cookie on mount (client-only).
   useEffect(() => {
-    const fromCookie = readLanguageCookie();
-    if (fromCookie) setLanguageState(fromCookie);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
+  // Hydrate from cookie (preferred) or browser language on mount.
+  useEffect(() => {
+    if (!active) return;
+    const initial = readLanguageCookie() ?? detectBrowserLanguage();
+    setLanguageState(initial);
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = initial;
+    }
+  }, [active]);
+
+  // Stay in sync when another control calls writeLanguageCookie() or setLanguage().
+  useEffect(() => {
+    if (!active || typeof window === "undefined") return;
+    const onLangChange = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      const parsed = Language.safeParse(detail);
+      if (parsed.success) {
+        setLanguageState(parsed.data);
+        if (typeof document !== "undefined" && document.documentElement) {
+          document.documentElement.lang = parsed.data;
+        }
+      }
+    };
+    window.addEventListener(LANGUAGE_CHANGE_EVENT, onLangChange);
+    return () =>
+      window.removeEventListener(LANGUAGE_CHANGE_EVENT, onLangChange);
+  }, [active]);
+
   const setLanguage = useCallback((lang: Language) => {
-    // 1. Validate — guard against stray inputs from consumers.
     const parsed = Language.safeParse(lang);
     if (!parsed.success) return;
 
-    // 2. Cookie-first: synchronous write, never fails loudly.
     writeLanguageCookie(parsed.data);
     setLanguageState(parsed.data);
 
-    // 3. Best-effort BE sync (fire-and-forget).
+    const seq = ++syncSeqRef.current;
     setIsSyncing(true);
     void syncLanguageToBackend(parsed.data).finally(() => {
-      setIsSyncing(false);
+      if (mountedRef.current && syncSeqRef.current === seq) {
+        setIsSyncing(false);
+      }
     });
   }, []);
 
-  return { language, setLanguage, isSyncing };
+  return useMemo(
+    () => ({ language, setLanguage, isSyncing }),
+    [language, setLanguage, isSyncing],
+  );
+}
+
+/**
+ * Shared portal language provider so switching language updates every consumer
+ * in the same React tree without a full reload.
+ */
+export function PortalLanguageProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const value = useLanguageState();
+  return React.createElement(PortalLanguageContext.Provider, { value }, children);
+}
+
+/**
+ * Cookie-first language preference hook. Works both inside
+ * `PortalLanguageProvider` and standalone (via `bz:lang-change` event).
+ */
+export function useLanguage(): UseLanguageResult {
+  const ctx = useContext(PortalLanguageContext);
+  const standalone = useLanguageState(ctx === null);
+  return ctx ?? standalone;
 }

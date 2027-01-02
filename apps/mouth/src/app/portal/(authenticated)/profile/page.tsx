@@ -71,6 +71,7 @@ import {
   maskDateOfBirth,
   maskPassportNumber,
 } from "@/lib/portal/identity-mask";
+import { usePortalCopy } from "@/lib/portal/i18n";
 
 // ============================================================================
 // IDENTITY MASKING
@@ -153,6 +154,7 @@ const toneForAlertLevel = (level: PassportAlertLevel): StateTone =>
 // Day masthead: copper rule + Cormorant serif headline per concept
 // (--font-serif, wired on <html>); Inter everywhere else.
 function ProfileMasthead() {
+  const copy = usePortalCopy();
   return (
     <section>
       <div
@@ -163,10 +165,10 @@ function ProfileMasthead() {
         className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
         style={{ fontFamily: "var(--font-serif)" }}
       >
-        Your Profile
+        {copy.profile.title}
       </h1>
       <p className="text-sm text-[var(--tx-secondary)] mt-1">
-        View your personal information
+        {copy.profile.subtitle}
       </p>
     </section>
   );

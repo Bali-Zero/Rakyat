@@ -19,6 +19,7 @@ export {
 export { CountdownChip } from "./CountdownChip";
 
 export { PortalHeader } from "./PortalHeader";
+export { PortalLanguageSwitcher } from "./PortalLanguageSwitcher";
 
 export {
   PortalNotificationsPopover,
