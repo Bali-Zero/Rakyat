@@ -628,8 +628,11 @@ def _why_parked(row: Any) -> str:
             return "It was matched to a card that no longer exists."
         if row["in_kita"]:
             return f"{client} already has this file."
-        if row["in_kita"] is False:
-            return f"This file was filed for {client}, but it did not reach Kita."
+        if row["in_kita"] is False:  # refused can also mean that the card had it already
+            return (
+                f"This file was filed for {client}, but Kita did not confirm it. Look for it on "
+                "the card."
+            )
         return f"{client} already had a document of this type. This can be another one."
     if gate.get("noise") is True:
         return "Almost nothing could be read on it."
@@ -641,7 +644,7 @@ async def list_parked(
     user: dict[str, Any] = Depends(get_current_user),
     pool: asyncpg.Pool = Depends(get_database_pool),
     limit: int = Query(20, ge=1, le=50),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=100_000),
 ) -> dict[str, Any]:
     """The documents of the last days that were set aside without a person, newest arrival first.
 

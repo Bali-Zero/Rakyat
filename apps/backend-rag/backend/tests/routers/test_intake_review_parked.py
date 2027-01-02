@@ -64,7 +64,7 @@ def ask(monkeypatch, user, rows, **params):
         (ADA | {"in_kita": True}, "Ada Example already has this file."),
         (
             ADA | {"in_kita": False},
-            "This file was filed for Ada Example, but it did not reach Kita.",
+            "This file was filed for Ada Example, but Kita did not confirm it. Look for it on the card.",
         ),
         (
             # The old rule: a second passport was a duplicate, also a renewed one.
