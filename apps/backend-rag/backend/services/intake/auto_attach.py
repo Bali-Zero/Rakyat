@@ -409,9 +409,7 @@ def _another_senders_phone(matches: list[dict[str, Any]], name: object) -> bool:
     return not (sender <= subject or subject <= sender)
 
 
-async def _permit_waits(
-    conn: asyncpg.Connection, client_id: int, permit: dict[str, Any]
-) -> bool:
+async def _permit_waits(conn: asyncpg.Connection, client_id: int, permit: dict[str, Any]) -> bool:
     """The card has this file or this paper, or a permit of the family that may be this one."""
     rows = await conn.fetch(
         """
@@ -536,9 +534,7 @@ async def _strong_id_still_owned(
             )
         # Serialize with every other verifier/writer of this value (enricher
         # takes the same lock before writing the column).
-        await client_enricher.acquire_strong_id_lock(
-            conn, _STRONG_ID_LOCK_KIND[method], value
-        )
+        await client_enricher.acquire_strong_id_lock(conn, _STRONG_ID_LOCK_KIND[method], value)
         rows = await conn.fetch(_STRONG_ID_REVALIDATORS[method], value)
         owners = [r["id"] for r in rows]
         if owners != [client_id]:
@@ -659,7 +655,7 @@ def _name_tokens(value: object) -> frozenset[str]:
 
 
 def _several_people(name: object) -> bool:
-    """"SURNAME, GIVEN NAMES" is one person; two whole names, or three pieces, are not."""
+    """ "SURNAME, GIVEN NAMES" is one person; two whole names, or three pieces, are not."""
     text = str(name or "").strip()
     pieces = [words for piece in re.split(r"[,/]", text) if (words := _name_tokens(piece))]
     return (
@@ -689,9 +685,7 @@ def _extracted_subject_name(stage_output: Any) -> str | None:
     return str(_extracted_field(stage_output, "name") or "").strip() or None
 
 
-async def _born_on_another_day(
-    conn: asyncpg.Connection, client_id: int, stage_output: Any
-) -> bool:
+async def _born_on_another_day(conn: asyncpg.Connection, client_id: int, stage_output: Any) -> bool:
     """The document and the card both have a birth date, and not the same one.
 
     A phone and a name do not tell a father from the son named after him. A date that cannot be
@@ -828,8 +822,7 @@ async def evaluate_direct_phone_concordance(
         return {
             "concordant": False,
             "reason": (
-                f"signals DISAGREE: routing.client_id={client_id}, "
-                f"phone→client {phone_client_id}"
+                f"signals DISAGREE: routing.client_id={client_id}, phone→client {phone_client_id}"
             ),
             "phone_client_id": phone_client_id,
             "phone_match_count": 1,
@@ -1062,9 +1055,7 @@ async def _try_auto_attach_inner(
 
             divergence = _fresh_vs_locked_divergence(p, decision, client_id)
             if divergence:
-                logger.info(
-                    "auto_attach.skip proposal=%s reason=%s", proposal_id, divergence
-                )
+                logger.info("auto_attach.skip proposal=%s reason=%s", proposal_id, divergence)
                 return {
                     "committed": False,
                     "skipped": "stale_row_divergence",
@@ -1090,13 +1081,9 @@ async def _try_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
-            owned, own_reason = await _strong_id_still_owned(
-                conn, entity_resolution, client_id
-            )
+            owned, own_reason = await _strong_id_still_owned(conn, entity_resolution, client_id)
             if not owned:
-                logger.info(
-                    "auto_attach.skip proposal=%s reason=%s", proposal_id, own_reason
-                )
+                logger.info("auto_attach.skip proposal=%s reason=%s", proposal_id, own_reason)
                 return {
                     "committed": False,
                     "skipped": "strong_id_stale",
@@ -1111,15 +1098,14 @@ async def _try_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
-            plan = await intake_writer.plan_commit(
-                locked, conn, committed_by=AUTO_ATTACH_ACTOR
-            )
+            plan = await intake_writer.plan_commit(locked, conn, committed_by=AUTO_ATTACH_ACTOR)
             if plan.blocked:
                 # P0#3 revalidation failed (e.g. client soft-deleted since routing).
                 # Leave the proposal review_pending for a human; nothing written.
                 logger.warning(
                     "auto_attach.blocked proposal=%s reasons=%s",
-                    proposal_id, plan.block_reasons,
+                    proposal_id,
+                    plan.block_reasons,
                 )
                 # execute_commit on a blocked plan writes only the forensic audit row.
                 result = await intake_writer.execute_commit(plan, conn, dry_run=False)
@@ -1151,7 +1137,10 @@ async def _try_auto_attach_inner(
     logger.info(
         "auto_attach.%s proposal=%s client=%s doc=%s phone_client=%s",
         "COMMITTED" if committed else result.outcome,
-        proposal_id, client_id, result.doc_id, verdict["phone_client_id"],
+        proposal_id,
+        client_id,
+        result.doc_id,
+        verdict["phone_client_id"],
     )
     return {
         "committed": committed,
@@ -1440,9 +1429,7 @@ async def _try_nameid_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
-            if await _same_type_on_profile(
-                conn, locked_client_id, routing.get("doc_type"), permit
-            ):
+            if await _same_type_on_profile(conn, locked_client_id, routing.get("doc_type"), permit):
                 return {
                     "committed": False,
                     "skipped": "same_type_on_profile",

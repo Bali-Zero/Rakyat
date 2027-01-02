@@ -59,7 +59,10 @@ async def test_daily_expiry_emails_follow_stay_dates_on_postgres(db_tx) -> None:
             created_at timestamptz,
             deleted_at timestamptz,
             is_archived boolean,
-            ocr_extracted_data jsonb
+            ocr_extracted_data jsonb,
+            file_id text,
+            file_url text,
+            google_drive_file_url text
         );
         CREATE TEMP TABLE practice_types (id int, code text, category text, name text);
         CREATE TEMP TABLE practices (
@@ -69,7 +72,10 @@ async def test_daily_expiry_emails_follow_stay_dates_on_postgres(db_tx) -> None:
             practice_type_id int,
             practice_type_code text,
             status text,
-            created_at timestamptz
+            created_at timestamptz,
+            start_date date,
+            inquiry_date timestamptz,
+            completion_date timestamptz
         );
     """)
 

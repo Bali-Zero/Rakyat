@@ -22,7 +22,8 @@ LEAD = "synthetic-lead"
 async def book(db_tx):
     await db_tx.execute("""
         CREATE TEMP TABLE clients (id int, full_name text, assigned_to text, status text,
-            deleted_at timestamptz, visa_expiry_date date, current_visa_type text, client_type text);
+            deleted_at timestamptz, visa_expiry_date date, current_visa_type text, client_type text,
+            passport_number text, date_of_birth date);
         CREATE TEMP TABLE practice_types (id int, code text, category text, name text);
         CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
             practice_type_id int, practice_type_code text, status text, start_date date,
@@ -31,7 +32,8 @@ async def book(db_tx):
         CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
             visa_expiry date, current_visa_type text);
         CREATE TEMP TABLE documents (id int, client_id int, family_member_id int,
-            document_type text, file_name text, status text DEFAULT 'active',
+            document_type text, file_name text, status text DEFAULT 'active', file_id text,
+            file_url text, google_drive_file_url text,
             expiry_date date, issue_date date, created_at timestamptz DEFAULT now(),
             deleted_at timestamptz, is_archived bool DEFAULT false,
             ocr_extracted_data jsonb DEFAULT '{}'::jsonb);

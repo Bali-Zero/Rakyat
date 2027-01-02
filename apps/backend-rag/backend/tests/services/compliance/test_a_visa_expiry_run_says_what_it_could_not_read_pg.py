@@ -56,6 +56,8 @@ _COLUMNS = {
     "current_visa_sponsor": "TEXT",
     "visa_expiry_date": "DATE",
     "passport_expiry": "DATE",
+    "passport_number": "TEXT",
+    "date_of_birth": "DATE",
     "deleted_at": "TIMESTAMPTZ",
 }
 _TABLES = {
@@ -67,6 +69,9 @@ _TABLES = {
         "practice_id": "INTEGER",
         "document_type": "TEXT",
         "file_name": "TEXT",
+        "file_id": "TEXT",
+        "file_url": "TEXT",
+        "google_drive_file_url": "TEXT",
         "status": "TEXT",
         "expiry_date": "DATE",
         "issue_date": "DATE",
