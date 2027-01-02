@@ -69,18 +69,49 @@ def on_disk(tmp_path):
 def changed(change) -> bytes:
     """Our PDF after somebody has put something on it, or after it."""
     out = PdfWriter(clone_from=io.BytesIO(made()))
+    out.add_metadata({"/Producer": "ReportLab PDF Library"})
     change(out)
     done = io.BytesIO()
     out.write(done)
     return done.getvalue()
 
 
-def with_a_picture(out: PdfWriter) -> None:
-    sheet = io.BytesIO()
-    canvas = Canvas(sheet, pagesize=A4)
-    canvas.drawInlineImage(Image.new("RGB", (60, 40), "navy"), 100, 300, 250, 170)
-    canvas.save()
-    out.pages[0].merge_page(PdfReader(sheet).pages[0])
+def drawn(draw):
+    """Whatever ``draw`` puts on a sheet, flattened on our page."""
+
+    def change(out: PdfWriter) -> None:
+        sheet = io.BytesIO()
+        canvas = Canvas(sheet, pagesize=A4)
+        draw(canvas)
+        canvas.save()
+        out.pages[0].merge_page(PdfReader(sheet).pages[0])
+
+    return change
+
+
+def picture(canvas: Canvas, size: int = 250) -> None:
+    canvas.drawInlineImage(Image.new("RGB", (60, 40), "navy"), 100, 300, size, size)
+
+
+def picture_in_a_form(canvas: Canvas) -> None:
+    canvas.beginForm("photo")
+    picture(canvas, 1)
+    canvas.endForm()
+    canvas.scale(300, 300)
+    canvas.doForm("photo")
+
+
+def signature(canvas: Canvas) -> None:
+    pen = canvas.beginPath()
+    pen.moveTo(100, 100)
+    for x in range(100, 200, 10):
+        pen.curveTo(x, 90, x + 5, 120, x + 10, 100)
+    canvas.drawPath(pen)
+
+
+def strokes(canvas: Canvas) -> None:
+    for x in range(100, 200, 5):
+        canvas.line(x, 100, x + 4, 120)
 
 
 def with_a_note(out: PdfWriter) -> None:
@@ -113,12 +144,21 @@ def test_the_pdf_that_kita_makes_is_known_for_every_issuer(key, more, on_disk):
 @pytest.mark.parametrize(
     "change",
     [
-        with_a_picture,
+        drawn(picture),
+        drawn(lambda canvas: picture(canvas, 20)),
+        drawn(picture_in_a_form),
+        drawn(signature),
+        drawn(strokes),
+        drawn(lambda canvas: canvas.linearGradient(0, 0, 90, 90, ("red", "navy"))),
         with_a_note,
+        lambda out: out.add_metadata({"/Producer": "macOS Quartz PDFContext"}),
         lambda out: out.add_attachment("passport.jpg", b"synthetic"),
         lambda out: out.add_blank_page(),
     ],
-    ids=["picture", "note", "attachment", "page"],
+    ids=(
+        "picture small-picture picture-in-a-form signature strokes shading note other-program"
+        " attachment page"
+    ).split(),
 )
 def test_what_the_text_does_not_say_keeps_it_in_review(change, on_disk):
     invoice = read(made())
@@ -129,7 +169,8 @@ def test_what_the_text_does_not_say_keeps_it_in_review(change, on_disk):
 def test_a_file_that_is_gone_or_is_no_pdf_waits(on_disk):
     """A Word file gives its text in one piece, and drops the pictures."""
     invoice = read(made())
-    for path in (None, "/nowhere/invoice.pdf", on_disk(b"PK synthetic docx")):
+    saved_again = made() + b"\n%%EOF"
+    for path in (None, "/nowhere/invoice.pdf", on_disk(b"PK synthetic docx"), on_disk(saved_again)):
         assert own_invoice_number(invoice, path) is None
 
 
@@ -222,7 +263,7 @@ async def arrive(on_disk):
             "SELECT * FROM document_routing_proposal WHERE queue_id = $1", queue
         )
         async with pool.acquire() as conn, conn.transaction():
-            for actor in ("system:any-gate", "person@example.test"):
+            for actor in ("system:any-gate", "person@example.test", "system:hitl"):
                 plan = await writer.plan_commit(dict(row), conn, committed_by=actor)
                 refused[actor] = any("invoice of ours" in why for why in plan.block_reasons)
         return result, row["status"], json.loads(row["commit_gate"])
@@ -253,7 +294,7 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, monkeypatch):
     assert (status, kept["own_invoice"], kept["noise"]) == ("quarantine", NUMBER, False)
     assert offered == []
     assert not (kept["auto_attach_eligible"] or kept["company_attach_eligible"])
-    assert arrive.refused == {"system:any-gate": True, "person@example.test": False}
+    assert [actor for actor, refused in arrive.refused.items() if refused] == ["system:any-gate"]
 
     monkeypatch.setenv("INTAKE_QUARANTINE_ENABLED", "false")
     result, status, _ = await arrive(invoice)
