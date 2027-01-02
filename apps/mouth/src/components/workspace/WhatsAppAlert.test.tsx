@@ -120,3 +120,28 @@ it("pauses when hidden, checks immediately on return and clears on logout", asyn
   expect(screen.queryByRole("alert")).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("raises sticky page strips only while the warning occupies space", async () => {
+  let status = "fail";
+  const size = vi
+    .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+    .mockReturnValue(80);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => reading(status)),
+  );
+  render(
+    <>
+      <WhatsAppAlert />
+      <main id="main-content" />
+    </>,
+  );
+  await tick(0);
+  const main = screen.getByRole("main");
+  expect(screen.getByRole("alert")).toHaveClass("z-[25]");
+  expect(main.style.getPropertyValue("--bz-header-height")).toContain("80px");
+  size.mockReturnValue(60);
+  status = "ok";
+  await tick(30000);
+  expect(main.style.getPropertyValue("--bz-header-height")).toBe("");
+});
