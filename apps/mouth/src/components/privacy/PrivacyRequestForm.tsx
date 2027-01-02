@@ -1,6 +1,13 @@
 "use client";
 
-import { useId, useState, type CSSProperties, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+} from "react";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
 import type { Locale } from "@/i18n/types";
@@ -29,6 +36,14 @@ const FIELD: CSSProperties = {
 };
 const FOCUS =
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+
+/** A moment as the person reads it: their language, Bali time. */
+export const baliTime = (iso: string, locale: Locale) =>
+  new Date(iso).toLocaleString(locale === "en" ? "en-GB" : locale, {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Asia/Makassar",
+  });
 
 async function send(portal: boolean, body: Record<string, unknown>) {
   if (portal) return api.post<Receipt>("/api/portal/privacy-requests", body);
@@ -59,8 +74,17 @@ export function PrivacyRequestForm({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<
-    "contactMissing" | "tooMany" | "failed" | null
+    "contactMissing" | "detailsMissing" | "check" | "tooMany" | "failed" | null
   >(null);
+  // The form and the receipt replace each other, and the button that was pressed goes with them:
+  // the keyboard goes on from the top of what took its place.
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const firstField = useRef<HTMLSelectElement>(null);
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (swapped.current) (receiptRef.current ?? firstField.current)?.focus();
+    swapped.current = true;
+  }, [receipt]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,6 +93,10 @@ export function PrivacyRequestForm({
     const text = (key: string) => String(form.get(key) ?? "").trim();
     if (!portal && !text("email") && !text("phone")) {
       setProblem("contactMissing");
+      return;
+    }
+    if (text("details").length < 3) {
+      setProblem("detailsMissing");
       return;
     }
     setSending(true);
@@ -90,10 +118,13 @@ export function PrivacyRequestForm({
       setReceipt(made);
       onSent?.();
     } catch (failure) {
+      const status = failure instanceof ApiError ? failure.statusCode : 0;
       setProblem(
-        failure instanceof ApiError && failure.statusCode === 429
+        status === 429
           ? "tooMany"
-          : "failed",
+          : status === 422 && !portal
+            ? "check"
+            : "failed",
       );
     } finally {
       setSending(false);
@@ -101,13 +132,12 @@ export function PrivacyRequestForm({
   }
 
   if (receipt) {
-    const due = new Date(receipt.due_at).toLocaleString(
-      locale === "en" ? "en-GB" : locale,
-      { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Makassar" },
-    );
+    const due = baliTime(receipt.due_at, locale);
     return (
       <div
+        ref={receiptRef}
         role="status"
+        tabIndex={-1}
         className="space-y-3 rounded p-5"
         style={{ border: LINE }}
       >
@@ -133,6 +163,7 @@ export function PrivacyRequestForm({
           {copy.kindLabel}
         </label>
         <select
+          ref={firstField}
           id={`${id}-kind`}
           name="kind"
           className={FOCUS}

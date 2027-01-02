@@ -62,6 +62,7 @@ describe("PrivacyRequestForm", () => {
   });
 
   it.each([
+    [422, "Check your name, e-mail and phone"],
     [429, "Too many requests at once"],
     [500, "The request was not sent"],
   ])(
@@ -79,6 +80,31 @@ describe("PrivacyRequestForm", () => {
       );
     },
   );
+
+  it("sends no request without words", () => {
+    const fetched = answer(201);
+    vi.stubGlobal("fetch", fetched);
+    render(<PrivacyRequestForm />);
+    fill("Full name", "Contoh Orang");
+    fill("E-mail", "orang@example.com");
+    fill("Your request", "     ");
+    press("Send the request");
+    expect(screen.getByRole("alert")).toHaveTextContent("in a few words");
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("takes the keyboard to the receipt, and back to the form", async () => {
+    post.mockResolvedValue(RECEIPT);
+    render(<PrivacyRequestForm portal />);
+    expect(document.body).toHaveFocus();
+    fill("Your request", "A copy of my data");
+    press("Send the request");
+    expect(await screen.findByRole("status")).toHaveFocus();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Send another request" }),
+    );
+    expect(screen.getByLabelText("What do you want to ask?")).toHaveFocus();
+  });
 
   it("on the portal asks only for the request, and sends no name", async () => {
     post.mockResolvedValue(RECEIPT);

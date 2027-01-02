@@ -2,12 +2,17 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { PrivacyRequestForm } from "@/components/privacy/PrivacyRequestForm";
+import {
+  baliTime,
+  PrivacyRequestForm,
+} from "@/components/privacy/PrivacyRequestForm";
 import {
   REQUEST_COPY,
   type RequestKind,
 } from "@/components/privacy/request-copy";
+import { usePortalPreferences } from "@/hooks/usePortal";
 import { api } from "@/lib/api";
+import { Language } from "@/lib/schemas/settings";
 
 interface OwnRequest {
   reference: string;
@@ -18,31 +23,27 @@ interface OwnRequest {
   closed_at: string | null;
 }
 
-const STATUS: Record<OwnRequest["status"], string> = {
-  received: "Received",
-  in_progress: "In progress",
-  done: "Answered",
-  refused: "Refused, with the reason in our answer",
-};
-
-const day = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "Asia/Makassar",
-  });
-
 /**
  * Privacy tab: a client asks to see, copy, correct or delete their data, and sees what became of
- * it. A person of the team answers every request; nothing is exported or deleted by itself.
+ * it, in the language they chose for the portal. A person of the team answers every request;
+ * nothing is exported or deleted by itself.
  */
 export function PrivacySettings() {
-  const { data: requests = [], refetch } = useQuery({
+  const { data: preferences } = usePortalPreferences();
+  const chosen = Language.safeParse(preferences?.language);
+  const locale = chosen.success ? chosen.data : "en";
+  const { title, kinds, portal: copy } = REQUEST_COPY[locale];
+  const viewedAs = api.getPortalImpersonation();
+  const {
+    data: requests = [],
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: [
       "portal",
       "privacy-requests",
       api.getUserProfile()?.id ?? "cookie-session",
-      api.getPortalImpersonation(),
+      viewedAs,
     ],
     queryFn: async () =>
       (await api.get<{ items: OwnRequest[] }>("/api/portal/privacy-requests"))
@@ -50,32 +51,55 @@ export function PrivacySettings() {
   });
 
   return (
-    <section className="max-w-lg space-y-6 text-[var(--bz-text-1)]">
+    <section
+      lang={locale}
+      className="max-w-lg space-y-6 text-[var(--bz-text-1)]"
+    >
       <div className="space-y-2">
-        <h3 className="text-base font-semibold">Ask about your data</h3>
+        <h3 className="text-base font-semibold">{title}</h3>
         <p className="text-sm text-[var(--bz-text-2)]">
-          You can see, copy, correct or delete the personal data we keep about
-          you. A person of our team answers within 3 x 24 hours. What we keep
-          and why is in our{" "}
+          {copy.intro}{" "}
           <Link href="/privacy" className="underline">
-            Privacy Policy
+            {copy.policy}
           </Link>
-          .
         </p>
       </div>
-      <PrivacyRequestForm portal onSent={() => void refetch()} />
+      {viewedAs === null ? (
+        <PrivacyRequestForm
+          portal
+          locale={locale}
+          onSent={() => void refetch()}
+        />
+      ) : (
+        <p className="text-sm">{copy.readOnly}</p>
+      )}
+      {isError && (
+        <p role="alert" className="text-sm">
+          {copy.loadFailed}{" "}
+          <button
+            type="button"
+            className="min-h-11 underline"
+            onClick={() => void refetch()}
+          >
+            {copy.tryAgain}
+          </button>
+        </p>
+      )}
       {requests.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-base font-semibold">Your requests</h3>
+          <h3 className="text-base font-semibold">{copy.mine}</h3>
           <ul className="divide-y divide-[var(--bz-border)] text-sm">
             {requests.map((r) => (
               <li key={r.reference} className="py-3">
-                <p className="font-semibold">{REQUEST_COPY.en.kinds[r.kind]}</p>
+                <p className="font-semibold">{kinds[r.kind]}</p>
                 <p className="text-[var(--bz-text-2)]">
-                  {r.reference} · {STATUS[r.status]} ·{" "}
+                  {r.reference} · {copy.status[r.status]} ·{" "}
                   {r.closed_at
-                    ? day(r.closed_at)
-                    : `we answer by ${day(r.due_at)}, Bali time`}
+                    ? baliTime(r.closed_at, locale)
+                    : copy.answerBy.replace(
+                        "{due}",
+                        baliTime(r.due_at, locale),
+                      )}
                 </p>
               </li>
             ))}

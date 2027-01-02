@@ -34,8 +34,23 @@ export interface RequestCopy {
   sentNext: string;
   another: string;
   contactMissing: string;
+  detailsMissing: string;
+  /** The server refused what was typed: a name of one letter, a phone without its digits. */
+  check: string;
   tooMany: string;
   failed: string;
+  /** What only the portal's privacy tab says. */
+  portal: {
+    intro: string;
+    policy: string;
+    readOnly: string;
+    mine: string;
+    status: Record<"received" | "in_progress" | "done" | "refused", string>;
+    /** `{due}` is replaced. */
+    answerBy: string;
+    loadFailed: string;
+    tryAgain: string;
+  };
 }
 
 export const REQUEST_COPY: Record<Locale, RequestCopy> = {
@@ -76,8 +91,27 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       "A person of our team follows it. They may first ask you to show that it is really you, so nobody else can get or change your data.",
     another: "Send another request",
     contactMissing: "Leave an e-mail or a phone number, so we can answer you.",
+    detailsMissing: "Write your request in a few words.",
+    check: "Check your name, e-mail and phone: one of them is incomplete.",
     tooMany: "Too many requests at once. Please wait a minute and send again.",
     failed: "The request was not sent. Please try again, or write to us at",
+    portal: {
+      intro:
+        "You can see, copy, correct or delete the personal data we keep about you. A person of our team answers within 3 x 24 hours.",
+      policy: "What we keep, why and for how long",
+      readOnly:
+        "You are looking at the portal as this client. Only the client can send a request from here.",
+      mine: "Your requests",
+      status: {
+        received: "Received",
+        in_progress: "In progress",
+        done: "Answered",
+        refused: "Refused, with the reason in our answer",
+      },
+      answerBy: "we answer by {due}, Bali time",
+      loadFailed: "Your earlier requests could not be loaded.",
+      tryAgain: "Try again",
+    },
   },
   id: {
     title: "Ajukan permintaan tentang data Anda",
@@ -118,10 +152,30 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     another: "Kirim permintaan lain",
     contactMissing:
       "Tulis e-mail atau nomor telepon, supaya kami bisa menjawab Anda.",
+    detailsMissing: "Tulis permintaan Anda dalam beberapa kata.",
+    check:
+      "Periksa nama, e-mail dan telepon Anda: salah satunya belum lengkap.",
     tooMany:
       "Terlalu banyak permintaan sekaligus. Mohon tunggu satu menit, lalu kirim lagi.",
     failed:
       "Permintaan tidak terkirim. Mohon coba lagi, atau tulis kepada kami di",
+    portal: {
+      intro:
+        "Anda dapat melihat, menyalin, memperbaiki atau menghapus data pribadi Anda yang kami simpan. Seorang anggota tim kami menjawab dalam 3 x 24 jam.",
+      policy: "Data apa yang kami simpan, mengapa dan berapa lama",
+      readOnly:
+        "Anda melihat portal sebagai klien ini. Hanya klien yang dapat mengirim permintaan dari sini.",
+      mine: "Permintaan Anda",
+      status: {
+        received: "Diterima",
+        in_progress: "Sedang diproses",
+        done: "Sudah dijawab",
+        refused: "Ditolak, dengan alasan dalam jawaban kami",
+      },
+      answerBy: "kami menjawab paling lambat {due}, waktu Bali",
+      loadFailed: "Permintaan Anda sebelumnya tidak dapat dimuat.",
+      tryAgain: "Coba lagi",
+    },
   },
   it: {
     title: "Fai una richiesta sui tuoi dati",
@@ -161,8 +215,27 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     another: "Invia un'altra richiesta",
     contactMissing:
       "Lascia un'e-mail o un numero di telefono, così possiamo risponderti.",
+    detailsMissing: "Scrivi la tua richiesta in poche parole.",
+    check: "Controlla nome, e-mail e telefono: uno dei tre è incompleto.",
     tooMany: "Troppe richieste insieme. Aspetta un minuto e invia di nuovo.",
     failed: "La richiesta non è partita. Riprova, oppure scrivici a",
+    portal: {
+      intro:
+        "Puoi vedere, copiare, correggere o cancellare i dati personali che teniamo su di te. Una persona del nostro team risponde entro 3 x 24 ore.",
+      policy: "Quali dati teniamo, perché e per quanto tempo",
+      readOnly:
+        "Stai guardando il portale come questo cliente. Solo il cliente può inviare una richiesta da qui.",
+      mine: "Le tue richieste",
+      status: {
+        received: "Ricevuta",
+        in_progress: "In corso",
+        done: "Risposta inviata",
+        refused: "Rifiutata, con il motivo nella nostra risposta",
+      },
+      answerBy: "rispondiamo entro il {due}, ora di Bali",
+      loadFailed: "Non è stato possibile caricare le tue richieste precedenti.",
+      tryAgain: "Riprova",
+    },
   },
   ru: {
     title: "Запрос о ваших данных",
@@ -202,9 +275,28 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     another: "Отправить ещё один запрос",
     contactMissing:
       "Оставьте e-mail или номер телефона, чтобы мы могли ответить.",
+    detailsMissing: "Напишите ваш запрос в нескольких словах.",
+    check: "Проверьте имя, e-mail и телефон: что-то указано не полностью.",
     tooMany:
       "Слишком много запросов сразу. Подождите минуту и отправьте ещё раз.",
     failed: "Запрос не отправлен. Попробуйте ещё раз или напишите нам:",
+    portal: {
+      intro:
+        "Вы можете посмотреть, скопировать, исправить или удалить персональные данные, которые мы о вас храним. Сотрудник нашей команды ответит в течение 3 x 24 часов.",
+      policy: "Какие данные мы храним, зачем и как долго",
+      readOnly:
+        "Вы смотрите портал от имени этого клиента. Отправить запрос отсюда может только сам клиент.",
+      mine: "Ваши запросы",
+      status: {
+        received: "Получен",
+        in_progress: "В работе",
+        done: "Ответ дан",
+        refused: "Отклонён, причина указана в нашем ответе",
+      },
+      answerBy: "ответим до {due} по времени Бали",
+      loadFailed: "Не удалось загрузить ваши предыдущие запросы.",
+      tryAgain: "Попробовать ещё раз",
+    },
   },
   fr: {
     title: "Une demande sur vos données",
@@ -244,8 +336,28 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     another: "Envoyer une autre demande",
     contactMissing:
       "Laissez un e-mail ou un numéro de téléphone, pour que nous puissions vous répondre.",
+    detailsMissing: "Écrivez votre demande en quelques mots.",
+    check:
+      "Vérifiez votre nom, votre e-mail et votre téléphone : l'un d'eux est incomplet.",
     tooMany:
       "Trop de demandes à la fois. Attendez une minute et envoyez à nouveau.",
     failed: "La demande n'est pas partie. Réessayez, ou écrivez-nous à",
+    portal: {
+      intro:
+        "Vous pouvez voir, copier, corriger ou supprimer les données personnelles que nous gardons sur vous. Une personne de notre équipe répond sous 3 x 24 heures.",
+      policy: "Ce que nous gardons, pourquoi et combien de temps",
+      readOnly:
+        "Vous regardez le portail en tant que ce client. Seul le client peut envoyer une demande depuis cette page.",
+      mine: "Vos demandes",
+      status: {
+        received: "Reçue",
+        in_progress: "En cours",
+        done: "Réponse envoyée",
+        refused: "Refusée, avec le motif dans notre réponse",
+      },
+      answerBy: "nous répondons avant le {due}, heure de Bali",
+      loadFailed: "Vos demandes précédentes n'ont pas pu être chargées.",
+      tryAgain: "Réessayer",
+    },
   },
 };
