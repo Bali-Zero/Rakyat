@@ -100,6 +100,15 @@ WITH numbers AS (
                SELECT 1 FROM meta_inbox_messages h
                WHERE h.thread_id=t.thread_id AND h.direction='outbound'
                  AND h.sender_role='human' AND h.status IN ('queued','sending','sent','generating')
+                 -- Limit the warning to one reply window. A later confirmed
+                 -- human message supersedes older missing receipts.
+                 AND coalesce(h.sent_at,h.created_at) > now() - interval '24 hours'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM meta_inbox_messages c
+                     WHERE c.thread_id=h.thread_id AND c.direction='outbound'
+                       AND c.sender_role='human' AND c.status IN ('read','delivered')
+                       AND (c.created_at,c.id) > (h.created_at,h.id)
+                 )
            ) AS staff_pending
     FROM turns t
 )

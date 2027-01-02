@@ -1,5 +1,7 @@
 """Only synthetic CTEs, including the roster and client book."""
 
+from datetime import timedelta
+
 import pytest
 
 from backend.app.utils.service_accounts import TEAM_ROLES
@@ -143,3 +145,27 @@ async def test_in_flight_is_per_thread_even_when_no_older_turn_is_open(db_conn, 
     later = next(r for r in rows if r["id"] == 27)
     assert later["reason"] == "manual" and later["staff_pending"] is True
     assert all(not row["staff_pending"] for row in rows if row["thread_id"] != 1)
+
+
+# A missing receipt must not suppress a draft forever. A subsequent
+# confirmed human reply supersedes that warning, even within the window.
+_STAFF_HISTORY = """
+ UNION ALL SELECT 25,1,now()-$6::interval,'outbound','human',NULL,NULL,
+                  'sent',NULL,now()-$6::interval
+ UNION ALL SELECT 27,1,now()-interval '1 minute','inbound','customer','text',
+                  'New question','received',NULL,NULL
+"""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("age_hours", "newer", "pending"),
+    [(1, "delivered", False), (1, "read", False), (1, "failed", True), (25, "failed", False)],
+)
+async def test_staff_pending_expires_or_is_superseded(db_conn, age_hours, newer, pending):
+    fixture = _FIXTURE.replace("\n ),\n wa_outbox", _STAFF_HISTORY + "\n ),\n wa_outbox")
+    args = "staff", False, sorted(TEAM_ROLES), ["owner"], newer, timedelta(hours=age_hours)
+    rows = await db_conn.fetch(fixture + " SELECT * FROM (" + DESK + ") x", *args)
+    later = next(r for r in rows if r["id"] == 27)
+    assert later["reason"] == "manual" and later["staff_pending"] is pending
+    assert await db_conn.fetchval(fixture + " SELECT pending FROM (" + BELL + ") x", *args) == 1

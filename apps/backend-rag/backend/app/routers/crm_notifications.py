@@ -229,7 +229,7 @@ async def whatsapp_followups(
     owner = email in OWNER_EMAILS
     roles = sorted(TEAM_ROLES)
     async with pool.acquire() as conn:
-        if not await conn.fetchval(wa_followup.ACTIVE, email, roles):
+        if not await conn.fetchval(wa_followup.ACTIVE, email, roles, timeout=5):
             raise HTTPException(403, "Active staff session required")
         args = email, owner, roles, sorted(OWNER_EMAILS)
         if summary:
