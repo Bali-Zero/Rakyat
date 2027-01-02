@@ -169,8 +169,8 @@ def test_named_umkm_reservation_still_true(eye: KBLIEye) -> None:
 
 
 def test_unverified_bali_letter_code_fails_closed(eye: KBLIEye) -> None:
-    """68111 carries a local marker but no located national PMA tuple."""
-    out = eye.get_decision("68111", is_pma=True, location="Bali")
+    """70209 carries a Bali Gov letter marker but no located national PMA tuple."""
+    out = eye.get_decision("70209", is_pma=True, location="Bali")
     assert out["audit"]["state"] == "WARNING"
     assert out["audit"]["reason_code"] == "PMA_NOT_VERIFIED"
 
@@ -178,7 +178,11 @@ def test_unverified_bali_letter_code_fails_closed(eye: KBLIEye) -> None:
 def test_bali_gov_letter_branch_survives_once_national_tuple_is_located(
     eye: KBLIEye, records: list[dict]
 ) -> None:
-    """The local advisory remains reachable after the disclosure gate."""
+    """The local advisory fires directly on located 68111 and in synthetic isolation."""
+    direct = eye.get_decision("68111", is_pma=True, location="Bali")
+    assert direct["audit"]["state"] == "WARNING"
+    assert direct["audit"]["reason_code"] == "BALI_GOV_LETTER_9_CODES"
+
     record = next(r for r in records if r["kode_kbli_2025"] == "68111")
     synthetic = KBLIEye(db_path=str(DATASET))
     synthetic.data = [
@@ -377,7 +381,10 @@ def test_every_unlocated_record_withholds_cap_and_condition(records: list[dict])
     # 1/lot 2's own rule (real OSS RBA 2025 per_skala rows, nothing
     # withholding them) but not yet listed — carried into both lot specs and
     # relabelled declared_gap→located the same way, 839→837 unlocated.
-    assert len(unlocated) == 837
+    # 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
+    # declared_gap->located (46333 body Pasal 6(3a)a, 4 Lampiran I priority,
+    # 9 clean residual-besar-observed). 837->823 unlocated.
+    assert len(unlocated) == 823
     for record in unlocated:
         cap, basis, verified = KBLIEye._foreign_cap(record)
         assert (cap, basis, verified) == (None, None, False)
@@ -413,9 +420,12 @@ def test_umkm_reserved_is_tri_state_and_provenance_gated(records: list[dict]) ->
     # lot 1/lot 2 the same way — located + TERBUKA + named by no Lampiran II
     # row, so both move from "unknown" to explicit NOT-reserved: 592→594
     # False / 934→932 None. True stays 33.
+    # 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
+    # (13 TERBUKA + 1 TERBATAS 46333), none UMKM-reserved: 594->607 False /
+    # 932->919 None. True stays 33.
     assert verdicts.count(True) == 33
-    assert verdicts.count(False) == 594
-    assert verdicts.count(None) == 932
+    assert verdicts.count(False) == 607
+    assert verdicts.count(None) == 919
     named = {r["kode_kbli_2025"] for r in records if KBLIEye._umkm_reserved(r) is True}
     terbuka = {
         r["kode_kbli_2025"] for r in records if _located(r) and r.get("pma_status") == "TERBUKA"
@@ -459,7 +469,9 @@ def test_only_located_zero_caps_enter_the_rejected_bucket(records: list[dict]) -
     # 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     # lot 1/lot 2, both 100% (same rule pin), so rejected is untouched again:
     # 720→722 located / 96 rejected unchanged.
-    assert len(located) == 722
+    # 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
+    # (none 0% cap): 722->736 located / 96 rejected unchanged.
+    assert len(located) == 736
     assert len(new_rejected) == 96
     assert new_rejected <= located
 

@@ -418,7 +418,12 @@ describe("real dataset: the gate binds, and v3 actually differentiates", () => {
     // 4 codes that fix un-blocked-then-re-blocked (10214/16221/95220/95299)
     // are TERTUTUP/TERBATAS-0%, never `pma.status === "open"`, so they were
     // never in this intersection and the population is still empty.
-    expect(blockedOpen).toHaveLength(0);
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 6 newly promoted
+    // located + TERBUKA + CHIUSO_BALI codes enter this intersection
+    // (55901, 56303, 56400, 68111, 77100, 93116): 5 HIGH/needs_review=false
+    // + 56400 MEDIUM/needs_review=false. The real-population assertions below
+    // now execute directly against these 6 records.
+    expect(blockedOpen).toHaveLength(6);
 
     // MINOR (cure round 2026-09-15): the branch above used to `return` on an
     // empty population, which made the loops below dead code on every real
@@ -524,7 +529,10 @@ describe("real dataset: the gate binds, and v3 actually differentiates", () => {
     // 821 - 2 = 819 on 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/
     // 93193 carried into lot 1/lot 2 by the compiler itself, same relabel —
     // both were plain neutral codes in this count too.
-    expect(pmaGaps).toBe(819);
+    // 819 - 9 = 810 on 2027-01-02 (agy-pro Top-100 primary-source pass):
+    // 14 codes promoted from declared_gap; 5 already showed "Closed to PT PMA
+    // in Bali (2026)" and 9 left "PMA Eligibility Requires Verification".
+    expect(pmaGaps).toBe(810);
     expect(suffixes).toHaveLength(1559);
   });
 
