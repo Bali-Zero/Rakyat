@@ -11,14 +11,18 @@ to speak to a human, and future alert types from notification_alerts — see BEL
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
+from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.deps.process_access import process_assignees, process_session
+from backend.app.utils.client_pools import HUMAN_SESSION_AUTH_METHODS
 from backend.app.utils.logging_utils import get_logger
+from backend.app.utils.service_accounts import TEAM_ROLES, is_human_team_member
 from backend.services.crm.client_upload_notice import list_client_uploads_to_check
 from backend.services.crm.company_file_reuse import reuse_to_confirm_with_company
+from backend.services.integrations import wa_followup
 
 logger = get_logger(__name__)
 
@@ -202,3 +206,33 @@ async def get_unread_notifications_count(
         count = await conn.fetchval(query, *params)
 
     return {"unread": int(count or 0)}
+
+
+@router.get("/notifications/whatsapp")
+async def whatsapp_followups(
+    request: Request,
+    response: Response,
+    summary: bool = False,
+    pool: asyncpg.Pool = Depends(get_database_pool),
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Personal WhatsApp follow-ups, plus the unassigned queue for the owner."""
+    response.headers["Cache-Control"] = "private, no-store"
+    method = getattr(request.state, "auth_type", None) or user.get("auth_method")
+    email = (user.get("email") or "").strip().lower()
+    if (
+        not email
+        or method not in HUMAN_SESSION_AUTH_METHODS
+        or not is_human_team_member(user.get("role"))
+    ):
+        raise HTTPException(403, "Active staff session required")
+    owner = email in OWNER_EMAILS
+    roles = sorted(TEAM_ROLES)
+    async with pool.acquire() as conn:
+        if not await conn.fetchval(wa_followup.ACTIVE, email, roles, timeout=5):
+            raise HTTPException(403, "Active staff session required")
+        args = email, owner, roles, sorted(OWNER_EMAILS)
+        if summary:
+            return dict(await conn.fetchrow(wa_followup.BELL, *args, timeout=5))
+        rows = await conn.fetch(wa_followup.DESK, *args, timeout=5)
+    return wa_followup.overview(rows, owner)

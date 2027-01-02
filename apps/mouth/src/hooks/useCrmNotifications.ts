@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useSessionIdentity } from "@/lib/auth/session-identity";
+import { readWhatsAppCount } from "@/lib/crm/whatsapp";
 import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   ExpiryAlert,
@@ -46,6 +48,7 @@ interface UseCrmNotificationsOptions {
   unreadOnly?: boolean;
   autoRefresh?: boolean;
   refreshInterval?: number;
+  withWhatsApp?: boolean;
 }
 
 const NOTIFICATION_ICONS = {
@@ -109,6 +112,24 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     autoRefresh = true,
     refreshInterval = 5 * 60 * 1000, // 5 minutes
   } = options;
+
+  // Pending work has no read acknowledgement. Keep it outside the list
+  // so a slow desk cannot hold up or reorder the other notifications.
+  const identity = useSessionIdentity();
+  const whatsapp = useQuery({
+    queryKey: [
+      "crm",
+      "notifications",
+      "whatsapp",
+      identity?.sub,
+      identity?.epoch,
+    ],
+    enabled: options.withWhatsApp === true && !!identity,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: autoRefresh ? 60000 : false,
+    queryFn: () => readWhatsAppCount(identity),
+  });
 
   const queryClient = useQueryClient();
   // Ids the user marked read, with the item's createdAt at that moment; kept
@@ -230,6 +251,9 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   return {
     notifications,
     unreadCount,
+    whatsappPending: whatsapp.isError ? undefined : whatsapp.data,
+    whatsappFailed: whatsapp.isError,
+    whatsappLoading: whatsapp.isLoading,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,

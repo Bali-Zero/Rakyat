@@ -225,6 +225,11 @@ def _check_expiry(
         failures.append(f"{field_name} outside supported range (1900-01-01 to 2100-12-31)")
         return
     today = _dt.date.today()
+    if field_name == "dob":
+        # A birth date is always in the past: only one that is still to come is wrong.
+        if parsed > today:
+            failures.append(f"{field_name} in the future ({parsed.isoformat()})")
+        return
     if parsed < today - _dt.timedelta(days=_EXPIRY_PAST_GRACE_DAYS):
         failures.append(
             f"{field_name} in remote past ({parsed.isoformat()}): "
