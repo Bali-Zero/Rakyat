@@ -10,7 +10,8 @@ import re
 
 CHARGE = re.compile(
     r"\b(?:prices?|fees?|charges?|costs?|pay us|our rate|our total|service rate|quote|tariff[ae]?|"
-    r"(?<!listino )prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
+    r"preventiv[oi]|onorari[oi]|corrispettiv[oi]|(?<!listino )prezz[oi]|cost[aoie]|compenso|"
+    r"biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
     re.I,
 )
 _REFERENCE = re.compile(

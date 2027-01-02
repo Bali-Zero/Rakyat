@@ -801,3 +801,27 @@ def test_equity_wording_does_not_disable_the_english_quote_guard():
         "IDR 7 billion di quote di servizio",
     ):
         assert not accepts_amounts(text, wire, None)
+
+
+@pytest.mark.parametrize("link", [", ", " e ", ") e "])
+def test_shareholding_suffix_belongs_only_to_the_previous_amount(link):
+    first = "Rp 7 miliardi di quote"
+    second = "impegno a depositare almeno USD 4.600"
+    joined = first + link + second
+    wire = {**WIRE, "chunks": [{"text": joined}]}
+    assert accepts_amounts(joined, wire, BLOCK)
+    assert accepts_amounts("Shareholding: IDR 7 billion. Deposit: USD 4,600.", wire, BLOCK)
+    assert accepts_amounts(first + link + "prezzo: Rp 750.000", wire, BLOCK)
+    assert not accepts_amounts(first + link + "prezzo: Rp 710.000", wire, BLOCK)
+    assert not accepts_amounts(first + link + "Rp 7 miliardi", wire, BLOCK)
+    assert not accepts_amounts(first + link + "our quote is USD 4,600", wire, BLOCK)
+
+
+@pytest.mark.parametrize("label", ["preventivo", "onorario", "corrispettivo"])
+def test_italian_quote_label_applies_to_the_local_charge(label):
+    evidence = "Estratto conto degli ultimi 3 mesi con almeno USD 4.600"
+    wire = {**WIRE, "chunks": [{"text": evidence}]}
+    assert accepts_amounts(f"{evidence}, {label}: Rp 750.000", wire, BLOCK)
+    assert not accepts_amounts(f"{label}: {evidence}", wire, BLOCK)
+    assert not accepts_amounts(f"Il nostro {label} è 2026", wire, BLOCK)
+    assert not accepts_amounts(f"{evidence}, {label}: USD 4,600", wire, BLOCK)

@@ -61,6 +61,7 @@ _BEFORE = re.compile(
     r"[, :]?[ \t]*(?:at least|more than|up to|above|oltre|almeno|hingga|lebih dari)?[ \t]*[(\[]?[ \t]*$",
     re.I,
 )
+_SHARES_AFTER = re.compile(r"^[ \t]+di quote\b(?=[ \t]*(?:$|[,)]|e\b))", re.I)
 _AFTER = re.compile(r"^[)\]]?(?:/[ \t]*month)?[ \t]+(?:bank )?" + _LABEL, re.I)
 _BRACKET = re.compile(r"\d+(?:[.,]\d+)?%[ \t]+(?:up to|above|fino a|hingga)\s*$", re.I)
 _BREAK = re.compile(
@@ -84,23 +85,24 @@ def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
     start, end = locations[i]
     previous = locations[i - 1][1] if i else 0
     following = locations[i + 1][0] if i + 1 < len(locations) else None
-    left = _BREAK.split(text[previous:start])[-1]
+    prior = text[previous:start]
+    left = _BREAK.split(prior)[-1]
     gap = text[end:following]
     right = _BREAK.split(gap, maxsplit=1)[0]
-    # Italian "di quote" describes the shares after this value. Limit
-    # the alias to this grammatical position. Every other "quote" keeps
-    # its existing meaning as a charge, including in the same gap.
-    right = re.sub(r"^[ \t]+di quote\b(?=[ \t]*(?:$|[,)]|e\b))", " shareholding", right, flags=re.I)
+    same_clause = following is not None and right == gap
+    # "di quote" describes shares after a marked value. Consume it
+    # once. It cannot be a fee or a second requirement on the next value.
+    if i and left == prior and _CURRENCY_AMOUNT_RE.fullmatch(text[locations[i - 1][0] : previous]):
+        left = _SHARES_AFTER.sub("", left)
+    right = _SHARES_AFTER.sub(" shareholding", right)
     before, after = _BEFORE.search(left), _AFTER.match(right)
     if not (before or after or _BRACKET.search(left)):
         return None
     # A fee label can belong to the next value only when immediately
     # attached to it. A reference number or a parenthetical addend cannot
     # take ownership of the label and turn this price into a requirement.
-    if following is not None and right == gap:
+    if same_clause:
         right = wa_money_text.QUOTED.sub("", right)
-    if re.search(r"\b(?:preventiv[oi]|onorari[oi]|corrispettiv[oi])\b", left + " " + right, re.I):
-        return None
     if wa_money_text.CHARGE.search(left) or wa_money_text.CHARGE.search(right):
         return None
     if before and after and before.lastgroup != after.lastgroup:
