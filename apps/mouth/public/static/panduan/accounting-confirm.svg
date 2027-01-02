@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh mencocokkan transfer dengan faktur">
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">To do — satu transfer, satu keputusan</text>
+  <rect x="40" y="76" width="568" height="230" rx="12" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
+  <text x="64" y="110" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">Transfer masuk · Rp 1.000.000</text>
+  <text x="64" y="136" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Pembayar: Budi Contoh · 03 Mar 2027 · rekening PT Contoh Jaya</text>
+  <rect x="64" y="156" width="512" height="64" rx="8" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="80" y="182" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#16213a">Usulan: INV-2027-0001 · KITAS Investor · Rp 1.000.000</text>
+  <text x="80" y="204" font-family="system-ui, sans-serif" font-size="12" fill="#3f7d5c">Jumlah cocok · nama pembayar cocok · tanggal dekat</text>
+  <text x="64" y="248" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Sistem hanya mengusulkan. Periksa dulu — kamu yang memutuskan.</text>
+  <rect x="408" y="264" width="168" height="32" rx="6" fill="#d4845a"/>
+  <text x="492" y="285" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Confirm payment</text>
+  <text x="64" y="285" font-family="system-ui, sans-serif" font-size="12" fill="#475372">Salah? “Undo” di “Done today”.</text>
+  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+</svg>

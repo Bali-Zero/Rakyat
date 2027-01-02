@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh draf berita di News Room">
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">News Room — kurasi draf</text>
+  <rect x="40" y="76" width="568" height="180" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <rect x="64" y="100" width="120" height="80" rx="8" fill="#e8e2d6"/>
+  <text x="124" y="145" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">sampul</text>
+  <text x="204" y="122" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">Judul berita contoh — perbaiki dulu</text>
+  <text x="204" y="148" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Draf AI: baca, cek fakta dan angka, rapikan bahasa.</text>
+  <rect x="204" y="164" width="64" height="24" rx="4" fill="#ffffff" stroke="#94a3b8"/>
+  <text x="236" y="180" font-family="system-ui, sans-serif" font-size="11" font-weight="600" fill="#475372" text-anchor="middle">DRAFT</text>
+  <text x="204" y="216" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Simpan sebagai draf — jangan klik publikasi sendiri.</text>
+  <rect x="40" y="276" width="568" height="44" rx="10" fill="#ffffff" stroke="#d4845a"/>
+  <text x="64" y="303" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#d4845a">Publikasi HANYA atas perintah Zero. Tanpa perintah, draf tetap draf.</text>
+  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+</svg>

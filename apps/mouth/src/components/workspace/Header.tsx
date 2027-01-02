@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Menu, X, MessageCircle, CheckCheck, Search } from "lucide-react";
+import {
+  Bell,
+  Menu,
+  X,
+  MessageCircle,
+  CheckCheck,
+  Search,
+  BookOpen,
+} from "lucide-react";
 import { routeTitles } from "@/types/navigation";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
@@ -32,6 +41,37 @@ const SEVERITY_DOT: Record<string, string> = {
   medium: "var(--state-warning)",
   low: "var(--tx-secondary)",
 };
+
+/**
+ * The guide page that explains the screen currently open. Longest prefixes
+ * first so /hr/leave lands on the HR guide, not on a shorter match. The
+ * guide's own pages fall through to the index.
+ */
+const GUIDE_BY_PREFIX: ReadonlyArray<readonly [string, string]> = [
+  ["/accounting", "/panduan/keuangan"],
+  ["/obligations", "/panduan/pajak"],
+  ["/intelligence", "/panduan/marketing"],
+  ["/second-home", "/panduan/konsultan"],
+  ["/omnichannel", "/panduan/operasional"],
+  ["/partners", "/panduan/konsultan"],
+  ["/clients", "/panduan/konsultan"],
+  ["/process", "/panduan/konsultan"],
+  ["/messages", "/panduan/operasional"],
+  ["/review", "/panduan/operasional"],
+  ["/lkpm", "/panduan/pajak"],
+  ["/hr", "/panduan/hr"],
+];
+
+function guideHref(pathname: string | null): string {
+  if (pathname) {
+    for (const [prefix, href] of GUIDE_BY_PREFIX) {
+      if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+        return href;
+      }
+    }
+  }
+  return "/panduan";
+}
 
 export function Header({
   userName,
@@ -179,6 +219,22 @@ export function Header({
 
         {/* Theme toggle */}
         <ThemeToggle />
+
+        {/* Contextual guide help: opens the guide page for this screen, so
+            the hardest screens carry their own short help without being
+            edited themselves. */}
+        <Link
+          href={guideHref(pathname)}
+          aria-label="Panduan — bantuan untuk halaman ini"
+          title="Panduan — bantuan untuk halaman ini"
+          className="flex items-center gap-1.5 p-1.5 rounded-lg transition-colors hover:bg-[var(--surface-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bz-base)]"
+          style={{ color: "var(--bz-text-2)" }}
+        >
+          <BookOpen size={15} />
+          <span className="hidden md:inline text-[11px] font-medium">
+            Panduan
+          </span>
+        </Link>
 
         {/* WhatsApp badge */}
         {whatsappUnread > 0 && (

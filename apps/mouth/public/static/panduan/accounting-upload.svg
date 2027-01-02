@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh unggah rekening koran">
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Upload statement — periksa pratinjau</text>
+  <rect x="40" y="76" width="568" height="230" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="64" y="110" font-family="system-ui, sans-serif" font-size="14" fill="#475372">File: rekening-koran-contoh.pdf</text>
+  <text x="64" y="140" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">PT Contoh Jaya · rekening 000-111-222 (contoh)</text>
+  <text x="64" y="166" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Periode: 1–31 Mar 2027 · 12 transfer · saldo cocok</text>
+  <rect x="64" y="186" width="512" height="1" fill="#d8d4cc"/>
+  <text x="64" y="212" font-family="system-ui, sans-serif" font-size="13" fill="#16213a">03 Mar · transfer masuk · Rp 1.000.000 · PT Contoh Jaya</text>
+  <text x="64" y="236" font-family="system-ui, sans-serif" font-size="13" fill="#16213a">07 Mar · transfer masuk · Rp 2.500.000 · CV Contoh Makmur</text>
+  <text x="64" y="260" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">“Already in Kita”? File sudah ada — jangan unggah dua kali.</text>
+  <rect x="420" y="270" width="156" height="30" rx="6" fill="#d4845a"/>
+  <text x="498" y="290" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Import 12 transfers</text>
+  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+</svg>

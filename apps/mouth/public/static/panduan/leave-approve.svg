@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh persetujuan cuti">
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">HR / Leave — menunggu persetujuanmu</text>
+  <rect x="40" y="80" width="568" height="150" rx="12" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
+  <text x="64" y="116" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">Budi Contoh — Cuti Tahunan</text>
+  <text x="64" y="142" font-family="system-ui, sans-serif" font-size="13" fill="#475372">12–14 Jan 2027 · 3 hari · sisa cuti: 9 hari</text>
+  <text x="64" y="166" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8">Alasan: pulang kampung (contoh)</text>
+  <rect x="380" y="184" width="100" height="32" rx="6" fill="#ffffff" stroke="#3f7d5c"/>
+  <text x="430" y="205" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#3f7d5c" text-anchor="middle">Approve</text>
+  <rect x="492" y="184" width="92" height="32" rx="6" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="538" y="205" font-family="system-ui, sans-serif" font-size="13" font-weight="600" fill="#475372" text-anchor="middle">Reject</text>
+  <text x="40" y="268" font-family="system-ui, sans-serif" font-size="13" fill="#d4845a">“Reject” selalu dengan alasan. Kamu tidak bisa menyetujui cutimu sendiri.</text>
+  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+</svg>

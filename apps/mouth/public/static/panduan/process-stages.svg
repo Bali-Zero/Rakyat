@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh tahap praktik">
+  <rect width="640" height="360" fill="#f4f1ea"/>
+  <text x="40" y="52" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Process — tahap praktik</text>
+  <g font-family="system-ui, sans-serif" font-size="12" font-weight="600">
+    <rect x="40" y="80" width="104" height="40" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
+    <text x="92" y="105" fill="#475372" text-anchor="middle">Inquiry</text>
+    <rect x="156" y="80" width="104" height="40" rx="8" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
+    <text x="208" y="98" fill="#16213a" text-anchor="middle">Waiting</text>
+    <text x="208" y="112" fill="#16213a" text-anchor="middle">Documents</text>
+    <rect x="272" y="80" width="104" height="40" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
+    <text x="324" y="98" fill="#475372" text-anchor="middle">Sending</text>
+    <text x="324" y="112" fill="#475372" text-anchor="middle">Invoice</text>
+    <rect x="388" y="80" width="104" height="40" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
+    <text x="440" y="105" fill="#475372" text-anchor="middle">On Process</text>
+    <rect x="504" y="80" width="104" height="40" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
+    <text x="556" y="105" fill="#475372" text-anchor="middle">Completed</text>
+  </g>
+  <g stroke="#94a3b8" stroke-width="1.5">
+    <line x1="144" y1="100" x2="156" y2="100"/>
+    <line x1="260" y1="100" x2="272" y2="100"/>
+    <line x1="376" y1="100" x2="388" y2="100"/>
+    <line x1="492" y1="100" x2="504" y2="100"/>
+  </g>
+  <rect x="40" y="150" width="568" height="120" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="64" y="184" font-family="system-ui, sans-serif" font-size="16" font-weight="600" fill="#16213a">PT Contoh Jaya — KITAS Investor</text>
+  <text x="64" y="210" font-family="system-ui, sans-serif" font-size="13" fill="#475372">Klien: Budi Contoh · tahap: Waiting Documents</text>
+  <text x="64" y="236" font-family="system-ui, sans-serif" font-size="13" fill="#d4845a">Dokumen kurang → minta lewat “Messages”, tahan di sini.</text>
+  <text x="64" y="258" font-family="system-ui, sans-serif" font-size="12" fill="#94a3b8">Pembayaran dikonfirmasi tim Keuangan, bukan di halaman ini.</text>
+  <text x="616" y="350" font-family="system-ui, sans-serif" font-size="10" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
+</svg>
