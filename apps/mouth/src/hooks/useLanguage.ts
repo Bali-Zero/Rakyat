@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Language } from "@/lib/schemas/settings";
 import { logger } from "@/lib/logger";
@@ -74,17 +75,19 @@ export function writeLanguageCookie(lang: Language): void {
   }
 }
 
-async function syncLanguageToBackend(lang: Language): Promise<boolean> {
+async function syncLanguageToBackend(
+  lang: Language,
+): Promise<{ ok: boolean; data?: unknown }> {
   try {
-    await api.patch("/api/portal/settings", { language: lang });
-    return true;
+    const data = await api.patch("/api/portal/settings", { language: lang });
+    return { ok: true, data };
   } catch (err) {
     logger.debug("useLanguage: BE sync failed (cookie still authoritative)", {
       component: "useLanguage",
       action: "be_sync_failure",
       metadata: { error: String(err) },
     });
-    return false;
+    return { ok: false };
   }
 }
 
@@ -100,6 +103,7 @@ export interface UseLanguageResult {
 const PortalLanguageContext = createContext<UseLanguageResult | null>(null);
 
 function useLanguageState(active: boolean = true): UseLanguageResult {
+  const queryClient = useContext(QueryClientContext);
   const [language, setLanguageState] = useState<Language>("en");
   const [isSyncing, setIsSyncing] = useState(false);
   const syncSeqRef = useRef(0);
@@ -112,15 +116,65 @@ function useLanguageState(active: boolean = true): UseLanguageResult {
     };
   }, []);
 
-  // Hydrate from cookie (preferred) or browser language on mount.
+  // Hydrate from cookie (preferred), else align with persisted portal
+  // preference (when inside QueryClientProvider) before falling back to browser locale.
   useEffect(() => {
     if (!active) return;
-    const initial = readLanguageCookie() ?? detectBrowserLanguage();
-    setLanguageState(initial);
-    if (typeof document !== "undefined" && document.documentElement) {
-      document.documentElement.lang = initial;
+    const cookieLang = readLanguageCookie();
+    if (cookieLang) {
+      setLanguageState(cookieLang);
+      if (typeof document !== "undefined" && document.documentElement) {
+        document.documentElement.lang = cookieLang;
+      }
+      return;
     }
-  }, [active]);
+
+    const browserFallback = detectBrowserLanguage();
+    setLanguageState(browserFallback);
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.lang = browserFallback;
+    }
+
+    if (
+      !queryClient ||
+      typeof api.portal?.getPreferences !== "function"
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    void queryClient
+      .fetchQuery({
+        queryKey: ["portal", "preferences"],
+        queryFn: () => api.portal.getPreferences(),
+        staleTime: 10 * 60 * 1000,
+      })
+      .then((prefs) => {
+        if (
+          cancelled ||
+          !mountedRef.current ||
+          syncSeqRef.current !== 0 ||
+          readLanguageCookie() !== null
+        ) {
+          return;
+        }
+        const parsed = Language.safeParse(prefs?.language);
+        if (parsed.success) {
+          writeLanguageCookie(parsed.data);
+          setLanguageState(parsed.data);
+          if (typeof document !== "undefined" && document.documentElement) {
+            document.documentElement.lang = parsed.data;
+          }
+        }
+      })
+      .catch(() => {
+        // Keep browser fallback when preferences cannot be fetched.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active, queryClient]);
 
   // Stay in sync when another control calls writeLanguageCookie() or setLanguage().
   useEffect(() => {
@@ -140,21 +194,60 @@ function useLanguageState(active: boolean = true): UseLanguageResult {
       window.removeEventListener(LANGUAGE_CHANGE_EVENT, onLangChange);
   }, [active]);
 
-  const setLanguage = useCallback((lang: Language) => {
-    const parsed = Language.safeParse(lang);
-    if (!parsed.success) return;
+  const setLanguage = useCallback(
+    (lang: Language) => {
+      const parsed = Language.safeParse(lang);
+      if (!parsed.success) return;
 
-    writeLanguageCookie(parsed.data);
-    setLanguageState(parsed.data);
+      writeLanguageCookie(parsed.data);
+      setLanguageState(parsed.data);
 
-    const seq = ++syncSeqRef.current;
-    setIsSyncing(true);
-    void syncLanguageToBackend(parsed.data).finally(() => {
-      if (mountedRef.current && syncSeqRef.current === seq) {
-        setIsSyncing(false);
-      }
-    });
-  }, []);
+      const seq = ++syncSeqRef.current;
+      setIsSyncing(true);
+      void syncLanguageToBackend(parsed.data)
+        .then(({ ok, data }) => {
+          if (!ok || !mountedRef.current || syncSeqRef.current !== seq) {
+            return;
+          }
+          if (!queryClient) return;
+          const serverPrefs =
+            data &&
+            typeof data === "object" &&
+            "language" in (data as Record<string, unknown>)
+              ? data
+              : null;
+          let updatedExisting = false;
+          queryClient.setQueryData(
+            ["portal", "preferences"],
+            (prev: unknown) => {
+              if (serverPrefs) {
+                updatedExisting = true;
+                return serverPrefs;
+              }
+              if (prev && typeof prev === "object") {
+                updatedExisting = true;
+                return {
+                  ...(prev as Record<string, unknown>),
+                  language: parsed.data,
+                };
+              }
+              return prev;
+            },
+          );
+          if (!updatedExisting) {
+            void queryClient.invalidateQueries({
+              queryKey: ["portal", "preferences"],
+            });
+          }
+        })
+        .finally(() => {
+          if (mountedRef.current && syncSeqRef.current === seq) {
+            setIsSyncing(false);
+          }
+        });
+    },
+    [queryClient],
+  );
 
   return useMemo(
     () => ({ language, setLanguage, isSyncing }),

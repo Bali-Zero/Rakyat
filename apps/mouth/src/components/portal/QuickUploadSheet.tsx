@@ -12,6 +12,7 @@ import {
 } from "@/lib/vault/shrinkImage";
 import {
   MAX_SIZE_BYTES,
+  MAX_SIZE_MB_LABEL,
   UPLOAD_ACCEPT,
 } from "@/lib/vault/uploadLimits";
 import { cn } from "@/lib/utils";
@@ -224,7 +225,9 @@ export function QuickUploadSheet({
               {documentLabel}
             </h2>
             <p className="mt-1 text-xs text-[var(--tx-secondary)]">
-              {copy.upload.formatLabel}
+              {formatTemplate(copy.upload.formatLabel, {
+                limit: MAX_SIZE_MB_LABEL,
+              })}
             </p>
           </div>
           <button

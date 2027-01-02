@@ -51,7 +51,33 @@ export function PortalLanguageSwitcher() {
         return;
       }
       if (e.key === "Tab") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setOpen(false);
+          triggerRef.current?.focus();
+          return;
+        }
+        const tabbables = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter(
+          (el) =>
+            !el.closest('[role="menu"]') &&
+            !el.closest("[hidden]") &&
+            !el.hasAttribute("disabled") &&
+            el.getAttribute("aria-hidden") !== "true" &&
+            !el.classList.contains("sr-only"),
+        );
+        const triggerIndex = triggerRef.current
+          ? tabbables.indexOf(triggerRef.current)
+          : -1;
+        const target =
+          triggerIndex >= 0 && triggerIndex + 1 < tabbables.length
+            ? tabbables[triggerIndex + 1]
+            : triggerRef.current;
         setOpen(false);
+        target?.focus();
         return;
       }
       if (

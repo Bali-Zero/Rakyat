@@ -98,6 +98,8 @@ export const id: PortalCopy = {
       approved: "Disetujui — menyiapkan serah terima akhir",
       reviewing_request: "Tim sedang meninjau permintaan Anda",
     },
+    submittedOn: "Diajukan {filedOn}.",
+    submittedWithEta: "Diajukan {filedOn} · jawaban biasanya paling lambat {expectedBy}.",
     notRead: {
       upcoming_deadlines: "Kami tidak dapat memeriksa tenggat Anda.",
       open_actions: "Kami tidak dapat memeriksa yang diperlukan dari Anda.",
@@ -179,7 +181,9 @@ export const id: PortalCopy = {
     chooseFileOrPdf: "Pilih file atau PDF",
     chooseFile: "Pilih file",
     dragAndDrop: "Seret & lepas di sini, atau",
-    formatLabel: "PDF, JPG, PNG, atau DOCX maks. 4 MB",
+    formatLabel: "PDF, JPG, PNG, atau DOCX maks. {limit}",
+    takePhotoAria: "Ambil foto untuk diunggah",
+    chooseFileAria: "Pilih file untuk diunggah",
     optimizingPhoto: "Mengoptimalkan foto…",
     preparingFile: "Menyiapkan file…",
     uploading: "Mengunggah… {n}%",
@@ -207,6 +211,9 @@ export const id: PortalCopy = {
     unableOneTitle: "Tidak dapat memuat urusan",
     unableOneDesc:
       "Kami tidak dapat memverifikasi urusan ini. Periksa koneksi lalu coba lagi.",
+    invalidMatterId: "ID urusan tidak valid.",
+    matterNumber: "Urusan {id}",
+    reviewedBadge: "Ditinjau · Bali Zero · {date}",
     fileHeading: "Berkas · fakta yang sudah pasti",
     noApprovedSummary: "Belum ada ringkasan disetujui",
     noApprovedSummaryDesc:

@@ -98,6 +98,8 @@ export const ru: PortalCopy = {
       approved: "Одобрено — готовим финальную передачу",
       reviewing_request: "Команда рассматривает вашу заявку",
     },
+    submittedOn: "Подано {filedOn}.",
+    submittedWithEta: "Подано {filedOn} · ответ обычно до {expectedBy}.",
     notRead: {
       upcoming_deadlines: "Не удалось проверить ваши сроки.",
       open_actions: "Не удалось проверить, что требуется от вас.",
@@ -179,7 +181,9 @@ export const ru: PortalCopy = {
     chooseFileOrPdf: "Выбрать файл или PDF",
     chooseFile: "Выбрать файл",
     dragAndDrop: "Перетащите файл сюда или",
-    formatLabel: "PDF, JPG, PNG или DOCX до 4 МБ",
+    formatLabel: "PDF, JPG, PNG или DOCX до {limit}",
+    takePhotoAria: "Сделать фото для загрузки",
+    chooseFileAria: "Выбрать файл для загрузки",
     optimizingPhoto: "Сжимаем фото…",
     preparingFile: "Подготовка файла…",
     uploading: "Загрузка… {n}%",
@@ -207,6 +211,9 @@ export const ru: PortalCopy = {
     unableOneTitle: "Не удалось загрузить дело",
     unableOneDesc:
       "Не удалось проверить это дело. Проверьте интернет и попробуйте снова.",
+    invalidMatterId: "Некорректный номер дела.",
+    matterNumber: "Дело {id}",
+    reviewedBadge: "Проверено · Bali Zero · {date}",
     fileHeading: "Досье · подтверждённые факты",
     noApprovedSummary: "Сводка ещё не опубликована",
     noApprovedSummaryDesc:

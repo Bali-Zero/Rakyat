@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   PortalLanguageProvider,
   detectBrowserLanguage,
@@ -12,6 +13,9 @@ import {
 vi.mock("@/lib/api", () => ({
   api: {
     patch: vi.fn(),
+    portal: {
+      getPreferences: vi.fn(),
+    },
   },
 }));
 
@@ -169,5 +173,73 @@ describe("useLanguage — hook", () => {
     });
 
     await waitFor(() => expect(result.current.language).toBe("fr"));
+  });
+
+  it("updates portal preferences cache after confirmed PATCH and keeps stale value on failure", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["portal", "preferences"], {
+      language: "en",
+      timezone: "Asia/Jakarta",
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(PortalLanguageProvider, null, children),
+      );
+
+    vi.mocked(api.portal.getPreferences).mockResolvedValue({
+      language: "en",
+      timezone: "Asia/Jakarta",
+    } as never);
+    vi.mocked(api.patch).mockResolvedValueOnce({} as never);
+
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+    await act(async () => {
+      result.current.setLanguage("ru");
+    });
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<{ language: string }>(["portal", "preferences"])
+          ?.language,
+      ).toBe("ru"),
+    );
+
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("HTTP 500"));
+    await act(async () => {
+      result.current.setLanguage("it");
+    });
+    await waitFor(() => expect(result.current.isSyncing).toBe(false));
+    expect(
+      queryClient.getQueryData<{ language: string }>(["portal", "preferences"])
+        ?.language,
+    ).toBe("ru");
+  });
+
+  it("aligns missing-cookie fallback to backend preference instead of disagreeing with navigator.language", async () => {
+    Object.defineProperty(window.navigator, "language", {
+      value: "fr-FR",
+      configurable: true,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    vi.mocked(api.portal.getPreferences).mockResolvedValue({
+      language: "en",
+      timezone: "Asia/Jakarta",
+    } as never);
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(PortalLanguageProvider, null, children),
+      );
+
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+    await waitFor(() => expect(result.current.language).toBe("en"));
+    expect(readLanguageCookie()).toBe("en");
   });
 });

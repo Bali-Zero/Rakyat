@@ -4,6 +4,7 @@ import { Camera, Loader2, Upload } from "lucide-react";
 import { useVaultUpload } from "@/hooks/useVaultUpload";
 import {
   MAX_SIZE_BYTES,
+  MAX_SIZE_MB_LABEL,
   UPLOAD_ACCEPT,
 } from "@/lib/vault/uploadLimits";
 import {
@@ -177,7 +178,9 @@ export function VaultUploadZone({
           id="vault-upload-formats"
           className="text-xs text-[var(--bz-text-3)] mb-3"
         >
-          {copy.upload.formatLabel}
+          {formatTemplate(copy.upload.formatLabel, {
+            limit: MAX_SIZE_MB_LABEL,
+          })}
         </p>
         <div className="flex flex-col justify-center gap-2.5 sm:flex-row">
           <button
@@ -209,7 +212,7 @@ export function VaultUploadZone({
             e.target.value = "";
           }}
           disabled={disabled || isOptimizing}
-          aria-label="Take photo to upload"
+          aria-label={copy.upload.takePhotoAria}
           aria-describedby="vault-upload-formats"
         />
         <input
@@ -222,7 +225,7 @@ export function VaultUploadZone({
             e.target.value = "";
           }}
           disabled={disabled || isOptimizing}
-          aria-label="Choose file to upload"
+          aria-label={copy.upload.chooseFileAria}
           aria-describedby="vault-upload-formats"
         />
         {disabled && disabledReason && (

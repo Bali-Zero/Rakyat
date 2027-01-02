@@ -98,6 +98,8 @@ export const en: PortalCopy = {
       approved: "Approved — preparing final handover",
       reviewing_request: "Your team is reviewing your request",
     },
+    submittedOn: "Submitted {filedOn}.",
+    submittedWithEta: "Submitted {filedOn} · answer usually by {expectedBy}.",
     notRead: {
       upcoming_deadlines: "We could not check your deadlines.",
       open_actions: "We could not check what we need from you.",
@@ -179,7 +181,9 @@ export const en: PortalCopy = {
     chooseFileOrPdf: "Choose file or PDF",
     chooseFile: "Choose file",
     dragAndDrop: "Drag & drop here, or",
-    formatLabel: "PDF, JPG, PNG, or DOCX up to 4 MB",
+    formatLabel: "PDF, JPG, PNG, or DOCX up to {limit}",
+    takePhotoAria: "Take photo to upload",
+    chooseFileAria: "Choose file to upload",
     optimizingPhoto: "Optimizing photo…",
     preparingFile: "Preparing file…",
     uploading: "Uploading… {n}%",
@@ -208,6 +212,9 @@ export const en: PortalCopy = {
     unableOneTitle: "Unable to load matter",
     unableOneDesc:
       "We could not verify this matter. Check your connection and try again.",
+    invalidMatterId: "Invalid matter id.",
+    matterNumber: "Matter {id}",
+    reviewedBadge: "Reviewed · Bali Zero · {date}",
     fileHeading: "The file · what we know for certain",
     noApprovedSummary: "No approved summary yet",
     noApprovedSummaryDesc:

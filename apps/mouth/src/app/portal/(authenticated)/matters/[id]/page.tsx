@@ -230,7 +230,7 @@ function ApprovedIntelligencePanel({
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-[var(--state-success)]"
             />
-            Reviewed · Bali Zero · {reviewedAt}
+            {formatTemplate(copy.matters.reviewedBadge, { date: reviewedAt })}
           </span>
         )}
       </div>
@@ -297,7 +297,7 @@ export default function PortalMatterDetailPage() {
         <Alert variant="destructive" className={ALERT_TONE}>
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>{copy.matters.unableOneTitle}</AlertTitle>
-          <AlertDescription>Invalid matter id.</AlertDescription>
+          <AlertDescription>{copy.matters.invalidMatterId}</AlertDescription>
         </Alert>
       </div>
     );
@@ -379,7 +379,9 @@ export default function PortalMatterDetailPage() {
             }
           />
         </div>
-        <p className={`${EYEBROW} mt-4 tabular-nums`}>Matter {data.id}</p>
+        <p className={`${EYEBROW} mt-4 tabular-nums`}>
+          {formatTemplate(copy.matters.matterNumber, { id: data.id })}
+        </p>
         <h1
           className="mt-2.5 max-w-[22ch] text-[clamp(34px,3.6vw,46px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
           style={SERIF}

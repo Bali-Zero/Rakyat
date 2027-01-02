@@ -98,6 +98,8 @@ export const it: PortalCopy = {
       approved: "Approvata — prepariamo la consegna finale",
       reviewing_request: "Il team sta esaminando la tua richiesta",
     },
+    submittedOn: "Inviata il {filedOn}.",
+    submittedWithEta: "Inviata il {filedOn} · risposta prevista entro il {expectedBy}.",
     notRead: {
       upcoming_deadlines: "Impossibile controllare le tue scadenze.",
       open_actions: "Impossibile verificare cosa serve da te.",
@@ -179,7 +181,9 @@ export const it: PortalCopy = {
     chooseFileOrPdf: "Scegli file o PDF",
     chooseFile: "Scegli file",
     dragAndDrop: "Trascina qui oppure",
-    formatLabel: "PDF, JPG, PNG o DOCX fino a 4 MB",
+    formatLabel: "PDF, JPG, PNG o DOCX fino a {limit}",
+    takePhotoAria: "Scatta una foto da caricare",
+    chooseFileAria: "Scegli un file da caricare",
     optimizingPhoto: "Ottimizzazione foto…",
     preparingFile: "Preparazione file…",
     uploading: "Caricamento… {n}%",
@@ -207,6 +211,9 @@ export const it: PortalCopy = {
     unableOneTitle: "Impossibile caricare la pratica",
     unableOneDesc:
       "Non siamo riusciti a verificare questa pratica. Controlla la connessione e riprova.",
+    invalidMatterId: "ID pratica non valido.",
+    matterNumber: "Pratica {id}",
+    reviewedBadge: "Verificato · Bali Zero · {date}",
     fileHeading: "Il fascicolo · cosa sappiamo per certo",
     noApprovedSummary: "Nessun riepilogo approvato",
     noApprovedSummaryDesc:

@@ -98,6 +98,8 @@ export const fr: PortalCopy = {
       approved: "Approuvé — préparation de la remise finale",
       reviewing_request: "Votre équipe examine votre demande",
     },
+    submittedOn: "Déposé le {filedOn}.",
+    submittedWithEta: "Déposé le {filedOn} · réponse habituellement avant le {expectedBy}.",
     notRead: {
       upcoming_deadlines: "Impossible de vérifier vos échéances.",
       open_actions: "Impossible de vérifier ce que nous attendons de vous.",
@@ -179,7 +181,9 @@ export const fr: PortalCopy = {
     chooseFileOrPdf: "Choisir un fichier ou PDF",
     chooseFile: "Choisir un fichier",
     dragAndDrop: "Glissez-déposez ici, ou",
-    formatLabel: "PDF, JPG, PNG ou DOCX jusqu'à 4 Mo",
+    formatLabel: "PDF, JPG, PNG ou DOCX jusqu'à {limit}",
+    takePhotoAria: "Prendre une photo à envoyer",
+    chooseFileAria: "Choisir un fichier à envoyer",
     optimizingPhoto: "Optimisation de la photo…",
     preparingFile: "Préparation du fichier…",
     uploading: "Envoi… {n}%",
@@ -208,6 +212,9 @@ export const fr: PortalCopy = {
     unableOneTitle: "Impossible de charger le dossier",
     unableOneDesc:
       "Nous n'avons pas pu vérifier ce dossier. Vérifiez votre connexion et réessayez.",
+    invalidMatterId: "Identifiant de dossier invalide.",
+    matterNumber: "Dossier {id}",
+    reviewedBadge: "Vérifié · Bali Zero · {date}",
     fileHeading: "Le dossier · ce qui est confirmé",
     noApprovedSummary: "Aucun résumé approuvé",
     noApprovedSummaryDesc:

@@ -415,11 +415,14 @@ export function PracticeHeroCard({
     : null;
   const leadSentence = lead
     ? lead.filing
-      ? `Submitted ${formatDate(lead.filing.filed_on, CIVIL_DAY)}${
-          lead.filing.expected_by
-            ? ` · answer usually by ${formatDate(lead.filing.expected_by, CIVIL_DAY)}`
-            : ""
-        }.`
+      ? lead.filing.expected_by
+        ? formatTemplate(copy.hero.submittedWithEta, {
+            filedOn: formatDate(lead.filing.filed_on, CIVIL_DAY),
+            expectedBy: formatDate(lead.filing.expected_by, CIVIL_DAY),
+          })
+        : formatTemplate(copy.hero.submittedOn, {
+            filedOn: formatDate(lead.filing.filed_on, CIVIL_DAY),
+          })
       : lead.missing_docs.length > 0 &&
           requiredMissing.length === 0 &&
           !statusRequiresClient

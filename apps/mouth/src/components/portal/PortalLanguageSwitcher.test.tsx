@@ -79,4 +79,34 @@ describe("PortalLanguageSwitcher", () => {
     );
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("closes cleanly on Tab and Shift+Tab from every menu item without losing focus to body", () => {
+    mockLang = "en";
+    render(
+      <div>
+        <PortalLanguageSwitcher />
+        <button type="button">Next header control</button>
+      </div>,
+    );
+    const trigger = screen.getByRole("button", { name: "Language: EN" });
+    const nextControl = screen.getByRole("button", {
+      name: "Next header control",
+    });
+
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(trigger);
+      const items = screen.getAllByRole("menuitemradio");
+      items[i].focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(nextControl).toHaveFocus();
+
+      fireEvent.click(trigger);
+      const itemsShift = screen.getAllByRole("menuitemradio");
+      itemsShift[i].focus();
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(trigger).toHaveFocus();
+    }
+  });
 });

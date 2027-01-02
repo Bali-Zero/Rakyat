@@ -93,6 +93,8 @@ export interface PortalCopy {
       approved: string;
       reviewing_request: string;
     };
+    submittedOn: string;
+    submittedWithEta: string;
     notRead: {
       upcoming_deadlines: string;
       open_actions: string;
@@ -169,6 +171,8 @@ export interface PortalCopy {
     chooseFile: string;
     dragAndDrop: string;
     formatLabel: string;
+    takePhotoAria: string;
+    chooseFileAria: string;
     optimizingPhoto: string;
     preparingFile: string;
     uploading: string;
@@ -193,6 +197,9 @@ export interface PortalCopy {
     backLabel: string;
     unableOneTitle: string;
     unableOneDesc: string;
+    invalidMatterId: string;
+    matterNumber: string;
+    reviewedBadge: string;
     fileHeading: string;
     noApprovedSummary: string;
     noApprovedSummaryDesc: string;
