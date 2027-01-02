@@ -108,6 +108,42 @@ describe("PrivacyRequestForm", () => {
     ).toBeEnabled();
   });
 
+  it("takes a phone number as it is copied from a page", async () => {
+    const fetched = answer(201);
+    vi.stubGlobal("fetch", fetched);
+    render(<PrivacyRequestForm />);
+    fill("Your full name", "Contoh Orang");
+    fill("Phone or WhatsApp", "+62\u00a0812\u20110000\u20130001");
+    fill("Your request", "Which data do you keep?");
+    expect(screen.getByLabelText("Phone or WhatsApp")).toBeValid();
+    press("Send the request");
+    await screen.findByRole("status");
+    expect(JSON.parse(fetched.mock.calls[0][1].body).phone).toBe(
+      "+62 812-0000-0001",
+    );
+  });
+
+  it("still refuses a phone number with letters", () => {
+    render(<PrivacyRequestForm />);
+    fill("Phone or WhatsApp", "call me please");
+    expect(screen.getByLabelText("Phone or WhatsApp")).toBeInvalid();
+  });
+
+  it("on the portal promises no check of who is asking, and points to the list", async () => {
+    post.mockRejectedValueOnce(new TypeError("network"));
+    post.mockResolvedValue(RECEIPT);
+    render(<PrivacyRequestForm portal />);
+    fill("Your request", "A copy of my data");
+    press("Send the request");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "If you do not see it in your list, please send it again",
+    );
+    press("Send the request");
+    const receipt = await screen.findByRole("status");
+    expect(receipt).toHaveTextContent("Your login already tells us who is");
+    expect(receipt).not.toHaveTextContent("that it is really you");
+  });
+
   it("sends no request without words", () => {
     const fetched = answer(201);
     vi.stubGlobal("fetch", fetched);
