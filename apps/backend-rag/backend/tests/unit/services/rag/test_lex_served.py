@@ -896,6 +896,8 @@ OWN_FAILURES = {
     "place_out_of_range": _raw('{"order": [0, 1, 2, 3, 4, 5, 6, 8]}'),
     "bool_place": _raw('{"order": [0, true, 2, 3, 4, 5, 6, 7]}'),
     "text_place": _raw('{"order": [0, "1", 2, 3, 4, 5, 6, 7]}'),
+    "too_long": _raw('{"order": [7, 6, 5, 4, 3, 2, 1, 0]}' + " " * 5000),
+    "too_deep": _raw("[" * 4000),
 }
 
 
@@ -941,10 +943,35 @@ async def test_a_slow_own_reranker_serves_merge_inside_the_callers_budget(
     own.answer = slow
     with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
         hits, reason = await lex_scope.fetch(QUESTION, 5)
-    assert (reason, len(hits)) == ("none", 5)
+    assert reason == "none"
     assert warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    assert (hits, "none") == await lex_scope.fetch(QUESTION, 5)
 
 
-def test_the_own_token_is_left_out_of_dumps_and_repr(monkeypatch):
-    field = type(settings).model_fields["legal_lex_v1_rerank_token"]
-    assert (field.exclude, field.repr) == (True, False)
+async def test_a_slow_certificate_store_does_not_hold_the_loop_or_the_deadline(
+    db, own, monkeypatch, caplog
+):
+    world(db)
+    monkeypatch.setattr(lex_served, "OWN_TIMEOUT_SECONDS", 0.1)
+    real, release, threads = lex_served._own_client, threading.Event(), []
+
+    def slow(cfg):
+        threads.append(threading.current_thread())
+        release.wait(5)
+        return real(cfg)
+
+    monkeypatch.setattr(lex_served, "_own_client", slow)
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits = await asyncio.wait_for(search(), 2)
+    release.set()
+    assert threads and threads[0] is not threading.main_thread()
+    assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
+    assert hits == await search()
+
+
+def test_the_own_token_is_left_out_of_dumps_and_repr(own):
+    assert settings.legal_lex_v1_rerank_token.get_secret_value() == OWN_TOKEN
+    assert "legal_lex_v1_rerank_token" not in settings.model_dump()
+    assert "legal_lex_v1_rerank_token" not in repr(settings) and OWN_TOKEN not in repr(settings)

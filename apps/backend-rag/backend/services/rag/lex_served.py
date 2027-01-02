@@ -13,6 +13,7 @@ rerank call serves the pool in the order it had.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
 import threading
@@ -66,6 +67,7 @@ MERGE_K = 10
 OWN_DEPTH = 30
 OWN_CHARS = 2400
 OWN_TIMEOUT_SECONDS = 3.5
+OWN_ANSWER_BYTES = 4096  # thirty places are about 100 bytes
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
@@ -275,10 +277,20 @@ def _own_client(cfg: Any) -> httpx.AsyncClient:
 async def _own_order(question: str, pool: list, cfg: Any) -> list[int]:
     head = pool[:OWN_DEPTH]
     texts = [(hit.payload or {}).get("text", "")[:OWN_CHARS] for hit in head]
-    async with _own_client(cfg) as api:
-        response = await api.post("/v1/rerank", json={"question": question, "documents": texts})
-    response.raise_for_status()
-    order = response.json()["order"]
+    body = b""
+    # A new client reads the certificate store from disk: on a thread, so the deadline holds.
+    async with (
+        await asyncio.to_thread(_own_client, cfg) as api,
+        api.stream(
+            "POST", "/v1/rerank", json={"question": question, "documents": texts}
+        ) as response,
+    ):
+        response.raise_for_status()
+        async for part in response.aiter_bytes():
+            body += part
+            if len(body) > OWN_ANSWER_BYTES:
+                raise ValueError("answer too long")
+    order = json.loads(body)["order"]
     if any(type(i) is not int for i in order) or sorted(order) != list(range(len(head))):
         raise ValueError("not an order of the passages sent")
     return order + list(range(len(head), len(pool)))
