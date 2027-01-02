@@ -86,6 +86,18 @@ PT_BETA = {"table": "companies", "id": 2, "name": "PT Beta Sample"}
             "Read on it: company PT Alfa. Ada Example: same permit number. "
             "PT Alfa Sample (company): same tax number. PT Beta Sample (company): similar name.",
         ),
+        # Two company cards with one name stay two cards as well.
+        (
+            [
+                hit(1, "npwp"),
+                {**PT_ALFA, "method": "nib"},
+                {**PT_ALFA, "id": 9, "method": "fuzzy_company_name"},
+            ],
+            [ADA],
+            {},
+            "Ada Example: same tax number. PT Alfa Sample (company, card 1): same NIB. "
+            "PT Alfa Sample (company, card 9): similar name.",
+        ),
         (
             [hit(1, "something_new"), {"table": "companies", "id": 3}],
             [{"client_id": 1, "full_name": None}],
@@ -108,7 +120,7 @@ def test_the_doubt_says_what_was_read_and_what_each_card_shares(found, clients, 
         ("ambiguous", "More than one card in Kita has this passport number."),
         (
             "unverified",
-            "This passport number is on a card in Kita, but it is not confirmed there.",
+            "This passport number is on a card in Kita that somebody still has to check.",
         ),
         ("invalid", "Kita could not check the passport number."),
         ("not_found", None),

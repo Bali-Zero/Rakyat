@@ -34,7 +34,8 @@ _CLIENT_NUMBERS = {"passport_number", "kitas_number", "npwp"}
 _KITA = {
     "name_conflict": "The card with this passport number in Kita does not have exactly this name.",
     "ambiguous": "More than one card in Kita has this passport number.",
-    "unverified": "This passport number is on a card in Kita, but it is not confirmed there.",
+    # Not confirmed there, or a card without a uuid: the sentence is true for both.
+    "unverified": "This passport number is on a card in Kita that somebody still has to check.",
     "invalid": "Kita could not check the passport number.",
 }
 # Every field of ``extract.DOC_TYPE_FIELDS`` that names a person or a company, and its role.
@@ -114,14 +115,15 @@ def explain(
         said.append(_KITA[holder["state"]])
 
     found = [c for c in _list(entity_resolution.get("candidates")) if isinstance(c, dict)]
-    cards = [client["full_name"] for client in clients]
-    for client in clients:
-        card = client["full_name"] or "Client without a name"
-        if cards.count(client["full_name"]) > 1:
-            card += f" (card {client['client_id']})"
-        said.append(f"{card}: {_in_common(found, 'clients', client['client_id'])}.")
+    people = {client["client_id"]: client["full_name"] for client in clients}
     firms = {c.get("id"): c.get("name") for c in found if c.get("table") == "companies"}
-    for firm_id, firm in firms.items():
-        card = firm or "Company without a name"
-        said.append(f"{card} (company): {_in_common(found, 'companies', firm_id)}.")
+    for table, cards, kind, nameless in (
+        ("clients", people, "", "Client without a name"),
+        ("companies", firms, "company", "Company without a name"),
+    ):
+        for card_id, name in cards.items():
+            twin = list(cards.values()).count(name) > 1
+            marks = ", ".join(filter(None, [kind, f"card {card_id}" if twin else ""]))
+            card = (name or nameless) + (f" ({marks})" if marks else "")
+            said.append(f"{card}: {_in_common(found, table, card_id)}.")
     return " ".join(said)
