@@ -408,22 +408,18 @@ def _holder_fields(fields: dict[str, Any]) -> tuple[str, str]:
     return (name if isinstance(name, str) else "", number if isinstance(number, str) else "")
 
 
-async def _holder(conn: asyncpg.Connection, fields: dict[str, Any]) -> dict[str, Any]:
-    from backend.services.intake.crm_push import find_kitas_holder
-
-    return (await find_kitas_holder(conn, *_holder_fields(fields), _unwrap(fields.get("dob"))))[0]
-
-
 async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection) -> str | None:
     """Bind the filing target to the verified holder before either CRM is written."""
     confirmed = plan.payload.get("kita_holder")
     if not confirmed and (plan.doc_type or "").strip().lower() not in PERMIT_DOC_TYPES:
         return None
+    from backend.services.intake.crm_push import find_kitas_holder, lookup_kitas_holder
+
     original = _holder_fields(plan.original_fields)
     reviewed = _holder_fields(plan.payload["extracted_fields"])
     if not confirmed and original != reviewed and all(original):
         # A reviewer edit cannot erase a holder who now exists in canonical Kita.
-        previous = await _holder(conn, plan.original_fields)
+        previous = await lookup_kitas_holder(*original)
         if previous["state"] == "unavailable":
             return KITAS_LOOKUP_UNAVAILABLE
         if previous["state"] == "exact":
@@ -432,7 +428,8 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
     relative = plan.payload.get("family_member_id") is not None
     if not all(reviewed):
         return KITAS_EVIDENCE_CONFLICT if confirmed or relative else None
-    current = await _holder(conn, plan.payload["extracted_fields"])
+    born = _unwrap(plan.payload["extracted_fields"].get("dob"))
+    current, _ = await find_kitas_holder(conn, *reviewed, born)
     if current["state"] == "unavailable":
         return KITAS_LOOKUP_UNAVAILABLE
     if confirmed and current != confirmed:
