@@ -764,6 +764,7 @@ class TestSearchDisclosureFromBpsPoint:
         "official_description": "Official scope of hybrid rice farming",
         "pma_status": "TERBUKA",
         "pma_max_asing": 100,
+        "pma_cap_verified": True,
         "pma_verification_status": "located",
         "pma_official_basis": "Perpres 10/2021",
         "pma_source_vintage": "2021-02-02",
