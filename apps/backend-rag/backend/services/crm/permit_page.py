@@ -100,13 +100,18 @@ _RE_ENTRY_TITLE = re.compile(
 )
 # The captions that only a permit has.
 _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
-# What can be printed near the name of a card and is not the name.
+# The words of the headings of a card: a row with one of them is not taken for a name.
 _NOT_A_NAME = re.compile(
-    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLI[CK]|INDONESIA|GOVERNMENT|PERMIT|IZIN|TINGGAL|ITAS|"
-    r"ITAP|ITK|VISA|KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|NIORA|JALAN|JLN?|NAME|NAMA|LENGKAP)\b"
+    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|GOVERNMENT|ELECTRONIC|STAY|PERMIT|VISA|ITAS|ITAP|"
+    r"ITK|KEMENTERIAN|DIREKTORAT|DITJEN|IMIGRASI|KANTOR|KANIM|REPUBLIK|INDONESIA|IZIN|TINGGAL|NIORA|"
+    r"JALAN|JLN|JL|NAME|NAMA|LENGKAP)\b"
 )
-# A row that begins as the caption of a name.
+# A row that begins as the caption of a name, and the six rows around the only one that is taken.
 _CAPTION = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
+_TABLE = [
+    *("NIORA", "PERMITNUMBER", "STAY/MULTIPLEENTRIESPERMITEXPIRY", "STAYPERMITINDEX"),
+    *("FULLNAME", "PLACE/DATEOFBIRTH"),
+]
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
 
@@ -145,18 +150,15 @@ def _name(rows: Iterable[str]) -> str | None:
 def _card_name(rows: list[str]) -> str | None:
     """The name of the holder, in the two places where every card that we have prints it.
 
-    It is all that stands above the number of the permit, or it follows "Full Name :" and has the
-    place of birth below. Anything else near it, or a second caption of a name, can be a longer name
-    or another person: None.
+    It is all that stands above the number of the permit, or a row of a table whose rows before and
+    after it are always the same. Anything else can be a longer name or another person: None.
     """
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
-    captions = [i for i, row in enumerate(rows) if _CAPTION.match(row)]
-    if captions:
-        row, below = (*rows, "")[captions[0] : captions[0] + 2]
-        # Two rows or less over the number are a name too.
-        whole = len(captions) == 1 and at > 2 and re.match(r"PLACE ?/ ?DATE OF BIRTH\b", below)
-        caption, _, name = row.partition(":")
-        return _name([name.strip()]) if whole and caption.strip() == "FULL NAME" else None
+    if captions := sum(map(bool, map(_CAPTION.match, rows))):
+        table = [row.partition(":") for row in rows[at - 1 : at + 5]]
+        if captions > 1 or [caption.replace(" ", "") for caption, _, _ in table] != _TABLE:
+            return None
+        return _name([table[4][2].strip()])
     above = rows[:at]
     if len(above) > 2 or any(map(_NOT_A_NAME.search, above)):
         return None

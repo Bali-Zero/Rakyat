@@ -10,7 +10,7 @@ from pypdf.generic import DecodedStreamObject, NameObject
 
 from backend.services.crm import permit_page as reader
 from backend.services.crm.permit_page import NotAPermit, parse_page, read_archive_pdf
-from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
+from backend.tests.unit.routers.test_issued_stay_permits import pdf
 
 CARD = """ADA MARIA EXAMPLE
 PERMIT NUMBER : E33F2C22EA000111-C
@@ -219,9 +219,10 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
 @pytest.mark.parametrize("kind", ["itk", "imk"])
 def test_a_re_entry_permit_is_not_a_stay(kind):
     """Its index is the one of a stay: the title says what it is."""
-    rows = layout(kind)
-    rows.insert(5, rows.pop(2).replace("Name", "Full Name"))
-    page = read_archive_pdf(pdf(["KANIM SAMPLE", *rows]))
+    titles = "IZIN TINGGAL TERBATAS ELEKTRONIK\nELECTRONIC LIMITED STAY PERMIT"
+    card = OFFICE.replace(titles, "VISIT STAY PERMIT" if kind == "itk" else "RE-ENTRY PERMIT")
+    card = card.replace("This Limited Stay Permit", "This permit").replace(": I C", ": C12B14")
+    page = read_archive_pdf(printed(card))
     assert (page["permit_kind"], page["visa_index"]) == (kind, "C12B14")
 
 
@@ -350,6 +351,9 @@ def test_two_engines_must_give_the_same_page(monkeypatch):
         read_archive_pdf(printed(CARD))
 
 
+WORDS = """MINISTRY DIRECTORATE IMMIGRATION REPUBLIC GOVERNMENT ELECTRONIC STAY PERMIT VISA ITAS ITAP
+ITK KEMENTERIAN DIREKTORAT DITJEN IMIGRASI KANTOR KANIM REPUBLIK INDONESIA IZIN TINGGAL NIORA JALAN
+JLN JL NAME NAMA LENGKAP"""
 NEAR = [
     *(
         "FULL NAME",
@@ -391,6 +395,27 @@ def test_any_other_row_near_the_name_gives_no_page(row, name):
 def test_a_name_is_never_cut(rows):
     for text in (CARD, OFFICE):
         assert parse_page(text.replace("ADA MARIA EXAMPLE", rows)) is None
+
+
+@pytest.mark.parametrize("word", WORDS.split())
+def test_a_row_with_the_word_of_a_heading_is_not_a_name(word):
+    assert parse_page(CARD.replace("MARIA", "MARIAN"))["holder_name"] == "ADA MARIAN EXAMPLE"
+    assert parse_page(CARD.replace("MARIA", word)) is None
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        *("NIORA", "Permit Number", "Stay/Multiple Entries Permit Expiry", "Stay Permit Index"),
+        *("Full Name", "Place / Date of Birth"),
+    ],
+)
+@pytest.mark.parametrize("row", ["JOHN SAMPLE", "ADA MARIA EXAMPLE JOSEPHA", "ADA", "X : ADA"])
+def test_the_table_around_the_name_is_always_the_same(caption, row):
+    assert OFFICE.count(f"\n{caption} :") == 1
+    other = parse_page(OFFICE.replace(f"\n{caption} :", f"\n{row}\n{caption} :"))
+    # Above the table there are only headings.
+    assert other == (READ[OFFICE] if caption == "NIORA" else None)
 
 
 def test_a_name_in_both_places_gives_no_page():
