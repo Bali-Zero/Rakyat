@@ -1563,6 +1563,7 @@ async def _try_auto_attach_after_route(
         return {"skipped": "suppressed_pipeline_version", "pipeline_version": _pv}
 
     decision = proposal["entity_resolution"]["decision"]
+    from backend.services.intake import company_attach
     from backend.services.intake.auto_attach import (
         try_auto_attach,
         try_direct_phone_auto_attach,
@@ -1574,6 +1575,15 @@ async def _try_auto_attach_after_route(
         "routing": proposal["routing"],
         "entity_resolution": proposal["entity_resolution"],
     }
+    routed = proposal["routing"]
+    if routed.get("doc_type") in company_attach.DOC_TYPES and not (
+        decision == DECISION_AUTO_ATTACH and routed.get("client_id") is not None
+    ):
+        # A company's paper belongs on the company, whoever sent it: asked before the gates
+        # that would file it on the sender. An NPWP that is certainly a person's goes on below.
+        company_verdict = await company_attach.try_company_auto_attach(payload, pool)
+        if company_verdict.get("committed"):
+            return company_verdict
     if decision == DECISION_AUTO_ATTACH:
         verdict = await try_auto_attach(payload, pool, sender_phone=sender_phone)
         if isinstance(verdict, dict) and verdict.get("skipped") == "not_concordant":
