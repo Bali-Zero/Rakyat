@@ -152,8 +152,11 @@ def test_an_arrival_visa_and_an_index_without_letter():
         *((VISIT, "C8A2B14", "itk"), (VISIT, "B12E21", "itk"), ("", "C8A2B14", "itk")),
         *((PERMANENT, "2C2C2D41", "itap"), ("", "2C2C2D41", "itap"), ("", "E33F", None)),
         *((VISIT, "211A 2B14", "itk"), ("", "E28A 2D41", "itap"), ("", "E28A 2M11", "imk")),
+        # The re-entry permit only in a note.
+        ("2. Pemegang wajib memiliki Izin Masuk Kembali.\n", "E33F", None),
         # The words and the index do not agree.
         *((NOTE, "E28A 2D41", None), (NOTE, "C314 2E21", None), (NOTE, "2C2C 2D41", None)),
+        *((NOTE, "C12 B14", None), (NOTE, "E33F2 C22", "itas")),
         *((VISIT, "E33F2C22", None), (NOTE, "B12E21", None), (PERMANENT, "E33F2C22", None)),
         ("A Visit Stay Permit originating from a Visit Visa.\n" + NOTE, "2CXX", None),
         ("PERMANENT STAY PERMIT\n" + NOTE, "2CXX", None),
@@ -191,6 +194,19 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
     visa, stay, entry = map(parse_page, (visa, CARD, RE_ENTRY))
     early = {**entry, "issue_date": "2024-06-01", "expiry_date": "2025-02-27"}
     assert reader.latest([visa, early]) == reader.latest([early, visa]) == visa
+    # A renewal before the end: the entry of the stay that it replaced is no doubt.
+    before = {**entry, "issue_date": "2025-02-12", "expiry_date": "2026-02-04"}
+    assert reader.latest([before, stay]) == stay
+    # Issued after the stay in the file, with an end of its own, later or not: there is another stay.
+    for day, end in (
+        *(("2026-06-01", "2026-12-01"), ("2026-06-01", "2027-06-01")),
+        (stay["issue_date"], "2026-12-01"),
+    ):
+        after = {**entry, "issue_date": day, "expiry_date": end}
+        with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
+            reader.latest([stay, after])
+    with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
+        reader.latest([stay, {**before, "expiry_date": "2027-06-01"}])
     visa["issue_date"] = "2026-02-01"
     assert reader.latest([entry, stay, visa]) == visa
 
@@ -253,6 +269,11 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         (OFFICE, "NIORA :", "Nama Lengkap : JOHN SAMPLE\nNIORA :"),
         (OFFICE, "DISCLAIMER", "Nama Lengkap\nJOHN SAMPLE\nDISCLAIMER"),
         (CARD, "DISCLAIMER", "Nama : JOHN SAMPLE\nDISCLAIMER"),
+        (CARD, "DISCLAIMER", "Nama Pemegang : JOHN SAMPLE\nDISCLAIMER"),
+        (OFFICE, "Full Name :", "Nama Pemegang : ADA MARIA EXAMPLE\nNama : PT. SAMPLE\nX :"),
+        (OFFICE, "Full Name :", "Name of the sponsor :"),
+        (CARD, "ADA MARIA EXAMPLE", "Full Name ADA MARIA EXAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "FULL NAME OF THE HOLDER\nADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "ADA MARIA\nFull Name / Nama Lengkap :\nEXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "Full Name / Nama Lengkap : ADA MARIA\nEXAMPLE"),
         # A note can name the re-entry permit: the page is not one.

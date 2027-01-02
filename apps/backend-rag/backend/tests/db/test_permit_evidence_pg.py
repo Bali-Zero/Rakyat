@@ -412,7 +412,7 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
 
     def read(data):
         if data != b"read":
-            clock.append(61 if data == b"endless" else 2)
+            clock.append(61 if data == b"endless" else 59)
             raise TimeoutError
         return {}
 
