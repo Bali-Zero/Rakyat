@@ -22,7 +22,7 @@ export default function CookiePage() {
         className="text-[11px] font-semibold uppercase tracking-[0.28em] mb-4"
         style={{ color: "var(--text-tertiary)" }}
       >
-        Legal · Last updated April 2026
+        Legal · Last updated January 2027
       </div>
 
       <h1
@@ -41,11 +41,11 @@ export default function CookiePage() {
           className="text-[15px] leading-relaxed mb-8 font-medium"
           style={{ color: "var(--text-primary)" }}
         >
-          We use cookies to keep the site working and to understand how people
-          use it. Here is what we set and why.
+          We use cookies to keep the site working, to remember your choices and
+          to understand how people use it. Here is what we set and why.
         </p>
 
-        <div className="overflow-x-auto mb-8">
+        <div className="mb-8">
           <table
             className="w-full text-[13px]"
             style={{ borderCollapse: "collapse" }}
@@ -57,18 +57,6 @@ export default function CookiePage() {
                   style={{ color: "var(--text-primary)" }}
                 >
                   Cookie
-                </th>
-                <th
-                  className="text-left py-3 pr-4 font-bold"
-                  style={{ color: "var(--text-primary)" }}
-                >
-                  Type
-                </th>
-                <th
-                  className="text-left py-3 pr-4 font-bold"
-                  style={{ color: "var(--text-primary)" }}
-                >
-                  Duration
                 </th>
                 <th
                   className="text-left py-3 font-bold"
@@ -83,26 +71,68 @@ export default function CookiePage() {
                 [
                   "nz_access_token",
                   "Essential",
-                  "Session",
-                  "SSO authentication across balizero.com subdomains",
+                  "while your sign-in lasts",
+                  "Keeps you signed in on our client portal and internal pages",
                 ],
                 [
-                  "theme",
+                  "nz_csrf_token",
                   "Essential",
+                  "while your sign-in lasts",
+                  "Checks that a request comes from our own page",
+                ],
+                [
+                  "garuda_session",
+                  "Essential",
+                  "until you close the browser",
+                  "Keeps you signed in to your Visa on Arrival request",
+                ],
+                [
+                  "garuda_result_session",
+                  "Essential",
+                  "until you close the browser",
+                  "Shows the result of your Visa on Arrival check only to you",
+                ],
+                [
+                  "garuda_magic_pending",
+                  "Essential",
+                  "10 minutes",
+                  "Finishes the sign-in when you open the link in our email",
+                ],
+                [
+                  "bz_assessment_session / bz_tax_iv",
+                  "Essential",
+                  "12 hours",
+                  "Keeps a job candidate signed in during our tests",
+                ],
+                [
+                  "vo_internal",
+                  "Essential",
+                  "30 days",
+                  "Opens pages that only our team can see",
+                ],
+                [
+                  "bz_lang",
+                  "Preferences",
                   "1 year",
-                  "Stores light/dark mode preference",
+                  "The language of our client portal",
+                ],
+                [
+                  "bz_voa_lang",
+                  "Preferences",
+                  "1 hour",
+                  "The language you asked for in the Visa on Arrival check",
+                ],
+                [
+                  "bz_session",
+                  "Statistics",
+                  "30 days",
+                  "A random number for your visit to balizero.com: which pages you open and which site or campaign you came from. When you write to us or sign in, it tells us which page brought you",
                 ],
                 [
                   "_ga / _ga_*",
-                  "Analytics",
-                  "2 years",
-                  "Google Analytics — page views, traffic sources (anonymized IP)",
-                ],
-                [
-                  "_gid",
-                  "Analytics",
-                  "24 hours",
-                  "Google Analytics — session identification",
+                  "Statistics",
+                  "up to 2 years",
+                  "Google Analytics: page views and traffic sources, with anonymized IP",
                 ],
               ].map(([name, type, dur, purpose]) => (
                 <tr
@@ -112,15 +142,18 @@ export default function CookiePage() {
                       "1px solid color-mix(in srgb, var(--border-subtle) 50%, transparent)",
                   }}
                 >
-                  <td
-                    className="py-2.5 pr-4 font-mono text-[12px]"
-                    style={{ color: "var(--r19-copper)" }}
-                  >
-                    {name}
+                  <td className="py-2.5 pr-4 align-top">
+                    <span
+                      className="font-mono text-[12px] break-words"
+                      style={{ color: "var(--r19-copper)" }}
+                    >
+                      {name}
+                    </span>
+                    <span className="block">
+                      {type} · {dur}
+                    </span>
                   </td>
-                  <td className="py-2.5 pr-4">{type}</td>
-                  <td className="py-2.5 pr-4">{dur}</td>
-                  <td className="py-2.5">{purpose}</td>
+                  <td className="py-2.5 align-top">{purpose}</td>
                 </tr>
               ))}
             </tbody>
@@ -143,14 +176,20 @@ export default function CookiePage() {
             Managing cookies
           </h2>
           <p className="text-[14px] leading-relaxed">
-            Essential cookies cannot be disabled without breaking login and
-            preferences. On our client portal (my.balizero.com), analytics
-            cookies are loaded only after you give consent. On balizero.com we
-            use Google Analytics to understand how visitors use the site;
-            analytics storage is on by default and advertising storage is always
-            off. You can delete these cookies at any time in your browser
-            settings or contact us; on balizero.com they will be set again on
-            your next visit.
+            Essential cookies cannot be disabled without breaking login. On our
+            client portal (my.balizero.com), Google Analytics cookies stay off.
+            On balizero.com, Google Analytics storage and our own bz_session are
+            on by default, and advertising storage is always off. You can delete
+            these cookies at any time in your browser settings or contact us; on
+            balizero.com they will be set again on your next visit.
+          </p>
+          <p className="text-[14px] leading-relaxed mt-4">
+            Some pages also keep small notes in your browser without a cookie:
+            your language and colors, the articles you liked, the boxes you
+            ticked in a list, a chat you started, messages you pinned, and the
+            answers you give to our visa tools. They stay on your device until
+            they expire, or until you clear the data of our site in your browser
+            settings.
           </p>
         </section>
 
