@@ -67,7 +67,10 @@ def stay(page=PAGE, card=CARD, **columns):
         ({"holder_name": "BEN EXAMPLE"}, {"date_of_birth": None}, False),
         ({"holder_name": "BEN EXAMPLE"}, {"date_of_birth": None, "passport_number": None}, False),
         ({"passport_number": None}, {"date_of_birth": None, "passport_number": None}, True),
+        # Two numbers that are missing are not the same number.
+        ({"holder_name": "BEN EXAMPLE", "passport_number": None}, {"passport_number": None}, False),
         # A second name can be missing on either side; one word is no name.
+        ({"holder_name": "ADA MARIA JANE EXAMPLE"}, {"date_of_birth": None}, True),
         ({"holder_name": "ADA EXAMPLE"}, {"date_of_birth": None}, True),
         ({"holder_name": "SAMUEL"}, {"full_name": "Samuel Example", "date_of_birth": None}, False),
         (

@@ -62,7 +62,7 @@ def is_of(page: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
     """
     number, born = _key(client.get("passport_number")), client.get("date_of_birth")
     same_number = bool(number) and number == _key(page.get("passport_number"))
-    same_birth = bool(born) and str(born) == page.get("birth_date")
+    same_birth = str(born) == page.get("birth_date")
     same_name = _same_name(page.get("holder_name"), client["full_name"])
     return same_number + same_birth + same_name >= 2 or (same_name and not born)
 
