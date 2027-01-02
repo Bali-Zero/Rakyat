@@ -17,7 +17,7 @@ from backend.services.crm.client_attention import (
     classify_immigration,
     read_immigration,
 )
-from backend.services.crm.stay_dates import StayDate
+from backend.services.crm.stay_dates import StayDate, decide_stay
 
 TODAY = date(2026, 11, 3)
 
@@ -940,6 +940,21 @@ def test_with_the_stay_date_the_permit_item_tells_that_day_and_no_other() -> Non
     # same expiry date on another document id never borrows that document's metadata
     other = doc(2, "kitas", d(20), ocr_extracted_data=ocr("E31A"))
     assert _permits([other], StayDate("known", d(20), "KITAS", 1)) == [("KITAS", day, 1, None)]
+    # a visit visa without its stamp tells no day to the client, and asks staff for the stamp, also
+    # when its text says nothing to kita
+    visa = doc(3, "visit visa", d(80), issue_date=d(-10))
+    unread = doc(3, "visa", d(80), ocr_extracted_data=ocr("MULTIPLE ENTRY"))
+    asks = ("Visit visa", d(80).isoformat(), 3, "itk_missing")
+    for papers in ([visa], [unread], [visa, doc(1, "kitas", d(-4), issue_date=d(-360))]):
+        said = decide_stay(
+            {"full_name": "Sample Person", "visa_expiry_date": None}, papers, today=TODAY
+        )
+        assert (said.state, _permits(papers, said)) == ("entry", [asks])
+    stamped = [visa, doc(4, "itk", d(50), issue_date=d(-3))]
+    said = decide_stay(
+        {"full_name": "Sample Person", "visa_expiry_date": None}, stamped, today=TODAY
+    )
+    assert _permits(stamped, said) == [("Visit visa", d(50).isoformat(), 4, None)]
     # a stay permit far from its end asks for nothing
     assert _permits([paper], StayDate("known", d(300), "KITAS")) == []
 
