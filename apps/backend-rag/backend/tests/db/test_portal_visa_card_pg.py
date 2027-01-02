@@ -130,9 +130,32 @@ def refused(monkeypatch) -> list[Any]:
         (None, 40, [], ("warning", "Stay permit", 40)),
         (None, -1, [], ("none", None, None)),
         # a document says the date and gives the name
-        ("completed", 90, [("visa", 2, {})], ("warning", "visa", 2)),
+        ("completed", 90, [("kitas", 2, {})], ("warning", "kitas", 2)),
+        # a visit visa without its stamp gives no day, and neither does the card beside it
+        ("completed", 90, [("visa", 2, {})], ("active", MATTER, None)),
+        ("completed", None, [("visit visa", 300, {})], ("active", MATTER, None)),
+        (None, 90, [("visit visa", 300, {})], ("none", None, None)),
+        (None, None, [("visit visa", -3, {})], ("none", None, None)),
+        # nobody can enter with it any more: not told as active, whatever the matter that is completed
+        ("completed", None, [("visit visa", -1, {})], ("none", None, None)),
+        ("completed", None, [("visit visa", 0, {})], ("active", MATTER, None)),
+        # a KITAS is given to who came in with its e-visa: the matter still speaks, as before
+        ("completed", None, [("kitas", -1, {"issue_date": -91})], ("active", MATTER, None)),
+        (
+            "completed",
+            None,
+            [("kitas", -10, {"issue_date": -360}), ("visit visa", -5, {"issue_date": -95})],
+            ("none", None, None),
+        ),
+        (  # the stamp of the visit before it goes on until its day
+            None,
+            30,
+            [("visit visa", 20, {"issue_date": -5}), ("itk", 12, {"issue_date": -50})],
+            ("warning", "Stay permit", 12),
+        ),
+        (None, None, [("visit visa", 300, {}), ("itk", 40, {})], ("warning", "Stay permit", 40)),
         ("completed", 40, [("kitas", 200, {})], ("active", "kitas", 200)),
-        ("completed", 9, [("visa", 40, UNPLACED)], ("warning", "visa", 40)),
+        ("completed", 9, [("visa", 40, UNPLACED)], ("active", MATTER, None)),
         ("completed", 9, [("kitas", 40, {}), ("visa", 300, RE_ENTRY)], ("warning", "kitas", 40)),
         # the stamp of the stay sets the day, not the longer validity of the visa; it never takes
         # the name of that visa, only its own when it was filed as a visa
@@ -258,7 +281,8 @@ def refused(monkeypatch) -> list[Any]:
         (None, None, [("itk", -1, {}), ("visa", None, {})], ("none", None, None)),
         (None, None, [("epo", 20, {}), ("visa", None, {})], ("none", None, None)),
         # the same paper filed twice, the later one hidden: the client can see what it says
-        (None, None, [("visa", 40, {}), ("visa", 40, HIDDEN)], ("warning", "visa", 40)),
+        (None, None, [("kitas", 40, {}), ("kitas", 40, HIDDEN)], ("warning", "kitas", 40)),
+        (None, None, [("visa", 40, {}), ("visa", 40, HIDDEN)], ("none", None, None)),
         # the latest paper is hidden: no day is told, and an ended paper is not told as active
         (None, None, [("kitas", 20, HIDDEN), ("kitas", -1, {})], ("none", None, None)),
         ("completed", None, [("kitas", -1, HIDDEN), ("kitas", -20, {})], ("none", None, None)),
@@ -350,6 +374,7 @@ async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -
         (None, [("kitas", -30, {})], ("pending", MATTER, None), None),
         (None, [("kitas", -30, {}), ("visa", None, {})], ("pending", MATTER, None), None),
         (None, [("visa", None, {})], ("pending", MATTER, None), ("active", "visa", None)),
+        (None, [("visit visa", -1, {})], ("pending", MATTER, None), None),
         (None, [("itk", 40, {})], ("warning", "Stay permit", 40), ("active", "Stay permit", 40)),
         (None, [("kitas", 10, {}), ("epo", 20, {})], ("pending", MATTER, None), None),
     ],
@@ -376,10 +401,10 @@ async def test_an_open_matter_is_named_on_the_card_and_not_on_the_page(
 @pytest.mark.parametrize(
     ("card", "documents", "told"),
     [
-        (None, [("visa", 300, "A", {}), ("visa", 40, "B", {})], "A"),
-        (None, [("visa", 40, "B", {}), ("visa", 40, "A", HIDDEN)], "B"),  # filed twice
-        (None, [("visa", 40, "A", {}), ("visa", 40, "B", {"issue_date": -90})], "A"),
-        (None, [("visa", 300, "A", {}), ("re-entry visa", 400, "B", {})], "A"),
+        (None, [("visa", 300, "A", STAMP), ("visa", 40, "B", STAMP)], "A"),
+        (None, [("visa", 40, "B", STAMP), ("visa", 40, "A", {**STAMP, **HIDDEN})], "B"),  # twice
+        (None, [("visa", 40, "A", STAMP), ("visa", 40, "B", {**STAMP, "issue_date": -90})], "A"),
+        (None, [("visa", 300, "A", STAMP), ("re-entry visa", 400, "B", {})], "A"),
         (None, [("visa", 60, "A", {}), ("visa", 40, "B", STAMP)], "B"),
         (None, [("visa", None, "A", {})], "A"),
         (None, [("visa", None, "A", {}), ("visa", None, "B", REJECTED)], "A"),

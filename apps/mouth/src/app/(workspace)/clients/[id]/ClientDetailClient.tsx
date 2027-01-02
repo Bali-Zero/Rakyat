@@ -747,6 +747,7 @@ export function ClientDetailClient({
     activePractices,
     profile.attention_error,
     profileDay!,
+    profile.stay,
   );
   const servicesShown = servicesStillNeededShown(remainingServicesRead);
   const servicesOrdinal = overviewLedgerN + 1;
@@ -1143,6 +1144,7 @@ export function ClientDetailClient({
                 completedPractices={completedPractices}
                 attention={profile.attention}
                 attentionError={profile.attention_error}
+                stay={profile.stay}
                 needsViewerAction={needsViewerAction}
                 formatDate={formatDate}
                 formatCurrency={formatCurrency}
@@ -1338,6 +1340,7 @@ export function ClientDetailClient({
               onOpenFamilyTab={() => handleTabChange("family")}
               onOpenRemoved={openRemovedDocuments}
               day={profileDay!}
+              stay={profile?.stay}
             />
           )}
 

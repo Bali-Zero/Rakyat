@@ -631,7 +631,9 @@ describe("AppSidebar per-member rail", () => {
     "/review",
     "/clients",
     "/process",
+    "/renewals",
     "/messages",
+    "/bot",
     "/privacy-requests",
     "/partners",
     "https://knowledge.balizero.com",
@@ -659,9 +661,9 @@ describe("AppSidebar per-member rail", () => {
   it("an LKPM assignee gets LKPM on top of the common items, and no Obligations", () => {
     const { list } = hrefs("kadek.tax@balizero.com", "Tax Lead");
     expect(list).toEqual([
-      ...EVERYONE.slice(0, 5),
+      ...EVERYONE.slice(0, EVERYONE.indexOf("/bot") + 1),
       "/lkpm",
-      ...EVERYONE.slice(5),
+      ...EVERYONE.slice(EVERYONE.indexOf("/bot") + 1),
     ]);
   });
 

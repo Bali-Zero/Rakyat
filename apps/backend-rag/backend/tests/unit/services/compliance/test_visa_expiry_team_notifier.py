@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.compliance import visa_expiry_team_notifier as visa_mod
 from backend.services.compliance.visa_expiry_team_notifier import (
     _LABEL_COLOURS,
     _ROW_COLOURS,
@@ -17,6 +18,8 @@ from backend.services.compliance.visa_expiry_team_notifier import (
     _build_client_row,
     _fmt_date,
 )
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import StayDate
 
 # ---------------------------------------------------------------------------
 # _fmt_date
@@ -148,19 +151,47 @@ class TestBuildClientRow:
 
 
 def _make_pool(
-    rows: list[dict[str, Any]] | None = None,
-    raise_on_fetch: Exception | None = None,
+    stay_rows: list[dict[str, Any]] | None = None,
+    passport_rows: list[dict[str, Any]] | None = None,
 ) -> MagicMock:
+    async def fetch(sql: str, *args: Any) -> list[dict[str, Any]]:
+        if sql == visa_mod._STAYS_SQL:
+            return [row for row in stay_rows or [] if row["client_id"] in args[0]]
+        assert sql == visa_mod._PASSPORTS_SQL
+        return list(passport_rows or [])
+
     conn = AsyncMock()
-    if raise_on_fetch:
-        conn.fetch = AsyncMock(side_effect=raise_on_fetch)
-    else:
-        conn.fetch = AsyncMock(return_value=rows or [])
+    conn.fetch = AsyncMock(side_effect=fetch)
 
     pool = MagicMock()
     pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
     return pool
+
+
+def _stay_rule(
+    monkeypatch: pytest.MonkeyPatch,
+    stays: dict[int, StayDate],
+    open_cases: dict[int, dict[str, Any]] | None = None,
+) -> None:
+    monkeypatch.setattr(visa_mod, "fetch_stay_dates", AsyncMock(return_value=stays))
+    monkeypatch.setattr(visa_mod, "fetch_open_cases", AsyncMock(return_value=open_cases or {}))
+
+
+def _ends(days: int, label: str | None = "KITAS") -> StayDate:
+    return StayDate("known", today_wita() + timedelta(days=days), label)
+
+
+def _client(client_id: int) -> dict[str, Any]:
+    return {
+        "client_id": client_id,
+        "client_name": f"Person {client_id}",
+        "client_phone": "000",
+        "assigned_to": "leader@balizero.com",
+        "current_visa_type": None,
+        "current_visa_sponsor": None,
+        "passport_expiry": None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -170,24 +201,51 @@ def _make_pool(
 
 class TestGetExpiringDocuments:
     @pytest.mark.asyncio
-    async def test_empty_results(self) -> None:
-        pool = _make_pool(rows=[])
-        notifier = VisaExpiryTeamNotifier(pool)
-        results = await notifier._get_expiring_documents()
+    async def test_empty_results(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _stay_rule(monkeypatch, {})
+        results = await VisaExpiryTeamNotifier(_make_pool())._get_expiring_documents()
         assert results == []
+        assert results.unread == ()
 
     @pytest.mark.asyncio
-    async def test_results_sorted_by_days(self) -> None:
-        rows = [
-            {"client_id": 1, "days_until_expiry": 30, "assigned_to": "c@b.com"},
-            {"client_id": 2, "days_until_expiry": 7, "assigned_to": "c@b.com"},
-            {"client_id": 3, "days_until_expiry": 60, "assigned_to": "c@b.com"},
-        ]
-        pool = _make_pool(rows=rows)
-        notifier = VisaExpiryTeamNotifier(pool)
-        results = await notifier._get_expiring_documents()
-        days_list = [r["days_until_expiry"] for r in results]
-        assert days_list == sorted(days_list)
+    async def test_results_sorted_by_days(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _stay_rule(monkeypatch, {1: _ends(30), 2: _ends(7), 3: _ends(60)})
+        pool = _make_pool(stay_rows=[_client(1), _client(2), _client(3)])
+        results = await VisaExpiryTeamNotifier(pool)._get_expiring_documents()
+        assert [r["days_until_expiry"] for r in results] == [7, 30, 60]
+
+    @pytest.mark.asyncio
+    async def test_only_a_true_end_in_the_next_60_days_is_listed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stays = {1: _ends(-1), 2: _ends(0), 3: _ends(61), 4: StayDate("renewed", None, "KITAS")}
+        _stay_rule(monkeypatch, stays)
+        pool = _make_pool(stay_rows=[_client(i) for i in stays])
+        results = await VisaExpiryTeamNotifier(pool)._get_expiring_documents()
+        assert [r["client_id"] for r in results] == [2]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("label", "kind"),
+        [("KITAS", "kitas"), ("KITAP", "visa"), ("Visit visa", "visa"), (None, "visa")],
+    )
+    async def test_the_label_of_the_stay_gives_the_document_type(
+        self, label: str | None, kind: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stay_rule(monkeypatch, {1: _ends(10, label)})
+        pool = _make_pool(stay_rows=[_client(1)])
+        results = await VisaExpiryTeamNotifier(pool)._get_expiring_documents()
+        assert [r["document_type"] for r in results] == [kind]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("under_way", [True, False])
+    async def test_an_open_case_is_shown_as_renewal_under_way(
+        self, under_way: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _stay_rule(monkeypatch, {1: _ends(10)}, {1: {"id": 5}} if under_way else None)
+        pool = _make_pool(stay_rows=[_client(1)])
+        results = await VisaExpiryTeamNotifier(pool)._get_expiring_documents()
+        assert ("Renewal under way" in _build_client_row(results[0])) is under_way
 
 
 # ---------------------------------------------------------------------------
@@ -197,15 +255,18 @@ class TestGetExpiringDocuments:
 
 class TestCheckAndNotify:
     @pytest.mark.asyncio
-    async def test_no_expiring_returns_zero(self) -> None:
-        pool = _make_pool(rows=[])
+    async def test_no_expiring_returns_zero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        _stay_rule(monkeypatch, {})
+        pool = _make_pool()
         notifier = VisaExpiryTeamNotifier(pool)
         result = await notifier.check_and_notify()
         assert result["total_alerts"] == 0
 
     @pytest.mark.asyncio
     @patch("backend.services.compliance.visa_expiry_team_notifier.httpx.AsyncClient")
-    async def test_sends_alerts_and_summary(self, mock_client_cls: MagicMock) -> None:
+    async def test_sends_alerts_and_summary(
+        self, mock_client_cls: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         rows = [
             {
                 "client_id": 1,
@@ -214,16 +275,14 @@ class TestCheckAndNotify:
                 "client_phone": "+62123",
                 "nationality": "US",
                 "assigned_to": "leader@balizero.com",
-                "document_type": "visa",
-                "expiry_date": date(2026, 5, 1),
-                "days_until_expiry": 21,
                 "current_visa_type": "B211",
                 "current_visa_sponsor": "PT BZ",
-                "passport_expiry": date(2027, 1, 1),
+                "passport_expiry": today_wita() + timedelta(days=40),
             },
         ]
 
-        pool = _make_pool(rows=rows)
+        _stay_rule(monkeypatch, {1: _ends(21)})
+        pool = _make_pool(stay_rows=rows, passport_rows=rows)
 
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
@@ -237,8 +296,9 @@ class TestCheckAndNotify:
         notifier = VisaExpiryTeamNotifier(pool)
         result = await notifier.check_and_notify()
 
-        # 3 document types queried (visa, kitas, passport) × same row = 3 alerts
-        assert result["total_alerts"] == 3
+        # Two readings (the stay, the passport) of the same client = 2 alerts
+        assert result["total_alerts"] == 2
+        assert "failed_queries" not in result
         # post called at least twice: once for leader, once for admin summary
         assert mock_http.post.await_count >= 2
 
