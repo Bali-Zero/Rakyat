@@ -487,6 +487,46 @@ describe("CrmApi", () => {
         }
       });
 
+      it("reads and validates the unified renewals list for the current operator", async () => {
+        localStorage.setItem("auth_token", tokenFor("synthetic-owner"));
+        const data = { today: "2027-01-02", window_days: 90, rows: [] };
+        const requestWithCredential = vi
+          .fn()
+          .mockResolvedValue({ data, sentSub: "synthetic-owner" });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getRenewals("synthetic-owner")).resolves.toEqual(
+            data,
+          );
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/renewals",
+          );
+          requestWithCredential.mockResolvedValueOnce({
+            data: {
+              today: "2027-01-02",
+              window_days: 90,
+              rows: [{ bad: true }],
+            },
+            sentSub: "synthetic-owner",
+          });
+          await expect(
+            bound.getRenewals("synthetic-owner"),
+          ).rejects.toMatchObject({ statusCode: 502 });
+          requestWithCredential.mockResolvedValueOnce({
+            data,
+            sentSub: "different-owner",
+          });
+          await expect(
+            bound.getRenewals("synthetic-owner"),
+          ).rejects.toMatchObject({ statusCode: 403 });
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
       const waiting = {
         draft_id: 1,
         client_id: 101,

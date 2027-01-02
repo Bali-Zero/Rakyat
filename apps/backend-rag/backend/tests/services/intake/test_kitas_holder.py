@@ -72,6 +72,7 @@ async def read_permit(doc_type, pages, name="Holder Example"):
         [TITLE + "Passport Number\r\nNomor Paspor : T12345678\r\nPassport Expiry"],
         [TITLE + "Passport Number\nNomor Paspor\n: T12345678\nPassport Expiry"],
         [TITLE + "Passport Number : T12345678"],
+        [TITLE.replace("STAY", "RE-ENTRY") + "Passport Number : T12345678"],
         ["ELECTRONIC LIMITED STAY PERMIT\n" + TITLE + PASSPORT],
         ["RESIDENCE PERMIT\n" + TITLE + PASSPORT + "Guarantor Name : OTHER EXAMPLE\n"],
         ["Full Name : HOLDER EXAMPLE\nAddress\n" + PERMIT + PASSPORT],
@@ -86,7 +87,10 @@ async def test_an_official_permit_gives_the_number_beside_the_name_read(doc_type
     fields = await read_permit(doc_type, [page + LAW for page in pages])
     # The name stays the model's own reading, with the model's confidence.
     assert fields["name"] == {"value": "Holder Example", "confidence": 0.85, "source_page": 1}
-    assert (fields["passport_no"]["value"], fields["passport_no"]["source_page"]) == ("T12345678", 1)
+    assert (fields["passport_no"]["value"], fields["passport_no"]["source_page"]) == (
+        "T12345678",
+        1,
+    )
 
 
 async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():

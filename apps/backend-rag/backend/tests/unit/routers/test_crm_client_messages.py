@@ -15,6 +15,7 @@ from backend.app.routers import crm_client_drafts as drafts
 from backend.app.routers import crm_client_messages as mod
 from backend.app.setup.router_manifest import routers_for_group
 from backend.services.crm.client_messages import (
+    FACTS_SQL,
     OPERATIONS_LEAD_EMAIL,
     SETUP_DIRECTOR_EMAIL,
     SETUP_TEAM_EMAILS,
@@ -88,7 +89,7 @@ async def _list(rows: list[dict[str, Any]], email: str, zoho: MagicMock | None =
     conn = MagicMock()
 
     async def fetch(sql: str, *args: Any) -> list[dict[str, Any]]:
-        if sql == mod.FACTS_SQL:
+        if sql == FACTS_SQL:
             assert args == (None,)
             return rows
         return [{"email": e, "name": "Rio"} for e in (LEAD, OTHER, *SUPERVISORS)]

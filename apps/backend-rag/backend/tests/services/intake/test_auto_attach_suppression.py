@@ -9,9 +9,11 @@ worker killswitch armed (the live worker runs armed — verified 2026-07-19).
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
-from backend.services.intake import auto_attach, routing
+from backend.services.intake import auto_attach, family_attach, routing
 
 
 def _proposal(pipeline_version: str) -> dict:
@@ -72,6 +74,7 @@ async def test_normal_pipeline_version_still_reaches_gates(monkeypatch):
         return sentinel
 
     monkeypatch.setattr(auto_attach, "try_auto_attach", _gate)
+    monkeypatch.setattr(family_attach, "a_person_decided", AsyncMock(return_value=False))
 
     verdict = await routing._try_auto_attach_after_route(
         proposal_id=124,
@@ -95,6 +98,7 @@ async def test_missing_pipeline_version_is_not_suppressed(monkeypatch):
         return sentinel
 
     monkeypatch.setattr(auto_attach, "try_auto_attach", _gate)
+    monkeypatch.setattr(family_attach, "a_person_decided", AsyncMock(return_value=False))
 
     proposal = _proposal("")
     del proposal["pipeline_version"]

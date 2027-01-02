@@ -16,7 +16,8 @@ member):
   before it, even when it ends earlier (a KITAS after a D12). Of those that
   nothing surely replaced, only the one that ends last is live
   (``live_permit``); the others produce no item. A visit visa does not replace
-  another. ITK stamps are not part of that race.
+  another, as long as its own stamp is on file (``takes_over`` has the other
+  case). ITK stamps are not part of that race.
 * A limited-stay e-visa prints the last day to ENTER, 90 days after its issue.
   That day is never the end of a stay: it produces no item and hides none
   (2 January 2027).

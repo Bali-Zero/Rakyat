@@ -68,14 +68,14 @@ BASE_MAILS: list[dict[str, str]] = json.loads(
 
 def _kitas_notice() -> str:
     """Read when a test needs it, so the rendering tests also run on a tree without it."""
-    return visa_mod._incomplete_notice(("kitas",))
+    return visa_mod._incomplete_notice(("visa and KITAS",))
 
 
 class _Clients:
-    """Stands in for the pool: the rows of each document type, or a failure for it."""
+    """Stands in for the pool and for the two readings: their rows, or a failure for one."""
 
-    def __init__(self, rows_by_type: dict[str, list[dict[str, Any]]]) -> None:
-        self.rows_by_type = rows_by_type
+    def __init__(self, rows_by_reading: dict[str, list[dict[str, Any]]]) -> None:
+        self.rows_by_reading = rows_by_reading
         self.failing: set[str] = set()
 
     def acquire(self) -> _Clients:
@@ -87,10 +87,21 @@ class _Clients:
     async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def fetch(self, _sql: str, doc_type: str) -> list[dict[str, Any]]:
-        if doc_type in self.failing:
-            raise RuntimeError("synthetic query failure")
-        return [dict(row) for row in self.rows_by_type.get(doc_type, [])]
+    def reading(self, name: str) -> Any:
+        async def read(*_args: Any) -> list[dict[str, Any]]:
+            if name in self.failing:
+                raise RuntimeError("synthetic query failure")
+            return [dict(row) for row in self.rows_by_reading.get(name, [])]
+
+        return read
+
+
+def _read_from(monkeypatch: pytest.MonkeyPatch, pool: _Clients) -> None:
+    monkeypatch.setattr(
+        visa_mod, "_READINGS", tuple((name, pool.reading(name)) for name, _ in visa_mod._READINGS)
+    )
+    # The mails kept in the fixture count the days from the day the rows were written for.
+    monkeypatch.setattr(visa_mod, "today_wita", lambda: date(2031, 1, 9))
 
 
 class _Outbox:
@@ -141,7 +152,8 @@ async def test_a_run_that_read_everything_posts_what_it_posted_before(
             return_value=[dict(KITAS_ROW), dict(PASSPORT_ROW)]
         )
     else:
-        pool = _Clients({"kitas": [KITAS_ROW], "passport": [PASSPORT_ROW]})
+        pool = _Clients({"visa and KITAS": [KITAS_ROW], "passport": [PASSPORT_ROW]})
+        _read_from(monkeypatch, pool)
         notifier, outbox = _notifier(monkeypatch, pool)
 
     result = await notifier.check_and_notify()
@@ -158,10 +170,11 @@ async def test_two_runs_of_one_notifier_that_overlap_keep_their_own_unread_types
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pool = _Clients({"passport": [PASSPORT_ROW]})
+    _read_from(monkeypatch, pool)
     notifier, outbox = _notifier(monkeypatch, pool)
 
     # The first run cannot read KITAS, and stops inside the send of its leader mail.
-    pool.failing = {"kitas"}
+    pool.failing = {"visa and KITAS"}
     outbox.hold_the_first = True
     first = asyncio.create_task(notifier.check_and_notify())
     await asyncio.wait_for(outbox.holding.wait(), timeout=5)
@@ -178,7 +191,7 @@ async def test_two_runs_of_one_notifier_that_overlap_keep_their_own_unread_types
         "total_alerts": 1,
         "emails_sent": 2,
         "emails_failed": 0,
-        "failed_queries": ["kitas"],
+        "failed_queries": ["visa and KITAS"],
     }
     assert second_result == {"total_alerts": 1, "emails_sent": 2, "emails_failed": 0}
     first_leader, second_leader, second_summary, first_summary = outbox.mails
@@ -203,23 +216,25 @@ async def test_one_notifier_used_run_after_run_marks_only_the_runs_that_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pool = _Clients({"passport": [PASSPORT_ROW]})
+    _read_from(monkeypatch, pool)
     notifier, outbox = _notifier(monkeypatch, pool)
     results = []
-    for failing in ({"kitas"}, set(), {"visa", "kitas"}, set()):
+    for failing in ({"visa and KITAS"}, set(), {"visa and KITAS", "passport"}, set()):
         pool.failing = failing
         results.append(await notifier.check_and_notify())
 
     assert [result.get("failed_queries") for result in results] == [
-        ["kitas"],
+        ["visa and KITAS"],
         None,
-        ["visa", "kitas"],
+        ["visa and KITAS", "passport"],
         None,
     ]
-    by_run = [outbox.mails[index : index + 2] for index in range(0, 8, 2)]
+    # The third run read nothing: it has no leader to write to, only the summary.
+    by_run = [outbox.mails[:2], outbox.mails[2:4], outbox.mails[4:5], outbox.mails[5:]]
     assert [[_marked(mail) for mail in run] for run in by_run] == [
         [True, True],
         [False, False],
-        [True, True],
+        [True],
         [False, False],
     ]
     assert by_run[1] == by_run[3]
@@ -229,4 +244,4 @@ async def test_the_notice_brings_its_own_line_break_and_is_empty_for_a_full_read
     assert visa_mod._incomplete_notice(()) == ""
     notice = _kitas_notice()
     assert notice.startswith("\n<p ")
-    assert "could not be read in this run: KITAS." in notice
+    assert "could not be read in this run: VISA AND KITAS." in notice

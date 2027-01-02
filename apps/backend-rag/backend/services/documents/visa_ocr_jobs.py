@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Any
@@ -24,6 +25,7 @@ from backend.services.crm.permit_authority import (
     summary_agrees,
 )
 from backend.services.crm.permit_label import catalogue_index, declared_permit_kind
+from backend.services.crm.permit_page import read_archive_pdf
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -36,10 +38,16 @@ _INTAKE_TYPE = {"itk": "itk", "itas": "kitas", "itap": "itap"}
 # Move it past the deploy when the reader learns more.
 _READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
 _ENROLL_EVERY_SECONDS = 600
+# The archive is gone through again for the permits that came, or were refused, in the meantime.
+_ARCHIVE_EVERY_SECONDS = 6 * 3600
+# The files whose reading did not end: each one can keep a thread, so once for each process.
+_STUCK: set[int] = set()
 # What the page says when it does not agree with the card: for a person, never for the card.
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
 _ARCHIVE = "archive_reading"
+# Raise it when the archive reader learns more: what an older one read, or could not, is read again.
+_ARCHIVE_READER = 5
 
 
 def _key(value: str | None) -> str:
@@ -119,7 +127,9 @@ async def claim(
         return {**dict(row), "token": token}
 
 
-async def extract(job: dict[str, Any]) -> dict[str, Any]:
+async def extract(
+    job: dict[str, Any], read: Callable[[bytes], dict[str, str]] | None = None
+) -> dict[str, Any]:
     try:
         drive = await asyncio.to_thread(ServiceAccountDriveService)
     except ValueError as exc:
@@ -152,7 +162,7 @@ async def extract(job: dict[str, Any]) -> dict[str, Any]:
     ):
         if server_digest and server_digest.lower() != computed:
             raise ValueError("download_changed")
-    fields = await asyncio.to_thread(read_pdf, data)
+    fields = await asyncio.to_thread(read or read_pdf, data)
     current = await drive.get_file_metadata(file_id, checksums=True)
     if any(
         meta.get(k) != current.get(k)
@@ -568,7 +578,7 @@ async def enroll_intake_permits(pool: Any) -> int:
 
 
 async def read_archived_permit(pool: Any, before: int) -> int | None:
-    """Read one old permit of a client whose date nobody knows, and keep what it says beside it.
+    """Read one old permit of a client whose date is unknown or over, and keep what it says beside.
 
     Nothing of the card or of the document changes: an old permit cannot tell if a newer one is
     still unread. Who decides the client's date finds here the file that was read, the name, the
@@ -576,34 +586,57 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     Returns the document's id, to go on below it, or None at the end of the archive.
     """
     job = await pool.fetchrow(
-        """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id
+        """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id,
+               coalesce(d.ocr_status='pending' AND d.created_at>=now()-interval '31 days'
+                 AND coalesce(d.ocr_extracted_data,'{}'::jsonb)='{}'::jsonb,false) AS waits
            FROM documents d JOIN clients c ON c.id=d.client_id
-           WHERE d.id<$1::bigint AND d.expiry_date IS NULL AND c.visa_expiry_date IS NULL
+           WHERE d.id<$1::bigint AND d.id<>ALL($4::bigint[]) AND d.expiry_date IS NULL
+             AND (c.visa_expiry_date IS NULL
+               OR c.visa_expiry_date<(now() AT TIME ZONE 'Asia/Makassar')::date)
              AND c.deleted_at IS NULL AND lower(coalesce(c.status,'')) NOT IN ('archived','inactive')
              -- A permit that a person verified says its date as well as any other.
              AND d.status IN ('active','google_drive','verified')
              AND crm_visa_ocr_candidate(jsonb_populate_record(
                  d,'{"status":"active","verified_at":null,"verified_by":null}'::jsonb))
-             -- The intake's permits have their own queue, and the renewals list shows the
-             -- permits of a case that nobody read for their first month: all wait for it.
-             AND coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%'
-             AND d.created_at<now()-interval '31 days'
+             -- The intake's permits have their own queue, and come here when it refused them.
+             AND (coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%' OR EXISTS (
+               SELECT 1 FROM crm_visa_ocr_jobs j WHERE j.document_id=d.id AND j.status='review'))
+             -- The renewals list shows the ITK of a case that nobody read for its first month.
+             AND (d.practice_id IS NULL OR upper(btrim(d.document_type)) NOT LIKE 'ITK%'
+               OR d.created_at<now()-interval '31 days')
              AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
              -- "Completed, with data" has a meaning for others: it is not ours to make.
              AND (d.ocr_extracted_data IS NOT NULL OR d.ocr_status IS DISTINCT FROM 'completed')
-             AND d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
+             AND (d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
+               OR coalesce((d.ocr_extracted_data->$2::text->>'reader')::int,1)<$3)
            ORDER BY d.id DESC LIMIT 1""",
         before,
         _ARCHIVE,
+        _ARCHIVE_READER,
+        list(_STUCK),
     )
     if job is None:
         return None
+    reading = []
+
+    def read(data: bytes) -> dict[str, str]:
+        reading.append(monotonic())
+        page = read_archive_pdf(data)
+        reading.clear()
+        return page
+
     try:
-        page = await asyncio.wait_for(extract(dict(job)), timeout=120)
+        page = await asyncio.wait_for(extract(dict(job), read), timeout=120)
         _dates(page)
     except ValueError:
+        if job["waits"]:
+            # A new passport filed as something else: its own queue takes it, when somebody
+            # corrects the type, only if nobody wrote on it.
+            return job["id"]
         page = {}  # Not a page the reader knows: once is enough.
     except Exception as exc:
+        if reading and monotonic() - reading[0] > 60:  # It is the file, not a slow Drive.
+            _STUCK.add(job["id"])
         logger.warning("Visa reader unavailable for the archive (%s)", type(exc).__name__)
         return job["id"]
     await pool.execute(
@@ -616,7 +649,13 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
                              AND j.status IN ('pending','leased'))""",
         job["id"],
         _ARCHIVE,
-        to_jsonb({"file_id": job["file_id"], **{k: v for k, v in page.items() if v}}),
+        to_jsonb(
+            {
+                "file_id": job["file_id"],
+                "reader": _ARCHIVE_READER,
+                **{k: v for k, v in page.items() if v},
+            }
+        ),
         job["client_id"],
         job["file_id"],
         job["content_hash"],
@@ -625,8 +664,8 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
 
 
 async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
-    look_again = 0.0
-    archive: int | None = 2**62
+    look_again = archive_again = 0.0
+    archive: int | None = None
     async with asyncpg.create_pool(database_url, min_size=0, max_size=1) as pool:
         while not stop.is_set():
             try:
@@ -639,6 +678,9 @@ async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
                         logger.info("Visa reading: %d permits of the intake queued", enrolled)
                         continue
                 # Nobody waits for the archive: one old permit at each idle turn.
+                if archive is None and monotonic() >= archive_again:
+                    archive_again = monotonic() + _ARCHIVE_EVERY_SECONDS
+                    archive = 2**62
                 if archive is not None:
                     archive = await read_archived_permit(pool, archive)
             except Exception as exc:

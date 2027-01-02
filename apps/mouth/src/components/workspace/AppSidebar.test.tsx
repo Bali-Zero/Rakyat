@@ -631,6 +631,7 @@ describe("AppSidebar per-member rail", () => {
     "/review",
     "/clients",
     "/process",
+    "/renewals",
     "/messages",
     "/bot",
     "/privacy-requests",

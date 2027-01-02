@@ -361,9 +361,24 @@ describe("the Visas tab's current permit follows it", () => {
     expect(screen.queryByText(/Expires today/)).toBeNull();
   });
 
-  it("hides Days on this permit when stay is closed", () => {
-    tab(stay({ state: "closed" }));
-    expect(screen.getByText("Left Indonesia")).toBeInTheDocument();
-    expect(screen.queryByText("Days on this permit")).toBeNull();
+  it("hides Days on this permit for every non-known stay while keeping Issued and known counts", () => {
+    for (const [over, text] of NO_END) {
+      tab(stay(over));
+      expect(
+        screen.getByText(
+          (_, e) => e?.tagName === "P" && e.textContent === text,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Days on this permit")).toBeNull();
+      if (over.state === "closed") {
+        expect(screen.getByText(/Issued/)).toBeInTheDocument();
+      }
+      cleanup();
+    }
+    tab(stay({ end: "2027-05-01", document_id: 7 }));
+    expect(screen.getByText("Days on this permit")).toBeInTheDocument();
+    cleanup();
+    tab();
+    expect(screen.getByText("Days on this permit")).toBeInTheDocument();
   });
 });
