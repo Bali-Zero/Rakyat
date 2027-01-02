@@ -497,7 +497,8 @@ async def list_ready(
 ) -> dict[str, Any]:
     """Recent waiting documents that have a possible client, with the doubt in words.
 
-    Newest first, and last the ones on which nothing was read: only the picture can tell there.
+    Newest arrival first, whenever it was last routed, and last the ones on which nothing was read:
+    only the picture can tell there.
     A file that came in several chats is shown once for the same type and possible clients, and not
     at all when a copy of it is in Kita on one of them. ``/queue`` still has every copy.
     Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
@@ -511,13 +512,13 @@ async def list_ready(
             """
             WITH recent AS MATERIALIZED (
                 SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.commit_gate,
-                       p.created_at, q.blob_hash, p.doc_index
+                       q.created_at, q.blob_hash, p.doc_index
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.status = 'review_pending'
                   AND q.source = ANY($1::text[])
                   AND ($2::boolean OR lower(q.received_by) = $3)
-                  AND p.created_at > now() - make_interval(days => $4)
+                  AND q.created_at > now() - make_interval(days => $4)
             ), filed AS MATERIALIZED (
                 -- The last filing of each proposal; it can have failed to reach Kita.
                 SELECT DISTINCT ON (p.id) q.blob_hash, p.doc_index, a.client_id,

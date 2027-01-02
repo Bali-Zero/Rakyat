@@ -14,6 +14,7 @@ import asyncpg
 from backend.services.crm.client_attention import (
     ENTRY,
     EPO,
+    VISIT_LABEL,
     _usable,
     build_client_attention,
     classify_document,
@@ -24,7 +25,11 @@ from backend.services.crm.stay_dates import (
     StayDate,
     as_paper,
     decide_stay,
+    exit_papers,
+    fetch_completed_cases,
     of_another,
+    says_a_stay,
+    visas_to_enter,
     with_a_permit,
 )
 from backend.services.portal._document_visibility import (
@@ -62,8 +67,9 @@ def gives_no_stay(document: dict[str, Any]) -> bool:
 
 async def _read(
     conn: asyncpg.Connection, client_id: int, today: date
-) -> tuple[list[dict[str, Any]], dict[str, Any], StayDate]:
-    """The live dated documents of the client, the client card, and when the stay ends."""
+) -> tuple[list[dict[str, Any]], dict[str, Any], StayDate, list[dict[str, Any]]]:
+    """The live dated documents of the client, the client card, when the stay ends, and our
+    completed exit cases."""
     card = dict(
         await conn.fetchrow(
             "SELECT full_name, client_type, visa_expiry_date, passport_expiry"
@@ -96,10 +102,11 @@ async def _read(
         client_id,
     )
     documents = [d for d in map(as_paper, rows) if _usable(d) and d["expiry_date"]]
-    stay = decide_stay(card, documents, today=today)
+    cases = (await fetch_completed_cases(conn, [client_id], today=today)).get(client_id, [])
+    stay = decide_stay(card, documents, cases, today=today)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
     own = [d for d in documents if not of_another(d, card)]
-    return own, card, stay
+    return own, card, stay, exit_papers(cases, [d for d in own if says_a_stay(d)])
 
 
 async def fetch_client_dates(
@@ -111,10 +118,10 @@ async def fetch_client_dates(
     document that the client may see says it.
     """
     today = today or today_wita()
-    documents, card, stay = await _read(conn, client_id, today)
+    documents, card, stay, exits = await _read(conn, client_id, today)
     papers = documents
     if stay.document_id is not None:
-        papers = with_a_permit(papers)
+        papers = with_a_permit([*papers, *exits], today)
     elif stay.end:  # the card speaks: the papers that it overrules do not
         papers = [d for d in papers if not classify_document(d) and d["document_type"] != "visa"]
         papers.append({"document_type": "visit visa", "expiry_date": stay.end})
@@ -139,11 +146,16 @@ async def fetch_client_dates(
 async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> Stay:
     """When the stay of the client ends, however far, and the paper that says it.
 
-    Nothing is told after an exit, and a last day to enter or the paper of somebody else gives no day.
+    Nothing is told while the papers are behind: an exit, a renewal we completed whose permit is not
+    on file yet, a last day to enter, a paper of somebody else.
     """
-    documents, _, stay = await _read(conn, client_id, today)
+    documents, _, stay, _ = await _read(conn, client_id, today)
     if stay.end is None:
-        return Stay(None, stay.state == "closed", None)
+        # A visit visa that nobody can enter with any more proves no stay of today, when there is no
+        # other visa that the person can still enter with: one that a permit followed was used.
+        gone = stay.state == "entry" and stay.label == VISIT_LABEL and stay.old_date < today
+        to_enter = any(v.expiry >= today for v in visas_to_enter(documents, today))
+        return Stay(None, stay.state == "closed" or (gone and not to_enter), None)
     if stay.document_id is None:
         # The client card. One that was left behind says nothing about today.
         return Stay(stay.end if stay.end >= today else None, False, None)

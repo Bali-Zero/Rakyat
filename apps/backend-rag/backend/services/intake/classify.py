@@ -839,7 +839,10 @@ _STAY_PERMIT_MARKERS: tuple[str, ...] = (
 # Subtype markers, most-specific first. The first family whose ANY marker is
 # present wins. itk = visit, itas = limited, itap = permanent.
 _STAY_PERMIT_SUBTYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("itap", ("izin tinggal tetap", "permanent stay", "itap", "kitap")),
+    (
+        "itap",
+        ("izin tinggal tetap", "permanent stay", "permanent residence permit", "itap", "kitap"),
+    ),
     ("itk", ("izin tinggal kunjungan", "visit stay", "itk")),
     (
         "itas",
@@ -854,18 +857,42 @@ _STAY_PERMIT_SUBTYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# Words that say nothing of the kind of the permit. Every limited one prints that it can be converted
+# into a permanent one, and "diterbitkan" (issued) has the letters of ITK.
+_NOT_THE_KIND = re.compile(
+    r"\b(?:extend|convert)\w*[^.]{0,40}?\b(?:in)?to\s+(?:an?\s+)?(?:permanent|limited)\s+stay"
+    r"|\b\w{2,6}erbitkan\b"
+)
+# The electronic permit is a fixed form: its number opens with its index, and the last class of the
+# index is the permit's own. 2B and 2E are visits, 2C is limited, 2D is permanent.
+_E_PERMIT = re.compile(
+    r"^\W*permit\s+number[\s:.]*([a-z\d]{5,}?)[a-z\d]{7,}\b"
+    r".{0,120}?\bpermit\s+index[\s:.]*\1(?![a-z\d])",
+    re.MULTILINE | re.DOTALL,
+)
+_INDEX_CLASS = re.compile(r"[a-z\d]*2([bcde])\d\d")
+_KIND_OF_CLASS = {"b": "itk", "e": "itk", "c": "itas", "d": "itap"}
+
+
 def _stay_permit_subtype(text: str) -> str | None:
     """Return itk/itas/itap if OCR text is an izin-tinggal card, else None.
 
     Deterministic, text-only, no model. A document is a stay permit iff it
-    carries ANY :data:`_STAY_PERMIT_MARKERS` token. The subtype is then chosen
-    by :data:`_STAY_PERMIT_SUBTYPES` (most-specific family first); if a permit
-    is detected but no subtype family matches, we default to ``itas`` (the most
-    common card) -- but we NEVER fall back to passport.
+    carries ANY :data:`_STAY_PERMIT_MARKERS` token. The index of an electronic
+    permit says its subtype. Without one, it is chosen by
+    :data:`_STAY_PERMIT_SUBTYPES` (most-specific family first) on the text
+    without :data:`_NOT_THE_KIND`; if a permit is detected but no subtype family
+    matches, we default to ``itas`` (the most common card) -- but we NEVER fall
+    back to passport.
     """
     low = text.lower()
     if not any(m in low for m in _STAY_PERMIT_MARKERS):
         return None
+    classes = [_INDEX_CLASS.fullmatch(index) for index in _E_PERMIT.findall(low)]
+    kinds = {found and _KIND_OF_CLASS[found[1]] for found in classes}
+    if len(kinds) == 1 and None not in kinds:
+        return kinds.pop()
+    low = _NOT_THE_KIND.sub(" ", low)
     for subtype, markers in _STAY_PERMIT_SUBTYPES:
         if any(m in low for m in markers):
             return subtype

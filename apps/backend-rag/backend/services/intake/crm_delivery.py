@@ -292,6 +292,13 @@ async def _resolve_and_push_locked(
                                 dup_owners,
                                 stable,
                             )
+            if payload.get("family_member_id") is not None and confirmed_id is None:
+                # The relative's id is Kita's and belongs to one card: never found by phone.
+                return crm_push.CrmPushResult(
+                    ok=False,
+                    status="identity_unresolved",
+                    detail="a relative's document needs the client card confirmed by Kita",
+                )
             practice_uuid = None
             if plan.practice_id is not None:
                 practice_uuid = await conn.fetchval(
@@ -409,6 +416,7 @@ async def _resolve_and_push_locked(
                 sender_phone=resolution_phone,
                 client_full_name=client_full_name,
                 client_visible=_delivery_client_visible(plan, payload),
+                family_member_id=payload.get("family_member_id"),
             )
             if phone_digits is not None and phone_core is not None:
                 # Divergence detection for lock-BYPASSING writers: if ownership

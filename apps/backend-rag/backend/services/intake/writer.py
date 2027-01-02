@@ -424,15 +424,17 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
             return KITAS_LOOKUP_UNAVAILABLE
         if previous["state"] == "exact":
             confirmed = previous
+    # A relative's permit goes on only when Kita can be asked and knows no holder of the number.
+    relative = plan.payload.get("family_member_id") is not None
     if not all(reviewed):
-        return KITAS_EVIDENCE_CONFLICT if confirmed else None
+        return KITAS_EVIDENCE_CONFLICT if confirmed or relative else None
     current = await lookup_kitas_holder(*reviewed)
     if current["state"] == "unavailable":
         return KITAS_LOOKUP_UNAVAILABLE
     if confirmed and current != confirmed:
         return KITAS_EVIDENCE_CONFLICT
     if current["state"] != "exact":
-        return None
+        return KITAS_EVIDENCE_CONFLICT if relative and current["state"] != "not_found" else None
     # Lock the local identity through the transaction that files the document.
     selected_uuid = await conn.fetchval(
         "SELECT uuid FROM clients WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
@@ -457,6 +459,7 @@ async def plan_commit(
     company_explicit: bool = False,
     final_fields: dict[str, Any] | None = None,
     locked_queue: dict[str, Any] | asyncpg.Record | None = None,
+    family_member_id: int | None = None,
 ) -> CommitPlan:
     """Build the structured write-plan for a proposal — and validate it.
 
@@ -541,6 +544,8 @@ async def plan_commit(
     human_field_overrides = dict(final_fields or {})
     payload["practice_id"] = practice_id
     payload["company_id"] = company_id
+    if family_member_id is not None:
+        payload["family_member_id"] = family_member_id
     explicit_visible = explicit_client_visible(str(pipeline_version))
     if explicit_visible is not None:
         payload["client_visible"] = explicit_visible
@@ -596,6 +601,11 @@ async def plan_commit(
     )
 
     reasons: list[str] = []
+    # Every gate that files by itself comes through here. A person may still file it, and is
+    # "system:hitl" when the session has no address.
+    by_itself = str(committed_by).startswith("system:") and committed_by != "system:hitl"
+    if by_itself and _as_dict(dict(proposal).get("commit_gate")).get("own_invoice"):
+        reasons.append("an invoice of ours is nobody's document")
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
     if client_id is None and company_id is None:
@@ -1281,6 +1291,7 @@ async def execute_commit(
     dry_run: bool = True,
     advance_from: str = "review_claimed",
     advance_to: str = "routed",
+    enrich: bool = True,
 ) -> CommitResult:
     """Execute (or simulate) the commit plan.
 
@@ -1388,7 +1399,8 @@ async def execute_commit(
         # client's profile (renewal-alert clock, identity fields). Conservative:
         # skips archive-only (client_id None), unknown doc_types, and absent fields.
         enriched: dict[str, Any] = {}
-        if plan.client_id is not None:
+        # A relative's paper says nothing of the client: none of it goes on the card.
+        if plan.client_id is not None and enrich and plan.payload.get("family_member_id") is None:
             try:
                 async with conn.transaction():
                     enriched = await enrich_client_from_extracted_fields(

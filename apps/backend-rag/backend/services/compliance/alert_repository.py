@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -142,8 +143,8 @@ class AlertRepository(BaseRepository):
 
         Both statements run in one transaction, so an insert that fails leaves the stored
         alert open. The stored alert is closed as ``expired`` only while it is open, its
-        deadline is before today on the database clock (the clock the forecast window is
-        read with) and before ``row.deadline``; otherwise nothing changes and None is returned.
+        deadline is before today in Bali (the day the forecast window is read with) and before
+        ``row.deadline``; otherwise nothing changes and None is returned.
         """
         if self._conn is not None:
             return await _replace_passed_on(self._conn, stored_alert_id, row)
@@ -226,6 +227,76 @@ class AlertRepository(BaseRepository):
             raise LookupError(f"alert_id {alert_id} not found")
         return _row_to_alert(record)
 
+    async def correct_deadline(
+        self,
+        alert_id: str,
+        *,
+        stored: date,
+        deadline: date,
+        days_until: int,
+        severity: str,
+        message_it: str,
+        message_en: str,
+        message_id: str,
+        suggested_action: str,
+        stored_severity: str | None = None,
+        stored_upgrade_count: int | None = None,
+    ) -> AlertRow | None:
+        """Give an open alert the true day, with its severity and texts.
+
+        None when it is no longer as the caller read it (closed, or another run has changed its
+        ``stored`` day, severity, or upgrade count): that run knew as much, and may have raised
+        and sent it.
+        """
+        record = await self._exec(
+            "fetchrow",
+            """
+            UPDATE compliance_alerts
+               SET deadline = $3::date, days_until = $4, severity = $5, message_it = $6,
+                   message_en = $7, message_id = $8, suggested_action = $9
+             WHERE alert_id = $1 AND deadline = $2::date
+               AND ($10::text IS NULL OR severity = $10)
+               AND ($11::int IS NULL OR upgrade_count = $11)
+               AND status IN ('pending','sent','acknowledged')
+            RETURNING *
+            """,
+            alert_id,
+            stored,
+            deadline,
+            days_until,
+            severity,
+            message_it,
+            message_en,
+            message_id,
+            suggested_action,
+            stored_severity,
+            stored_upgrade_count,
+        )
+        return _row_to_alert(record) if record else None
+
+    async def close_untrue_stays(self, ends: Mapping[int, date | None]) -> int:
+        """Close each open stay alert whose day is not the one on which the stay really ends.
+
+        ``ends`` has the true day of each client, None when there is none to remind of (renewed,
+        left, only a last day to enter). The stay alerts of a deleted client are closed too.
+        """
+        closed = await self._exec(
+            "fetch",
+            """
+            UPDATE compliance_alerts a SET status = 'expired'
+              FROM clients c
+              LEFT JOIN unnest($1::int[], $2::date[]) AS t(client_id, ends) ON t.client_id = c.id
+             WHERE a.client_id = c.id AND a.category = 'visa_expiry'
+               AND a.status IN ('pending','sent','acknowledged')
+               AND (c.deleted_at IS NOT NULL
+                    OR t.client_id IS NOT NULL AND a.deadline IS DISTINCT FROM t.ends)
+            RETURNING a.alert_id
+            """,
+            list(ends),
+            list(ends.values()),
+        )
+        return len(closed)
+
     async def update_status(self, alert_id: str, *, new_status: str) -> AlertRow:
         timestamp_column = {
             "sent": "sent_at",
@@ -284,7 +355,7 @@ async def _replace_passed_on(
                SET status = 'expired'
              WHERE alert_id = $1
                AND status IN ('pending','sent','acknowledged')
-               AND deadline < CURRENT_DATE
+               AND deadline < (now() AT TIME ZONE 'Asia/Makassar')::date
                AND deadline < $2::date
             RETURNING alert_id
             """,

@@ -12,10 +12,15 @@ import {
   BASE64_UPLOAD_MAX_LABEL,
 } from "@/lib/upload/base64UploadLimit";
 import { useOcrPolling } from "@/hooks/useOcrPolling";
-import type { ClientProfile, ClientDocument } from "@/lib/api/crm/crm.types";
+import type {
+  ClientProfile,
+  ClientDocument,
+  ClientStay,
+} from "@/lib/api/crm/crm.types";
 import { downloadHrefFor, extractDriveFileId } from "./utils";
 import { countVoidPermitsFor, pickCurrentVisa } from "./pickCurrentVisa";
-import { elapsedShare, humanize } from "./overview-brief";
+import { daysUntil, elapsedShare, humanize } from "./overview-brief";
+import { stayEnd, staySource, stayWords } from "./stay";
 import { documentValidity } from "./documentValidity";
 import { resolveCardDay } from "./witaClock";
 import { RemovedSignpost } from "./RemovedSignpost";
@@ -40,6 +45,7 @@ export function VisaCard({
   clientId,
   onOpenRemoved,
   day: dayProp,
+  stay,
 }: {
   client: ClientProfile["client"];
   documents: ClientDocument[];
@@ -52,6 +58,8 @@ export function VisaCard({
   onOpenRemoved?: () => void;
   /** The card's day (`YYYY-MM-DD`, the payload's `as_of`). */
   day?: string;
+  /** The end of stay as the server decides it; absent or null: the paper's own date. */
+  stay?: ClientStay | null;
 }) {
   const day = resolveCardDay(dayProp);
   const [isUploading, setIsUploading] = useState(false);
@@ -86,9 +94,18 @@ export function VisaCard({
   // Get visa dates from document metadata or practice
   const visaStartDate = latestVisa?.issue_date || visaProcess?.start_date;
   const validity = latestVisa ? documentValidity(latestVisa, day) : null;
-  const visaExpiryDate = validity?.expiry ?? null;
-  const expiryDays = validity?.daysLeft ?? null;
-  const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
+  const paperExpiry = validity?.expiry ?? null;
+  const visaExpiryDate = stay ? stayEnd(stay) : paperExpiry;
+  const expiryDays = !stay
+    ? (validity?.daysLeft ?? null)
+    : visaExpiryDate
+      ? daysUntil(visaExpiryDate, day)
+      : null;
+  // A runway runs from this paper's issue: only to an end that is this paper's.
+  const share =
+    !stay || stay.document_id === latestVisa?.id
+      ? elapsedShare(latestVisa?.issue_date, visaExpiryDate, day)
+      : null;
   const voidPermits = countVoidPermitsFor(documents, null);
   const permitName = latestVisa ? permitLine(documents, day) : null;
   const address = client.address?.trim();
@@ -247,6 +264,34 @@ export function VisaCard({
     });
   };
 
+  const words = stay && !visaExpiryDate ? stayWords(stay, formatDate) : null;
+  const ends = words ? (
+    <Fact label="Stay" wide testId="visa-stay">
+      {words.text}
+      {words.was ? (
+        <span className="block text-[12px] text-[var(--tx-secondary)]">
+          {words.was}
+        </span>
+      ) : null}
+    </Fact>
+  ) : (
+    <Fact label="Expires" testId="visa-stay">
+      {visaExpiryDate ? (
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <span>{formatDate(visaExpiryDate)}</span>
+          <ExpiryText days={expiryDays} />
+          {stay ? (
+            <span className="block w-full text-[12px] text-[var(--tx-secondary)]">
+              {staySource(stay)}
+            </span>
+          ) : null}
+        </span>
+      ) : (
+        NOT_RECORDED
+      )}
+    </Fact>
+  );
+
   return (
     <CardFrame
       tone="forest"
@@ -302,7 +347,7 @@ export function VisaCard({
           </Button>
           {latestVisa && latestVisaFileUrl ? (
             <span className="ml-auto flex items-center gap-1">
-              {!visaExpiryDate ? (
+              {!paperExpiry ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -360,17 +405,8 @@ export function VisaCard({
             <Fact label="Issued">
               {visaStartDate ? formatDate(visaStartDate) : NOT_RECORDED}
             </Fact>
-            <Fact label="Expires">
-              {visaExpiryDate ? (
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <span>{formatDate(visaExpiryDate)}</span>
-                  <ExpiryText days={expiryDays} />
-                </span>
-              ) : (
-                NOT_RECORDED
-              )}
-            </Fact>
-            {latestVisa.multiple_reentry_expiry && (
+            {ends}
+            {latestVisa.multiple_reentry_expiry && !words && (
               <Fact label="Multiple re-entry valid until" wide>
                 {formatDate(latestVisa.multiple_reentry_expiry)}
               </Fact>
@@ -389,6 +425,7 @@ export function VisaCard({
         </>
       ) : visaProcess ? (
         <Facts>
+          {stay ? ends : null}
           <Fact label="Status" wide>
             <span className="text-[var(--state-info)]">
               Visa in process · {humanize(visaProcess.status)}
@@ -403,6 +440,8 @@ export function VisaCard({
               : "To be confirmed"}
           </Fact>
         </Facts>
+      ) : stay && stay.state !== "unknown" ? (
+        <Facts>{ends}</Facts>
       ) : (
         <p className="text-[13px] leading-[1.5] text-[var(--tx-secondary)]">
           {voidPermits > 0

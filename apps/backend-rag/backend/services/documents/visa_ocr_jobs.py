@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Any
@@ -24,6 +25,7 @@ from backend.services.crm.permit_authority import (
     summary_agrees,
 )
 from backend.services.crm.permit_label import catalogue_index, declared_permit_kind
+from backend.services.crm.permit_page import read_archive_pdf
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -40,6 +42,8 @@ _ENROLL_EVERY_SECONDS = 600
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
 _ARCHIVE = "archive_reading"
+# Raise it when the archive reader learns more: what it could not read before is read again.
+_ARCHIVE_READER = 2
 
 
 def _key(value: str | None) -> str:
@@ -119,7 +123,9 @@ async def claim(
         return {**dict(row), "token": token}
 
 
-async def extract(job: dict[str, Any]) -> dict[str, Any]:
+async def extract(
+    job: dict[str, Any], read: Callable[[bytes], dict[str, str]] | None = None
+) -> dict[str, Any]:
     try:
         drive = await asyncio.to_thread(ServiceAccountDriveService)
     except ValueError as exc:
@@ -152,7 +158,7 @@ async def extract(job: dict[str, Any]) -> dict[str, Any]:
     ):
         if server_digest and server_digest.lower() != computed:
             raise ValueError("download_changed")
-    fields = await asyncio.to_thread(read_pdf, data)
+    fields = await asyncio.to_thread(read or read_pdf, data)
     current = await drive.get_file_metadata(file_id, checksums=True)
     if any(
         meta.get(k) != current.get(k)
@@ -591,15 +597,18 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
              AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
              -- "Completed, with data" has a meaning for others: it is not ours to make.
              AND (d.ocr_extracted_data IS NOT NULL OR d.ocr_status IS DISTINCT FROM 'completed')
-             AND d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
+             AND (d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
+               OR (NOT d.ocr_extracted_data->$2::text ? 'permit_kind'
+                 AND coalesce((d.ocr_extracted_data->$2::text->>'reader')::int,1)<$3))
            ORDER BY d.id DESC LIMIT 1""",
         before,
         _ARCHIVE,
+        _ARCHIVE_READER,
     )
     if job is None:
         return None
     try:
-        page = await asyncio.wait_for(extract(dict(job)), timeout=120)
+        page = await asyncio.wait_for(extract(dict(job), read_archive_pdf), timeout=120)
         _dates(page)
     except ValueError:
         page = {}  # Not a page the reader knows: once is enough.
@@ -616,7 +625,13 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
                              AND j.status IN ('pending','leased'))""",
         job["id"],
         _ARCHIVE,
-        to_jsonb({"file_id": job["file_id"], **{k: v for k, v in page.items() if v}}),
+        to_jsonb(
+            {
+                "file_id": job["file_id"],
+                "reader": _ARCHIVE_READER,
+                **{k: v for k, v in page.items() if v},
+            }
+        ),
         job["client_id"],
         job["file_id"],
         job["content_hash"],

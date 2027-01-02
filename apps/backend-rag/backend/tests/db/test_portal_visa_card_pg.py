@@ -130,9 +130,66 @@ def refused(monkeypatch) -> list[Any]:
         (None, 40, [], ("warning", "Stay permit", 40)),
         (None, -1, [], ("none", None, None)),
         # a document says the date and gives the name
-        ("completed", 90, [("visa", 2, {})], ("warning", "visa", 2)),
+        ("completed", 90, [("kitas", 2, {})], ("warning", "kitas", 2)),
+        # a visit visa without its stamp gives no day, and neither does the card beside it
+        ("completed", 90, [("visa", 2, {})], ("active", MATTER, None)),
+        ("completed", None, [("visit visa", 300, {})], ("active", MATTER, None)),
+        (None, 90, [("visit visa", 300, {})], ("none", None, None)),
+        (None, None, [("visit visa", -3, {})], ("none", None, None)),
+        # nobody can enter with it any more: not told as active, whatever the matter that is completed
+        ("completed", None, [("visit visa", -1, {})], ("none", None, None)),
+        ("completed", None, [("visit visa", 0, {})], ("active", MATTER, None)),
+        *(  # the e-visa of the next KITAS still proves that somebody can come in, until its last day
+            (
+                "completed",
+                None,
+                [
+                    ("visit visa", -1, {"issue_date": -91}),
+                    ("kitas", ends, {"issue_date": ends - 90}),
+                ],
+                told,
+            )
+            for ends, told in ((0, ("active", MATTER, None)), (-1, ("none", None, None)))
+        ),
+        (  # an e-visa that the person used for a KITAS lets nobody in again
+            "completed",
+            None,
+            [
+                ("kitas", 70, {"issue_date": -20}),
+                ("kitas", -5, {"issue_date": -10}),
+                ("visit visa", -1, {"issue_date": -4}),
+            ],
+            ("none", None, None),
+        ),
+        (  # or for a visit whose visa nobody could place, with its stamp
+            "completed",
+            None,
+            [
+                ("kitas", 70, {"issue_date": -20}),
+                ("visa", -5, {"issue_date": -10, **UNPLACED}),
+                ("itk", -5, {"issue_date": -10}),
+                ("visit visa", -1, {"issue_date": -4}),
+            ],
+            ("none", None, None),
+        ),
+        ("completed", None, [("visit visa", -1, {}), ("passport", 900, {})], ("none", None, None)),
+        # a KITAS is given to who came in with its e-visa: the matter still speaks, as before
+        ("completed", None, [("kitas", -1, {"issue_date": -91})], ("active", MATTER, None)),
+        (
+            "completed",
+            None,
+            [("kitas", -10, {"issue_date": -360}), ("visit visa", -5, {"issue_date": -95})],
+            ("none", None, None),
+        ),
+        (  # the stamp of the visit before it goes on until its day
+            None,
+            30,
+            [("visit visa", 20, {"issue_date": -5}), ("itk", 12, {"issue_date": -50})],
+            ("warning", "Stay permit", 12),
+        ),
+        (None, None, [("visit visa", 300, {}), ("itk", 40, {})], ("warning", "Stay permit", 40)),
         ("completed", 40, [("kitas", 200, {})], ("active", "kitas", 200)),
-        ("completed", 9, [("visa", 40, UNPLACED)], ("warning", "visa", 40)),
+        ("completed", 9, [("visa", 40, UNPLACED)], ("active", MATTER, None)),
         ("completed", 9, [("kitas", 40, {}), ("visa", 300, RE_ENTRY)], ("warning", "kitas", 40)),
         # the stamp of the stay sets the day, not the longer validity of the visa; it never takes
         # the name of that visa, only its own when it was filed as a visa
@@ -258,7 +315,8 @@ def refused(monkeypatch) -> list[Any]:
         (None, None, [("itk", -1, {}), ("visa", None, {})], ("none", None, None)),
         (None, None, [("epo", 20, {}), ("visa", None, {})], ("none", None, None)),
         # the same paper filed twice, the later one hidden: the client can see what it says
-        (None, None, [("visa", 40, {}), ("visa", 40, HIDDEN)], ("warning", "visa", 40)),
+        (None, None, [("kitas", 40, {}), ("kitas", 40, HIDDEN)], ("warning", "kitas", 40)),
+        (None, None, [("visa", 40, {}), ("visa", 40, HIDDEN)], ("none", None, None)),
         # the latest paper is hidden: no day is told, and an ended paper is not told as active
         (None, None, [("kitas", 20, HIDDEN), ("kitas", -1, {})], ("none", None, None)),
         ("completed", None, [("kitas", -1, HIDDEN), ("kitas", -20, {})], ("none", None, None)),
@@ -318,17 +376,36 @@ async def test_the_card_and_the_page_tell_the_same(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("card", "paper", "told"),
+    ("code", "completed", "card", "paper", "told"),
     [
-        (5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("ZZ1", -300, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
+        # the case, or the exit before it, was closed weeks after this permit was given
+        ("ext_x", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("other_epo", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("ext_x", -2, None, ("kitas", 5, {}), ("active", "ext_x - Zz visa", None)),  # renewed
+        # a visa to come back with: the person is still here on the old stay
+        ("visa_x", -2, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
+        ("other_epo", -2, None, ("kitas", 5, {}), ("none", None, None)),  # left
+        ("ZZ1", -300, 5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        ("other_epo", -2, None, ("kitas", 5, OTHER_PERSON), ("none", None, None)),
         # a card that is over too does not make an ended permit active
-        (-5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+        ("ZZ1", -300, -50, ("kitas", -60, {}), ("none", None, None)),
     ],
     ids=str,
 )
-async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -> None:
+async def test_a_completed_case_another_name_and_an_old_card(
+    db_tx, refused, code, completed, card, paper, told
+) -> None:
     client = await _client(db_tx, visa=card)
     await _matter(db_tx, client, "completed")
+    noon_in_bali = datetime(*_in(completed).timetuple()[:3], 4, tzinfo=timezone.utc)
+    await db_tx.execute(
+        "UPDATE practices SET completion_date = $1, start_date = $2",
+        noon_in_bali,
+        noon_in_bali.replace(tzinfo=None) - timedelta(days=45),
+    )
+    await db_tx.execute("UPDATE practice_types SET code = $1", code)
     kind, ends, columns = paper
     await _papers(db_tx, client, [(kind, ends, {"issue_date": -360, **columns})])
 
@@ -350,6 +427,7 @@ async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -
         (None, [("kitas", -30, {})], ("pending", MATTER, None), None),
         (None, [("kitas", -30, {}), ("visa", None, {})], ("pending", MATTER, None), None),
         (None, [("visa", None, {})], ("pending", MATTER, None), ("active", "visa", None)),
+        (None, [("visit visa", -1, {})], ("pending", MATTER, None), None),
         (None, [("itk", 40, {})], ("warning", "Stay permit", 40), ("active", "Stay permit", 40)),
         (None, [("kitas", 10, {}), ("epo", 20, {})], ("pending", MATTER, None), None),
     ],
@@ -376,10 +454,10 @@ async def test_an_open_matter_is_named_on_the_card_and_not_on_the_page(
 @pytest.mark.parametrize(
     ("card", "documents", "told"),
     [
-        (None, [("visa", 300, "A", {}), ("visa", 40, "B", {})], "A"),
-        (None, [("visa", 40, "B", {}), ("visa", 40, "A", HIDDEN)], "B"),  # filed twice
-        (None, [("visa", 40, "A", {}), ("visa", 40, "B", {"issue_date": -90})], "A"),
-        (None, [("visa", 300, "A", {}), ("re-entry visa", 400, "B", {})], "A"),
+        (None, [("visa", 300, "A", STAMP), ("visa", 40, "B", STAMP)], "A"),
+        (None, [("visa", 40, "B", STAMP), ("visa", 40, "A", {**STAMP, **HIDDEN})], "B"),  # twice
+        (None, [("visa", 40, "A", STAMP), ("visa", 40, "B", {**STAMP, "issue_date": -90})], "A"),
+        (None, [("visa", 300, "A", STAMP), ("re-entry visa", 400, "B", {})], "A"),
         (None, [("visa", 60, "A", {}), ("visa", 40, "B", STAMP)], "B"),
         (None, [("visa", None, "A", {})], "A"),
         (None, [("visa", None, "A", {}), ("visa", None, "B", REJECTED)], "A"),

@@ -155,6 +155,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.integrations.wa_price_evidence import check_answer
 from backend.services.pricing.pricing_service import get_pricing_service
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
@@ -1573,6 +1574,10 @@ async def _attempt(
         return CodexLegResult(
             reason=f"finalize:{result.defect_reason or 'blank_send_text'}"
         )
+
+    # Recheck both fresh and reattached answers at the last common exit.
+    if not check_answer(result.text, question, parsed_wire):
+        return CodexLegResult(reason="finalize:pricing_outside_package")
 
     # A REATTACHED completion was offered by an EARLIER claim with ITS OWN
     # package (`wa_broker.py`'s reattach path selects the still-alive job by

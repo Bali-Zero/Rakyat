@@ -2967,6 +2967,10 @@ async def test_search_query_is_not_a_price_source(
             "permits": {"example": {"price": "6.543.210 IDR" if in_results else "8.000.000 IDR"}}
         },
     }
+    # The synthetic example row is also present in the current public search.
+    monkeypatch.setattr(
+        wa_codex_leg.get_pricing_service(), "search_service", lambda _: wire["pricing_block"]
+    )
     _wire_stubs(
         monkeypatch,
         query=question,
@@ -3003,3 +3007,128 @@ async def test_abstention_keeps_retrieval_but_not_the_customer_price(
     )
     assert stubs.finalize.await_args.kwargs["price_sources"] == ["A supporting reference"]
     assert wire["pricing_block"] == {"search_query": "Rp 6.543.210?"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "answer", "evidence", "allowed"),
+    [
+        (
+            "How much capital do I need for a PT PMA?",
+            "Minimum capital is IDR 2.5 billion.",
+            "Paid-up capital: IDR 2.5 billion",
+            True,
+        ),
+        (
+            "Berapa modal minimum PT PMA?",
+            "Modal minimum Rp 2,5 miliar.",
+            "Capital: IDR 2.5 billion",
+            True,
+        ),
+        (
+            "What is the small business tax rate?",
+            "The final income tax rate is 0.5% for gross turnover up to IDR 4.8 billion.",
+            "Turnover up to IDR 4.8 billion",
+            True,
+        ),
+        (
+            "How much is the overstay fine?",
+            "Overstay fines are IDR 1,000,000 per day.",
+            "Overstay fine: IDR 1,000,000 per day",
+            True,
+        ),
+        ("What documents are needed?", "Our fee is USD 130,000.", "USD 130,000 deposit", False),
+        (
+            "How much is PT PMA setup?",
+            "PT PMA setup with minimum paid-up capital of IDR 2.5 billion: Rp 25.000.000.",
+            "Capital IDR 2.5 billion. PT PMA setup Rp 25.000.000",
+            False,
+        ),
+        ("What is the required deposit?", "Deposit for E33 USD 130,000.", "Bank deposit: USD 130,000.", True),
+        ("What is the required deposit?", "Deposit for E33 USD 135,000.", "Bank deposit: USD 130,000.", False),
+        ("How much do you charge?", "The price is 12 M.", "Price 12 M", False),
+        ("How much is a KITAS?", "Which duration do you need?", "", True),
+    ],
+)
+async def test_amount_roles_at_worker_exit(monkeypatch, question, answer, evidence, allowed):
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+
+    wire = json.loads(_GOOD_WIRE)
+    wire["chunks"][0]["text"] = evidence
+    _wire_stubs(
+        monkeypatch,
+        query=question,
+        consume=answer,
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    if allowed:
+        assert answer in (result.text or "")
+    else:
+        assert result.text is None and result.reason == "finalize:pricing_outside_package"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("term", ["kitas", "visa"])
+async def test_amount_roles_real_public_search(monkeypatch, term):
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+    from backend.services.misc.pricing_intent import catalogue_query
+    from backend.services.rag.agentic.wa_package_builder import _sanitize_pricing_block
+
+    question = f"quanto chiedete per il {term}"
+    assert catalogue_query(question) == term
+    service = wa_codex_leg.get_pricing_service()
+    block = _sanitize_pricing_block(service.search_service(term))
+    assert block
+    price = next(
+        row["price"]
+        for entries in block["results"].values()
+        for row in entries.values()
+        if row.get("price") and wa_codex_leg.catalogue_price_rows(row)
+    )
+    wire = {**json.loads(_GOOD_WIRE), "pricing_block": block}
+    _wire_stubs(
+        monkeypatch,
+        query=question,
+        consume=f"Prezzo: {price}.",
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    assert price in (result.text or "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [OfferOutcome.OFFERED, OfferOutcome.REATTACHED])
+async def test_changed_kitas_price_is_refused_even_in_its_sealed_price_chunk(monkeypatch, outcome):
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+    from backend.services.rag.agentic.wa_package_builder import _append_pricing_evidence_chunk
+
+    block = {"results": {"permits": {"KITAS": {"price": "750.000 IDR"}}}}
+    wire = {**json.loads(_GOOD_WIRE), "pricing_block": block}
+    _append_pricing_evidence_chunk(wire["chunks"], block)
+    _wire_stubs(
+        monkeypatch,
+        query="quanto chiedete per il kitas",
+        consume="KITAS (income proof required): Rp 750.000.",
+        offer=OfferResult(outcome, job_id=uuid.uuid4(), thread_epoch=3),
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    block["results"]["permits"]["KITAS"]["price"] = "950.000 IDR"
+    monkeypatch.setattr(wa_codex_leg.get_pricing_service(), "search_service", lambda _: block)
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    assert result.text is None and result.reason == "finalize:pricing_outside_package"
