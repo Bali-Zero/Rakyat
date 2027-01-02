@@ -129,6 +129,95 @@ def test_newer_visit_visa_supersedes_expired_kitas() -> None:
     assert [(i["label"], i["state"]) for i in result["attention"]] == [("Visit visa", "upcoming")]
 
 
+def permit(documents: list[dict[str, Any]]) -> tuple[Any, ...] | None:
+    """The one permit item of these documents, as (label, date)."""
+    items = of_kind(run(documents), "permit")
+    assert len(items) <= 1
+    return (items[0]["label"], items[0]["date"]) if items else None
+
+
+def told(label: str, offset: int) -> tuple[str, str]:
+    return label, d(offset).isoformat()
+
+
+def test_the_last_day_to_enter_of_an_e_visa_is_never_the_end_of_a_stay() -> None:
+    evisa = doc(1, "kitas", d(30), issue_date=d(-60))
+    assert permit([evisa]) is None
+    assert permit([doc(1, "kitas", d(30), issue_date=d(-59))]) is None  # without the first day
+    assert permit([doc(1, "kitas", d(30), issue_date=d(-61))]) == told("KITAS", 30)
+    # It does not hide the permit of somebody who is here, and takes over when that one ends.
+    assert permit([evisa, doc(2, "kitas", d(20), issue_date=d(-300))]) == told("KITAS", 20)
+    assert permit([evisa, doc(2, "visit visa", d(5), issue_date=d(-80))]) == told("Visit visa", 5)
+    assert permit([evisa, doc(2, "kitas", d(-5), issue_date=d(-300))]) is None
+    # The e-visa of a permit that is over was used.
+    assert permit([evisa, doc(2, "kitas", d(-5), issue_date=d(-50))]) == told("KITAS", -5)
+
+
+def test_the_permit_given_last_replaces_the_earlier_one_even_when_it_ends_first() -> None:
+    kitas = doc(1, "kitas", d(300), issue_date=d(-60))
+    assert permit([kitas, doc(2, "kitap", d(40), issue_date=d(-10))]) == told("KITAP", 40)
+    assert permit([kitas, doc(2, "kitas", d(40), issue_date=d(-10))]) == told("KITAS", 40)
+    d12 = doc(3, "visit visa", d(300), issue_date=d(-60))
+    assert permit([d12, doc(2, "kitas", d(40), issue_date=d(-10))]) == told("KITAS", 40)
+    # A visa for many entries outlives each visit.
+    assert permit([d12, doc(2, "visit visa", d(40), issue_date=d(-10))]) == told("Visit visa", 300)
+    back = doc(4, "visit visa", d(50), issue_date=d(-5))
+    assert permit([d12, doc(2, "kitas", d(200), issue_date=d(-30)), back]) == told("Visit visa", 50)
+
+
+def test_a_permit_with_no_issue_date_was_given_by_the_day_it_was_uploaded() -> None:
+    newer = doc(2, "kitas", d(40), issue_date=d(-10))
+    assert permit([doc(1, "kitas", d(80)), newer]) == told("KITAS", 40)
+    filed_today = doc(1, "kitas", d(80), created_at=datetime(2026, 11, 3, tzinfo=timezone.utc))
+    assert permit([filed_today, newer]) == told("KITAS", 80)
+    # No stay lasts zero days: that issue date was misread, and proves nothing.
+    misread = doc(3, "kitas", d(-5), issue_date=d(-5))
+    assert permit([doc(1, "kitas", d(80), issue_date=d(-90)), misread]) == told("KITAS", 80)
+
+
+def test_an_exit_closes_the_stay_before_it_and_not_the_one_after() -> None:
+    kitas = doc(1, "kitas", d(80), issue_date=d(-200))
+    for left in (
+        doc(2, "epo", d(-3), issue_date=d(-10)),
+        # No issue date: its own date, or its upload when that came first, says when.
+        doc(2, "epo", d(-3), created_at=datetime(2026, 11, 3, tzinfo=timezone.utc)),
+        doc(2, "epo", d(90), created_at=datetime(2026, 10, 24, tzinfo=timezone.utc)),
+        doc(2, "visa", d(-3), issue_date=d(-10), file_name="20261024 EPO - CLIENT A.pdf"),
+        doc(2, "kitas", d(-3), issue_date=d(-10), file_name="TSP - CLIENT A.pdf"),
+    ):
+        assert permit([kitas, left]) is None
+        new = doc(3, "kitas", d(60), issue_date=d(-3))
+        assert permit([kitas, left, new]) == told("KITAS", 60)
+    on_one_day = doc(3, "kitas", d(60), issue_date=d(-10))
+    assert permit([kitas, doc(2, "epo", d(-3), issue_date=d(-10)), on_one_day]) == told("KITAS", 60)
+    innocent = doc(
+        2, "visa", d(70), file_name="EPOXY TRADING - visa.pdf", ocr_extracted_data=ocr("VOA")
+    )
+    assert permit([innocent]) == told("Visit visa", 70)
+
+
+def test_the_kind_that_the_reader_of_documents_declares_wins() -> None:
+    def read(kind: str, offset: int, issued: int) -> dict[str, Any]:
+        reading = {"raw_response": {"visa_type": "E28A", "permit_kind": kind}}
+        return doc(2, "visa", d(offset), issue_date=d(issued), ocr_extracted_data=reading)
+
+    kitas = doc(1, "kitas", d(20), issue_date=d(-300))
+    assert permit([kitas, read("imk", 700, -5)]) == told("KITAS", 20)
+    assert permit([read("imk", 30, -5)]) is None
+    assert permit([read("evisa", 30, -5)]) is None
+    assert permit([read("itas", 30, -5)]) == told("KITAS", 30)
+    assert permit([read("itas", 30, -60)]) == told("KITAS", 30)
+    visit = doc(1, "visit visa", d(10), issue_date=d(-20))
+    assert permit([visit, read("itk", 40, -5)]) == told("Visit visa", 40)
+
+
+def test_an_old_stamp_filed_late_does_not_end_a_new_visa() -> None:
+    late = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    visit = doc(1, "visit visa", d(60), issue_date=d(-30))
+    assert permit([visit, doc(2, "itk", d(-40), created_at=late)]) == told("Visit visa", 60)
+    assert permit([visit, doc(2, "itk", d(20), created_at=late)]) == told("Visit visa", 20)
+
+
 def test_ignored_documents() -> None:
     for extra in (
         {"deleted_at": datetime(2026, 10, 1, tzinfo=timezone.utc)},
