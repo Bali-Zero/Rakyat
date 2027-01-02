@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Mapping
+from datetime import date
 from typing import Any
 
 import asyncpg
@@ -44,9 +46,9 @@ _DOCTYPE_TO_CATEGORY: dict[str, str] = {
     "e33_maintenance": "guarantee_proof",
 }
 
-# Categories whose dedup key stands for a document date of the client row (the visa and KITAS
-# dates share the visa key, the passport has its own). A later date under such a key means the
-# document was renewed, so an open alert whose deadline has passed gives way to it. License and
+# Categories whose dedup key stands for one date of the client: the end of the stay, or the
+# passport. A later date under such a key means the document was renewed, so an open alert whose
+# deadline has passed gives way to it. License and
 # E33 guarantee keys gather several obligations of one client, and a passed one may still be
 # outstanding: those keep their alert.
 _ONE_DOCUMENT_CATEGORIES: frozenset[str] = frozenset({"visa_expiry", "document_expiry"})
@@ -139,6 +141,10 @@ class AlertsEngine:
                 out.append(alert)
         return out
 
+    async def close_untrue_stays(self, ends: Mapping[int, date | None]) -> int:
+        """After ``generate_alerts``: no open stay alert keeps a day that is not true."""
+        return await self._repo.close_untrue_stays(ends) if ends else 0
+
     async def _handle_one(
         self,
         fc: ComplianceForecast,
@@ -213,6 +219,28 @@ class AlertsEngine:
                     return await self._repo.find_active_by_dedup_key(dedup_key)
                 await self._safe_dispatch(promoted)
                 return promoted
+            if category in _ONE_DOCUMENT_CATEGORIES and fc.expiry_date != existing.deadline:
+                # The same document, with another day: a new paper, or a stored day that was never
+                # true. The alert is corrected, and nothing is sent for it.
+                # Without its texts it is not corrected.
+                texts = self._render(fc, category, reporting_period, lang)
+                corrected = (
+                    await self._repo.correct_deadline(
+                        existing.alert_id,
+                        stored=existing.deadline,
+                        stored_severity=existing.severity,
+                        stored_upgrade_count=existing.upgrade_count,
+                        deadline=fc.expiry_date,
+                        days_until=fc.days_until_expiry,
+                        severity=new_severity_str,
+                        **texts,
+                    )
+                    if texts
+                    else existing
+                )
+                if corrected is None:
+                    return await self._repo.find_active_by_dedup_key(dedup_key) or existing
+                return corrected
             # Same/lower severity → return existing, no dispatch.
             return existing
 

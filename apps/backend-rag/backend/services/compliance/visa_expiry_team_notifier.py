@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from collections import defaultdict
+from datetime import date, timedelta
 from html import escape
 from typing import Any
 
@@ -17,6 +18,8 @@ import asyncpg
 import httpx
 
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import fetch_open_cases, fetch_stay_dates
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.notifications.practice_contact import company_mailboxes
 
@@ -47,33 +50,65 @@ _LABEL_COLOURS: dict[int, str] = {
     60: "#F9A825",
 }
 
-# ── SQL per ogni tipo di documento ─────────────────────────────────────────────
-_DOC_QUERIES: list[tuple[str, str]] = [
-    ("visa", "visa_expiry_date"),
-    ("kitas", "kitas_expiry_date"),
-    ("passport", "passport_expiry"),
-]
-
-_BASE_SQL = """
-SELECT
+# ── What a run reads ───────────────────────────────────────────────────────────
+WINDOW_DAYS = 60
+_CLIENT_FIELDS = """
     c.id          AS client_id,
     c.full_name   AS client_name,
     c.email       AS client_email,
     c.phone       AS client_phone,
     c.nationality,
     c.assigned_to,
-    $1::text      AS document_type,
-    c.{col}       AS expiry_date,
-    (c.{col} - CURRENT_DATE)::int AS days_until_expiry,
     c.current_visa_type,
     c.current_visa_sponsor,
     c.passport_expiry
+"""
+_PASSPORTS_SQL = f"""
+SELECT {_CLIENT_FIELDS}
 FROM clients c
-WHERE c.{col} IS NOT NULL
-  AND c.{col} BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '60 days'
+WHERE c.passport_expiry BETWEEN $1::date AND $2::date
   AND c.assigned_to IS NOT NULL
   AND c.deleted_at IS NULL
 """
+_STAYS_SQL = f"""
+SELECT {_CLIENT_FIELDS}
+FROM clients c
+WHERE c.id = ANY($1::bigint[])
+  AND c.assigned_to IS NOT NULL
+  AND c.deleted_at IS NULL
+"""
+
+
+async def _expiring_passports(
+    conn: asyncpg.Connection, today: date, last: date
+) -> list[dict[str, Any]]:
+    return [
+        {**row, "document_type": "passport", "expiry_date": row["passport_expiry"]}
+        for row in await conn.fetch(_PASSPORTS_SQL, today, last)
+    ]
+
+
+async def _ending_stays(conn: asyncpg.Connection, today: date, last: date) -> list[dict[str, Any]]:
+    """The day is asked to the one rule (crm/stay_dates), never read off a column."""
+    stays = {
+        client_id: stay
+        for client_id, stay in (await fetch_stay_dates(conn, today=today)).items()
+        if stay.end and today <= stay.end <= last
+    }
+    cases = await fetch_open_cases(conn, list(stays))
+    return [
+        {
+            **row,
+            "document_type": "kitas" if stays[row["client_id"]].label == "KITAS" else "visa",
+            "expiry_date": stays[row["client_id"]].end,
+            "case_under_way": row["client_id"] in cases,
+        }
+        for row in await conn.fetch(_STAYS_SQL, list(stays))
+    ]
+
+
+#: What the mail calls unread when a reading fails, and the reading.
+_READINGS = (("visa and KITAS", _ending_stays), ("passport", _expiring_passports))
 
 
 class _ExpiryRead(list[dict[str, Any]]):
@@ -189,37 +224,30 @@ class VisaExpiryTeamNotifier:
 
     async def _get_expiring_documents(self) -> _ExpiryRead:
         """
-        Returns rows for clients where any of visa_expiry_date, kitas_expiry_date,
-        or passport_expiry_date falls within the next 60 days.
+        The clients whose stay or passport ends within the next 60 days (Bali's day).
 
         Each row contains:
             client_id, client_name, client_email, client_phone, nationality,
             assigned_to, document_type, expiry_date, days_until_expiry
         Sorted by days_until_expiry ASC.
 
-        A document type whose query fails, a missing column included, does not
-        stop the others; it is recorded on the returned read as ``unread``, so that
-        the run can say what its list does not cover.
+        A reading that fails does not stop the other; it is recorded on the returned read as
+        ``unread``, so that the run can say what its list does not cover.
         """
         rows = _ExpiryRead()
         unread: list[str] = []
+        today = today_wita()
+        last = today + timedelta(days=WINDOW_DAYS)
 
         async with self._db_pool.acquire() as conn:
-            for doc_type, col in _DOC_QUERIES:
-                sql = _BASE_SQL.format(col=col)
+            for name, read in _READINGS:
                 try:
-                    result = await conn.fetch(sql, doc_type)
-                    rows.extend(dict(r) for r in result)
-                except asyncpg.UndefinedColumnError:
-                    unread.append(doc_type)
-                    logger.warning(
-                        "Column '%s' not found in 'clients' table — skipping %s alerts",
-                        col,
-                        doc_type,
-                    )
+                    rows.extend(await read(conn, today, last))
                 except Exception:
-                    unread.append(doc_type)
-                    logger.exception("Unexpected error querying '%s' expiry dates", doc_type)
+                    unread.append(name)
+                    logger.exception("Could not read the %s expiry dates", name)
+        for row in rows:
+            row["days_until_expiry"] = (row["expiry_date"] - today).days
 
         rows.unread = tuple(unread)
 
@@ -481,6 +509,9 @@ def _build_client_row(client: dict[str, Any]) -> str:
     visa_type = client.get("current_visa_type")
     if visa_type and doc_type in ("VISA", "KITAS"):
         doc_type = f"{doc_type} ({escape(str(visa_type))})"
+
+    if client.get("case_under_way"):
+        doc_type += "<br><small style='color:#2E7D32;'>Renewal under way</small>"
 
     sponsor = client.get("current_visa_sponsor", "")
     sponsor_html = (

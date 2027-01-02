@@ -64,6 +64,15 @@ from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 
 State = Literal["known", "closed", "entry", "misfiled", "unknown"]
 
+_CLOSING_CASES = ("other_epo", "other_erp")
+_STAY_CATEGORIES = (
+    "visa",
+    "kitas",
+    "kitap",
+    "single_entry_visa",
+    "multiple_entry_visa",
+    "visa_extension",
+)
 _DATES = ("issue_date", "expiry_date", "created_at")
 
 
@@ -247,3 +256,26 @@ async def fetch_stay_dates(
     ):
         documents[row["client_id"]].append(as_paper(row))
     return {c["id"]: decide_stay(c, documents[c["id"]], today=today) for c in cards}
+
+
+async def fetch_open_cases(
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+) -> dict[int, dict[str, Any]]:
+    """The newest case under way for the client's own next stay, or exit, when there is one."""
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT ON (p.client_id) p.client_id, p.id, p.status, t.name
+        FROM practices p
+        JOIN practice_types t ON t.id = p.practice_type_id
+          OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
+        WHERE p.status NOT IN ('completed', 'cancelled', 'expired', 'renewed', 'declined')
+          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($3::text[]))
+          AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
+        ORDER BY p.client_id, p.created_at DESC, p.id DESC
+        """,
+        client_ids,
+        list(_CLOSING_CASES),
+        list(_STAY_CATEGORIES),
+    )
+    return {row["client_id"]: dict(row) for row in rows}
