@@ -50,6 +50,7 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
+from backend.services.intake.review_doubt import explain
 from backend.services.intake.review_scope import review_source_allowlist as _review_source_allowlist
 
 logger = logging.getLogger(__name__)
@@ -479,6 +480,91 @@ async def list_review_queue(
     total = len(items)
     page = items[offset : offset + limit]
     return {"total": total, "limit": limit, "offset": offset, "items": page}
+
+
+# --------------------------------------------------------------------------- #
+# GET /ready — the few documents one person can settle with one touch
+# --------------------------------------------------------------------------- #
+READY_DAYS = 30
+
+
+@router.get("/ready")
+async def list_ready(
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+    limit: int = Query(20, ge=1, le=50),
+) -> dict[str, Any]:
+    """Recent waiting documents that have a possible client, newest first, with the doubt in words.
+
+    Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
+    whole backlog, and no OCR text leaves this endpoint.
+    """
+    admin, user_email = _reviewer_identity(user)
+    async with pool.acquire() as conn:
+        # The recent rows first, and only then their candidates: reading the JSON of the whole
+        # backlog took 1.4 s, this takes 0.04 s.
+        rows = await conn.fetch(
+            """
+            WITH recent AS MATERIALIZED (
+                SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.created_at,
+                       q.received_by
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                WHERE p.status = 'review_pending'
+                  AND q.source = ANY($1::text[])
+                  AND ($2::boolean OR lower(q.received_by) = $3)
+                  AND p.created_at > now() - make_interval(days => $4)
+            ), ready AS (
+                SELECT r.*, count(*) OVER () AS total
+                FROM recent r
+                WHERE EXISTS (
+                    SELECT 1 FROM jsonb_path_query(
+                        r.entity_resolution,
+                        '$.candidates[*] ? (@.table == "clients" && @.id.type() == "number").id'
+                    ) AS found(id)
+                    JOIN clients c ON c.id = found.id::bigint AND c.deleted_at IS NULL
+                )
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT $5
+            )
+            SELECT r.*, jsonb_build_object('extract', jsonb_build_object(
+                       'fields', q.stage_output->'extract'->'fields')) AS stage_output
+            FROM ready r
+            JOIN intake_queue q ON q.id = r.queue_id
+            ORDER BY r.created_at DESC, r.id DESC
+            """,
+            list(_review_source_allowlist()),
+            admin,
+            user_email,
+            READY_DAYS,
+            limit,
+        )
+        pages = []
+        for row in rows:
+            entity, routing = _as_dict(row["entity_resolution"]), _as_dict(row["routing"])
+            pages.append((row, entity, routing, _candidate_client_ids(entity)))
+        wanted = sorted({client_id for *_, ids in pages for client_id in ids})
+        known = {c["client_id"]: c for c in await _load_candidate_clients(conn, wanted)}
+
+    items = []
+    for row, entity, routing, ids in pages:
+        fields = _extracted_fields(_as_dict(row["stage_output"]), routing)
+        name = fields.get("name") or fields.get("company_name")
+        name = name.get("value") if isinstance(name, dict) else name
+        subject = name.strip() if isinstance(name, str) and name.strip() else None
+        clients = [known[client_id] for client_id in ids if client_id in known]
+        items.append(
+            {
+                "proposal_id": row["id"],
+                "doc_type": routing.get("doc_type"),
+                "subject": subject,
+                "why": explain(entity, clients, subject),
+                "clients": clients,
+                "received_by": row["received_by"],
+                "created_at": _iso(row["created_at"]),
+            }
+        )
+    return {"total": rows[0]["total"] if rows else 0, "items": items}
 
 
 # --------------------------------------------------------------------------- #
