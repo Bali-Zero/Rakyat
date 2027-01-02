@@ -389,6 +389,7 @@ async def fetch_completed_cases(
         SELECT p.client_id, p.id, t.code = ANY($2::text[]) AS closes,
                t.category IN ('kitas', 'kitap') AS to_reside, t.code !~ $4 AS to_enter,
                LEAST(p.start_date::date,
+                     (p.inquiry_date AT TIME ZONE 'Asia/Makassar')::date,
                      (p.created_at AT TIME ZONE 'Asia/Makassar')::date,
                      (p.completion_date AT TIME ZONE 'Asia/Makassar')::date) AS began_on,
                (p.completion_date AT TIME ZONE 'Asia/Makassar')::date AS completed_on
