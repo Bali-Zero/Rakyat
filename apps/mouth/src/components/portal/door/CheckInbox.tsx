@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 
+import { fill, useDoorCopy } from "./door-language";
 import { DoorTitle } from "./PortalDoor";
 
 const RESEND_AFTER_SECONDS = 30;
@@ -22,6 +23,8 @@ export function CheckInbox({
   onUsePin: () => void;
   onUseAnotherEmail: () => void;
 }) {
+  const copy = useDoorCopy();
+  const [beforeEmail, afterEmail] = copy.inbox.hintEmail.split("{email}");
   const [wait, setWait] = useState(RESEND_AFTER_SECONDS);
   const [isSending, setIsSending] = useState(false);
   const [notice, setNotice] = useState<"sent" | "failed" | null>(null);
@@ -48,17 +51,18 @@ export function CheckInbox({
 
   return (
     <>
-      <DoorTitle focus>Check your inbox.</DoorTitle>
+      <DoorTitle focus>{copy.inbox.title}</DoorTitle>
       <p className="r19-hint">
         {email ? (
           <>
-            If <strong>{email}</strong> opens a client portal, a sign-in link is
-            on its way.
+            {beforeEmail}
+            <strong>{email}</strong>
+            {afterEmail}
           </>
         ) : (
-          "Look for our sign-in link in the email your Bali Zero contact has on file."
+          copy.inbox.hintOnFile
         )}{" "}
-        It works once and expires in 15 minutes.
+        {copy.inbox.once}
       </p>
       <button
         type="button"
@@ -66,30 +70,29 @@ export function CheckInbox({
         onClick={sendAgain}
         disabled={wait > 0 || isSending}
       >
-        {wait > 0 ? `Send it again in ${wait} s` : "Send it again"}
+        {wait > 0
+          ? fill(copy.inbox.againIn, { seconds: wait })
+          : copy.inbox.again}
       </button>
       {notice === "sent" && (
         <p className="r19-hint" role="status">
-          Asked again. An earlier link that is still unused works too.
+          {copy.inbox.asked}
         </p>
       )}
       {notice === "failed" && (
         <p className="r19-error" role="alert">
-          We couldn’t send it. Please try again.
+          {copy.inbox.failed}
         </p>
       )}
       <div className="r19-alt">
         <button type="button" className="r19-link" onClick={onUsePin}>
-          Use my PIN instead
+          {copy.usePin}
         </button>
         <button type="button" className="r19-link" onClick={onUseAnotherEmail}>
-          Use another email
+          {copy.inbox.anotherEmail}
         </button>
       </div>
-      <p className="r19-note">
-        Nothing yet? Look in spam. Partners and team members sign in with their
-        PIN.
-      </p>
+      <p className="r19-note">{copy.inbox.note}</p>
     </>
   );
 }

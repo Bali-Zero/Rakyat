@@ -311,6 +311,30 @@ describe("RegisterPage — the optional PIN", () => {
     );
   });
 
+  it("does not show an English reason to someone reading Italian", async () => {
+    document.cookie = "bz_lang=it; Path=/";
+    try {
+      mockComplete.mockRejectedValue(apiError("Invitation expired", 400));
+      render(<RegisterPage />);
+      await screen.findByRole("heading", {
+        name: "Ti diamo il benvenuto, Made.",
+      });
+      press("Preferisco scegliere un PIN");
+      for (const label of ["PIN", "Ripeti il PIN"]) {
+        fireEvent.change(screen.getByLabelText(label), {
+          target: { value: "1234" },
+        });
+      }
+      press("Salva il PIN e apri il portale");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Non siamo riusciti a salvare il PIN. Riprova o scrivici.",
+      );
+    } finally {
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
+  });
+
   it.each([
     ["a 500", apiError("Internal server error: asyncpg ...", 500)],
     ["a network error", new TypeError("Failed to fetch")],
