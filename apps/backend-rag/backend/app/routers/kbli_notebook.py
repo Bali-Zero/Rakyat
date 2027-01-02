@@ -28,6 +28,12 @@ from backend.app.dependencies import (
     get_search_service,
 )
 from backend.core.collection_registry import resolve_collection_name
+from backend.services.kbli_canonical_reader import (
+    get_canonical_bali_fields,
+    get_canonical_besar_risk,
+    get_canonical_pma_verified_at,
+    get_canonical_uraian,
+)
 from backend.services.kbli_catalogue_membership import (
     PHANTOM_LICENSING_STATUS,
     TOMBSTONE_DESCRIPTION,
@@ -179,11 +185,54 @@ class KBLIDetail(_PMADisclosure, NativeScopeCoverage):
     # sentence and the codes cannot drift apart.
     licensing_content_inherited_from: list[str] | None = None
     licensing_note: str | None = None
+    # Flat Bali L4 verdict + verification timestamp (aligned with KBLISearchResult
+    # and balizero.com/kbli/[code]). Defaulted so cached/legacy payloads validate.
+    bali_status: str | None = None
+    bali_blocked: bool | None = None
+    bali_needs_review: bool | None = None
+    bali_reason: str = ""
+    bali_closure_url: str | None = None
+    bali_closure_scope: str | None = None
+    bali_confidence: str | None = None
+    pma_verified_at: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _withhold_malformed_bali(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        disclosed = dict(value)
+        bali = disclose_bali(disclosed)
+        disclosed.update(
+            {
+                "bali_status": bali["bali_status"],
+                "bali_blocked": bali["bali_blocked"],
+                "bali_needs_review": bali["bali_needs_review"],
+                "bali_reason": bali["bali_reason"],
+                "bali_closure_url": bali["bali_closure_url"],
+                "bali_closure_scope": bali["bali_closure_scope"],
+                "bali_confidence": bali["bali_confidence"],
+            }
+        )
+        return disclosed
 
     @model_validator(mode="after")
     def _withhold_unverified_editorial(self) -> "KBLIDetail":
         """Legacy KG prose has no cross-store certification; always withhold it."""
         self.expert_legal = None
+        if not self.pma_verdict_verified and not is_sourced_bali_closure(
+            status=self.bali_status,
+            blocked=self.bali_blocked,
+            needs_review=self.bali_needs_review,
+            closure_url=self.bali_closure_url,
+        ):
+            self.bali_status = None
+            self.bali_blocked = None
+            self.bali_needs_review = None
+            self.bali_reason = ""
+            self.bali_closure_url = None
+            self.bali_closure_scope = None
+            self.bali_confidence = None
         return self
 
 
@@ -214,6 +263,7 @@ class KBLISearchResult(_PMADisclosure):
     bali_closure_url: str | None = None
     bali_closure_scope: str | None = None
     bali_confidence: str | None = None
+    pma_verified_at: str | None = None
     # The national foreign-ownership CEILING, carried on the same flat payload.
     # `pma_status` is a word ("TERBUKA"/"TERBATAS"/"TERTUTUP") and it is the only
     # ownership fact the context line prints; the ceiling is the number, and the
@@ -395,6 +445,8 @@ def _result_from_payload(payload: dict[str, Any], score: float) -> "KBLISearchRe
         bali_closure_url=_payload_value(payload, "bali_closure_url"),
         bali_closure_scope=_payload_value(payload, "bali_closure_scope"),
         bali_confidence=_payload_value(payload, "bali_confidence"),
+        pma_verified_at=_payload_value(payload, "pma_verified_at")
+        or get_canonical_pma_verified_at(code),
         **_pma_disclosure_fields(payload),
     )
 
@@ -909,7 +961,9 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
     # bersangkutan" and "PENDING_REGULATION" are permits to obtain, for up to
     # the 30-day TTL, with nothing in the response betraying it.
     # v9 separates the legacy cache payload from the new revision-bound native rows.
-    cache_key = f"kbli_inspect_v9_{code}"
+    # v9 -> v10 (2027-01-02): adds bali_* L4 verdict fields, pma_verified_at, and
+    # canonical Usaha Besar risk preference so inspect matches balizero.com and macOS.
+    cache_key = f"kbli_inspect_v10_{code}"
     native_fields = set(NativeScopeCoverage.model_fields)
     ttl = get_kbli_ttl(code)
 
@@ -1077,7 +1131,28 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
             pma_source = qdrant_payload if qdrant_payload else props
             pma_disclosure = _pma_disclosure_fields(pma_source)
 
-            risk_profile = _resolve_risk_profile(qdrant_risk, licenses)
+            # Prefer canonical Usaha Besar risk when OSS-native (cures codes like
+            # 93114 where Qdrant holds a Mikro/Menengah Rendah row while Besar is Tinggi).
+            canonical_besar_risk = get_canonical_besar_risk(code, require_oss_native=True)
+            risk_profile = _resolve_risk_profile(canonical_besar_risk or qdrant_risk, licenses)
+
+            # Bali L4 fields: Qdrant first when present, else bundled canonical fallback.
+            if qdrant_payload and _payload_value(qdrant_payload, "bali_status"):
+                bali_fields = {
+                    "bali_status": _payload_value(qdrant_payload, "bali_status"),
+                    "bali_blocked": _payload_value(qdrant_payload, "bali_blocked"),
+                    "bali_needs_review": _payload_value(qdrant_payload, "bali_needs_review"),
+                    "bali_reason": _payload_value(qdrant_payload, "bali_reason", default="") or "",
+                    "bali_closure_url": _payload_value(qdrant_payload, "bali_closure_url"),
+                    "bali_closure_scope": _payload_value(qdrant_payload, "bali_closure_scope"),
+                    "bali_confidence": _payload_value(qdrant_payload, "bali_confidence"),
+                }
+            else:
+                bali_fields = get_canonical_bali_fields(code)
+
+            pma_verified_at = (
+                _payload_value(qdrant_payload, "pma_verified_at") if qdrant_payload else None
+            ) or get_canonical_pma_verified_at(code)
 
             # Patch licenses with "Unknown" risk using Qdrant value
             if qdrant_risk:
@@ -1105,7 +1180,7 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
             result = KBLIDetail(
                 code=code,
                 title=node["name"],
-                description=props.get("uraian", node["description"]),
+                description=props.get("uraian") or get_canonical_uraian(code) or node["description"],
                 licensing_status=props.get("licensing_status", "REGULATED"),
                 sector=sector_id.replace("sektor:", "") if sector_id else "N/A",
                 risk_profile=risk_profile,
@@ -1118,6 +1193,8 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
                 expert_legal=None,
                 licensing_content_inherited_from=inherited_from,
                 licensing_note=licensing_note,
+                pma_verified_at=pma_verified_at,
+                **bali_fields,
                 **pma_disclosure,
             )
 
