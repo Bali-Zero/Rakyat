@@ -46,6 +46,11 @@ async def test_holder_pair_through_worker_input(monkeypatch, source, layout):
 PERMIT = "PERMIT NUMBER : 2C11XY12345\nSTAY PERMIT EXPIRY : 12/03/2028\n"
 TITLE = "HOLDER EXAMPLE\n" + PERMIT
 PASSPORT = "Passport Number\nNomor Paspor : T12345678\n"
+LAW = "\n1. According to Article 63 Act Number 6 Year 2011 concerning Immigration, every guarantor"
+PORTAL = (
+    "Informasi Izin Tinggal\nPermit Number : 2C11XY12345\nPersonal Information\nHOLDER EXAMPLE\n"
+    "Passport (or other travel document) Information\nPassport No. T12345678\nDate of Expiry"
+)
 
 
 async def read_permit(doc_type, pages, name="Holder Example"):
@@ -68,24 +73,25 @@ async def read_permit(doc_type, pages, name="Holder Example"):
         [TITLE + "Passport Number\nNomor Paspor\n: T12345678\nPassport Expiry"],
         [TITLE + "Passport Number : T12345678"],
         ["ELECTRONIC LIMITED STAY PERMIT\n" + TITLE + PASSPORT],
-        ["RESIDENCE PERMIT\n" + TITLE + "Guarantor Name : OTHER EXAMPLE\n" + PASSPORT],
+        ["RESIDENCE PERMIT\n" + TITLE + PASSPORT + "Guarantor Name : OTHER EXAMPLE\n"],
         ["Full Name : HOLDER EXAMPLE\nAddress\n" + PERMIT + PASSPORT],
         [TITLE + PASSPORT + "Guarantor\nFull Name : OTHER EXAMPLE"],
         [TITLE + "Passport No:\nPassport No: T12345678"],
         [TITLE + "Nomor Paspor\nPassport Number : T12345678"],
         [TITLE + "Passport Number : T12345678\nNomor Paspor : T12345678"],
-        ["", TITLE + PASSPORT, " \n"],
+        [PORTAL],
     ],
 )
 async def test_an_official_permit_gives_the_number_beside_the_name_read(doc_type, pages):
-    fields = await read_permit(doc_type, pages)
-    assert fields["name"]["value"].upper() == "HOLDER EXAMPLE"
-    assert fields["passport_no"]["value"] == "T12345678"
+    fields = await read_permit(doc_type, [page + LAW for page in pages])
+    # The name stays the model's own reading, with the model's confidence.
+    assert fields["name"] == {"value": "Holder Example", "confidence": 0.85, "source_page": 1}
+    assert (fields["passport_no"]["value"], fields["passport_no"]["source_page"]) == ("T12345678", 1)
 
 
 async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():
     # The label reader takes this page without the model, and finds no name on it.
-    assert (await read_permit("kitas", [TITLE + PASSPORT]))["passport_no"]["value"] is None
+    assert (await read_permit("kitas", [TITLE + PASSPORT + LAW]))["passport_no"]["value"] is None
 
 
 @pytest.mark.parametrize("doc_type", ["itk", "itap"])
@@ -107,7 +113,15 @@ async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():
         [TITLE + PASSPORT + "Guarantor\nFull Name\nNama Lengkap : HOLDER EXAMPLE"],
         [TITLE + PASSPORT + "SPONSOR NAME HOLDER EXAMPLE"],
         [TITLE + PASSPORT + "Immigration officer\nHOLDER EXAMPLE"],
-        # A second paper in the file, whatever it is.
+        ["RESIDENCE PERMIT\n" + TITLE + "Guarantor Name : OTHER EXAMPLE\n" + PASSPORT],
+        [TITLE + PASSPORT + "HOLDER EXAMPLE"],
+        # The passport comes before the name: whose it is, the page does not say.
+        [PERMIT + PASSPORT + "HOLDER EXAMPLE"],
+        # A letter that quotes a permit, signed by who guarantees for its holder.
+        ["Surat Pernyataan\n" + TITLE + PASSPORT + "As penjamin of\nName : OTHER EXAMPLE"],
+        ["I, the undersigned\n" + TITLE + PASSPORT],
+        # A second paper in the file, whatever it is, and a page that could not be read.
+        [TITLE + PASSPORT, ""],
         [TITLE + PASSPORT, "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999\nSTAY PERMIT EXPIRY : 1"],
         [TITLE + PASSPORT + "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999"],
         [TITLE + PASSPORT, "Surname : OTHER\nGiven Names : PERSON\nDocument No : P9876543"],
@@ -122,14 +136,27 @@ async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():
     ],
 )
 async def test_a_file_with_any_second_voice_gives_no_passport(doc_type, pages):
+    pages = [page + LAW if page else page for page in pages]
     assert (await read_permit(doc_type, pages))["passport_no"]["value"] is None
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        TITLE + PASSPORT,
+        "HOLDER EXAMPLE\nPERMIT NUMBER : 2C11XY12345\n" + PASSPORT + LAW,
+        PORTAL.replace("Informasi Izin Tinggal", "Chat"),
+    ],
+)
+async def test_a_page_that_is_not_the_form_nor_the_portal_gives_no_passport(page):
+    assert (await read_permit("itk", [page]))["passport_no"]["value"] is None
 
 
 @pytest.mark.parametrize(
     "name", [None, "", "Holder", "HolderExample", "- -", ". .", "Other Example", "Holder Exampel"]
 )
 async def test_the_name_read_has_to_be_whole_and_printed_on_the_page(name):
-    fields = await read_permit("itap", [TITLE + PASSPORT], name=name)
+    fields = await read_permit("itap", [TITLE + PASSPORT + LAW], name=name)
     assert fields["passport_no"]["value"] is None
     assert (fields["name"]["value"] or "") == (name or "")
 

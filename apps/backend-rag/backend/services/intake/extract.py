@@ -2079,10 +2079,6 @@ async def extract_fields(
     # The label reader knows the portal page of a KITAS. On the form of the other permits it
     # takes the guarantor's label for the holder's.
     name, number = kitas_holder.labeled_holder(pages) if permit == "kitas" else (None, None)
-    if not number:
-        read = str(fields["name"].get("value") or "")
-        if passport := kitas_holder.permit_passport(pages, read):
-            name, number = (read, passport[1]), passport
     empty = {"value": None, "confidence": 0.0, "source_page": None}
     fields["passport_no"] = empty.copy()
     fields["passport_expiry"] = empty.copy()
@@ -2100,6 +2096,12 @@ async def extract_fields(
             expiry = kitas_holder.passport_expiry(pages[name[1] - 1])
             if expiry:
                 _set_if_present(fields, "passport_expiry", (expiry, name[1]), date=True)
+    if not number and (
+        passport := kitas_holder.permit_passport(pages, str(fields["name"].get("value") or ""))
+    ):
+        _set_if_present(fields, "passport_no", passport)
+        if expiry := kitas_holder.passport_expiry(pages[0]):
+            _set_if_present(fields, "passport_expiry", (expiry, 1), date=True)
     portal_pages = [
         (page_no, page) for page_no, page in enumerate(pages, 1) if kitas_holder.portal_page(page)
     ]

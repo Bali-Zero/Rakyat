@@ -9,7 +9,9 @@ import re
 import secrets
 
 # The permits whose holder is confirmed in Kita, by every name the pipeline gives them.
-PERMIT_DOC_TYPES = frozenset({"kitas", "itas", "kitas_card", "itap", "itk"})
+PERMIT_DOC_TYPES = frozenset(
+    {"kitas", "itas", "kitas_card", "itap", "kitap", "itap_card", "itk", "itk_card"}
+)
 
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)
 _PASSPORT = re.compile(
@@ -20,6 +22,14 @@ _NUMBER = re.compile(r"(?=[A-Z0-9]*[0-9])[A-Z0-9]{6,9}", re.ASCII)
 _PERMIT_NUMBER = re.compile(r"\bpermit number\b", re.I)
 _PASSPORT_LABEL = re.compile(
     r"\b(?:(?:passport|paspor)\s*(?:number|no)\b|no(?:mor)?\b\.?\s*paspor\b)\.?\s*:?\s*(.*)", re.I
+)
+# What only the printed permit carries: its own validity label, and the note on the law.
+_PERMIT_FORM = re.compile(r"^(?:stay permit (?:index|expiry)|stay/multiple entries permit)\b", re.I)
+_LAW_NOTE = re.compile(
+    r"\baccording\s+to\s+article\b.{0,60}\bconcerning\s+immigration\b", re.I | re.S
+)
+_LETTER = re.compile(
+    r"pernyataan|statement|undersigned|bertanda\s*tangan|surat\s+(?:kuasa|jaminan)", re.I
 )
 _SOMEBODY_ELSE = re.compile(r"guarantor|penjamin|sponsor|leader|officer|pejabat", re.I)
 _DATE = r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2})"
@@ -93,24 +103,29 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
 def permit_passport(pages: list[str], name: str) -> tuple[str, int] | None:
     """The one passport number an official stay permit prints, and its page.
 
-    The page gives the number only. Whose it is, is not read from the layout: Kita has to hold
-    this number on a client with the ``name`` the extraction read (``routing`` and ``writer`` ask
-    it). So the file must speak of one permit and one passport: one page with text, one permit
-    number, and the same value at every passport label. The name has to be printed on that page,
-    and never where the page names a guarantor, a sponsor or an officer.
+    Only two pages are taken for a permit: the form the immigration office prints, with its own
+    validity label and the note on the law, and the page of the government portal. Letters of a
+    guarantor quote a permit too, and give the guarantor's passport. On both pages the holder
+    comes first: the ``name`` the extraction read, then the passport, then anybody else. The file
+    is that one page, with one permit number and one value at every passport label.
+
+    Whose number it is, Kita says: ``routing`` and ``writer`` ask for a client with both.
     """
-    written = [(page_no, text) for page_no, text in enumerate(pages, 1) if text.strip()]
-    if len(written) != 1 or len(name.split()) < 2:
+    if len(pages) != 1 or len(name.split()) < 2:
         return None
-    page_no, text = written[0]
+    text = pages[0]
     lines = [line for raw in text.splitlines() if (line := raw.strip())]
-    if sum(bool(_PERMIT_NUMBER.search(line)) for line in lines) != 1 or "<<" in text:
+    printed_form = _LAW_NOTE.search(text) and any(_PERMIT_FORM.search(line) for line in lines)
+    if not (printed_form or portal_page(text)) or _LETTER.search(text) or "<<" in text:
+        return None
+    if sum(bool(_PERMIT_NUMBER.search(line)) for line in lines) != 1:
         return None
 
-    numbers = set()
+    numbers, labels = set(), []
     for i, line in enumerate(lines):
         if not (label := _PASSPORT_LABEL.search(line)):
             continue
+        labels.append(i)
         value, below = label[1].strip(), lines[i + 1] if i + 1 < len(lines) else ""
         if not value and _PASSPORT_LABEL.search(below):
             continue  # the form prints the label in two languages and the value once
@@ -121,9 +136,10 @@ def permit_passport(pages: list[str], name: str) -> tuple[str, int] | None:
     read = letters(name)
     printed = [i for i, line in enumerate(lines) if read and read in letters(line)]
     others = [i for i, line in enumerate(lines) if _SOMEBODY_ELSE.search(line)]
-    if not printed or any(0 <= i - other <= 2 for i in printed for other in others):
+    first_other = min(others, default=len(lines))
+    if not printed or not max(printed) < labels[0] <= labels[-1] < first_other:
         return None
-    return number, page_no
+    return number, 1
 
 
 def permit_expiry(text: str) -> str | None:
