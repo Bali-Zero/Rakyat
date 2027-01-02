@@ -318,7 +318,23 @@ function CandidateGroup({
   box?: string;
   hideCount?: boolean;
 }) {
+  const [hideRefused, setHideRefused] = useState(false);
   if (rows.length === 0 && count === 0) return null;
+  // Filter only explicit refusals on this list. Leave a pick and any suggestion in view.
+  const refused = (c: MatchCandidate) =>
+    group === "recorded" && c.link_allowed === false;
+  const blocked = rows.filter(refused);
+  const canNarrow =
+    blocked.length > 0 &&
+    blocked.length < rows.length &&
+    !item.applied_idr &&
+    !item.suggestion &&
+    !blocked.some(
+      (c) =>
+        pick?.group === group && pick.candidate.invoice_id === c.invoice_id,
+    );
+  const narrow = canNarrow && hideRefused;
+  const visible = narrow ? rows.filter((c) => !refused(c)) : rows;
   return (
     <div>
       {title && (
@@ -332,6 +348,7 @@ function CandidateGroup({
           )}
           {/* Said of a whole list only: an invoice cut from it, or behind a link, may be nearer. */}
           {whole &&
+            !narrow &&
             rows.length === count &&
             nearestFirst(rows, item.txn_date) && (
               <span data-testid="cc-nearest-first" className="ml-auto text-xs">
@@ -341,11 +358,23 @@ function CandidateGroup({
         </header>
       )}
       {note}
+      {canNarrow && (
+        <label className="mt-2 flex items-center gap-2 text-sm text-[var(--cc-tx-2)]">
+          <input
+            type="checkbox"
+            checked={narrow}
+            disabled={locked}
+            onChange={(e) => setHideRefused(e.currentTarget.checked)}
+          />
+          Hide {blocked.length} {blocked.length === 1 ? "invoice" : "invoices"}{" "}
+          that cannot take this transfer
+        </label>
+      )}
       {rows.length > 0 && (
         <div
           className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box || "overflow-hidden"}`}
         >
-          {rows.map((candidate) => {
+          {visible.map((candidate) => {
             const picked =
               pick?.group === group &&
               pick.candidate.invoice_id === candidate.invoice_id;
@@ -374,7 +403,13 @@ function CandidateGroup({
                     candidate={candidate}
                     transferDate={item.txn_date}
                     sameAmount={sameAmount}
-                    mark={suggested ? "Suggested" : undefined}
+                    mark={
+                      refused(candidate)
+                        ? "Cannot link"
+                        : suggested
+                          ? "Suggested"
+                          : undefined
+                    }
                   />
                 </label>
                 {asks && answer}

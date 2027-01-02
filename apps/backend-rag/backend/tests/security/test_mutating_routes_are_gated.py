@@ -331,6 +331,12 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/crm/clients/resolve-uuid",
+        "Read-only live client id by uuid; verify_crm_write_key enforces the scoped "
+        "service credential and enable flag.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/hr/impact/feed/publish",
         "My Impact measuring system — scoped X-Impact-Feed-Key checked in-router "
         "(impact_feed.verify_feed_key); no key configured = 503. Writes only "
@@ -473,6 +479,14 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "/api/lead/capture",
         "Anonymous WhatsApp handoff CTA — writes lead_intents "
         "(source/context/utm/fingerprint only, no PII), 8KB cap in-router.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/public/privacy-requests",
+        "A person asks about their own data (PP 33/2026 Art. 20-25): the law wants an easy "
+        "channel, also for who has no account. Writes one row for the team, reads nothing back, "
+        "never says who is a client; 10 per minute per address, text caps in-router. "
+        "Covered by tests/routers/test_privacy_requests.py.",
     ),
     IntentionalPublicMutation(
         "POST",

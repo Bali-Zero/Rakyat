@@ -292,6 +292,7 @@ async def test_own_chat_guard_fails_closed_without_both_email_identities(
     ("method", "path", "json_body"),
     [
         ("GET", "/api/intake/review/queue", None),
+        ("GET", "/api/intake/review/ready", None),
         ("GET", "/api/intake/review/42", None),
         ("GET", "/api/intake/review/42/blob", None),
         ("POST", "/api/intake/review/42/claim", None),

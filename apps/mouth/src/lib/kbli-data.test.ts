@@ -123,8 +123,11 @@ describe("kbli-data", () => {
     // 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     // lot 1/lot 2 by the compiler itself, same relabel. 839→837 gaps /
     // 720→722 located.
-    expect(gaps).toHaveLength(837);
-    expect(locatedCodes).toHaveLength(722);
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
+    // declared_gap->located (46333, 62110/62191/62199/63102, 9 clean residual).
+    // 837->823 gaps / 722->736 located.
+    expect(gaps).toHaveLength(823);
+    expect(locatedCodes).toHaveLength(736);
     for (const code of gaps) {
       expect(code.pma, code.code).toMatchObject({
         status: "unknown",
@@ -179,7 +182,8 @@ describe("kbli-data", () => {
     // 38 -> 37 on 2026-09-18 (naso lot): 55106 (CHIUSO_BALI, ex-Hotel Melati)
     // moved to located under Lampiran II, so it leaves this set the same way
     // 47249 did — the other five naso codes are ATTENZIONE_FASCIA_BALI.
-    expect(disclosedOnAGap).toHaveLength(37);
+    // 2027-01-02 (agy-pro Top-100 pass): 6 CHIUSO_BALI codes moved to located -> 37->31.
+    expect(disclosedOnAGap).toHaveLength(31);
     for (const code of gaps) {
       if (code.baliL4 !== undefined) {
         expect(code.baliL4.status, code.code).toBe("CHIUSO_BALI");
@@ -390,8 +394,8 @@ describe("kbli-data", () => {
 // kbli-faq.test.ts, kbli-meta.test.ts, kbli-bali-block.test.ts) depend on.
 // =============================================================================
 describe("W-J B1 disclose — real-data population", () => {
-  it("68111 (Residential Property Development) discloses a sourced Bali closure though the national PMA verdict is not located", () => {
-    const kbli = getCode("68111");
+  it("55909 (Other Accommodation) discloses a sourced Bali closure though the national PMA verdict is not located", () => {
+    const kbli = getCode("55909");
     expect(kbli?.provenance?.pma.status).toBe("declared_gap");
     expect(kbli?.baliL4).toMatchObject({
       status: "CHIUSO_BALI",
@@ -400,6 +404,15 @@ describe("W-J B1 disclose — real-data population", () => {
     expect(kbli?.baliL4?.closure?.url).toMatch(
       /^https:\/\/www\.baliprov\.go\.id\//,
     );
+  });
+
+  it("68111 (Residential Property Development) is now located nationally AND still discloses its Bali closure", () => {
+    const kbli = getCode("68111");
+    expect(kbli?.provenance?.pma.status).toBe("located");
+    expect(kbli?.baliL4).toMatchObject({
+      status: "CHIUSO_BALI",
+      blocked: true,
+    });
   });
 
   it("62900 (ATTENZIONE_FASCIA_BALI, unlocated) stays undisclosed — the rule is additive, not looser", () => {

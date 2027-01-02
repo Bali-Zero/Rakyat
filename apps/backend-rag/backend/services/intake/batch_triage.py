@@ -829,6 +829,9 @@ async def apply_triage_plan(
                             decision=locked_item.decision,
                             client_id=locked_item.client_id,
                             sender_phone=prop_dict.get("sender_phone"),
+                            extracted_name=auto_attach._extracted_subject_name(
+                                prop_dict.get("stage_output")
+                            ),
                         )
                         if not verdict.get("concordant"):
                             skipped_ids.append(proposal_id)

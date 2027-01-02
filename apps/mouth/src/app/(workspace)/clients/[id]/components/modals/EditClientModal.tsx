@@ -1,5 +1,6 @@
 "use client";
 
+import { clientPhoto } from "@/lib/crm/client-photo";
 import React, { useEffect, useRef, useState } from "react";
 import { User, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -171,6 +172,10 @@ export function EditClientModal({
     }
   };
 
+  const photo = clientPhoto({
+    id: client.id,
+    avatar_url: formData.avatar_url,
+  });
   const removeAvatar = () => {
     setFormData((prev) => ({ ...prev, avatar_url: "" }));
     setAvatarRemoved(true);
@@ -269,7 +274,9 @@ export function EditClientModal({
         });
       } else {
         setDuplicatePhone(null);
-        toast.error("Failed to update", { description: (err as Error).message });
+        toast.error("Failed to update", {
+          description: (err as Error).message,
+        });
       }
     } finally {
       setIsSaving(false);
@@ -296,9 +303,9 @@ export function EditClientModal({
       <div className="flex items-center gap-6 pb-6 border-b border-[var(--bz-border)]">
         <div className="relative">
           <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-[var(--bz-border)] bg-[var(--bz-surface)] flex items-center justify-center">
-            {formData.avatar_url ? (
+            {photo ? (
               <img
-                src={formData.avatar_url}
+                src={photo}
                 alt="Avatar preview"
                 className="w-full h-full object-cover"
               />

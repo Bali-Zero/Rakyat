@@ -748,7 +748,7 @@
 43904 | Pemasangan Kerangka Baja | NOT_VERIFIED | Not verified | Menengah Tinggi
 43905 | Penyewaan Alat Konstruksi dengan Operator | NOT_VERIFIED | Not verified | Menengah Tinggi
 43909 | Konstruksi Khusus Lainnya YTDL | NOT_VERIFIED | Not verified | Menengah Tinggi
-46100 | Perdagangan Besar atas dasar Balas Jasa (Fee) atau Kontrak | NOT_VERIFIED | Not verified | Tinggi / Rendah
+46100 | Perdagangan Besar atas dasar Balas Jasa (Fee) atau Kontrak | TERBUKA | 100% | Tinggi / Rendah
 46201 | Perdagangan Besar Padi dan Palawija | TERBUKA | 100% | Rendah
 46202 | Perdagangan Besar Buah yang Mengandung Minyak | TERBUKA | 100% | Rendah
 46203 | Perdagangan Besar Bunga dan Tanaman Hias | TERBUKA | 100% | Rendah
@@ -774,7 +774,7 @@
 46329 | Perdagangan Besar Bahan Makanan dan Minuman Hasil Peternakan dan Perikanan Lainnya | TERBUKA | 100% | Rendah
 46331 | Perdagangan Besar Gula, Cokelat, dan Kembang Gula | TERBUKA | 100% | Rendah
 46332 | Perdagangan Besar Produk Bakeri | TERBUKA | 100% | Rendah
-46333 | Perdagangan Besar Minuman Beralkohol | NOT_VERIFIED | Not verified | Tinggi
+46333 | Perdagangan Besar Minuman Beralkohol | TERBATAS | special | Tinggi
 46334 | Perdagangan Besar Minuman Nonalkohol Bukan Susu | TERBUKA | 100% | Rendah
 46335 | Perdagangan Besar Rokok dan Tembakau | TERBUKA | 100% | Rendah
 46339 | Perdagangan Besar Makanan dan Minuman Lainnya | TERBUKA | 100% | Rendah
@@ -945,7 +945,7 @@
 47831 | Perdagangan Eceran Sepeda Motor Baru | TERBUKA | 100% | Rendah
 47832 | Perdagangan Eceran Sepeda Motor Bekas | TERBUKA | 100% | Rendah
 47833 | Perdagangan Eceran Suku Cadang Sepeda Motor dan Aksesorinya | TERBUKA | 100% | Rendah
-47901 | Platform Digital Intermediasi Perdagangan Eceran | NOT_VERIFIED | Not verified | Rendah / Tinggi
+47901 | Platform Digital Intermediasi Perdagangan Eceran | TERBUKA | 100% | Rendah / Tinggi
 47909 | Jasa Intermediasi Perdagangan Eceran Lainnya | NOT_VERIFIED | Not verified | Rendah / Tinggi
 49111 | Angkutan Kereta Wisata Antarkota | NOT_VERIFIED | Not verified | Tinggi
 49119 | Transportasi Kereta Api Antarkota Lainnya untuk Penumpang | NOT_VERIFIED | Not verified | Tinggi
@@ -1063,7 +1063,7 @@
 55209 | Aktivitas Penyediaan Akomodasi Jangka Pendek Lainnya | NOT_VERIFIED | Not verified | Menengah Rendah
 55300 | Aktivitas Penyediaan Bumi Perkemahan, Persinggahan Karavan, dan Taman Karavan | NOT_VERIFIED | Not verified | Menengah Rendah
 55400 | Aktivitas Jasa Intermediasi Akomodasi | NOT_VERIFIED | Not verified | Rendah / Tinggi
-55901 | Aktivitas Jasa Manajemen Akomodasi | NOT_VERIFIED | Not verified | Menengah Rendah
+55901 | Aktivitas Jasa Manajemen Akomodasi | TERBUKA | 100% | Menengah Rendah
 55909 | Penyediaan Akomodasi Lainnya YTDL | NOT_VERIFIED | Not verified | Rendah
 56101 | Aktivitas Penyediaan Makanan di Bangunan Tetap | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 56102 | Aktivitas Penyediaan Makanan di Bangunan Tidak Tetap | NOT_VERIFIED | Not verified | Menengah Rendah
@@ -1071,11 +1071,11 @@
 56290 | Aktivitas Penyediaan Jasa Boga Lainnya | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 56301 | Aktivitas Bar | NOT_VERIFIED | Not verified | Menengah Tinggi
 56302 | Aktivitas Kelab Malam atau Diskotek yang Utamanya Menyediakan Minuman | NOT_VERIFIED | Not verified | Menengah Tinggi
-56303 | Aktivitas Rumah Minum/Kafe | NOT_VERIFIED | Not verified | Menengah Rendah
+56303 | Aktivitas Rumah Minum/Kafe | TERBUKA | 100% | Menengah Rendah
 56304 | Aktivitas Kedai Minuman | NOT_VERIFIED | Not verified | Menengah Rendah
 56305 | Aktivitas Rumah/Kedai Obat Bahan Alam | NOT_VERIFIED | Not verified | Menengah Rendah
 56306 | Aktivitas Penyediaan Minuman Keliling/Tempat Tidak Tetap | NOT_VERIFIED | Not verified | Menengah Rendah
-56400 | Aktivitas Jasa Intermediasi Penyediaan Makanan dan Minuman | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
+56400 | Aktivitas Jasa Intermediasi Penyediaan Makanan dan Minuman | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 58110 | Penerbitan Buku | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
 58120 | Penerbitan Surat Kabar | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
 58130 | Penerbitan Jurnal dan Terbitan Berkala | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
@@ -1117,12 +1117,12 @@
 61904 | Aktivitas Jasa Panggilan Terkelola (Calling Card) | NOT_VERIFIED | Not verified | Menengah Tinggi
 61905 | Aktivitas Jasa Telekomunikasi Khusus Berbasis Satelit | NOT_VERIFIED | Not verified | Not classified
 61909 | Aktivitas Telekomunikasi Lainnya YTDL | NOT_VERIFIED | Not verified | Not classified
-62110 | Pengembangan Video Gim, Perangkat Lunak Video Gim, dan Perangkat Lunak Pendukungnya | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
-62191 | Aktivitas Pengembangan Aplikasi Perdagangan melalui Internet (E-Commerce) | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
+62110 | Pengembangan Video Gim, Perangkat Lunak Video Gim, dan Perangkat Lunak Pendukungnya | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
+62191 | Aktivitas Pengembangan Aplikasi Perdagangan melalui Internet (E-Commerce) | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 62192 | Aktivitas Pengembangan Aplikasi dan Produksi Konten Berbasis Media Imersif | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 62193 | Aktivitas Pengembangan Aplikasi Berbasis Teknologi Blockchain | TERBUKA | 100% | Menengah Rendah
 62194 | Aktivitas Pengembangan Komponen Dasar Kecerdasan Buatan | TERBUKA | 100% | Menengah Rendah
-62199 | Aktivitas Pemrograman Komputer Lainnya YTDL | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
+62199 | Aktivitas Pemrograman Komputer Lainnya YTDL | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
 62201 | Aktivitas Konsultansi dan Manajemen Keamanan Siber | TERBUKA | 100% | Menengah Tinggi
 62202 | Aktivitas Penyediaan dan Pengelolaan Identitas Digital | TERBUKA | 100% | Menengah Tinggi
 62203 | Aktivitas Penyediaan Sertifikat Elektronik dan Jasa Terkait | TERBUKA | 100% | Menengah Tinggi
@@ -1130,7 +1130,7 @@
 62209 | Aktivitas Konsultansi Komputer dan Manajemen Fasilitas Komputer Lainnya | NOT_VERIFIED | Not verified | Menengah Tinggi
 62900 | Aktivitas Jasa Teknologi Informasi dan Komputer Lainnya | NOT_VERIFIED | Not verified | Rendah / Menengah Rendah
 63101 | Aktivitas Pengolahan Data | TERBUKA | 100% | Menengah Rendah / Menengah Tinggi
-63102 | Aktivitas Penyediaan Infrastruktur Komputasi, Hosting, dan Aktivitas Terkait | NOT_VERIFIED | Not verified | Menengah Tinggi
+63102 | Aktivitas Penyediaan Infrastruktur Komputasi, Hosting, dan Aktivitas Terkait | TERBUKA | 100% | Menengah Tinggi
 63900 | Aktivitas Jasa Portal Pencarian Web dan Informasi Lainnya | TERBUKA | 100% | Rendah / Menengah Tinggi / Menengah Rendah
 64110 | Aktivitas Bank Sentral | NOT_VERIFIED | Not verified | Not classified
 64121 | Perbankan Umum Konvensional | NOT_VERIFIED | Not verified | Tinggi
@@ -1234,7 +1234,7 @@
 66302 | Manajemen Investasi Syariah di Pasar Keuangan | NOT_VERIFIED | Not verified | Tinggi
 66303 | Manajemen Investasi di Perdagangan Berjangka Komoditas | NOT_VERIFIED | Not verified | Tinggi
 66309 | Aktivitas Manajemen Dana Lainnya | NOT_VERIFIED | Not verified | Not classified
-68111 | Aktivitas Pengembangan Bangunan dan Lahan Hunian | NOT_VERIFIED | Not verified | Menengah Rendah
+68111 | Aktivitas Pengembangan Bangunan dan Lahan Hunian | TERBUKA | 100% | Menengah Rendah
 68112 | Aktivitas Penyewaan Bangunan dan Lahan Hunian Milik Sendiri atau Sewa | NOT_VERIFIED | Not verified | Not classified
 68121 | Pengelolaan Kawasan Pariwisata | NOT_VERIFIED | Not verified | Tinggi
 68122 | Pengelolaan Kawasan Industri | TERBUKA | 100% | Tinggi
@@ -1303,7 +1303,7 @@
 75001 | Aktivitas Personel Kesehatan Hewan Mandiri | NOT_VERIFIED | Not verified | Not classified
 75002 | Aktivitas Pengelolaan Sarana Kesehatan Hewan | NOT_VERIFIED | Not verified | Menengah Rendah / Menengah Tinggi
 75009 | Aktivitas Pengelolaan Kesehatan Hewan Lainnya | NOT_VERIFIED | Not verified | Menengah Tinggi
-77100 | Penyewaan dan Sewa Guna Usaha Kendaraan Bermotor | NOT_VERIFIED | Not verified | Rendah
+77100 | Penyewaan dan Sewa Guna Usaha Kendaraan Bermotor | TERBUKA | 100% | Rendah
 77210 | Penyewaan dan Sewa Guna Usaha Alat rekreasi dan Olahraga | TERBUKA | 100% | Rendah
 77291 | Penyewaan Peralatan dan Perlengkapan Acara | TERBUKA | 100% | Rendah
 77292 | Penyewaan Alat Musik | TERBUKA | 100% | Rendah
@@ -1520,9 +1520,9 @@
 93111 | Fasilitas Stadion | NOT_VERIFIED | Not verified | Menengah Rendah
 93112 | Fasilitas Sirkuit | NOT_VERIFIED | Not verified | Menengah Tinggi
 93113 | Fasilitas Gelanggang/Arena | TERBUKA | 100% | Menengah Tinggi
-93114 | Fasilitas Lapangan | NOT_VERIFIED | Not verified | Menengah Rendah / Tinggi
+93114 | Fasilitas Lapangan | TERBUKA | 100% | Menengah Rendah / Tinggi
 93115 | Fasilitas Olahraga Beladiri | NOT_VERIFIED | Not verified | Menengah Rendah
-93116 | Fasilitas Pusat Kebugaran/Fitness Center | NOT_VERIFIED | Not verified | Menengah Rendah
+93116 | Fasilitas Pusat Kebugaran/Fitness Center | TERBUKA | 100% | Menengah Rendah
 93119 | Pengelolaan Fasilitas Olahraga Lainnya | TERBUKA | 100% | Rendah
 93121 | Klub Sepak Bola | NOT_VERIFIED | Not verified | Not classified
 93122 | Klub Golf | NOT_VERIFIED | Not verified | Not classified

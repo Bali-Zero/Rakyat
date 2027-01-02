@@ -19,6 +19,7 @@ export {
 export { CountdownChip } from "./CountdownChip";
 
 export { PortalHeader } from "./PortalHeader";
+export { PortalLanguageSwitcher } from "./PortalLanguageSwitcher";
 
 export {
   PortalNotificationsPopover,
@@ -36,6 +37,12 @@ export {
 } from "./PracticeBaton";
 
 export { PracticeRecapCard } from "./PracticeRecapCard";
+export {
+  PracticeHeroCard,
+  HandlerAvatar,
+  HandlerStrip,
+} from "./PracticeHeroCard";
+export { QuickUploadSheet } from "./QuickUploadSheet";
 
 export { PortalNewsRail, relevantCategories } from "./PortalNewsRail";
 

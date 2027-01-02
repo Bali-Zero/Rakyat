@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "How do I close a PT PMA company in Indonesia?"
-  answerSnippet: "To close a PT PMA, you need a RUPS dissolution resolution by shareholders, appoint a liquidator, publish creditor notice in a national newspaper (30-day claim period), obtain tax clearance from DJP, close BPJS accounts, deregister with AHU/Kemenkumham, and cancel NIB. The process takes 6-12 months and costs IDR 15-50M."
+  answerSnippet: "To close a PT PMA, you need a RUPS dissolution resolution by shareholders, appoint a liquidator, publish creditor notice in a national newspaper (60-day claim period), obtain tax clearance from DJP, close BPJS accounts, deregister with AHU/Kemenkumham, and cancel NIB. The process takes 6-12 months and costs IDR 15-50M."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "AHU Kemenkumham"
@@ -42,7 +42,7 @@ aiOptimization:
       name: "UU 40/2007 Pasal 142-152 on Company Dissolution"
 faq:
   - question: "How long does it take to close a PT PMA?"
-    answer: "A straightforward voluntary dissolution takes 6-12 months. The main bottlenecks are the 30-day creditor claim period, tax clearance from DJP (which can take 2-6 months depending on audit history), and AHU processing (1-2 months). Complex cases with outstanding disputes or tax debts can take 12-24 months."
+    answer: "A straightforward voluntary dissolution takes 6-12 months. The main bottlenecks are the 60-day creditor claim period (UU 40/2007 Article 147(3)), tax clearance and NPWP deregistration from DJP (typically 2-6 months, statutory ceiling up to 12 months under UU KUP Article 2(7)), and AHU processing (1-2 months). Complex cases with outstanding disputes or tax debts can take 12-24 months."
   - question: "Can I close a PT PMA if it has outstanding debts?"
     answer: "Yes, but all creditors must be notified and their claims settled during the liquidation process. The liquidator is responsible for paying debts from company assets. If assets are insufficient, shareholders may be personally liable up to their unpaid capital commitments. The company cannot be fully dissolved until all claims are resolved."
   - question: "What happens to my KITAS when the PT PMA is closed?"
@@ -83,7 +83,7 @@ La fermeture complète d'une PT PMA implique ces phases majeures :
 | -------------------------------- | ------------- | --------------------------------------------------------- |
 | 1. Résolution RUPS               | 1-2 semaines  | Les actionnaires votent pour dissoudre                    |
 | 2. Nomination du liquidateur     | 1 semaine     | Nommer le liquidateur (généralement l'administrateur)     |
-| 3. Notification aux créanciers   | 30+ jours     | Avis dans le journal + contact direct avec les créanciers |
+| 3. Notification aux créanciers   | 60+ jours     | Avis dans le journal et Berita Negara + contact direct |
 | 4. Licenciement des employés     | 1-3 mois      | Indemnités de départ, salaire final, fermeture BPJS       |
 | 5. Liquidation fiscale           | 2-6 mois      | Régler toutes les obligations fiscales avec le DJP        |
 | 6. Liquidation des actifs        | 1-3 mois      | Vendre les actifs, régler les dettes                      |
@@ -145,17 +145,17 @@ Publier un avis de dissolution dans au moins un journal national en langue indon
 - Nom de la société et détails d'enregistrement
 - Date de la résolution de dissolution de la RUPS
 - Nom et coordonnées du liquidateur
-- Invitation aux créanciers à soumettre leurs créances dans les 30 jours
+- Invitation aux créanciers à soumettre leurs créances dans les 60 jours (UU 40/2007 Article 147(3))
 
 **Coût :** Publication dans le journal : IDR 3-8 millions (varie selon le journal)
 
 ### Notification directe aux créanciers
 
-Envoyer des lettres recommandées à tous les créanciers connus pour les informer de la dissolution. Inclure le délai de 30 jours pour la réclamation.
+Envoyer des lettres recommandées à tous les créanciers connus pour les informer de la dissolution. Inclure le délai de 60 jours pour la réclamation.
 
-### Période de réclamation de 30 jours
+### Période de réclamation de 60 jours
 
-Les créanciers ont 30 jours à compter de la date de publication dans le journal pour soumettre leurs créances. Le liquidateur doit :
+En vertu de UU 40/2007 Article 147(3), les créanciers ont 60 jours à compter de la date de publication dans le journal pour soumettre leurs créances. Le liquidateur doit :
 
 - Examiner chaque créance
 - Accepter ou rejeter les créances avec une justification documentée
@@ -219,10 +219,10 @@ La liquidation fiscale auprès du DJP est généralement la phase la plus longue
    - Déposer un SPT "final" couvrant la période de dissolution
    - Déclarer toutes les transactions finales, y compris les cessions d'actifs
 
-4. **Demander la désactivation du NPWP (statut NE)**
-   - Soumettre le formulaire au KPP (bureau des impôts local)
-   - Joindre le procès-verbal de dissolution de la RUPS et la nomination du liquidateur
-   - Le DJP examinera et pourra effectuer un audit final
+4. **Demander la radiation du NPWP société (*Penghapusan NPWP* via CoreTax)**
+   - Soumettre le Formulir H (et Formulir K si assujetti PKP) via CoreTax DJP (`PMK 81/2024` et `PER-7/PJ/2025` ; le statut réversible *WP Nonaktif* Formulir F — ex statut NE — sert uniquement à une mise en sommeil temporaire sans dissolution)
+   - Joindre l'acte notarié RUPS de dissolution, la nomination du liquidateur et la SPT finale
+   - Le DJP procède à un contrôle fiscal obligatoire (*pemeriksaan*) ; le délai légal maximal de décision pour la radiation d'un NPWP société atteint 12 mois (`UU KUP Article 2(7)`)
 
 ### Risque d'audit fiscal
 
@@ -395,7 +395,7 @@ Avant de vous engager dans une fermeture, considérez :
 
 ### Combien de temps faut-il pour fermer une PT PMA ?
 
-Une dissolution volontaire simple prend 6 à 12 mois. Les principaux goulots d'étranglement sont la période de réclamation des créanciers de 30 jours, la liquidation fiscale auprès du DJP (qui peut prendre 2 à 6 mois selon l'historique d'audit) et le traitement AHU (1 à 2 mois). Les cas complexes avec des litiges en cours ou des dettes fiscales peuvent prendre 12 à 24 mois.
+Une dissolution volontaire simple prend 6 à 12 mois. Les principaux goulots d'étranglement sont la période de réclamation des créanciers de 60 jours (UU 40/2007 Article 147(3)), la liquidation fiscale et radiation NPWP auprès du DJP (généralement 2 à 6 mois, plafond légal jusqu'à 12 mois selon UU KUP Article 2(7)) et le traitement AHU (1 à 2 mois). Les cas complexes avec des litiges en cours ou des dettes fiscales peuvent prendre 12 à 24 mois.
 
 ### Puis-je fermer une PT PMA si elle a des dettes impayées ?
 

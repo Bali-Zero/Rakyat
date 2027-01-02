@@ -444,8 +444,11 @@ describe("deriveProvenance — PMA traceability on the real dataset", () => {
     // 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     // lot 1/lot 2 by the compiler itself, same relabel. 720→722 located /
     // 839→837 gaps.
-    expect(located).toHaveLength(722);
-    expect(gaps).toHaveLength(837);
+    // 2027-01-02 Top-100 primary-source pass: 46333 body_other_requirement +
+    // 4 Lampiran I priority + 9 clean residual-besar-observed promoted.
+    // 722→736 located / 837→823 gaps.
+    expect(located).toHaveLength(736);
+    expect(gaps).toHaveLength(823);
     for (const r of located) {
       const prov = deriveProvenance(r).pma;
       expect(prov.locator, `code ${r.kode_kbli_2025}`).toBeTruthy();

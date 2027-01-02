@@ -92,6 +92,16 @@ function isSameSender(a: ChatMessage, b: ChatMessage): boolean {
   return a.direction === "client_to_team" || a.sentBy === b.sentBy;
 }
 
+function initialPracticeIdFromSearch(): number | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search)
+    .get("practice_id")
+    ?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 export default function ChatPage() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -129,7 +139,11 @@ export default function ChatPage() {
   );
   const [offset, setOffset] = useState(0);
   const [newMessage, setNewMessage] = useState("");
-  const [activeThread, setActiveThread] = useState<number | null>(null);
+  const [activeThread, setActiveThread] = useState<number | null>(
+    initialPracticeIdFromSearch,
+  );
+  const activeThreadRef = useRef<number | null>(activeThread);
+  activeThreadRef.current = activeThread;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -253,30 +267,37 @@ export default function ChatPage() {
   // callback is stable and does NOT need `messages` in its dep array.
   // That breaks the cycle: messages → markVisibleMessagesAsRead → effect →
   // loadMessages → setMessages → messages → … (was causing ~1167 fetches).
-  const markVisibleMessagesAsRead = useCallback(async () => {
-    if (document.visibilityState === "hidden") return;
-    const unreadMessages = messagesRef.current.filter(
-      (msg) => msg.direction === "team_to_client" && !msg.readAt,
-    );
+  const markVisibleMessagesAsRead = useCallback(
+    async (scope: "visible" | "all" = "visible") => {
+      if (document.visibilityState === "hidden") return;
+      const threadFilter = scope === "visible" ? activeThreadRef.current : null;
+      const unreadMessages = messagesRef.current.filter(
+        (msg) =>
+          msg.direction === "team_to_client" &&
+          !msg.readAt &&
+          (threadFilter === null || (msg.practiceId ?? null) === threadFilter),
+      );
 
-    let readSucceeded = false;
-    for (const msg of unreadMessages) {
-      try {
-        await api.portal.markMessageRead(parseInt(msg.id));
-        readSucceeded = true;
-      } catch (err) {
-        logger.error("Failed to mark message as read", {}, err as Error);
+      let readSucceeded = false;
+      for (const msg of unreadMessages) {
+        try {
+          await api.portal.markMessageRead(parseInt(msg.id));
+          readSucceeded = true;
+        } catch (err) {
+          logger.error("Failed to mark message as read", {}, err as Error);
+        }
       }
-    }
 
-    if (readSucceeded)
-      void queryClient.invalidateQueries({ queryKey: portalUnreadKey });
+      if (readSucceeded)
+        void queryClient.invalidateQueries({ queryKey: portalUnreadKey });
 
-    // Refresh to update read status
-    if (unreadMessages.length > 0) {
-      void refreshThread();
-    }
-  }, [refreshThread, queryClient]);
+      // Refresh to update read status
+      if (unreadMessages.length > 0) {
+        void refreshThread();
+      }
+    },
+    [refreshThread, queryClient],
+  );
 
   // Initial load
   useEffect(() => {
@@ -326,20 +347,26 @@ export default function ChatPage() {
   // with the same IDs cannot trigger the old fetch/read/fetch loop.
   const visibleUnreadIds = messages
     .filter(
-      (message) => message.direction === "team_to_client" && !message.readAt,
+      (message) =>
+        message.direction === "team_to_client" &&
+        !message.readAt &&
+        (activeThread === null || (message.practiceId ?? null) === activeThread),
     )
     .map((message) => message.id)
     .join(",");
   useEffect(() => {
     if (!visibleUnreadIds) return;
-    const timer = setTimeout(() => void markVisibleMessagesAsRead(), 1000);
+    const timer = setTimeout(
+      () => void markVisibleMessagesAsRead("visible"),
+      1000,
+    );
     return () => clearTimeout(timer);
   }, [visibleUnreadIds, markVisibleMessagesAsRead]);
 
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible")
-        void markVisibleMessagesAsRead();
+        void markVisibleMessagesAsRead("visible");
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -479,8 +506,15 @@ export default function ChatPage() {
         if (allT) allT.unread++;
       }
     }
+    if (activeThread !== null && !threadMap.has(activeThread)) {
+      threadMap.set(activeThread, {
+        id: activeThread,
+        name: `Matter #${activeThread}`,
+        unread: 0,
+      });
+    }
     return Array.from(threadMap.values());
-  }, [messages]);
+  }, [messages, activeThread]);
 
   // Filter messages by active thread
   const filteredMessages = React.useMemo(() => {
@@ -671,7 +705,7 @@ export default function ChatPage() {
               {unreadCount} unread message{unreadCount !== 1 ? "s" : ""}
             </div>
             <button
-              onClick={markVisibleMessagesAsRead}
+              onClick={() => void markVisibleMessagesAsRead("all")}
               className="text-xs underline underline-offset-2 opacity-60 hover:opacity-100 transition-opacity"
               style={{ color: "var(--bz-text-2)" }}
             >

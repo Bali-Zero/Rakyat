@@ -17,6 +17,7 @@ import { logger } from "@/lib/logger";
 import { fetchPortalSuperuser } from "@/lib/portal/superuser";
 import { partnerPortalNavigation, portalNavigation } from "@/types/navigation";
 import { AdminImpersonationProvider } from "@/contexts/AdminImpersonationContext";
+import { PortalLanguageProvider } from "@/hooks/useLanguage";
 
 // Lazy: bottom nav is mobile-only and below-fold on desktop.
 // Reduces parallel chunks on /portal/* — ERR_INSUFFICIENT_RESOURCES mitigation.
@@ -412,9 +413,13 @@ export default function PortalLayout({
     </ToastProvider>
   );
 
-  if (isPartnerPortal) return portalContent;
+  const wrappedPortal = (
+    <PortalLanguageProvider>{portalContent}</PortalLanguageProvider>
+  );
+
+  if (isPartnerPortal) return wrappedPortal;
 
   return (
-    <AdminImpersonationProvider>{portalContent}</AdminImpersonationProvider>
+    <AdminImpersonationProvider>{wrappedPortal}</AdminImpersonationProvider>
   );
 }

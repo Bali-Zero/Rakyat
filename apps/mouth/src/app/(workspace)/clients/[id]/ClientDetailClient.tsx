@@ -1,5 +1,6 @@
 "use client";
 
+import { clientPhoto } from "@/lib/crm/client-photo";
 import React, { useCallback, useState, useEffect, useRef } from "react";
 import { scrollActiveTabIntoView } from "./tabBarScroll";
 import dynamic from "next/dynamic";
@@ -665,6 +666,7 @@ export function ClientDetailClient({
 
   // Get country flag for fallback
   const countryFlag = getCountryFlag(client.nationality);
+  const photo = clientPhoto(client);
 
   // Masthead subtitle — DISAPPEARS when its data cannot prove it
   // (concept.md §6): no sentence with zero active practices, none while the
@@ -781,9 +783,9 @@ export function ClientDetailClient({
       <div className="flex items-start gap-4">
         <div className="relative w-16 h-16 shrink-0">
           <div className="w-16 h-16 rounded-full bg-[var(--bz-card)] border border-[var(--bz-border)] flex items-center justify-center overflow-hidden">
-            {client.avatar_url ? (
+            {photo ? (
               <img
-                src={client.avatar_url}
+                src={photo}
                 alt={client.full_name}
                 className="w-full h-full object-cover"
               />

@@ -18,6 +18,28 @@ import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { askTeamHref } from "@/lib/portal/ask-team-context";
 import { trackPortalHelp } from "@/lib/portal-analytics";
 import { readPortalUsageContext } from "@/lib/portal-usage-context";
+import { usePortalCopy, type PortalCopy } from "@/lib/portal/i18n";
+import { PortalLanguageSwitcher } from "./PortalLanguageSwitcher";
+
+const ROUTE_KEY_BY_PATH: Record<string, keyof PortalCopy["header"]["routes"]> =
+  {
+    "/portal": "dashboard",
+    "/portal/process": "process",
+    "/portal/vault": "vault",
+    "/portal/messages": "messages",
+    "/portal/chat": "messages",
+    "/portal/companies": "companies",
+    "/portal/company": "companies",
+    "/portal/family": "family",
+    "/portal/matters": "matters",
+    "/portal/partner": "partner",
+    "/portal/visa": "visa",
+    "/portal/taxes": "taxes",
+    "/portal/profile": "profile",
+    "/portal/settings": "settings",
+    "/portal/lkpm": "lkpm",
+    "/portal/billing": "billing",
+  };
 
 // Lazy: notifications + impersonation are not first-paint critical.
 // Reduces parallel chunks on /portal/* — ERR_INSUFFICIENT_RESOURCES mitigation.
@@ -59,6 +81,7 @@ export function PortalHeader({
 }: PortalHeaderProps) {
   const pathname = usePathname();
   const { formatDate: formatDateLocale } = usePortalDateFormat();
+  const copy = usePortalCopy();
   // Help icon: opens Messages with this page as an editable draft.
   const askHref = askTeamHref(pathname);
 
@@ -66,7 +89,16 @@ export function PortalHeader({
   const getPageTitle = () => {
     if (customTitle) return customTitle;
 
-    if (!pathname) return "Dashboard";
+    if (!pathname) return copy.header.routes.dashboard;
+    if (Object.prototype.hasOwnProperty.call(ROUTE_KEY_BY_PATH, pathname)) {
+      return copy.header.routes[ROUTE_KEY_BY_PATH[pathname]];
+    }
+    const routeKeyMatch = Object.entries(ROUTE_KEY_BY_PATH)
+      .filter(
+        ([route]) => route !== "/portal" && pathname.startsWith(`${route}/`),
+      )
+      .sort(([a], [b]) => b.length - a.length)[0];
+    if (routeKeyMatch) return copy.header.routes[routeKeyMatch[1]];
     // Check exact match first
     if (routeTitles[pathname]) {
       return routeTitles[pathname];
@@ -75,15 +107,15 @@ export function PortalHeader({
     const match = Object.entries(routeTitles)
       .filter(([route]) => route !== "/" && pathname.startsWith(route))
       .sort(([a], [b]) => b.length - a.length)[0];
-    return match?.[1] ?? "Dashboard";
+    return match?.[1] ?? copy.header.routes.dashboard;
   };
 
   // Get greeting based on time
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return "Good morning";
-    if (hour < 18) return "Good afternoon";
-    return "Good evening";
+    if (hour < 12) return copy.header.goodMorning;
+    if (hour < 18) return copy.header.goodAfternoon;
+    return copy.header.goodEvening;
   };
 
   // Format current date
@@ -98,17 +130,17 @@ export function PortalHeader({
 
   return (
     <header className="sticky top-0 z-30 w-full bg-[var(--portal-header-bg)] backdrop-blur-[24px] border-b border-[var(--bz-border)]">
-      <div className="flex items-center justify-between h-[var(--bz-header-height,64px)] px-4 md:px-6">
+      <div className="flex items-center justify-between gap-2 h-[var(--bz-header-height,64px)] px-4 md:px-6">
         {/* Left Section */}
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           {/* Back Button */}
           {showBackButton && onBack && (
             <Button
               variant="ghost"
               size="icon"
               onClick={onBack}
-              aria-label="Go back"
-              className="h-10 w-10 rounded-[0.25rem] hover:bg-[var(--background-elevated)]"
+              aria-label={copy.header.goBack}
+              className="h-10 w-10 shrink-0 rounded-[0.25rem] hover:bg-[var(--background-elevated)]"
             >
               <ChevronLeft className="w-5 h-5 text-[var(--foreground)]" />
             </Button>
@@ -120,9 +152,11 @@ export function PortalHeader({
             type="button"
             onClick={onMobileMenuToggle}
             className={cn(
-              "h-10 w-10 grid place-items-center rounded-[0.25rem] text-[var(--tx-secondary)] hover:bg-[var(--background-elevated)] hover:text-[var(--tx-pure)] transition-colors md:hidden",
+              "h-10 w-10 shrink-0 grid place-items-center rounded-[0.25rem] text-[var(--tx-secondary)] hover:bg-[var(--background-elevated)] hover:text-[var(--tx-pure)] transition-colors md:hidden",
             )}
-            aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-label={
+              isMobileMenuOpen ? copy.header.closeMenu : copy.header.openMenu
+            }
             aria-controls="workspace-mobile-nav"
             aria-expanded={isMobileMenuOpen}
           >
@@ -133,11 +167,11 @@ export function PortalHeader({
             )}
           </button>
 
-          {/* Page Title */}
+          {/* Page Title (not h1 — page masthead owns the single document h1) */}
           <div className="hidden sm:block">
-            <h1 className="text-[20px] font-medium leading-[1.1] text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
+            <p className="text-[20px] font-medium leading-[1.1] text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
               {getPageTitle()}
-            </h1>
+            </p>
             <p className="text-[12px] text-[var(--tx-secondary)] mt-[3px]">
               {formatDate()}
               <span
@@ -151,13 +185,14 @@ export function PortalHeader({
           </div>
 
           {/* Mobile Page Title */}
-          <h1 className="sm:hidden text-[18px] font-medium text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
+          <p className="sm:hidden truncate text-[18px] font-medium text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
             {getPageTitle()}
-          </h1>
+          </p>
         </div>
 
         {/* Right Section */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          <PortalLanguageSwitcher />
           <ThemeToggle />
           {variant === "client" && (
             <>
@@ -170,8 +205,8 @@ export function PortalHeader({
                       readPortalUsageContext,
                     )
                   }
-                  aria-label="Ask the team"
-                  title="Ask the team"
+                  aria-label={copy.header.askTeam}
+                  title={copy.header.askTeam}
                   className="h-10 w-10 grid place-items-center rounded-[0.25rem] text-[var(--tx-secondary)] hover:bg-[var(--background-elevated)] hover:text-[var(--tx-pure)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]"
                 >
                   <CircleHelp className="w-5 h-5" aria-hidden="true" />

@@ -4,7 +4,7 @@ import { SERVICES_DATA } from "./services_data";
 import { getExactSnapshotPrice } from "@/lib/pricing-snapshot";
 
 describe("/services company, property & tax SSOT alignment", () => {
-  it("wires PT PMA Setup and Alcohol License (NPBBKC) to exact SSOT prices", () => {
+  it("wires PT PMA Setup and Alcohol License (SKPL / NPPBKC) to exact SSOT prices", () => {
     const pma = SERVICES_DATA.company.packages.find(
       (pkg) => pkg.name === "PT PMA Setup",
     );
@@ -15,7 +15,7 @@ describe("/services company, property & tax SSOT alignment", () => {
     ).toBe("25.000.000 IDR");
 
     const alcohol = SERVICES_DATA.company.packages.find(
-      (pkg) => pkg.name === "Alcohol License (NPBBKC)",
+      (pkg) => pkg.name === "Alcohol License (SKPL / NPPBKC)",
     );
     expect(alcohol?.livePriceCategory).toBe("company_services");
     expect(alcohol?.livePriceKey).toBe("Alcohol License — Golongan A + B + C");
@@ -76,5 +76,35 @@ describe("/services company, property & tax SSOT alignment", () => {
     expect(deadlineFaq?.answer).toContain("15th");
     expect(deadlineFaq?.answer).toContain("20th");
     expect(deadlineFaq?.answer).toContain("end of the following month");
+  });
+
+  it("enforces 2027 factual rules for E33G, E28A UU 27/2026, Bali virtual office prudence, Hak Sewa BPN, and SKPL/NPPBKC", () => {
+    const e33gFaq = SERVICES_DATA.visa.faqs.find((f) =>
+      f.question.includes("E33G"),
+    );
+    expect(e33gFaq?.answer).not.toContain("employers/clients");
+    expect(e33gFaq?.answer).toContain("formal employment contract");
+
+    const rptkaFaq = SERVICES_DATA.visa.faqs.find((f) =>
+      f.question.includes("RPTKA"),
+    );
+    expect(rptkaFaq?.answer).toContain("UU 27/2026");
+
+    const voFaq = SERVICES_DATA.company.faqs.find((f) =>
+      f.question.includes("physical office"),
+    );
+    expect(voFaq?.answer).not.toContain("solutions that meet legal requirements");
+    expect(voFaq?.answer).toContain("not settled");
+    expect(voFaq?.answer).toContain("DPMPTSP");
+
+    const leasehold = SERVICES_DATA.property.packages.find((pkg) =>
+      pkg.name.includes("Hak Sewa"),
+    );
+    expect(leasehold?.features.join(" ")).not.toContain(
+      "Registration at land office",
+    );
+    expect(leasehold?.features.join(" ")).toContain("not BPN-registered");
+
+    expect(JSON.stringify(SERVICES_DATA.company)).not.toContain("NPBBKC");
   });
 });
