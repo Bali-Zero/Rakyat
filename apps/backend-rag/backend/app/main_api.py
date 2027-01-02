@@ -1074,6 +1074,7 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
 
     import random
 
+    from backend.core import row_retention
     from backend.services.integrations.wa_broker import expire_stale_jobs, sweep_terminal_rows
     from backend.services.lead_capture.attribution import purge_old_sessions
     from backend.services.lead_capture.repository import LeadIntentRepository
@@ -1096,14 +1097,18 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
     )
     await asyncio.sleep(initial_delay)
     repo = LeadIntentRepository(pool)
-    purges = {
-        "lead-intents": lambda limit: repo.purge_expired(
-            limit=limit, grace=_LEAD_INTENTS_PURGE_GRACE
-        ),
-        "funnel-sessions": lambda limit: purge_old_sessions(pool, limit=limit),
-        "broker-jobs": purge_broker_jobs,
-    }
     while True:
+        purges = {
+            "lead-intents": lambda limit: repo.purge_expired(
+                limit=limit, grace=_LEAD_INTENTS_PURGE_GRACE
+            ),
+            "funnel-sessions": lambda limit: purge_old_sessions(pool, limit=limit),
+            "broker-jobs": purge_broker_jobs,
+        }
+        for period in row_retention.switched_on():
+            purges[period.table] = lambda limit, period=period: row_retention.purge(
+                pool, period, limit
+            )
         for name, purge in purges.items():
             try:
                 total = 0
