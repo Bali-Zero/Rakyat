@@ -544,7 +544,8 @@ async def plan_commit(
     human_field_overrides = dict(final_fields or {})
     payload["practice_id"] = practice_id
     payload["company_id"] = company_id
-    payload["family_member_id"] = family_member_id
+    if family_member_id is not None:
+        payload["family_member_id"] = family_member_id
     explicit_visible = explicit_client_visible(str(pipeline_version))
     if explicit_visible is not None:
         payload["client_visible"] = explicit_visible

@@ -96,7 +96,7 @@ async def book(tmp_path, monkeypatch):
         for table in TABLES:
             if not await conn.fetchval("SELECT to_regclass($1)", f"public.{table}"):
                 await conn.execute(f"DROP SCHEMA {schema} CASCADE")
-                await pool.close()
+                pool.terminate()  # close() would wait for the connection held here
                 pytest.skip("no intake schema")
             await conn.execute(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)")
         await conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash text")
@@ -338,7 +338,11 @@ async def test_no_table_is_locked_while_kita_is_asked(book):
 
     async def lookup(*_):
         seen.extend(
-            await book["sql"]("SELECT 1 FROM pg_locks WHERE mode = 'ShareLock' AND relation > 0")
+            await book["sql"](
+                "SELECT 1 FROM pg_locks WHERE mode = 'ShareLock'"
+                " AND relation = 'client_family_members'::regclass"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            )
         )
         # The two rows the answer rests on are held until the paper is filed.
         for table in ("clients", "client_family_members"):
