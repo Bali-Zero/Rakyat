@@ -151,8 +151,8 @@ def _day_read(paper: Mapping[str, Any]) -> date | None:
 def proposed_day(paper: Mapping[str, Any]) -> date | None:
     """The day that one press writes on the paper: none when the reader of the archive read it.
 
-    The rule of the stay takes the day of a permit that is surely the client's. One that is still
-    here may be of a relative or of a stranger: a person opens it, and types the day.
+    Nobody has checked here whose permit it is: it may be of a relative or of a stranger, also when
+    the name of the file has a day. A person opens it, and types the day.
     """
     return None if paper["was_read"] else day_in_name(paper["file_name"])
 

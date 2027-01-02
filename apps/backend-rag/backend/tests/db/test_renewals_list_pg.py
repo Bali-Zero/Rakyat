@@ -115,7 +115,7 @@ async def test_a_permit_without_a_date_is_looked_for(book) -> None:
 
 
 async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
-    """Whose permit it is was in doubt, or the client would have a date: no day is proposed."""
+    """Nobody has checked whose permit it is: it is a paper to open, and no day is proposed."""
     conn, client, read, _ = book
     for number in range(1, 8):
         await client(number)
@@ -147,6 +147,20 @@ async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
         2: ("find_date", 32, None),
         7: ("find_date", 38, None),
     }
+
+
+async def test_the_permit_of_a_relative_read_in_the_archive_is_on_their_row(book) -> None:
+    conn, client, _, today = book
+    await client(1)
+    await conn.execute("INSERT INTO client_family_members VALUES (1, 1, 'Sample Child')")
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, family_member_id, document_type, ocr_extracted_data)
+        VALUES (45, 1, 1, 'visa', '{"archive_reading":
+            {"reader": 5, "permit_kind": "itas", "expiry_date": "2026-03-01"}}')
+    """)
+    rows = await fetch_renewals(conn, None, today=today)
+    found = [(r["relative_id"], r["action"], r["document_id"], r["suggested_date"]) for r in rows]
+    assert found == [(1, "find_date", 45, None)]
 
 
 async def test_a_deleted_or_dated_paper_of_the_archive_is_not_opened(book) -> None:
