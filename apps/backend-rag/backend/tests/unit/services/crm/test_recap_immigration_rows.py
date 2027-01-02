@@ -729,3 +729,64 @@ def test_a_two_character_index_code_has_one_parse_and_reads_as_that_code():
     one_digit = doc("kitas", expiry=date(2027, 5, 2), ocr=ocr("D1"))
     got = payload(documents=[one_digit], catalogue={"D1": "Synthetic One"})
     assert got["current_permit"]["code"] == "D1"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "KITAS E28A invoice",
+        "Faktur KITAS",
+        "Tagihan KITAS",
+        "KITAS receipt",
+        "Kwitansi KITAS",
+        "Kuitansi KITAS",
+        "KITAS-payment",
+        "Pembayaran KITAS",
+        "KITAS quotation",
+        "Penawaran KITAS",
+        "KITAS application",
+        "Permohonan KITAS",
+        "KITAS Sponsor Letter",
+        "Surat Sponsor KITAS",
+        "Surat Jaminan KITAS",
+        "KITAS itinerary",
+        "KITAS rejection",
+        "Penolakan KITAS",
+        "RPTKA approval for KITAS",
+        "IMTA KITAS",
+    ],
+)
+def test_a_paper_about_a_permit_is_no_permit(title: str) -> None:
+    assert classify_document(doc("visa", visa_type=title), CATALOGUE) is None
+    assert classify_document(doc(title.replace(" ", "_")), CATALOGUE) is None
+
+
+@pytest.mark.parametrize(
+    "paper",
+    [
+        doc("visa", visa_type="KITAS E28A"),
+        doc("visa", visa_type="E23 work visa based on RPTKA"),
+        doc("visa", visa_type="E23 KITAS based on RPTKA/IMTA"),
+        doc("visa", visa_type="KITAS E23 berdasarkan RPTKA"),
+        doc("visa", visa_type="KITAS PT Invoicer"),
+        doc("visa", visa_type="KITAS PT Reinvoice"),
+        doc("visa", ocr=ocr("KITAS application", permit_kind="itas")),
+        doc("kitas", file_name="KITAS payment.pdf"),
+    ],
+    ids=str,
+)
+def test_a_permit_is_still_a_permit(paper: dict[str, Any]) -> None:
+    assert classify_document(paper, CATALOGUE) is not None
+
+
+def test_a_paper_about_a_permit_with_a_malformed_signal_still_blocks() -> None:
+    paper = classify_document(doc("KITAS application", ocr=ocr(7)), CATALOGUE)
+    assert paper is not None and not paper.classifiable
+
+
+def test_a_later_day_on_an_approval_is_not_the_current_permit() -> None:
+    permit = doc("kitas", expiry=date(2027, 3, 14), visa_type="E23")
+    approval = doc("visa", expiry=date(2027, 8, 1), visa_type="RPTKA approval for KITAS E23")
+    got = payload(documents=[permit, approval])
+    assert got["current_permit"] == payload(documents=[permit])["current_permit"]
+    assert got["current_permit"]["code"] == "E23"

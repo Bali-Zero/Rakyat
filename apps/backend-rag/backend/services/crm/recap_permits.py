@@ -10,6 +10,7 @@ Pure functions, no I/O, no logging: a value read from a document never leaves th
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -20,6 +21,7 @@ from backend.services.crm.permit_label import (
     FAMILY_KITAP,
     FAMILY_KITAS,
     code_shaped_tokens,
+    normalize_permit_title,
     permit_families,
 )
 from backend.services.crm.recap_grammar import decode_jsonb, parse_date
@@ -28,6 +30,15 @@ ISSUE_DATE_KEYS: Final = ("issue_date", "date_of_issue", "issued_date", "tanggal
 STAY_FAMILIES: Final = frozenset({FAMILY_KITAS, FAMILY_KITAP, FAMILY_EVISA})
 GENERIC_CODE: Final = {FAMILY_KITAS: "KITAS", FAMILY_KITAP: "KITAP", FAMILY_EVISA: "EVISA"}
 _PERMIT_DOCUMENT_TYPES: Final = frozenset({"visa", "immigration_document"})
+
+# Papers about a permit that are not the permit. What a permit is based on does not count: "work
+# visa based on RPTKA/IMTA" is the visa.
+_BASED_ON: Final = re.compile(r"\b(?:based on|berdasarkan)\b.*")
+_ABOUT_A_PERMIT: Final = re.compile(
+    r"\b(?:invoice|faktur|tagihan|receipt|kwitansi|kuitansi|payment|pembayaran|quotation|penawaran|"
+    r"application|permohonan|sponsor letter|surat sponsor|surat jaminan|itinerary|rejection|penolakan|"
+    r"rptka|imta)\b"
+)
 
 ISSUE_NONE: Final = "none"
 ISSUE_CONFLICTING: Final = "conflicting"
@@ -91,6 +102,11 @@ def classify_document(
     """``None`` when the document is not a permit document; else its (maybe unclassifiable) record."""
     catalogue = catalogue or {}
     texts, malformed, raw = _signals(doc)
+    # A kind of permit that the reader of documents declares wins over the words of the title.
+    if not (malformed or raw.get("permit_kind")) and any(
+        _ABOUT_A_PERMIT.search(_BASED_ON.sub("", normalize_permit_title(text))) for text in texts
+    ):
+        return None
     families: set[str] = set()
     for text in texts:
         families |= permit_families(text)

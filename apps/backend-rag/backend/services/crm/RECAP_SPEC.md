@@ -123,7 +123,10 @@ A document is a **permit document** when:
   - its family set is non-empty;
   - it has a code-shaped token;
   - a signal is malformed;
-  - its trimmed, lower-cased `document_type` is `visa` or `immigration_document`.
+  - its trimmed, lower-cased `document_type` is `visa` or `immigration_document`;
+- and it is not only **about** a permit: with no malformed signal and no declared `permit_kind`,
+  neither signal has a word of `_ABOUT_A_PERMIT` (invoice, receipt, payment, application,
+  sponsor letter, RPTKA, IMTA and the like). What follows "based on" or "berdasarkan" is not read.
 
 A permit document is **classifiable** when all of these hold:
 - no signal is malformed;
