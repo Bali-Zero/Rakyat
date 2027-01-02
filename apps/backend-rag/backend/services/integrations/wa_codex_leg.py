@@ -1584,7 +1584,8 @@ async def _attempt(
         # Match the builder's public search. The type dispatcher treats
         # literal "kitas" and "visa" as requests for entire sections.
         current = get_pricing_service().search_service(terms) if terms else None
-        if not quote_matches_catalogue(result.text, frozen, current):
+        chunks = [str(chunk.get("text", "")) for chunk in parsed_wire.get("chunks", [])]
+        if not quote_matches_catalogue(result.text, frozen, current, chunks):
             return CodexLegResult(reason="finalize:pricing_outside_package")
 
     # A REATTACHED completion was offered by an EARLIER claim with ITS OWN

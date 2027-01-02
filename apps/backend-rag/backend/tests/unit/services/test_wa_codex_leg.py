@@ -3078,7 +3078,8 @@ def test_quote_keeps_non_price_references_separate(reply: str, allowed: bool) ->
     from backend.services.integrations.wa_finalize import quote_matches_catalogue
 
     block = {"results": {"permits": {"service": {"price": "750.000 IDR"}}}}
-    assert quote_matches_catalogue(reply, block, block) is allowed
+    evidence = ["Capital: IDR 10 billion.", "Required deposit: USD 50,000."]
+    assert quote_matches_catalogue(reply, block, block, evidence) is allowed
 
 
 @pytest.mark.asyncio
@@ -3110,3 +3111,36 @@ async def test_quote_preserves_grounding_for_capital_only(
         assert answer in (result.text or "")
     else:
         assert result.text is None and result.reason == "finalize:pricing_outside_package"
+
+
+@pytest.mark.parametrize(
+    ("text", "allowed"),
+    [
+        ("Rp 750.000. You need proof of income of at least USD 3,000/month.", True),
+        ("Requires a USD 130,000 deposit. Price: Rp 750.000.", True),
+        ("You need a minimum paid-up capital of IDR 10 billion.", True),
+        ("The final income tax rate is 0.5% for gross turnover up to IDR 4.8 billion.", True),
+        ("KBLI code 56101 and 56301, total Rp 750.000.", True),
+        ("Our fee is USD 130,000.", False),
+        ("Our fee includes a USD 130,000 deposit.", False),
+        ("A USD 130,000 deposit is required. Our price is USD 130,000.", False),
+        ("You need proof of income of at least USD 4,000/month.", False),
+        ("The price is IDR 4.8 billion.", False),
+        ("Your bank deposit is USD 3,500.", False),
+    ],
+)
+def test_quote_checks_each_requirement_in_its_own_clause(text: str, allowed: bool) -> None:
+    from backend.services.integrations.wa_finalize import quote_matches_catalogue
+
+    row = {"price": "750.000 IDR", "notes": "USD 130,000 deposit and USD 3,000/month income"}
+    block = {"search_query": "USD 3,500", "results": {"permit": {"example": row}}}
+    evidence = ["Capital of IDR 10 billion.", "Turnover up to IDR 4.8 billion."]
+    assert quote_matches_catalogue(text, block, block, evidence) is allowed
+
+
+def test_quote_rejects_expired_requirement_notes() -> None:
+    from backend.services.integrations.wa_finalize import quote_matches_catalogue
+
+    old = {"results": {"visa": {"example": {"price": "750.000 IDR", "notes": "USD 3,000 income"}}}}
+    new = {"results": {"visa": {"example": {"price": "750.000 IDR", "notes": "USD 4,000 income"}}}}
+    assert not quote_matches_catalogue("Income of USD 3,000 per month.", old, new, [])

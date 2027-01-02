@@ -690,32 +690,55 @@ def _is_shown_total(
     return False
 
 
-# These references often occur next to a quote. Mask a single labelled
-# requirement only after the shared source veto has checked it. A second
-# occurrence of the same figure as a service price must still be checked.
-_REQUIREMENT_LABEL = re.compile(
-    r"(?:^|[.;!?\n])\s*(?:the\s+)?(?:"
-    r"(?:minimum |required |paid[- ]up )*(?:capital|bank deposit|deposit requirement|overstay fine)"
-    r"|modal(?: disetor)?(?: minimum)?|deposito bank|denda overstay"
-    r"|capitale(?: minimo| versato)?|deposito bancario|multa per overstay"
-    r")\s*(?:is|of|of at least|sebesar|adalah|di|è)?\s*[:=]?\s*$",
+# A requirement may precede or follow its amount. Bound the exception to
+# that clause so the same figure quoted as our fee still needs a price row.
+_REQUIREMENT = re.compile(
+    r"\b(?:capital|deposit|income|turnover|revenue|tax threshold|overstay fine"
+    r"|modal|deposito|penghasilan|omzet|denda|capitale|reddito|fatturato|multa)\b",
     re.IGNORECASE,
+)
+_SERVICE_CHARGE = re.compile(
+    r"\b(?:price|fee|cost|charge|quote|pay us|our rate|our total|service rate|payable to us"
+    r"|prezz[oi]|cost[oaie]|tariff[ae]|compenso|harga|biaya|jasa|tarif jasa)s?\b",
+    re.IGNORECASE,
+)
+_QUOTE_BREAK = re.compile(
+    r"([;!?\n]|(?<!\bRp)[.,](?!\d)|\s+(?:and|dan|e|plus|but)\s+)", re.IGNORECASE
 )
 _REFERENCE_NUMBER = re.compile(
-    r"\bKBLI\s*[:#-]?\s*\d{5}\b"
+    r"\bKBLI(?:\s+code[s]?)?\s*[:#-]?\s*\d{5}\b(?:\s*(?:,|and|dan|e|/)\s*\d{5}\b)*"
+    r"|\b(?:postal code|postcode|zip code|kode pos|cap)\s*[:#-]?\s*\d{5}\b"
     r"|\b(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d\b"
-    r"|\+\d{1,3}(?:[ -]\d{2,4}){2,4}\b",
+    r"|(?<!\w)\+(?:\d{10,15}|\d{1,3}(?:[ -]\d{2,4}){2,4})\b",
     re.IGNORECASE,
 )
 
 
-def quote_matches_catalogue(text: str, frozen: Any, current: Any) -> bool:
+def _without_requirements(text: str, evidence: set[tuple[str, _Amount]]) -> str:
+    """Remove individually supported regulatory amounts from the service-price check."""
+
+    def redact(match: re.Match[str]) -> str:
+        values = _currency_amounts(match[0])
+        return " " if values and values[0] in evidence else match[0]
+
+    parts = []
+    for clause in _QUOTE_BREAK.split(text):
+        if _REQUIREMENT.search(clause) and not _SERVICE_CHARGE.search(clause):
+            clause = _CURRENCY_AMOUNT_RE.sub(redact, clause)
+        parts.append(clause)
+    return "".join(parts)
+
+
+def quote_matches_catalogue(
+    text: str, frozen: Any, current: Any, chunks: Sequence[str] = ()
+) -> bool:
     """Check the outgoing WhatsApp quote against both snapshots of the same service.
 
     Search terms, descriptions and retrieval snippets can repeat the customer's
     own number. Only named public services with matching price fields count.
     A missing or ambiguous row can still yield a request for clarification.
     """
+    evidence = {amount for chunk in chunks for amount in _currency_amounts(chunk)}
     old = frozen.get("results") if isinstance(frozen, dict) else None
     live = current.get("results") if isinstance(current, dict) else None
     rows: list[_PriceRow] = []
@@ -731,11 +754,11 @@ def quote_matches_catalogue(text: str, frozen: Any, current: Any) -> bool:
                 fields = {k: match.get(k) for k in ("price", "tier_range")}
                 if all(entry.get(k) == value for k, value in fields.items()):
                     rows.extend(catalogue_price_rows(fields))
+                    notes = match.get("notes")
+                    if isinstance(notes, str) and entry.get("notes") == notes:
+                        evidence.update(_currency_amounts(notes))
 
-    text = _CURRENCY_AMOUNT_RE.sub(
-        lambda m: " " if _REQUIREMENT_LABEL.search(m.string[: m.start()]) else m[0], text
-    )
-    text = _REFERENCE_NUMBER.sub(" ", text)
+    text = _without_requirements(_REFERENCE_NUMBER.sub(" ", text), evidence)
     # Include unknown compact amounts ("17m", "17 M") as well as known addends.
     millions = {_canonical_value(m[1], "million") for m in _BARE_SHORT_M_RE.finditer(text)}
     stated = _stated_amounts(text, {v for v in millions if v is not None}, spaced=True)
