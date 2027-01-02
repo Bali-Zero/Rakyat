@@ -111,3 +111,56 @@ async def test_connect_is_idempotent_once_connected() -> None:
         await manager.connect()
 
     assert create_pool.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_slow_connects_preserve_time_for_the_named_error() -> None:
+    manager = MigrationManager(database_url="postgresql://db.invalid/test", dedicated=True)
+    elapsed = 0.0
+    waits = []
+
+    async def slow_connect(*args, **kwargs):
+        nonlocal elapsed
+        elapsed += kwargs["timeout"]
+        raise TimeoutError
+
+    async def wait(seconds):
+        nonlocal elapsed
+        waits.append(seconds)
+        elapsed += seconds
+
+    with (
+        patch("backend.db.migration_manager.monotonic", lambda: elapsed),
+        patch("backend.db.migration_manager.asyncpg.create_pool", slow_connect),
+        patch("backend.db.migration_manager.asyncio.sleep", wait),
+        pytest.raises(MigrationError, match="via MIGRATION_DATABASE_URL") as error,
+    ):
+        await manager.connect()
+
+    assert isinstance(error.value.__cause__, TimeoutError)
+    assert waits == [2, 4, 8]
+    assert elapsed == 254
+    assert elapsed <= manager.CONNECT_BUDGET_SECONDS < 300
+    assert manager.pool is None
+
+
+@pytest.mark.asyncio
+async def test_late_wakeup_stops_before_another_connect() -> None:
+    manager = _manager()
+    create_pool = AsyncMock(side_effect=ConnectionResetError())
+    elapsed = 0.0
+
+    async def delayed_wakeup(seconds):
+        nonlocal elapsed
+        elapsed += seconds + manager.CONNECT_BUDGET_SECONDS
+
+    with (
+        patch("backend.db.migration_manager.monotonic", lambda: elapsed),
+        patch("backend.db.migration_manager.asyncpg.create_pool", create_pool),
+        patch("backend.db.migration_manager.asyncio.sleep", delayed_wakeup),
+        pytest.raises(MigrationError) as error,
+    ):
+        await manager.connect()
+
+    create_pool.assert_awaited_once()
+    assert isinstance(error.value.__cause__, ConnectionResetError)
