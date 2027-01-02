@@ -145,6 +145,11 @@ def test_the_last_day_to_enter_of_an_e_visa_is_never_the_end_of_a_stay() -> None
     assert permit([evisa]) is None
     assert permit([doc(1, "kitas", d(30), issue_date=d(-59))]) is None  # without the first day
     assert permit([doc(1, "kitas", d(30), issue_date=d(-61))]) == told("KITAS", 30)
+    titles = [("evisa", "Visa Tinggal Terbatas"), ("e-visa", "Limited Stay Visa"), ("visa", "VTT")]
+    for filed, text in [*titles, ("visa", "VTT-314"), ("visa", "Visa Tinggal Terbatas")]:
+        other = doc(3, filed, d(30), issue_date=d(-60), ocr_extracted_data=ocr(text))
+        assert permit([other]) is None
+        assert permit([other, doc(2, "kitas", d(60), issue_date=d(-300))]) == told("KITAS", 60)
     # It does not hide the permit of somebody who is here, nor the day on which it ended.
     assert permit([evisa, doc(2, "kitas", d(20), issue_date=d(-300))]) == told("KITAS", 20)
     assert permit([evisa, doc(2, "visit visa", d(5), issue_date=d(-80))]) == told("Visit visa", 5)
@@ -494,6 +499,42 @@ def test_family_visit_permit_ignores_an_itk_that_ends_before_it() -> None:
     old_itk = doc(9, "itk", d(-40), family_member_id=5)
     item = run([old_itk], family=fam)["attention"][0]
     assert (item["state"], item["note"]) == ("expired", "itk_missing")
+
+
+def test_a_family_field_copied_from_a_paper_does_not_outlive_it() -> None:
+    def told_of(field: str, offset: int, *papers: dict[str, Any]) -> list[tuple[str, str]]:
+        son = {"id": 5, "full_name": "Son", "current_visa_type": field, "visa_expiry": d(offset)}
+        result = run([{**p, "family_member_id": 5} for p in papers], family=[son])
+        return [(i["label"], i["date"]) for i in of_kind(result, "permit")]
+
+    d12 = doc(1, "visit visa", d(300), issue_date=d(-60))
+    kitas = doc(2, "kitas", d(40), issue_date=d(-10))
+    assert told_of("D12", 300, d12, kitas) == [told("KITAS", 40)]
+    assert told_of("D12", 300, d12) == [told("Visit visa", 300)]
+    closed = doc(3, "epo", d(-3), issue_date=d(-5))
+    assert told_of("E31B", 40, kitas, closed) == []
+    assert told_of("E31B", 50, kitas) == [told("KITAS", 50)]
+    # Copied from the stamp of a stay whose permit was never filed: as old as the stamp.
+    stamp = doc(4, "itk", d(40), issue_date=d(-50))
+    assert told_of("E31B", 40, stamp) == [told("KITAS", 40)]
+    assert told_of("B211A", 40, stamp) == [told("Visit visa", 40)]
+    assert told_of("E31B", 40, stamp, closed) == told_of("B211A", 40, stamp, closed) == []
+    # An e-visa with the same last day to enter takes nothing from the stamp. Alone, it says it all,
+    # also when the day is where the reader of documents keeps it.
+    evisa = doc(5, "visa", d(40), issue_date=d(-50), ocr_extracted_data=ocr("Limited Stay Visa"))
+    assert told_of("B211A", 40, stamp, evisa) == [told("Visit visa", 40)]
+    reading = {"visa_type": "E31B", "permit_kind": "evisa", "entry_deadline": d(40).isoformat()}
+    read = {**evisa, "expiry_date": None, "ocr_extracted_data": {"raw_response": reading}}
+    assert told_of("E31B", 40, evisa) == told_of("E31B", 40, read)
+    assert ("KITAS", d(40).isoformat()) not in told_of("E31B", 40, read)
+
+
+def test_a_family_field_copied_from_a_stamp_has_its_stamp() -> None:
+    son = {"id": 5, "full_name": "Son", "current_visa_type": "B211A", "visa_expiry": d(40)}
+    for issue in (None, d(-50)):
+        stamp = doc(4, "itk", d(40), issue_date=issue, family_member_id=5)
+        item = run([stamp], family=[son])["attention"][0]
+        assert (item["date"], item["note"], item["document_id"]) == (d(40).isoformat(), None, 4)
 
 
 def test_unclassifiable_family_visa_gives_no_item() -> None:
