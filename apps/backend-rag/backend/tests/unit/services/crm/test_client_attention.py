@@ -210,8 +210,12 @@ def test_an_exit_closes_the_stay_before_it_and_not_the_one_after() -> None:
     assert permit([doc(3, "kitas", d(60), issue_date=d(-25)), undated]) == told("KITAS", 60)
     assert permit([doc(3, "kitas", d(60), issue_date=d(-26)), undated]) is None
     # A permit of those days is not lost behind an older one that the exit closed and that ends last.
-    older = doc(1, "kitas", d(58), issue_date=d(-200))
-    assert permit([older, doc(3, "kitas", d(50), issue_date=d(-20)), undated]) == told("KITAS", 200)
+    older, middle = (
+        doc(1, "kitas", d(58), issue_date=d(-200)),
+        doc(3, "kitas", d(50), issue_date=d(-20)),
+    )
+    assert permit([older, undated]) is None
+    assert permit([older, middle, undated]) == told("KITAS", 50)
     # An exit can be given for one day. One given after its own last day was misread.
     new = doc(3, "kitas", d(60), issue_date=d(-3))
     assert permit([kitas, doc(2, "epo", d(-10), issue_date=d(-10)), new]) == told("KITAS", 60)
