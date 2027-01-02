@@ -374,8 +374,12 @@ async def _resolve_and_push_locked(
                 fields = payload.get("extracted_fields") or {}
                 name = _unwrap(fields.get("name"))
                 passport = _unwrap(fields.get("passport_no"))
-                live = await crm_push.lookup_kitas_holder(
-                    str(name or ""), str(passport or ""), service_key=crm_write_key
+                live, _ = await crm_push.find_kitas_holder(
+                    conn,
+                    str(name or ""),
+                    str(passport or ""),
+                    _unwrap(fields.get("dob")),
+                    service_key=crm_write_key,
                 )
                 if live.get("state") == "unavailable":
                     return crm_push.CrmPushResult(

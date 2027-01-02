@@ -96,7 +96,12 @@ async def _told(db_tx, client: int) -> list[tuple[str, int]]:
     # not through `_fetch_deadlines`: a refused reading must fail the test, not read as "none"
     told = await home._fetch_client_deadlines(db_tx, client)
     assert len({d["id"] for d in told}) == len(told)
-    days = [(d["label"], (date.fromisoformat(d["due_date"]) - today_wita()).days) for d in told]
+    # the dates only: the end of stay that has none is the subject of its own test
+    days = [
+        (d["label"], (date.fromisoformat(d["due_date"]) - today_wita()).days)
+        for d in told
+        if d["due_date"]
+    ]
     return sorted(days, key=lambda d: d[1])
 
 
@@ -554,3 +559,86 @@ async def test_the_database_accepts_every_reading_of_the_home(db_tx, monkeypatch
     await home._fetch_deadlines(db_tx, client, not_read)
     assert refused[0] == ("client expiry fetch failed: %s", "UndefinedColumnError")
     assert not_read == {"upcoming_deadlines"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("documents", "case", "kind", "undated"),
+    [
+        ([("visit visa", 20, {})], None, "individual", True),  # a last day to enter
+        ([("kitas", 20, OTHER_PERSON)], None, "individual", True),  # misfiled
+        ([("kitas", 5, {"issue_date": -360})], "kitas_x_extend", "individual", True),  # renewed
+        ([], "kitas_x_extend", "individual", True),  # a case of ours, its permit never filed
+        ([("visit visa", 20, HIDDEN)], None, "individual", True),  # nothing of the paper is told
+        # no stay, a stay that is over, a date that is known
+        ([], None, "individual", False),
+        ([("passport", 900, {})], None, "individual", False),
+        ([("epo", -5, {})], None, "individual", False),
+        ([("kitas", 200, {})], None, "individual", False),
+        # a company has no stay, whatever is filed under it
+        ([("visit visa", 20, {})], None, "company", False),
+        ([], "kitas_x_extend", "company", False),
+    ],
+    ids=str,
+)
+async def test_an_end_of_stay_that_nobody_knows_is_not_no_deadline(
+    db_tx, documents, case, kind, undated
+) -> None:
+    client = await _client(db_tx)
+    await db_tx.execute("UPDATE clients SET client_type = $1 WHERE id = $2", kind, client)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    if case:
+        await db_tx.execute(
+            "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', 'kitas')",
+            case,
+        )
+        await db_tx.execute(
+            "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+            " VALUES (1, $1, 1, 'completed', now() - interval '2 days')",
+            client,
+        )
+    for type_, ends, columns in documents:
+        await _document(db_tx, client, type_, ends, **columns)
+
+    told = await home._fetch_client_deadlines(db_tx, client)
+
+    item = {
+        "id": f"visa-{client}",
+        "label": "End of stay: date not confirmed",
+        "due_date": None,
+        "kind": "visa",
+    }
+    assert [d for d in told if not d["due_date"]] == ([item] if undated else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("card", "paper", "kind", "passed"),
+    [
+        (None, ("kitas", -1, {}), "individual", True),
+        (None, ("itk", -30, {}), "individual", True),
+        (None, ("kitas", -31, {}), "individual", False),
+        (None, ("kitas", 0, {}), "individual", False),  # ends today: not over
+        (None, ("kitas", -1, HIDDEN), "individual", False),
+        (None, ("kitas", -1, {}), "company", False),
+        (-1, None, "individual", False),  # the client card alone: no paper says it
+    ],
+    ids=str,
+)
+async def test_a_stay_just_over_is_told_without_a_day(db_tx, card, paper, kind, passed) -> None:
+    client = await _client(db_tx, visa=card)
+    await db_tx.execute("UPDATE clients SET client_type = $1 WHERE id = $2", kind, client)
+    if paper:
+        type_, ends, columns = paper
+        await _document(db_tx, client, type_, ends, **columns)
+
+    told = await home._fetch_client_deadlines(db_tx, client)
+
+    item = {
+        "id": f"visa-{client}",
+        "label": "End of stay: the date on our records has passed",
+        "due_date": None,
+        "kind": "visa",
+    }
+    assert [d for d in told if not d["due_date"]] == ([item] if passed else [])

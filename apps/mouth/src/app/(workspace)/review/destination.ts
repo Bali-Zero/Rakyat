@@ -44,6 +44,7 @@ const DOC_TYPE_DESTINATIONS: Record<
   itas: { group: "immigration", categoryCode: "itas" },
   itap: { group: "immigration", categoryCode: "itap" },
   itk: { group: "immigration", categoryCode: "itk" },
+  merp: { group: "immigration", categoryCode: "merp" },
   visa: { group: "immigration", categoryCode: "e_visa" },
   birth_certificate: { group: "personal", categoryCode: "birth_cert" },
   medical_insurance: { group: "personal", categoryCode: "" },

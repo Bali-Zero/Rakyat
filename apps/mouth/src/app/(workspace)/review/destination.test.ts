@@ -104,6 +104,19 @@ describe("intake review destination helpers", () => {
     });
   });
 
+  it("keeps a re-entry permit among the immigration papers", () => {
+    const merp = {
+      code: "merp",
+      name: "MERP",
+      category_group: "immigration",
+      has_expiry: true,
+    };
+    expect(inferDestinationFromDocType("merp", [...categories, merp])).toEqual({
+      group: "immigration",
+      categoryCode: "merp",
+    });
+  });
+
   it("falls back to the group only when the mapped category code is absent", () => {
     expect(
       inferDestinationFromDocType("kitas", [
