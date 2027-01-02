@@ -672,8 +672,8 @@ describe("inherited PP 28 content withdraws the licence claim, not the risk", ()
 // W-J B1 disclose.
 // =============================================================================
 describe("kbliMetaTitleSuffix — a sourced Bali closure on an unverified national record", () => {
-  it("68111 (HIGH confidence, Residential Property Development) ends the title with 'Closed to PT PMA in Bali (2026)'", () => {
-    const code = getAllCodes().find((c) => c.code === "68111")!;
+  it("55909 (HIGH confidence, unscoped, declared_gap nationally) ends the title with 'Closed to PT PMA in Bali (2026)'", () => {
+    const code = getAllCodes().find((c) => c.code === "55909")!;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4?.confidence).toBe("HIGH");
     expect(kbliMetaTitleSuffix(code)).toBe("Closed to PT PMA in Bali (2026)");
@@ -708,8 +708,8 @@ describe("kbliMetaTitleSuffix — a sourced Bali closure on an unverified nation
 // surfaces, and a fix to one gate must not silently leave the other unfixed.
 // =============================================================================
 describe("kbliMetaDescription — the same sourced-Bali-closure branch as the title suffix", () => {
-  it("68111 (HIGH confidence, unscoped, declared_gap nationally) states the closure in the description", () => {
-    const code = getAllCodes().find((c) => c.code === "68111")!;
+  it("55909 (HIGH confidence, unscoped, declared_gap nationally) states the closure in the description", () => {
+    const code = getAllCodes().find((c) => c.code === "55909")!;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4?.confidence).toBe("HIGH");
     expect(code.baliL4?.closure?.scopeQualifier).toBeFalsy();
