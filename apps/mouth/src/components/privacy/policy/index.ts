@@ -6,13 +6,13 @@ import { en } from "./en";
 import { fr } from "./fr";
 import { id } from "./id";
 import { it } from "./it";
+import { policyPath } from "./path";
 import { ru } from "./ru";
 import type { Policy } from "./types";
 
 export const POLICIES: Record<Locale, Policy> = { en, id, it, ru, fr };
 
-export const policyPath = (locale: Locale) =>
-  locale === "en" ? "/privacy" : `/${locale}/privacy`;
+export { policyPath };
 
 const url = (locale: Locale) => `https://balizero.com${policyPath(locale)}`;
 
