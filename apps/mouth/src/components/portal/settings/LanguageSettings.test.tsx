@@ -28,6 +28,7 @@ describe("LanguageSettings", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     document.cookie = "bz_lang=; Max-Age=0; Path=/";
   });
 
@@ -76,6 +77,25 @@ describe("LanguageSettings", () => {
     );
     expect(document.cookie).toMatch(/bz_lang=id/);
     expect(screen.getByText("Language preference saved.")).toBeInTheDocument();
+  });
+
+  it("lets a person who reads Italian by default choose English", () => {
+    vi.spyOn(window.navigator, "languages", "get").mockReturnValue(["it-IT"]);
+    vi.spyOn(window.navigator, "language", "get").mockReturnValue("it-IT");
+    updatePreferences.mockImplementation((_update, options) => {
+      options.onSuccess();
+    });
+
+    render(<LanguageSettings />);
+    expect(screen.getByLabelText(/Italiano/)).toBeChecked();
+    fireEvent.click(screen.getByLabelText(/English/));
+
+    expect(updatePreferences).toHaveBeenCalledWith(
+      { language: "en" },
+      expect.anything(),
+    );
+    expect(document.cookie).toMatch(/bz_lang=en/);
+    expect(screen.getByLabelText(/English/)).toBeChecked();
   });
 
   it("rolls back the optimistic selection and shows a save error", () => {

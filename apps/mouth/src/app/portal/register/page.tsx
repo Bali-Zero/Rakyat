@@ -19,25 +19,19 @@ import { logger } from "@/lib/logger";
 import { CheckInbox } from "@/components/portal/door/CheckInbox";
 import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
 import { SignInForm } from "@/components/portal/door/SignInForm";
+import { DOOR_COPY, type DoorCopy } from "@/components/portal/door/door-copy";
+import { fill, useDoorCopy } from "@/components/portal/door/door-language";
 import { rememberDoorMethod } from "@/components/portal/door/remember-method";
 import { useStillHere } from "@/components/portal/door/use-still-here";
 
-const REGISTRATION_FAILED =
-  "We couldn’t set your PIN. Please try again or write to us.";
-
-const DEAD_LINKS = {
-  expired: "This invitation has expired.",
-  already_used: "This invitation has already been used.",
-  already_registered: "Your portal account is already set up.",
-  refused: "This invitation link no longer works.",
-} as const;
+type DeadReason = Exclude<keyof DoorCopy["dead"], "hint" | "renew">;
 
 type Screen =
   | { name: "checking" }
   | { name: "check_failed" }
   | { name: "welcome" }
   | { name: "set_pin" }
-  | { name: "dead"; reason: keyof typeof DEAD_LINKS }
+  | { name: "dead"; reason: DeadReason }
   | { name: "renewed" }
   | { name: "email" }
   | { name: "pin" }
@@ -47,14 +41,14 @@ type Screen =
  * POST /api/portal/invite/complete answers a refusal the client can act on
  * with 400 and a sentence written for them (portal_invite.py,
  * invite_service.py). Only a 400 is passed through; 5xx, 422 and network
- * errors keep the generic line.
+ * errors give null, for the generic line.
  */
-function registrationErrorMessage(err: unknown): string {
+function registrationRefusal(err: unknown): string | null {
   const status = (err as { statusCode?: unknown } | null)?.statusCode;
   if (status === 400 && err instanceof Error && err.message) {
     return err.message;
   }
-  return REGISTRATION_FAILED;
+  return null;
 }
 
 function firstName(fullName: string): string {
@@ -64,11 +58,12 @@ function firstName(fullName: string): string {
 }
 
 function Checking() {
+  const copy = useDoorCopy();
   return (
     <>
-      <DoorTitle>One moment.</DoorTitle>
+      <DoorTitle>{copy.checking.title}</DoorTitle>
       <p className="r19-hint" role="status">
-        Checking your invitation…
+        {copy.checking.hint}
       </p>
     </>
   );
@@ -79,6 +74,7 @@ function Busy() {
 }
 
 function RegisterContent() {
+  const copy = useDoorCopy();
   const token = useSearchParams()?.get("token") ?? "";
   const [screen, setScreen] = useState<Screen>(
     token ? { name: "checking" } : { name: "email" },
@@ -89,7 +85,8 @@ function RegisterContent() {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<{
     field: "enter" | "pin" | "confirm" | "renew";
-    message: string;
+    // Picked when shown, so it follows a change of language.
+    say: (copy: DoorCopy) => string;
   } | null>(null);
   const inFlightRef = useRef(false);
   const stillHere = useStillHere();
@@ -157,7 +154,7 @@ function RegisterContent() {
         }
         setError({
           field: "enter",
-          message: "We couldn’t open your portal. Please try again.",
+          say: ({ welcome }) => welcome.failed,
         });
       }
     });
@@ -170,7 +167,7 @@ function RegisterContent() {
       } catch {
         setError({
           field: "renew",
-          message: "We couldn’t send the link. Please try again.",
+          say: ({ signIn }) => signIn.linkFailed,
         });
       }
     });
@@ -178,15 +175,19 @@ function RegisterContent() {
   const submitPin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{4,6}$/.test(pin)) {
-      setError({ field: "pin", message: "Choose a PIN of 4 to 6 digits." });
+      setError({ field: "pin", say: ({ setPin }) => setPin.invalid });
       pinRef.current?.focus();
       return;
     }
     if (pin !== confirmPin) {
-      setError({ field: "confirm", message: "The two PINs don’t match." });
+      setError({ field: "confirm", say: ({ setPin }) => setPin.mismatch });
       confirmRef.current?.focus();
       return;
     }
+
+    // The server writes its reasons in English only.
+    const refusal = (reason: string | null | undefined) => (words: DoorCopy) =>
+      (words === DOOR_COPY.en && reason) || words.setPin.failed;
 
     void run(async () => {
       try {
@@ -194,7 +195,7 @@ function RegisterContent() {
         if (!result.success) {
           setError({
             field: "confirm",
-            message: result.message || REGISTRATION_FAILED,
+            say: refusal(result.message),
           });
           return;
         }
@@ -203,7 +204,10 @@ function RegisterContent() {
           component: "RegisterPage",
           code: (err as { statusCode?: number } | null)?.statusCode ?? 0,
         });
-        setError({ field: "confirm", message: registrationErrorMessage(err) });
+        setError({
+          field: "confirm",
+          say: refusal(registrationRefusal(err)),
+        });
         return;
       }
 
@@ -222,7 +226,7 @@ function RegisterContent() {
   const inlineError = (field: NonNullable<typeof error>["field"]) =>
     error?.field === field ? (
       <p id={`invite-${field}-error`} className="r19-error" role="alert">
-        {error.message}
+        {error.say(copy)}
       </p>
     ) : null;
 
@@ -234,12 +238,12 @@ function RegisterContent() {
       case "check_failed":
         return (
           <>
-            <DoorTitle focus>We couldn’t check your invitation.</DoorTitle>
+            <DoorTitle focus>{copy.checkFailed.title}</DoorTitle>
             <p className="r19-hint" role="alert">
-              Your link may still be fine. Check your connection and try again.
+              {copy.checkFailed.hint}
             </p>
             <button type="button" className="r19-btn" onClick={validate}>
-              Try again
+              {copy.tryAgain}
             </button>
           </>
         );
@@ -247,8 +251,8 @@ function RegisterContent() {
       case "email":
         return (
           <SignInForm
-            title="Let’s get you in."
-            hint="This invitation link isn’t valid. Enter the email your Bali Zero contact has on file."
+            title={copy.badLink.title}
+            hint={copy.badLink.hint}
             initialMethod="link"
             focusTitle
           />
@@ -260,8 +264,8 @@ function RegisterContent() {
       case "pin_ready":
         return (
           <SignInForm
-            title="Your PIN is set."
-            hint="Sign in with your email and PIN."
+            title={copy.setPin.readyTitle}
+            hint={copy.signIn.hintPin}
             initialMethod="pin"
             focusTitle
           />
@@ -270,11 +274,8 @@ function RegisterContent() {
       case "dead":
         return (
           <>
-            <DoorTitle focus>{DEAD_LINKS[screen.reason]}</DoorTitle>
-            <p className="r19-hint">
-              We can send a fresh sign-in link to the email your Bali Zero
-              contact has on file.
-            </p>
+            <DoorTitle focus>{copy.dead[screen.reason]}</DoorTitle>
+            <p className="r19-hint">{copy.dead.hint}</p>
             <button
               type="button"
               className="r19-btn"
@@ -282,7 +283,7 @@ function RegisterContent() {
               aria-disabled={isBusy}
             >
               {isBusy && <Busy />}
-              Email me a new link
+              {copy.dead.renew}
             </button>
             {inlineError("renew")}
             <div className="r19-alt">
@@ -292,7 +293,7 @@ function RegisterContent() {
                 onClick={() => setScreen({ name: "pin" })}
                 disabled={isBusy}
               >
-                Use my PIN instead
+                {copy.usePin}
               </button>
             </div>
           </>
@@ -311,11 +312,11 @@ function RegisterContent() {
         return (
           <>
             <DoorTitle focus>
-              {client.name ? `Welcome, ${client.name}.` : "Welcome."}
+              {client.name
+                ? fill(copy.welcome.titleName, { name: client.name })
+                : copy.welcome.title}
             </DoorTitle>
-            <p className="r19-hint">
-              Your portal is ready. One press signs you in.
-            </p>
+            <p className="r19-hint">{copy.welcome.hint}</p>
             <button
               type="button"
               className="r19-btn"
@@ -323,7 +324,7 @@ function RegisterContent() {
               aria-disabled={isBusy}
             >
               {isBusy && <Busy />}
-              Open my portal
+              {copy.welcome.open}
             </button>
             {inlineError("enter")}
             <div className="r19-alt">
@@ -336,13 +337,10 @@ function RegisterContent() {
                 }}
                 disabled={isBusy}
               >
-                I prefer to set a PIN
+                {copy.welcome.preferPin}
               </button>
             </div>
-            <p className="r19-note">
-              By continuing you agree to our Terms of Service and Privacy
-              Policy.
-            </p>
+            <p className="r19-note">{copy.agree}</p>
           </>
         );
 
@@ -382,12 +380,12 @@ function RegisterContent() {
         );
         return (
           <form onSubmit={submitPin} noValidate>
-            <DoorTitle focus>Set your PIN.</DoorTitle>
-            <p className="r19-hint">4 to 6 digits. You’ll sign in with it.</p>
+            <DoorTitle focus>{copy.setPin.title}</DoorTitle>
+            <p className="r19-hint">{copy.setPin.hint}</p>
             {client.email && (
               <div className="r19-field">
                 <label className="r19-eyebrow" htmlFor="invite-email">
-                  Email
+                  {copy.email}
                 </label>
                 <input
                   id="invite-email"
@@ -403,14 +401,14 @@ function RegisterContent() {
             {pinField("pin", "PIN", pin, setPin, pinRef)}
             {pinField(
               "confirm",
-              "Repeat PIN",
+              copy.setPin.repeat,
               confirmPin,
               setConfirmPin,
               confirmRef,
             )}
             <button type="submit" className="r19-btn" disabled={isBusy}>
               {isBusy && <Busy />}
-              Save PIN and open my portal
+              {copy.setPin.save}
             </button>
             <div className="r19-alt">
               <button
@@ -422,13 +420,10 @@ function RegisterContent() {
                 }}
                 disabled={isBusy}
               >
-                Open without a PIN
+                {copy.setPin.skip}
               </button>
             </div>
-            <p className="r19-note">
-              By continuing you agree to our Terms of Service and Privacy
-              Policy.
-            </p>
+            <p className="r19-note">{copy.agree}</p>
           </form>
         );
       }
