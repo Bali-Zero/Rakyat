@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import PrivacyPage from "./page";
 import PrivacyPolicyPage from "../../(blog)/privacy/page";
 import TermsPage from "../../(blog)/terms/page";
@@ -21,19 +21,47 @@ describe("privacy pages", () => {
       expect(body).toContain(name);
   });
 
-  it.each([
-    ["/visa/privacy", <PrivacyPage key="visa" />],
-    ["/privacy", <PrivacyPolicyPage key="site" />],
-  ])("%s gives the same limit to what the site keeps", (_path, page) => {
-    expect(text(page)).toContain(
+  it("/visa/privacy says how long the site keeps what a visitor leaves", () => {
+    expect(text(<PrivacyPage />)).toContain(
       "In the systems we use, the answers of your visa quiz, your chat session and our record of your visit are deleted at the latest after 90 days. The visa and dates you give to the visa clock, and a reminder you asked for, stay until your visa date, or for up to 90 days if that date comes sooner. The answers you give to the Visa on Arrival check are not part of this cleaning yet and can stay longer. You can delete them from the result page, in the same browser, until you close it or start a new check. Daily totals, which name no person, are kept for 365 days.",
+    );
+    expect(text(<PrivacyPage />)).toContain(
+      "If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date can stay there too.",
+    );
+    expect(text(<PrivacyPage />)).toContain(
+      "If you asked for more than one reminder, all of them stay until the last one is over.",
+    );
+    expect(text(<PrivacyPage />)).toContain(
+      "The technical records of our systems keep the address itself.",
     );
   });
 
-  it("/privacy keeps communications for five years and names the other AI providers", () => {
+  // /privacy gives the same limits in its table: change one page and the other has to follow.
+  it.each([
+    [
+      "Visa quiz answers, website chat session and our record of your visit",
+      "At most 90 days. If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date can stay there too",
+    ],
+    [
+      "Visa clock, our countdown to the end of a visa, and its reminders",
+      "90 days, or until your visa date if that is later. If you asked for more than one reminder, all of them stay until the last one is over",
+    ],
+    ["Daily totals of our website tools, which name no person", "365 days"],
+    ["Messages", "At least 5 years after the last one"],
+  ])("/privacy gives the same limit to: %s", (data, limit) => {
+    render(<PrivacyPolicyPage />);
+    expect(
+      screen.getByRole("rowheader", { name: data }).parentElement
+        ?.lastElementChild,
+    ).toHaveTextContent(limit);
+  });
+
+  it("/privacy says that the Visa on Arrival answers are not deleted by themselves yet, and names the other AI providers", () => {
     const body = text(<PrivacyPolicyPage />);
-    expect(body).toContain(
-      "Communication history: 5 years after last interaction",
+    const open = body.slice(body.indexOf("Not deleted automatically yet"));
+    expect(open).toContain("The answers you give to the Visa on Arrival check");
+    expect(open).toContain(
+      "The Visa on Arrival answers can also be deleted from the result page, in the same browser, until you close it or start a new check.",
     );
     expect(body).toContain("We also use other AI providers for internal work.");
   });

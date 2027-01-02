@@ -390,7 +390,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
         done: "Réponse envoyée",
         refused: "Refusée, avec le motif dans notre réponse",
       },
-      answerBy: "nous répondons avant le {due}, heure de Bali",
+      answerBy: "nous répondons au plus tard le {due}, heure de Bali",
       loadFailed: "Vos demandes précédentes n'ont pas pu être chargées.",
       tryAgain: "Réessayer",
     },
