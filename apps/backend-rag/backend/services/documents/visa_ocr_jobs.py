@@ -620,7 +620,7 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     reading = []
 
     def read(data: bytes) -> dict[str, str]:
-        reading.append(True)
+        reading.append(monotonic())
         page = read_archive_pdf(data)
         reading.clear()
         return page
@@ -635,7 +635,7 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
             return job["id"]
         page = {}  # Not a page the reader knows: once is enough.
     except Exception as exc:
-        if reading:  # Begun and not ended: it is the file, not Drive.
+        if reading and monotonic() - reading[0] > 60:  # It is the file, not a slow Drive.
             _STUCK.add(job["id"])
         logger.warning("Visa reader unavailable for the archive (%s)", type(exc).__name__)
         return job["id"]

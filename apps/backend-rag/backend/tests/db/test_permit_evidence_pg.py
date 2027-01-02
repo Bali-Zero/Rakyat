@@ -390,9 +390,9 @@ async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeyp
 async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     pool, archive, monkeypatch, unreachable
 ):
-    for number in (1, 2, 3, 4):
+    for number in range(1, 7):
         await archive(number)
-    tried = []
+    tried, clock = [], [0]
 
     async def page(job, reader):
         tried.append(job["id"])
@@ -402,30 +402,36 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
             reader(b"endless")
         if job["id"] == 4:
             reader(b"read")
+            clock.append(61)
             raise unreachable  # Drive is asked again if the file is still the same.
+        if job["id"] == 5:
+            raise unreachable
+        if job["id"] == 6:
+            reader(b"begun late")
         return dict(STAY)
 
     def read(data):
-        if data == b"endless":
+        if data != b"read":
+            clock.append(61 if data == b"endless" else 2)
             raise TimeoutError
         return {}
 
     monkeypatch.setattr(jobs, "extract", page)
     monkeypatch.setattr(jobs, "read_archive_pdf", read)
+    monkeypatch.setattr(jobs, "monotonic", lambda: sum(clock))
     await archive.go()
-    assert tried == [4, 3, 2, 1]
+    assert tried == [6, 5, 4, 3, 2, 1]
     # Drive comes back. The reading that did not end waits for the next start of the worker.
     await archive.go()
-    assert tried == [4, 3, 2, 1, 4]
+    assert tried == [6, 5, 4, 3, 2, 1, 6, 5, 4]
     jobs._STUCK.clear()
     await archive.go()
-    assert tried == [4, 3, 2, 1, 4, 4, 3]
+    assert tried == [6, 5, 4, 3, 2, 1, 6, 5, 4, 6, 5, 4, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
         {**STAY, "file_id": "file-old-permit-1", "reader": 4},
         {"file_id": "file-old-permit-2", "reader": 4},
-        None,
-        None,
+        *[None] * 4,
     ]
 
 
