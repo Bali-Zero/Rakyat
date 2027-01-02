@@ -49,7 +49,7 @@ export const it: Policy = {
             "Dati di utilizzo (pagine visitate, tipo di dispositivo e browser, provenienza), tramite Google Analytics con IP anonimizzato. Su balizero.com i suoi cookie sono attivi per impostazione predefinita; nel portale clienti restano spenti (vedi la [Cookie Policy](/it/cookies))",
             "Il nostro registro della tua visita: le pagine, da dove arrivi e un codice ricavato dal tuo indirizzo IP",
             "La tua email, se ci chiedi un promemoria",
-            "Registri tecnici di ogni richiesta ai nostri sistemi, con il tuo indirizzo IP",
+            "Registri tecnici delle richieste ai nostri sistemi, con il tuo indirizzo IP",
           ],
         },
         {
@@ -70,7 +70,7 @@ export const it: Policy = {
       blocks: [
         {
           list: [
-            "**Contratto (art. 20(2)(b) UU PDP):** per preparare e seguire la tua pratica di visto, società, tasse o immobili, per scriverti a riguardo e per essere pagati",
+            "**Contratto, e ciò che ci chiedi prima (art. 20(2)(b) UU PDP):** per preparare e seguire la tua pratica di visto, società, tasse o immobili, per scriverti a riguardo e per essere pagati, e per darti il risultato di Visa Oracle, il nostro strumento per i visti, quando lo chiedi",
             "**Consenso esplicito (art. 20(2)(a) UU PDP):** dove la legge lo chiede, come per i dati dei minori e le informazioni finanziarie personali, e per i promemoria che ci chiedi",
             "**Obbligo di legge (art. 20(2)(c) UU PDP):** per conservare i documenti fiscali come richiede la legge fiscale indonesiana",
             "**Interesse legittimo (art. 20(2)(f) UU PDP):** per risponderti prima che tu sia cliente, per controllare le risposte della nostra AI, per capire come viene usato il sito, per proteggere i nostri sistemi e per migliorare il servizio",
@@ -172,7 +172,7 @@ export const it: Policy = {
               ["Documenti fiscali", "10 anni (legge fiscale indonesiana)"],
               [
                 "Risposte al quiz sui visti, chat del sito e registro della visita",
-                "Al massimo 90 giorni. Se ci scrivi, la sezione del sito da cui è iniziata quella visita (per esempio visti o tasse) e la sua data restano nella tua scheda",
+                "Al massimo 90 giorni. Se ci scrivi da un pulsante del sito, la pagina o lo strumento da cui hai scritto, con il suo risultato (per esempio il visto e le sue date), può restare nella tua scheda cliente. Se entri nel nostro portale clienti, vi possono restare anche la sezione del sito da cui è iniziata la tua visita e la sua data",
               ],
               [
                 "Risposte e risultati di Visa Oracle, lo strumento che dice quale visto puoi chiedere",
@@ -180,7 +180,7 @@ export const it: Policy = {
               ],
               [
                 "Visa clock, il conto alla rovescia del visto, e i suoi promemoria",
-                "90 giorni, o fino alla data del visto se arriva dopo",
+                "90 giorni, o fino alla data del visto se arriva dopo. Se hai chiesto più di un promemoria, restano tutti finché non è finito l'ultimo",
               ],
               [
                 "Totali giornalieri degli strumenti del sito, senza nomi",

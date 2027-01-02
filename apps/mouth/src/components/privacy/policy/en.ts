@@ -51,7 +51,7 @@ export const en: Policy = {
             "Usage data (pages visited, device and browser type, traffic source), through Google Analytics with anonymized IP. On balizero.com its cookies are on by default; on our client portal they stay off (see our [Cookie Policy](/cookies))",
             "Our own record of your visit: the pages, where you came from, and a code made from your IP address",
             "Your email address, if you ask us for a reminder",
-            "Technical records of each request to our systems, with your IP address",
+            "Technical records of requests to our systems, with your IP address",
           ],
         },
         {
@@ -72,7 +72,7 @@ export const en: Policy = {
       blocks: [
         {
           list: [
-            "**Contract (UU PDP Art. 20(2)(b)):** to prepare and follow your visa, company, tax or property procedure, to write to you about it and to be paid for it",
+            "**Contract, and what you ask us before one (UU PDP Art. 20(2)(b)):** to prepare and follow your visa, company, tax or property procedure, to write to you about it and to be paid for it, and to give you the result of Visa Oracle, our visa tool, when you ask for it",
             "**Explicit consent (UU PDP Art. 20(2)(a)):** where the law asks for it, such as for data of children and personal financial information, and for the reminders you ask for",
             "**Legal obligation (UU PDP Art. 20(2)(c)):** to keep tax records as Indonesian tax law requires",
             "**Legitimate interest (UU PDP Art. 20(2)(f)):** to answer you before you are a client, to check the answers of our AI, to see how our website is used, to keep our systems safe and to improve our service",
@@ -159,7 +159,7 @@ export const en: Policy = {
               ["Tax records", "10 years (Indonesian tax law)"],
               [
                 "Visa quiz answers, website chat session and our record of your visit",
-                "At most 90 days. If you write to us, the section of the site where that visit began (for example visas or taxes) and its date stay in your file",
+                "At most 90 days. If you write to us from a button on our site, the page or tool you wrote from, with its result (for example the visa and its dates), can stay in your client file. If you sign in to our client portal, the section of the site where your visit began and its date can stay there too",
               ],
               [
                 "Answers and results of Visa Oracle, our tool that says which visa you can ask for",
@@ -167,7 +167,7 @@ export const en: Policy = {
               ],
               [
                 "Visa clock, our countdown to the end of a visa, and its reminders",
-                "90 days, or until your visa date if that is later",
+                "90 days, or until your visa date if that is later. If you asked for more than one reminder, all of them stay until the last one is over",
               ],
               [
                 "Daily totals of our website tools, which name no person",

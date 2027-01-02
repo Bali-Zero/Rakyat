@@ -49,7 +49,7 @@ export const id: Policy = {
             "Data penggunaan (halaman yang dikunjungi, jenis perangkat dan peramban, sumber kunjungan), melalui Google Analytics dengan IP yang dianonimkan. Di balizero.com cookie-nya aktif secara bawaan; di portal klien cookie itu tetap nonaktif (lihat [Kebijakan Cookie](/id/cookies))",
             "Catatan kami sendiri tentang kunjungan Anda: halaman, asal kunjungan, dan kode yang dibuat dari alamat IP Anda",
             "Alamat email Anda, jika Anda meminta pengingat",
-            "Catatan teknis setiap permintaan ke sistem kami, dengan alamat IP Anda",
+            "Catatan teknis permintaan ke sistem kami, dengan alamat IP Anda",
           ],
         },
         {
@@ -70,7 +70,7 @@ export const id: Policy = {
       blocks: [
         {
           list: [
-            "**Pemenuhan kewajiban perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya",
+            "**Pemenuhan kewajiban perjanjian, dan permintaan Anda sebelum perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya, serta untuk memberi Anda hasil Visa Oracle, alat visa kami, ketika Anda memintanya",
             "**Persetujuan yang sah secara eksplisit (Pasal 20 ayat (2) huruf a UU PDP):** jika diwajibkan hukum, misalnya untuk data anak dan data keuangan pribadi, serta untuk pengingat yang Anda minta",
             "**Pemenuhan kewajiban hukum (Pasal 20 ayat (2) huruf c UU PDP):** untuk menyimpan catatan pajak sesuai hukum pajak Indonesia",
             "**Pemenuhan kepentingan yang sah lainnya (Pasal 20 ayat (2) huruf f UU PDP):** untuk menjawab Anda sebelum menjadi klien, memeriksa jawaban AI kami, mengetahui bagaimana situs web kami dipakai, menjaga keamanan sistem kami, dan meningkatkan layanan kami",
@@ -168,7 +168,7 @@ export const id: Policy = {
               ["Catatan pajak", "10 tahun (hukum pajak Indonesia)"],
               [
                 "Jawaban kuis visa, sesi chat di situs web, dan catatan kunjungan Anda",
-                "Paling lama 90 hari. Jika Anda menulis kepada kami, bagian situs tempat kunjungan itu dimulai (misalnya visa atau pajak) beserta tanggalnya tetap tersimpan di berkas Anda",
+                "Paling lama 90 hari. Jika Anda menulis kepada kami lewat tombol di situs kami, halaman atau alat tempat Anda menulis, beserta hasilnya (misalnya visa dan tanggal-tanggalnya), dapat tetap tersimpan di berkas klien Anda. Jika Anda masuk ke portal klien kami, bagian situs tempat kunjungan Anda dimulai dan tanggalnya juga dapat tetap tersimpan di sana",
               ],
               [
                 "Jawaban dan hasil Visa Oracle, alat kami yang menunjukkan visa apa yang dapat Anda ajukan",
@@ -176,7 +176,7 @@ export const id: Policy = {
               ],
               [
                 "Visa clock, penghitung waktu menuju akhir visa, dan pengingatnya",
-                "90 hari, atau sampai tanggal visa Anda jika tanggal itu jatuh lebih belakangan",
+                "90 hari, atau sampai tanggal visa Anda jika tanggal itu jatuh lebih belakangan. Jika Anda meminta lebih dari satu pengingat, semuanya tetap tersimpan sampai pengingat terakhir selesai",
               ],
               [
                 "Total harian penggunaan alat di situs web kami, tanpa nama siapa pun",
