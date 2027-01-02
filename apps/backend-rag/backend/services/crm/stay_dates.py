@@ -303,18 +303,6 @@ def _a_permit_speaks(told: StayDate, today: date) -> bool:
     return bool(told.document_id and told.label in ("KITAS", "KITAP") and day >= today)
 
 
-def _permit_kind(typed: str | None) -> str | None:
-    """KITAS or KITAP, when the type typed beside a date says one of the two."""
-    read = classify_immigration("visa", typed)
-    return read[1] if read and read[0] == STAY else None
-
-
-def _a_permit_speaks(told: StayDate, today: date) -> bool:
-    """A dated KITAS or KITAP that still runs, whatever the rule says of it."""
-    day = told.end or told.old_date
-    return bool(told.document_id and told.label in ("KITAS", "KITAP") and day >= today)
-
-
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],

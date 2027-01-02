@@ -24,6 +24,7 @@ async def test_relatives_are_answered_from_their_own_rows(db_tx) -> None:
         CREATE TEMP TABLE practice_types (id int, code text, category text);
         CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
             practice_type_id int, practice_type_code text, status text, start_date date,
+            inquiry_date timestamptz,
             completion_date timestamptz, created_at timestamptz);
         CREATE TEMP TABLE documents (id int, client_id int, family_member_id int,
             document_type text, file_name text, status text DEFAULT 'active', expiry_date date,
