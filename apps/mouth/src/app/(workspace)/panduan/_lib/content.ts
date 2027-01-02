@@ -91,7 +91,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
         detail: "Kabar tim dan hal yang perlu perhatian hari ini.",
       },
       {
-        text: "Cek Messages — ada pesan klien yang menunggu balasanmu?",
+        text: "Cek Messages — ada draf pesan untuk klien yang menunggu kamu kirim?",
         href: "/messages",
       },
       {
@@ -119,14 +119,14 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "run-process",
         title: "Buat proses baru dan jalankan sampai selesai",
         steps: [
-          "Di “Process” klik “New Process”, pilih “Client” dan “Service” (Service boleh kosong saat tahap “Inquiry”), lalu isi “Quoted Price” kalau sudah ada.",
-          "Klik “Create Process”. Proses dimulai dari tahap “Inquiry”.",
-          "Pindahkan tahap sesuai progres sebenarnya: “Waiting Documents” → “Sending Invoice” → “On Process” → “Completed”.",
-          "Dokumen kurang? Biarkan di “Waiting Documents” dan minta kekurangannya lewat “Messages”. Pembayaran dikonfirmasi tim Keuangan — bukan di sini.",
+          "Di “Process” klik “New Process”, pilih “Client” dan “Service”, lalu isi “Quoted Price” kalau sudah ada. Inquiry terbuka wajib punya “Service” sebelum pindah tahap.",
+          "Klik “Create Process”. Proses mulai di “Inquiry”. Pindahkan lewat stepper: “Inquiry” → “Documents” → “Invoice” — statusnya “Waiting Documents” lalu “Sending Invoice”.",
+          "Dokumen kurang? Biarkan di “Documents” dan minta kekurangannya ke klien. Pembayaran dikonfirmasi tim Keuangan di Accounting — bukan di sini.",
+          "Setelah pembayaran penuh, Accounting yang memulai “Processing” (“On Process”). Kamu menutup proses dari kartu “Final delivery” setelah dokumen final diunggah — “Done” (“Completed”) tidak bisa dari stepper.",
         ],
         image: {
           src: "/static/panduan/process-stages.svg",
-          alt: "Contoh tahap proses: Inquiry, Waiting Documents, Sending Invoice, On Process, Completed.",
+          alt: "Contoh tahap proses: Inquiry, Documents, Invoice sampai Sending Invoice; Processing dimulai Accounting dan Done dari Final delivery.",
         },
       },
     ],
@@ -141,7 +141,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Tombol tahap tidak bisa diklik.",
-        fix: "Untuk pindah ke “Sending Invoice”, isi “Quoted Price” dulu (dan pastikan “Discount” lebih kecil dari harga). Untuk perubahan tertentu (misalnya membatalkan yang sudah “Completed”), hanya admin yang bisa — hubungi atasanmu.",
+        fix: "Ke “Invoice” (“Sending Invoice”): isi “Quoted Price” dulu, dan “Discount” harus lebih kecil dari harga; inquiry terbuka butuh “Service” yang nyata. “Processing” dan “Done” memang tidak bisa dari stepper: “Processing” dimulai Accounting setelah pembayaran penuh, “Done” hanya dari “Final delivery”. Membatalkan yang sudah “Completed” hanya untuk admin.",
       },
       {
         problem: "Layar macet atau error.",
@@ -289,7 +289,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
     who: "Untuk resepsionis dan tim operasional (front office): pesan klien dan dokumen masuk. Baca ±2 menit.",
     morning: [
       {
-        text: "Buka Messages — ada pesan yang menunggu balasanmu?",
+        text: "Buka Messages — periksa draf pesan yang menunggu dikirim.",
         href: "/messages",
       },
       {
@@ -301,11 +301,11 @@ export const DEPARTMENTS: GuideDepartment[] = [
     tasks: [
       {
         id: "reply-message",
-        title: "Balas pesan klien",
+        title: "Kirim pesan ke klien",
         steps: [
-          "Di “Messages”, buka pesan yang menunggu balasanmu.",
-          "Baca draf yang sudah disiapkan sistem. Perbaiki subjek dan isi kalau perlu.",
-          "Klik “Send” — email dikirim dari akun email kerjamu.",
+          "Di “Messages”, buka draf yang menunggu kamu. Sistem sudah menuliskannya — “Already written for you. Read, correct if needed, send.”",
+          "Perbaiki subjek dan isi kalau perlu. Yang bisa mengirim: lead kasus, supervisornya, atau admin CRM.",
+          "Klik “Send” — email dikirim dari akun email kerjamu. Kalau belum terhubung, klik “Connect my mailbox” dulu.",
         ],
         image: {
           src: "/static/panduan/message-send.svg",

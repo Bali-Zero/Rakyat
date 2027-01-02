@@ -10,15 +10,18 @@
     <rect x="268" y="76" width="108" height="48" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
     <text x="322" y="97" fill="#475372" text-anchor="middle">Sending</text>
     <text x="322" y="115" fill="#475372" text-anchor="middle">Invoice</text>
-    <rect x="386" y="76" width="108" height="48" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
-    <text x="440" y="105" fill="#475372" text-anchor="middle">On Process</text>
-    <rect x="504" y="76" width="104" height="48" rx="8" fill="#ffffff" stroke="#d8d4cc"/>
-    <text x="556" y="105" fill="#475372" text-anchor="middle">Completed</text>
+    <rect x="386" y="76" width="108" height="48" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="4 3"/>
+    <text x="440" y="97" fill="#94a3b8" text-anchor="middle">On Process</text>
+    <text x="440" y="115" fill="#94a3b8" text-anchor="middle">(Accounting)</text>
+    <rect x="504" y="76" width="104" height="48" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-dasharray="4 3"/>
+    <text x="556" y="97" fill="#94a3b8" text-anchor="middle">Completed</text>
+    <text x="556" y="115" fill="#94a3b8" text-anchor="middle">(Final delivery)</text>
   </g>
-  <rect x="32" y="150" width="576" height="140" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-  <text x="56" y="188" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">PT Contoh Jaya — KITAS Investor</text>
-  <text x="56" y="218" font-family="system-ui, sans-serif" font-size="18" fill="#475372">Klien: Budi Contoh · tahap: Waiting Documents</text>
-  <text x="56" y="248" font-family="system-ui, sans-serif" font-size="18" fill="#d4845a">Dokumen kurang? Biarkan di sini, minta lewat “Messages”.</text>
-  <text x="56" y="274" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Pembayaran dikonfirmasi tim Keuangan, bukan di halaman ini.</text>
+  <text x="32" y="146" font-family="system-ui, sans-serif" font-size="15" fill="#475372">Stepper: Inquiry · Documents · Invoice · Processing · Done</text>
+  <rect x="32" y="160" width="576" height="140" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
+  <text x="56" y="196" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">PT Contoh Jaya — KITAS Investor</text>
+  <text x="56" y="224" font-family="system-ui, sans-serif" font-size="18" fill="#475372">Klien: Budi Contoh · tahap: Waiting Documents (stepper: Documents)</text>
+  <text x="56" y="252" font-family="system-ui, sans-serif" font-size="18" fill="#d4845a">Dokumen kurang? Biarkan di sini, minta ke klien.</text>
+  <text x="56" y="278" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Processing dimulai Accounting setelah bayar penuh · Done dari Final delivery.</text>
   <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>
