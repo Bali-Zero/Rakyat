@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -10,10 +10,25 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from backend.app.routers import cron_notifiers
+from backend.services.compliance import predictive_engine
 from backend.services.compliance.predictive_engine import (
     ForecastSummary,
     PredictiveComplianceEngine,
 )
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import StayDate
+
+
+@pytest.fixture(autouse=True)
+def _stay_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One client's stay ends in the window; the mock connection answers the rest."""
+    end = today_wita() + timedelta(days=120)
+    monkeypatch.setattr(
+        predictive_engine,
+        "fetch_stay_dates",
+        AsyncMock(return_value={900001: StayDate("known", end, "KITAS")}),
+    )
+    monkeypatch.setattr(predictive_engine, "fetch_open_cases", AsyncMock(return_value={}))
 
 
 class _AcquireContext:
@@ -56,7 +71,7 @@ def _client_row() -> dict[str, Any]:
         "current_visa_type": "KITAS Investor",
         "passport_expiry": None,
         "document_type": "kitas",
-        "expiry_date": date.today() + timedelta(days=120),
+        "expiry_date": today_wita() + timedelta(days=120),
         "practice_type_code": None,
     }
 
@@ -74,6 +89,7 @@ def _endpoint_scan_result(failed_queries: tuple[str, ...]) -> Any:
         scan_window_days=365,
         generated_at="2026-11-22T00:00:00+00:00",
         failed_queries=failed_queries,
+        stay_ends={},
     )
 
 
@@ -106,6 +122,7 @@ async def _run_endpoint(monkeypatch: pytest.MonkeyPatch, result: Any) -> dict[st
     )
     alerts_engine = MagicMock()
     alerts_engine.generate_alerts = AsyncMock(return_value=[])
+    alerts_engine.close_untrue_stays = AsyncMock(return_value=0)
     monkeypatch.setattr(
         "backend.services.compliance.alert_wiring.build_alerts_engine",
         MagicMock(return_value=alerts_engine),
@@ -118,7 +135,8 @@ async def _run_endpoint(monkeypatch: pytest.MonkeyPatch, result: Any) -> dict[st
     ("fetch_side_effect", "expected_failed_queries"),
     [
         ([RuntimeError("client documents unavailable"), []], ("client_documents",)),
-        ([[], RuntimeError("practice expiries unavailable")], ("practice_expiries",)),
+        ([[], RuntimeError("passports unavailable"), []], ("client_documents",)),
+        ([[], [], RuntimeError("practice expiries unavailable")], ("practice_expiries",)),
         (
             [
                 RuntimeError("client documents unavailable"),
@@ -134,6 +152,8 @@ async def test_scan_reports_each_failed_query(
     result = await PredictiveComplianceEngine(_Pool(fetch_side_effect), _prices()).scan()
 
     assert getattr(result, "failed_queries", None) == expected_failed_queries
+    if "client_documents" in expected_failed_queries:
+        assert result.stay_ends == {}  # not read: no open alert is closed on it
 
 
 @pytest.mark.asyncio
@@ -159,7 +179,7 @@ async def test_endpoint_reports_failed_queries(
 async def test_successful_queries_keep_the_existing_endpoint_response_shape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    scan_result = await PredictiveComplianceEngine(_Pool([[], []]), _prices()).scan()
+    scan_result = await PredictiveComplianceEngine(_Pool([[], [], []]), _prices()).scan()
     response = await _run_endpoint(monkeypatch, scan_result)
 
     assert getattr(scan_result, "failed_queries", None) == ()
@@ -178,7 +198,7 @@ async def test_successful_queries_keep_the_existing_endpoint_response_shape(
 @pytest.mark.asyncio
 async def test_scan_keeps_forecasts_from_the_query_that_succeeded() -> None:
     result = await PredictiveComplianceEngine(
-        _Pool([[_client_row()], RuntimeError("practice expiries unavailable")]), _prices()
+        _Pool([[_client_row()], [], RuntimeError("practice expiries unavailable")]), _prices()
     ).scan()
 
     assert getattr(result, "failed_queries", None) == ("practice_expiries",)

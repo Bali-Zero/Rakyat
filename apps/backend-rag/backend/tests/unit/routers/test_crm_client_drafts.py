@@ -19,6 +19,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.routers import crm_client_drafts as mod
 from backend.app.setup.router_manifest import ROUTER_MANIFEST, routers_for_group
 from backend.db.migration_base import split_migration_sql
+from backend.services.crm.client_messages import FACTS_SQL
 from backend.services.integrations.zoho_oauth_service import OwnMailbox
 
 
@@ -108,6 +109,9 @@ class _FakeDraftsDB:
         raise AssertionError(f"Unexpected fetchval SQL: {sql}")
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        if sql == FACTS_SQL:
+            facts = self.facts.get(int(args[0]))
+            return [facts] if facts else []
         if "FROM team_members" in sql:
             return [{"email": email, "name": "Rio"} for email in self.staff]
         if "SELECT id" in sql and "status IN ('queued', 'approved_sending')" in sql:
@@ -140,8 +144,6 @@ class _FakeDraftsDB:
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         now = datetime.now(tz=timezone.utc)
-        if sql == mod.FACTS_SQL:
-            return self.facts.get(int(args[0]))
         if "INSERT INTO client_outbound_drafts" in sql:
             has_marker = "ON CONFLICT (client_id, dedup_marker)" in sql
             cid = int(args[0])

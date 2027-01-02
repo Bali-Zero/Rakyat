@@ -54,6 +54,7 @@ Decision matrix (C4)
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -65,6 +66,7 @@ import asyncpg
 
 from backend.services.intake.enqueue import PIPELINE_VERSION
 from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
+from backend.services.intake.own_invoice import own_invoice_number
 
 logger = logging.getLogger("zantara.intake.routing")
 
@@ -1366,7 +1368,7 @@ async def _resolve_routing_target(
             SELECT id, practice_type_code, status
             FROM practices
             WHERE client_id = $1
-              AND status NOT IN ('completed')
+              AND status NOT IN ('completed', 'cancelled')
             ORDER BY created_at DESC
             LIMIT 1
             """,
@@ -1537,6 +1539,9 @@ async def _try_auto_attach_after_route(
     """
     if proposal_id is None or effective_status != "review_pending":
         return None
+    if (proposal.get("commit_gate") or {}).get("own_invoice"):
+        # In review all the same: the parking is off, or an older proposal came back.
+        return {"skipped": "own_invoice"}
 
     # Per-batch suppression (drive contact auto-create, design gate R3-6): a
     # reroute tagged with a suppressed pipeline_version must NEVER evaluate the
@@ -1562,7 +1567,7 @@ async def _try_auto_attach_after_route(
         return {"skipped": "suppressed_pipeline_version", "pipeline_version": _pv}
 
     decision = proposal["entity_resolution"]["decision"]
-    from backend.services.intake import company_attach
+    from backend.services.intake import company_attach, family_attach
     from backend.services.intake.auto_attach import (
         try_auto_attach,
         try_direct_phone_auto_attach,
@@ -1580,6 +1585,7 @@ async def _try_auto_attach_after_route(
         company_verdict = await company_attach.try_company_auto_attach(payload, pool)
         if company_verdict.get("committed") or company_verdict.get("not_for_a_person"):
             return company_verdict
+    verdict = None
     if decision == DECISION_AUTO_ATTACH:
         verdict = await try_auto_attach(payload, pool, sender_phone=sender_phone)
         if isinstance(verdict, dict) and verdict.get("skipped") == "not_concordant":
@@ -1590,15 +1596,21 @@ async def _try_auto_attach_after_route(
             nameid_verdict = await try_nameid_auto_attach(payload, pool)
             if nameid_verdict.get("committed"):
                 return nameid_verdict
-        return verdict
-    if decision == DECISION_LINK_CANDIDATE:
-        return await try_direct_phone_auto_attach(
+    elif decision == DECISION_LINK_CANDIDATE:
+        verdict = await try_direct_phone_auto_attach(
             payload,
             pool,
             sender_phone=sender_phone,
             source_context=source_context,
         )
-    return None
+    if (
+        proposal["routing"].get("doc_type") in family_attach.DOC_TYPES
+        and not (verdict or {}).get("committed")
+    ):
+        family_verdict = await family_attach.try_family_auto_attach(payload, pool)
+        if family_verdict.get("committed"):
+            return family_verdict
+    return verdict
 
 
 async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noqa: ARG001 — StageHandler contract
@@ -1638,7 +1650,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # ON CONFLICT silently drops the fresh proposal.
         qrow = await conn.fetchrow(
             "SELECT sender_phone, source_path, pipeline_version, source_context,"
-            " client_id_hint"
+            " client_id_hint, blob_path"
             " FROM intake_queue WHERE id = $1",
             queue_id,
         )
@@ -1678,6 +1690,16 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # commit_gate either way so the reason is auditable.
         noise = is_noise_proposal(doc_type, classify_out)
         proposal["commit_gate"]["noise"] = noise
+        # An invoice of ours is parked in the same place: there is nothing to file.
+        own_invoice = await asyncio.to_thread(
+            own_invoice_number, classify_out, qrow["blob_path"] if qrow else None
+        )
+        proposal["commit_gate"]["own_invoice"] = own_invoice
+        if own_invoice:
+            proposal["commit_gate"] |= {
+                "auto_attach_eligible": False,
+                "company_attach_eligible": False,
+            }
 
         # LEVA 3 — dedup wall (Zero 2026-06-21). The same file, already filed on the resolved
         # client, must NOT re-enter /review for a human to re-catalog: born 'duplicate' (parked,
@@ -1698,7 +1720,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
             conn, resolved_client_id, doc_type
         )
 
-        if noise and quarantine_enabled():
+        if (noise or own_invoice) and quarantine_enabled():
             initial_status = "quarantine"
         elif is_dup and dedup_wall_enabled():
             initial_status = "duplicate"
