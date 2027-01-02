@@ -44,6 +44,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import unicodedata
 from typing import Any
 
 import asyncpg
@@ -51,7 +52,12 @@ import asyncpg
 from backend.services.intake import client_enricher
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
-from backend.services.intake.routing import _match_sender_phone, normalize_sender_phone
+from backend.services.intake.routing import (
+    _match_sender_phone,
+    client_already_has_doc_type,
+    names_of_type,
+    normalize_sender_phone,
+)
 
 logger = logging.getLogger("zantara.intake.auto_attach")
 
@@ -181,8 +187,12 @@ async def evaluate_concordance(
     decision: str | None,
     client_id: int | None,
     sender_phone: str | None,
+    extracted_name: str | None,
 ) -> dict[str, Any]:
     """Compute the double-concordance verdict (READ-ONLY — no writes).
+
+    The number and the phone decide, and a name on the document can only stop them: a card can
+    hold the passport number of a relative, who writes from the same phone.
 
     Returns a dict ``{concordant: bool, reason: str, phone_client_id: int|None,
     phone_match_count: int}``. Pure resolution logic so it can be unit-tested and
@@ -231,6 +241,20 @@ async def evaluate_concordance(
             "phone_client_id": phone_client_id,
             "phone_match_count": 1,
         }
+
+    if extracted_name:
+        client_name = await conn.fetchval(
+            "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
+            client_id,
+        )
+        why = _name_conflict(extracted_name, client_name)
+        if why:
+            return {
+                "concordant": False,
+                "reason": f"name not concordant: {why}",
+                "phone_client_id": phone_client_id,
+                "phone_match_count": 1,
+            }
 
     return {
         "concordant": True,
@@ -307,6 +331,24 @@ def _matched_value_is_valid(method: str, value: str) -> bool:
     # normalized form (idempotent), and non-empty.
     norm = _ID_NORM_RE.sub("", value).upper()
     return bool(norm) and norm == value
+
+
+async def _same_type_on_profile(
+    conn: asyncpg.Connection, client_id: int, doc_type: str | None
+) -> bool:
+    """A second document of a type is for a person: it can be the same one again, or a child's.
+
+    Asked inside the commit TX. Two copies can reach the gates side by side: while one is being
+    filed the other is a second document too. The lock is tried and never waited for, so it cannot
+    deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
+    """
+    if not (doc_type or "").strip():
+        return True
+    alone = await conn.fetchval(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+        f"intake-file:{client_id}:{names_of_type(doc_type)[0]}",
+    )
+    return not alone or await client_already_has_doc_type(conn, client_id, doc_type)
 
 
 async def _strong_id_still_owned(
@@ -457,61 +499,106 @@ def _has_subject_mismatch(reason: Any) -> bool:
 _FUNNEL_MIN_DOCS = int(os.getenv("INTAKE_FUNNEL_MIN_DOCS", "8") or "8")
 _FUNNEL_MIN_DISTINCT_TYPES = int(os.getenv("INTAKE_FUNNEL_MIN_DISTINCT_TYPES", "5") or "5")
 
-# Names below this token-overlap ratio are treated as NOT the same person.
-_NAME_MATCH_MIN_RATIO = float(os.getenv("INTAKE_NAME_MATCH_MIN_RATIO", "0.5") or "0.5")
-
 _NAME_NOISE = re.compile(r"[^a-z0-9\s]+")
+_TITLES = frozenset({"mr", "mrs", "ms", "miss", "mstr", "dr"})
+# Words that many names share: particles, Balinese birth-order and caste names, company forms.
+# They have to match like the others, but prove nothing.
+_COMMON_WORDS = frozenset(
+    "abu al ap bin binte binti bt da dal dalla das de degli del della den der di do dos du el ibn "
+    "la las le los san santa st te ten ter van vander von zu "
+    "agung anak ayu bagus cokorda desak dewa dewi gde gede gusti ida kadek ketut komang luh made "
+    "ngurah ni nengah nyoman putu sang si wayan "
+    "co corp cv gmbh inc limited llc ltd pma pt pte pty sa sdn bhd spa srl tbk".split()
+)
+# A list, a dict, a name per line, "A & B" or "A dan B": more than one person.
+_SEVERAL_NAMES = re.compile(r"[\[{&;|\n•]|//|\band\b|\S\s+dan\s", re.I)
+
+
+# Latin letters that do not come apart into a letter and an accent, as passports spell them.
+_LETTERS = {"ł": "l", "ø": "oe", "œ": "oe", "æ": "ae", "đ": "d", "ð": "d", "þ": "th", "ß": "ss"}
+_LATIN = str.maketrans(_LETTERS | {k.upper(): v for k, v in _LETTERS.items() if k != "ß"})
+
+
+def _plain(value: object) -> str:
+    return unicodedata.normalize("NFKD", str(value or "").translate(_LATIN))
 
 
 def _name_tokens(value: object) -> frozenset[str]:
-    """Lowercased word-token set of a person name (diacritics/punct stripped).
+    """The words of a name, lowercase, without accents, titles and single letters.
 
-    Returns tokens of length >= 2 so single-letter initials don't create false
-    overlaps. Used for order-insensitive name comparison (Indonesian names and
-    passport MRZ frequently reorder given/family parts).
+    Order does not count: passports and tickets put the family name first.
     """
-    if not value:
-        return frozenset()
-    text = _NAME_NOISE.sub(" ", str(value).strip().lower())
-    return frozenset(t for t in text.split() if len(t) >= 2)
+    text = _plain(value).encode("ascii", "ignore").decode()
+    words = _NAME_NOISE.sub(" ", text.lower()).split()
+    return frozenset(word for word in words if len(word) >= 2 and word not in _TITLES)
+
+
+def _several_people(name: object) -> bool:
+    """"SURNAME, GIVEN NAMES" is one person; two whole names, or three pieces, are not."""
+    text = str(name or "").strip()
+    pieces = [words for piece in re.split(r"[,/]", text) if (words := _name_tokens(piece))]
+    return (
+        bool(_SEVERAL_NAMES.search(text))
+        or len(pieces) > 2
+        or (len(pieces) == 2 and min(len(words) for words in pieces) > 1)
+    )
+
+
+def _in_another_alphabet(name: object) -> bool:
+    """A letter that the comparison would lose: it could be another name, or another person."""
+    return any(char.isalpha() and not char.isascii() for char in _plain(name))
+
+
+def _extracted_field(stage_output: Any, name: str) -> Any:
+    """One value the reader found, out of its {"value", "confidence", "source_page"} wrapping."""
+    extract = intake_writer._as_dict(intake_writer._as_dict(stage_output).get("extract"))
+    value = intake_writer._as_dict(extract.get("fields")).get(name)
+    return value.get("value") if isinstance(value, dict) else value
 
 
 def _extracted_subject_name(stage_output: Any) -> str | None:
-    """Pull the OCR-extracted subject name from a queue row's ``stage_output``.
+    """The name on the document (passport, kitas, birth_certificate), or None when none was read.
 
-    Path: ``stage_output.extract.fields.name`` (present for passport / kitas /
-    birth_certificate; absent for ktp / bank_statement / payment_receipt). Returns
-    None when missing — the gate then abstains because the subject is unverifiable.
+    Without it the gate abstains, because the subject is unverifiable.
     """
-    so = intake_writer._as_dict(stage_output)
-    if not so:
+    return str(_extracted_field(stage_output, "name") or "").strip() or None
+
+
+async def _born_on_another_day(
+    conn: asyncpg.Connection, client_id: int, stage_output: Any
+) -> bool:
+    """The document and the card both have a birth date, and not the same one.
+
+    A phone and a name do not tell a father from the son named after him. A date that cannot be
+    compared (a list, a month in letters) is not the same one.
+    """
+    read = _extracted_field(stage_output, "dob")
+    card = await conn.fetchval("SELECT date_of_birth FROM clients WHERE id = $1", client_id)
+    return bool(read and card and client_enricher._to_date(read) != card)
+
+
+def _name_conflict(extracted_name: object, client_name: object) -> str | None:
+    """Why the name on the document is not the client's, or None when it is.
+
+    One name must contain the other whole, with at least two words that tell people apart: a
+    passport adds middle names to a card, and a card adds them to a ticket. Half of the words was
+    enough before, and that filed relatives on each other's card, because the family name is half
+    of a short name. One word, several people, a nickname, a misspelling or another alphabet is a
+    question for a person.
+    """
+    document, client = _name_tokens(extracted_name), _name_tokens(client_name)
+    if not document:
+        return "document carries no extractable subject name"
+    if not client:
+        return "resolved client has no name to verify against"
+    if _several_people(extracted_name) or _several_people(client_name):
+        return "more than one name on the document or on the card"
+    if _in_another_alphabet(extracted_name) or _in_another_alphabet(client_name):
+        return "a name is written in another alphabet"
+    shared = document & client
+    if shared in (document, client) and len(shared - _COMMON_WORDS) >= 2:
         return None
-    fields = intake_writer._as_dict((intake_writer._as_dict(so.get("extract")) or {}).get("fields"))
-    name = fields.get("name") if fields else None
-    if isinstance(name, dict):
-        # FASE-3 stores every extracted field as {"value": X, "confidence": ..,
-        # "source_page": ..} (extract.py:252). Unwrap like every other consumer
-        # (routing._field_value, client_enricher._unwrap) — str() on the raw dict
-        # would tokenize {"value", "confidence", ...} noise into the name compare.
-        name = name.get("value")
-    return str(name).strip() if name and str(name).strip() else None
-
-
-def _name_concordant(extracted_name: object, client_name: object) -> tuple[bool, float]:
-    """True when the document's subject name plausibly matches the client name.
-
-    Order-insensitive token overlap (Jaccard-ish, normalized by the SMALLER set so
-    a short CRM name still matches a longer full passport name). Returns
-    (is_match, ratio). Empty either side → (False, 0.0): we cannot verify the
-    subject, so we must NOT auto-attach.
-    """
-    a = _name_tokens(extracted_name)
-    b = _name_tokens(client_name)
-    if not a or not b:
-        return (False, 0.0)
-    overlap = len(a & b)
-    ratio = overlap / min(len(a), len(b))
-    return (ratio >= _NAME_MATCH_MIN_RATIO, ratio)
+    return "document subject name does not match client"
 
 
 async def evaluate_direct_phone_concordance(
@@ -664,14 +751,8 @@ async def evaluate_direct_phone_concordance(
         "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
         phone_client_id,
     )
-    name_ok, ratio = _name_concordant(extracted_name, client_name)
-    if not name_ok:
-        if not _name_tokens(extracted_name):
-            why = "document carries no extractable subject name"
-        elif not _name_tokens(client_name):
-            why = "resolved client has no name to verify against"
-        else:
-            why = f"document subject name does not match client (overlap {ratio:.2f})"
+    why = _name_conflict(extracted_name, client_name)
+    if why:
         return {
             "concordant": False,
             "reason": f"name not concordant: {why}",
@@ -683,7 +764,7 @@ async def evaluate_direct_phone_concordance(
         "concordant": True,
         "reason": (
             "direct WA sender phone resolves to the same single routed client "
-            f"and document subject name matches (overlap {ratio:.2f})"
+            "and document subject name matches"
         ),
         "phone_client_id": phone_client_id,
         "phone_match_count": 1,
@@ -704,8 +785,8 @@ async def evaluate_nameid_concordance(
     (Drive/Dropbox bulk, scans with no transport sender). Two independent
     signals are still required: the document's strong identifier resolves to
     exactly ONE client (decision==AUTO_ATTACH) AND the OCR-extracted subject
-    name matches that client's CRM name (order-insensitive token overlap,
-    same ``_name_concordant`` the direct-phone gate uses).
+    name is that client's CRM name (``_name_conflict``, the same rule the
+    direct-phone gate uses).
 
     A sender phone that resolves to ANY client makes this gate abstain:
     every present-phone verdict (agree / disagree / shared) belongs to LEVA 2,
@@ -730,23 +811,33 @@ async def evaluate_nameid_concordance(
         "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
         client_id,
     )
-    name_ok, ratio = _name_concordant(extracted_name, client_name)
-    if not name_ok:
-        if not _name_tokens(extracted_name):
-            why = "document carries no extractable subject name"
-        elif not _name_tokens(client_name):
-            why = "resolved client has no name to verify against"
-        else:
-            why = f"document subject name does not match client (overlap {ratio:.2f})"
+    why = _name_conflict(extracted_name, client_name)
+    if why:
         return {"concordant": False, "reason": f"name not concordant: {why}"}
 
     return {
         "concordant": True,
         "reason": (
             "no phone signal exists for this source; strong-id resolves to a single "
-            f"client and document subject name matches (overlap {ratio:.2f})"
+            "client and document subject name matches"
         ),
     }
+
+
+async def _lock_queue_row(conn: asyncpg.Connection, proposal_id: int) -> None:
+    """The queue row first, then the proposal: the order of every script that locks both.
+
+    Not ``FOR UPDATE``: a person's approval holds the proposal and then writes rows that point to
+    the queue row, which that lock would stop.
+    """
+    await conn.execute(
+        """
+        SELECT 1 FROM intake_queue
+        WHERE id = (SELECT queue_id FROM document_routing_proposal WHERE id = $1)
+        FOR NO KEY UPDATE
+        """,
+        proposal_id,
+    )
 
 
 async def try_auto_attach(
@@ -813,13 +904,15 @@ async def _try_auto_attach_inner(
         async with conn.transaction():
             # Re-read FOR UPDATE so a human who claimed/approved it meanwhile wins
             # the race (we must NOT auto-commit a proposal already being handled).
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
-                SELECT id, queue_id, doc_index, pipeline_version, status,
-                       entity_resolution, routing, commit_gate
-                FROM document_routing_proposal
-                WHERE id = $1
-                FOR UPDATE
+                SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
+                       p.entity_resolution, p.routing, p.commit_gate, q.stage_output
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                WHERE p.id = $1
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -851,7 +944,11 @@ async def _try_auto_attach_inner(
                 }
 
             verdict = await evaluate_concordance(
-                conn, decision=decision, client_id=client_id, sender_phone=sender_phone
+                conn,
+                decision=decision,
+                client_id=client_id,
+                sender_phone=sender_phone,
+                extracted_name=_extracted_subject_name(locked["stage_output"]),
             )
             if not verdict["concordant"]:
                 logger.info(
@@ -875,6 +972,13 @@ async def _try_auto_attach_inner(
                     "committed": False,
                     "skipped": "strong_id_stale",
                     "reason": own_reason,
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 
@@ -954,6 +1058,7 @@ async def try_direct_phone_auto_attach(
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -962,7 +1067,7 @@ async def try_direct_phone_auto_attach(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -1001,6 +1106,20 @@ async def try_direct_phone_auto_attach(
                     "committed": False,
                     "skipped": "not_concordant",
                     "reason": verdict["reason"],
+                    "proposal_id": proposal_id,
+                }
+
+            if await _born_on_another_day(conn, routing["client_id"], locked["stage_output"]):
+                return {
+                    "committed": False,
+                    "skipped": "birth_date_differs",
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, routing["client_id"], routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 
@@ -1112,6 +1231,7 @@ async def _try_nameid_auto_attach_inner(
 
     async with pool.acquire() as conn:
         async with conn.transaction():
+            await _lock_queue_row(conn, proposal_id)
             locked = await conn.fetchrow(
                 """
                 SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -1120,7 +1240,7 @@ async def _try_nameid_auto_attach_inner(
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.id = $1
-                FOR UPDATE
+                FOR UPDATE OF p
                 """,
                 proposal_id,
             )
@@ -1182,6 +1302,13 @@ async def _try_nameid_auto_attach_inner(
                     "committed": False,
                     "skipped": "strong_id_stale",
                     "reason": own_reason,
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, locked_client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 

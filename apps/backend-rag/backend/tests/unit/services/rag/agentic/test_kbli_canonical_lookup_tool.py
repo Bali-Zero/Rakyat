@@ -129,7 +129,7 @@ async def test_lookup_exposes_only_the_reviewed_bali_verdict_shape():
 @pytest.mark.parametrize(
     ("code", "scope", "conservative"),
     [
-        ("68111", None, False),
+        ("55909", None, False),
         ("55101", "building area under 6,000 m²", False),
         ("47211", None, True),
     ],

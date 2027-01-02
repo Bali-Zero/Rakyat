@@ -1,6 +1,6 @@
 import { OSS_ADJUSTED_LKPM_DUE } from "@/lib/lkpm-deadline";
 
-export type TaxDeadlineKind = "PPh" | "PPN" | "LKPM" | "PB1";
+export type TaxDeadlineKind = "PPh" | "PPN" | "LKPM" | "PBJT";
 
 export interface TaxDeadline {
   id: string;
@@ -142,22 +142,26 @@ interface Obligation {
 }
 
 // PPh 25 monthly instalment — catalog id `pph25_installment`: monthly, due the
-// 15th of the following month, roll: next_business_day (weekend-only here).
+// 15th of the following month (PMK 81/2024; UU KUP art. 9(1)), roll:
+// next_business_day (weekend-only here).
+// SPT Masa PPh (21 & Unifikasi) — catalog ids `spt_masa_pph21` /
+// `spt_masa_pph23_26`: monthly withholding returns due the 20th of the
+// following month (UU KUP art. 3(3)(a); PMK 81/2024 art. 171(1)), roll:
+// next_business_day (weekend-only here).
 // SPT Masa PPN — catalog id `spt_masa_ppn`: monthly, due the LAST day of the
 // following month, roll: next_business_day (weekend-only here).
 // LKPM quarterly — catalog id `lkpm_quarterly`: due the 15th of the month
 // after each calendar quarter (Apr/Jul/Oct/Jan), roll: none. Periods that OSS
 // moved by official notice come from `OSS_ADJUSTED_LKPM_DUE`.
-// PB1 (regional hotel/restaurant tax) — no matching id in the 21-rule
-// national/employer/PSE/BPJS catalog (it is a kabupaten-level levy); kept as
-// a fixed day-of-month, unshifted, per the spec's "no catalog rule → leave
-// unshifted" instruction.
+// PBJT (regional hotel/restaurant tax under UU 1/2022 HKPD, formerly PB1) — no
+// matching id in the 21-rule national/employer/PSE/BPJS catalog (it is a
+// kabupaten-level levy); kept as a fixed day-of-month, unshifted, per the
+// spec's "no catalog rule → leave unshifted" instruction.
 // SPT Tahunan — two annual returns. Corporate: catalog id `spt_tahunan_badan`,
 // due 4 months after fiscal year end (30 April for a Dec year-end), roll:
 // next_business_day. Individual: the catalog has no rule yet; the statutory
 // basis is UU KUP Art. 3(3)(b) (3 months after the tax year ends = 31 March),
-// shifted like the catalog's SPT rules. The old hardcoded 2026-04-30 on the
-// individual entry was the corporate date.
+// shifted like the catalog's SPT rules.
 const OBLIGATIONS: Obligation[] = [
   {
     id: "pph25-monthly",
@@ -166,7 +170,16 @@ const OBLIGATIONS: Obligation[] = [
     catalogId: "pph25_installment",
     title: () => "PPh 25 — monthly",
     description:
-      "Payment due by the 15th of the following month (JCSS 2025 shifted it from the 10th to the 15th).",
+      "Monthly PPh 25 instalment and withholding tax payments due by the 15th of the following month (PMK 81/2024; UU KUP art. 9(1)).",
+  },
+  {
+    id: "spt-masa-pph-monthly",
+    kind: "PPh",
+    rule: { months: "all", day: 20, rollWeekend: true },
+    catalogId: "spt_masa_pph21",
+    title: () => "SPT Masa PPh (21 & Unifikasi)",
+    description:
+      "Monthly withholding tax returns (PPh 21 & Unifikasi) due by the 20th of the following month under UU KUP art. 3(3)(a) and PMK 81/2024 art. 171(1).",
   },
   {
     id: "ppn-monthly",
@@ -206,25 +219,27 @@ const OBLIGATIONS: Obligation[] = [
       "Quarterly investment activity report (Laporan Kegiatan Penanaman Modal).",
   },
   {
-    id: "pb1-badung",
-    kind: "PB1",
+    id: "pbjt-badung",
+    kind: "PBJT",
     regency: "Badung",
     rule: { months: "all", day: 10, rollWeekend: false },
     catalogId: null,
-    title: () => "PB1 Badung",
-    description: "Hotel and restaurant tax, 10%.",
+    title: () => "PBJT Badung (formerly PB1)",
+    description:
+      "Regional hospitality and restaurant tax under UU 1/2022 (HKPD), up to 10%.",
   },
   {
-    id: "pb1-gianyar",
-    kind: "PB1",
+    id: "pbjt-gianyar",
+    kind: "PBJT",
     regency: "Gianyar",
     rule: { months: "all", day: 15, rollWeekend: false },
     catalogId: null,
-    title: () => "PB1 Gianyar",
-    description: "PB1 for Gianyar regency.",
+    title: () => "PBJT Gianyar (formerly PB1)",
+    description:
+      "Regional hospitality and restaurant tax (PBJT) under UU 1/2022 (HKPD) for Gianyar regency.",
   },
   {
-    id: "spt-individual-2026",
+    id: "spt-individual",
     kind: "PPh",
     rule: { months: [2], day: 31, rollWeekend: true },
     catalogId: null,
