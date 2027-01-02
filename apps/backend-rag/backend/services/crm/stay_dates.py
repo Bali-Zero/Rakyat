@@ -12,9 +12,10 @@ cases and the papers of somebody else. In this order, the first that holds:
 3. ``renewed``: a stay case whose permit is not on file was completed near the end of the date that 4
    or 5 would give or, when an exit left nothing to tell, after that exit. The old date is no longer
    true. The permit of a case is on file when one was given since it began: a case closed late does
-   not renew the permit it gave. For a KITAS or KITAP case, the visit visas and stamps given before it
-   was completed are of the visit that it replaces. An e-visa to enter with is no permit. Near the
-   end: after the middle of the paper, for a KITAS or KITAP also less than 90 days before its end.
+   not renew the permit it gave. For a KITAS or KITAP case, and for one completed by an e-visa, the
+   visit visas and stamps given before it was completed are of the visit that it replaces. An e-visa
+   to enter with is no permit. Near the end: after the middle of the paper, for a KITAS, a KITAP or a
+   visa to enter with also less than 90 days before its end.
    Many cases are completed by an e-visa, and the new stay comes later: on arrival for an offshore
    KITAS or a visit visa, days later and here for a change of stay (onshore). Until then the person
    is on the stay that they have. So such a case says nothing before the last day of that is over.
