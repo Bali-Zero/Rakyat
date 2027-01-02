@@ -6,6 +6,7 @@ import {
   Loader2,
   FileText,
   Upload,
+  Camera,
   AlertCircle,
   CheckCircle,
   Clock,
@@ -74,6 +75,10 @@ import {
   BASE64_UPLOAD_MAX_BYTES,
   BASE64_UPLOAD_MAX_LABEL,
 } from "@/lib/upload/base64UploadLimit";
+import {
+  needsClientImageConversion,
+  shrinkImage,
+} from "@/lib/vault/shrinkImage";
 
 // Status configurations — WS3 slice 4 (GARUDA Day Edition, 2026-07-24):
 // state colors read the semantic --state-* tokens (WS2 operative-light AA
@@ -284,18 +289,66 @@ function DocumentUploadModal({
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
+  const [isOptimizing, setIsOptimizing] = useState(false);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const optimizeRunRef = useRef(0);
+
+  const validateAndAcceptFile = (candidate: File) => {
+    const ext = candidate.name.split(".").pop()?.toLowerCase() || "";
+    const allowedExt = new Set(["pdf", "jpg", "jpeg", "png"]);
+    if (!allowedExt.has(ext)) {
+      setFile(null);
+      setFileError("File type must be: .pdf,.jpg,.jpeg,.png");
+      return;
+    }
+    if (candidate.size > BASE64_UPLOAD_MAX_BYTES) {
+      setFile(null);
+      setFileError(
+        `File size must be less than ${(BASE64_UPLOAD_MAX_BYTES / 1024 / 1024).toFixed(1)}MB`,
+      );
+      return;
+    }
+    setFile(candidate);
+    setFileError(null);
+  };
 
   const handleFileSelect = (
     selectedFile: File | null,
     error: string | null,
   ) => {
-    setFile(selectedFile);
-    setFileError(error);
+    optimizeRunRef.current += 1;
+    setIsOptimizing(false);
+    if (!selectedFile) {
+      setFile(null);
+      setFileError(error);
+      return;
+    }
+    if (needsClientImageConversion(selectedFile, BASE64_UPLOAD_MAX_BYTES)) {
+      const run = optimizeRunRef.current;
+      setFile(null);
+      setFileError(null);
+      setIsOptimizing(true);
+      void shrinkImage(selectedFile, BASE64_UPLOAD_MAX_BYTES)
+        .catch(() => null)
+        .then((smaller) => {
+          if (optimizeRunRef.current !== run) return;
+          setIsOptimizing(false);
+          validateAndAcceptFile(smaller ?? selectedFile);
+        });
+      return;
+    }
+    validateAndAcceptFile(selectedFile);
   };
+
+  useEffect(() => {
+    return () => {
+      optimizeRunRef.current += 1;
+    };
+  }, []);
 
   const submitting = useRef(false);
   const [preparing, setPreparing] = useState(false);
-  const busy = preparing || isUploading;
+  const busy = preparing || isUploading || isOptimizing;
 
   const handleSubmit = async () => {
     if (!file || submitting.current || isUploading) return;
@@ -331,7 +384,9 @@ function DocumentUploadModal({
   };
 
   const handleOpenChange = (open: boolean) => {
-    if (!open && !submitting.current) {
+    if (!open && !submitting.current && !isOptimizing) {
+      optimizeRunRef.current += 1;
+      setIsOptimizing(false);
       setFile(null);
       setFileError(null);
       setNotes("");
@@ -384,14 +439,50 @@ function DocumentUploadModal({
             )}
           </div>
 
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => cameraInputRef.current?.click()}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--state-success)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--state-success)]/90 disabled:opacity-60"
+          >
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            Take photo
+          </button>
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            aria-label="Take photo for required document"
+            disabled={busy}
+            onChange={(e) => {
+              const picked = e.target.files?.[0] ?? null;
+              if (picked) handleFileSelect(picked, null);
+              e.target.value = "";
+            }}
+          />
           <FileUploadField
             id="doc-upload"
             label="Select Document"
             accept=".pdf,.jpg,.jpeg,.png"
             maxSize={BASE64_UPLOAD_MAX_BYTES}
+            selectedFile={file}
+            validateOnPick={false}
+            disabled={busy}
             onFileSelect={handleFileSelect}
             error={fileError}
           />
+          {isOptimizing && (
+            <p
+              role="status"
+              className="flex items-center gap-2 text-xs"
+              style={{ color: "var(--bz-text-2)" }}
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Optimizing photo…
+            </p>
+          )}
           <p className="text-xs" style={{ color: "var(--bz-text-2)" }}>
             Accepted formats: PDF, JPG or PNG. Maximum file size:{" "}
             {BASE64_UPLOAD_MAX_LABEL}.

@@ -47,6 +47,8 @@ export const navigation: NavSection[] = [
     items: [
       { title: "Obligations", href: "/obligations", access: "admin" },
       { title: "LKPM", href: "/lkpm", access: "lkpm" },
+      // No `access`: a request goes to whoever follows that client.
+      { title: "Data requests", href: "/privacy-requests" },
     ],
   },
   {
@@ -181,6 +183,7 @@ export const routeTitles: Record<string, string> = {
   "/review": "Document Review",
   "/obligations": "Obligations",
   "/obligations/register": "Compliance register",
+  "/privacy-requests": "Data requests",
   "/partners": "Partners",
   "/partners/new": "New Partner",
   "/hr": "HR / Payroll",

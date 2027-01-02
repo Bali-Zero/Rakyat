@@ -269,7 +269,7 @@ def test_the_tombstone_is_cached_under_the_bumped_key(make_client):
         _stop(client)
 
     key = cache.set.call_args.args[0]
-    assert key == "kbli_inspect_v9_74100", key
+    assert key == "kbli_inspect_v11_74100", key
 
 
 # --------------------------------------------------------------------------

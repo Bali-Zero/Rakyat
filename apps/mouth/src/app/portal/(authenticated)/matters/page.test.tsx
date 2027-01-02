@@ -65,6 +65,8 @@ describe("PortalMattersPage", () => {
     expect(openLink.className).toContain("--bz-copper-text");
     expect(openLink.className).toContain("hover:text-[var(--tx-pure)]");
     expect(openLink.className).not.toContain("hover:text-white");
+    expect(openLink.className).toContain("whitespace-nowrap");
+    expect(openLink.className).toContain("min-h-11");
 
     // Drain guard: no hardcoded hex colors anywhere in the page output.
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

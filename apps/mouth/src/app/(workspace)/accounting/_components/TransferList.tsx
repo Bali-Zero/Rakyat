@@ -10,7 +10,7 @@ import {
 
 const OPENED_ROW = "bg-[var(--cc-sel)]";
 
-type GroupKey = "ready" | "choose" | "paid" | "nomatch";
+type GroupKey = "ready" | "review" | "choose" | "paid" | "nomatch";
 
 // The red heading is an instruction and claims nothing about amounts: red means no invoice of
 // the company has the amount, yet the panel can still offer one (a small difference it accepts,
@@ -18,6 +18,7 @@ type GroupKey = "ready" | "choose" | "paid" | "nomatch";
 /** The group headings' words, also read by the To do summary line above the list. */
 export const GROUP_TITLES: Record<GroupKey, string> = {
   ready: "Ready",
+  review: "Check the transfer",
   choose: "Pick the invoice",
   paid: "Check the paid invoice",
   nomatch: "Look for the invoice",
@@ -25,6 +26,7 @@ export const GROUP_TITLES: Record<GroupKey, string> = {
 
 const GROUPS: { key: GroupKey; situation: Situation; title: string }[] = [
   { key: "ready", situation: "confirm", title: GROUP_TITLES.ready },
+  { key: "review", situation: "choose", title: GROUP_TITLES.review },
   { key: "choose", situation: "choose", title: GROUP_TITLES.choose },
   { key: "paid", situation: "choose", title: GROUP_TITLES.paid },
   { key: "nomatch", situation: "nomatch", title: GROUP_TITLES.nomatch },
@@ -41,6 +43,7 @@ export const GROUP_KEYS: GroupKey[] = GROUPS.map(({ key }) => key);
 const groupKeyFor = (item: ReconciliationInboxItem): GroupKey => {
   const situation = situationForLight(item.light);
   if (situation === "confirm" || situation === "link") return "ready";
+  if (!item.applied_idr && item.review) return "review";
   if (
     situation === "choose" &&
     item.open_candidates === 0 &&
@@ -63,6 +66,7 @@ export const groupCounts = (
 ): Record<GroupKey, number> => {
   const counts: Record<GroupKey, number> = {
     ready: 0,
+    review: 0,
     choose: 0,
     paid: 0,
     nomatch: 0,
@@ -78,6 +82,49 @@ function showOpenedOnPhone() {
   document
     .getElementById("cc-opened")
     ?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+}
+
+// Counts describe the receiving company's pools before the panel cuts the lists.
+// They cannot establish why a link was refused or rule out an invoice elsewhere.
+function reviewHint(item: ReconciliationInboxItem): string | null {
+  if (groupKeyFor(item) === "ready") return null;
+  if ((item.applied_idr ?? 0) > 0)
+    return "Part of this transfer is already used.";
+  const clue = item.review;
+  switch (clue?.reason) {
+    case "interest":
+      return "The bank lists interest. Check this before looking for an invoice.";
+    case "refund":
+      return "The bank lists a refund. Check the original payment.";
+    case "less":
+      return `The transfer is for less than ${clue.number}. Check for another payment or fees.`;
+    case "sender": {
+      const history = [
+        clue.clients > 1 && `payments for ${clue.clients} clients`,
+        clue.set_aside > 1 && `${clue.set_aside} transfers set aside`,
+      ].filter(Boolean);
+      if (history.length)
+        return `This sender name appears on ${history.join(" and ")}. Check who this is for.`;
+    }
+  }
+  if (item.light === "red") return "No clear match. Check the invoice number.";
+  if ((item.other_company_candidates ?? 0) > 0)
+    return "Check the company on the invoice.";
+  if (item.open_strong && item.recorded_strong)
+    return "Both open and paid invoices fit.";
+  if (item.open_strong > 1) return "More than one open invoice fits.";
+  if (item.recorded_strong > 1) return "Several paid invoices look possible.";
+  if (item.recorded_strong === 1)
+    return "Check what is already recorded on the paid invoice.";
+  if (item.open_candidates && item.recorded_candidates)
+    return `${item.open_candidates} open and ${item.recorded_candidates} paid. The amounts are close. Check who paid and when.`;
+  if (item.open_candidates > 1)
+    return `${item.open_candidates} open invoices are close in amount. Check who paid and when.`;
+  if (item.recorded_candidates)
+    return item.recorded_candidates === 1
+      ? "Check the payer and date on the paid invoice."
+      : `${item.recorded_candidates} paid invoices are close in amount. Check who paid and when.`;
+  return "Check the payer, date and amount.";
 }
 
 export function TransferList({
@@ -112,6 +159,7 @@ export function TransferList({
             {items.map((item) => {
               const opened = item.txn_id === openedId;
               const validDate = ccHasDate(item.txn_date);
+              const hint = reviewHint(item);
               return (
                 <li key={item.txn_id}>
                   <button
@@ -164,6 +212,11 @@ export function TransferList({
                     <span className="text-base font-medium">
                       <CcAmount value={item.amount_idr} />
                     </span>
+                    {hint && (
+                      <span className="col-span-2 col-start-2 -mt-2 text-xs font-medium text-[var(--cc-tx-2)]">
+                        {hint}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
