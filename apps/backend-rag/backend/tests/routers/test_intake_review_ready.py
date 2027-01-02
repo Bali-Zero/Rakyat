@@ -1,10 +1,14 @@
 """The short review list: what it asks the database, and the doubt in plain words."""
 
+import asyncio
 import inspect
+import json
+import os
 import re
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
+import asyncpg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -268,6 +272,41 @@ def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
     assert asked[0].args[1:] == (["whatsapp"], False, "staff@example.invalid", 30, 5, 2147483647)
 
 
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs Postgres")
+def test_blank_looks_where_the_page_looks(monkeypatch):
+    _, asked = ask(monkeypatch, {"email": "boss@example.invalid", "role": "admin"}, [], [])
+    blank = re.search(r"total, (NOT .*) AS blank", asked[0].args[0], re.DOTALL)[1]
+    read, unread = {"name": {"value": "Ada"}}, {"name": {"value": None}, "number": {"value": ""}}
+    cases = [
+        ({}, {"extract": {"fields": read}}, False),
+        ({}, {"route": {"fields": unread | read}}, False),
+        ({"fields": read}, None, False),
+        ({"fields": unread}, {"extract": {"fields": read}}, True),  # one document of a longer file
+        ({"fields": None}, {"extract": {"fields": unread}}, True),
+        ({}, {"extract": {"fields": [read]}}, True),
+        ({}, {"extract": {"fields": {"name": "Ada"}}}, True),
+        ({}, {}, True),
+        (None, None, True),
+    ]
+
+    async def answers():
+        conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        try:
+            return [
+                await conn.fetchval(
+                    f"SELECT {blank} FROM (SELECT $1::jsonb AS routing) r,"
+                    " (SELECT $2::jsonb AS stage_output) q",
+                    json.dumps(routing),
+                    json.dumps(stage_output),
+                )
+                for routing, stage_output, _ in cases
+            ]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(answers()) == [expected for *_, expected in cases]
+
+
 def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
     user = {"email": "boss@example.invalid", "role": "admin"}
     body, asked = ask(monkeypatch, user, [], [])
@@ -278,7 +317,7 @@ def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
 @pytest.mark.parametrize(
     ("gate", "client_id", "said"),
     [
-        ({"same_type_on_profile": True}, 1, ", a document of this type is already on the card"),
+        ({"same_type_on_profile": True}, 1, ", a document of this type was on the card when this one was read"),
         # Routing looked at another card, one that is not offered any more; or it says something odd.
         ({"same_type_on_profile": True}, 9, ""),
         ({"same_type_on_profile": True}, None, ""),

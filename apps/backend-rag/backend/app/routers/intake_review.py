@@ -504,7 +504,7 @@ async def list_ready(
     admin, user_email = _reviewer_identity(user)
     async with pool.acquire() as conn:
         # The recent rows first, and only then their candidates: reading the JSON of the whole
-        # backlog took 1.4 s, this takes 0.04 s.
+        # backlog took 1.4 s, this takes about 0.1 s.
         rows = await conn.fetch(
             """
             WITH recent AS MATERIALIZED (
@@ -517,11 +517,16 @@ async def list_ready(
                   AND ($2::boolean OR lower(q.received_by) = $3)
                   AND p.created_at > now() - make_interval(days => $4)
             ), ready AS (
-                SELECT r.*, count(*) OVER () AS total, NOT jsonb_path_exists(
-                           jsonb_build_array(r.routing->'fields',
-                                             q.stage_output->'extract'->'fields',
-                                             q.stage_output->'route'->'fields'),
-                           '$[*].*.value ? (@ != null && @ != "")') AS blank
+                -- blank: the fields are the ones _extracted_fields would show.
+                SELECT r.*, count(*) OVER () AS total, NOT coalesce(jsonb_path_exists(
+                           CASE 'object'
+                               WHEN jsonb_typeof(r.routing->'fields')
+                                   THEN r.routing->'fields'
+                               WHEN jsonb_typeof(q.stage_output->'extract'->'fields')
+                                   THEN q.stage_output->'extract'->'fields'
+                               WHEN jsonb_typeof(q.stage_output->'route'->'fields')
+                                   THEN q.stage_output->'route'->'fields'
+                           END, '$.*.value ? (@ != null && @ != "")'), false) AS blank
                 FROM recent r
                 JOIN intake_queue q ON q.id = r.queue_id
                 WHERE EXISTS (
@@ -562,7 +567,7 @@ async def list_ready(
 
     items = []
     for row, entity, routing, ids in pages:
-        # Routing looked at one card only: the one it found.
+        # Routing looked at one card only, the one it found, and the card may have changed since.
         gate = _as_dict(row["commit_gate"])
         full = routing.get("client_id") if gate.get("same_type_on_profile") is True else None
         names = names_read(_extracted_fields(_as_dict(row["stage_output"]), routing))

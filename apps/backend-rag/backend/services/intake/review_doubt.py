@@ -108,7 +108,7 @@ def explain(
 ) -> str:
     """``clients`` are the live candidates the reviewer can choose, ``names`` those read.
 
-    ``has_this_type``: the client on whose card routing saw a document of this type already.
+    ``has_this_type``: the client on whose card routing saw a document of this type.
     """
     said = []
     if names:
@@ -132,6 +132,6 @@ def explain(
             card = (name or nameless) + (f" ({marks})" if marks else "")
             facts = _in_common(found, table, card_id)
             if table == "clients" and card_id == has_this_type:
-                facts += ", a document of this type is already on the card"
+                facts += ", a document of this type was on the card when this one was read"
             said.append(f"{card}: {facts}.")
     return " ".join(said)
