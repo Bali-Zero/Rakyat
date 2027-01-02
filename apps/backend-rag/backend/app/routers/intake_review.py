@@ -497,7 +497,7 @@ async def list_ready(
     """Recent waiting documents that have a possible client, newest first, with the doubt in words.
 
     Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
-    whole backlog, and no OCR text leaves this endpoint.
+    whole backlog, and no OCR text and no email address leaves this endpoint.
     """
     admin, user_email = _reviewer_identity(user)
     async with pool.acquire() as conn:
@@ -506,8 +506,7 @@ async def list_ready(
         rows = await conn.fetch(
             """
             WITH recent AS MATERIALIZED (
-                SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.created_at,
-                       q.received_by
+                SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.created_at
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.status = 'review_pending'
@@ -520,7 +519,8 @@ async def list_ready(
                 WHERE EXISTS (
                     SELECT 1 FROM jsonb_path_query(
                         r.entity_resolution,
-                        '$.candidates[*] ? (@.table == "clients" && @.id.type() == "number").id'
+                        '$.candidates[*] ? (@.table == "clients"
+                           && @.id >= 1 && @.id <= 2147483647).id'
                     ) AS found(id)
                     JOIN clients c ON c.id = found.id::bigint AND c.deleted_at IS NULL
                 )
@@ -559,8 +559,10 @@ async def list_ready(
                 "doc_type": routing.get("doc_type"),
                 "subject": subject,
                 "why": explain(entity, clients, subject),
-                "clients": clients,
-                "received_by": row["received_by"],
+                "clients": [
+                    {key: c[key] for key in ("client_id", "full_name", "phone", "nationality")}
+                    for c in clients
+                ],
                 "created_at": _iso(row["created_at"]),
             }
         )
