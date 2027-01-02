@@ -140,10 +140,19 @@ async def _check(monkeypatch, pool, alerts):
     service = MagicMock()
     service.get_pending_alerts = AsyncMock(return_value=[])
     service.process_alerts_batch = AsyncMock()
-    monkeypatch.setattr(sched, "get_clients_from_db", AsyncMock(return_value=[object()]))
-    monkeypatch.setattr(sched, "ExpiryChecker", lambda: checker)
+    seen_days: list = []
+    get_clients = AsyncMock(return_value=[object()])
+
+    def _make_checker(*, today):
+        seen_days.append(today)
+        return checker
+
+    monkeypatch.setattr(sched, "get_clients_from_db", get_clients)
+    monkeypatch.setattr(sched, "ExpiryChecker", _make_checker)
     monkeypatch.setattr(sched, "NotificationService", lambda _pool: service)
     await s._daily_check()
+    assert len(seen_days) == 1
+    assert get_clients.await_args.kwargs["today"] == seen_days[0]
     return service
 
 

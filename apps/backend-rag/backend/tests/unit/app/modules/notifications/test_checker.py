@@ -2,7 +2,8 @@
 Test ExpiryChecker logic.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -215,6 +216,38 @@ class TestVisaAlerts:
 
         assert alert is not None
         assert "Current" in alert.email_body
+
+    def test_visa_day_zero_is_expired(self, base_client: ClientInfo):
+        """Day 0 (expiry == Bali today) is treated as expired, matching stay_dates and Kita."""
+        checker = ExpiryChecker(today=date(2027, 1, 2))
+        client = base_client.model_copy()
+        client.visa_expiry = datetime(2027, 1, 2)
+
+        alert = checker._check_visa(client)
+
+        assert alert is not None
+        assert alert.alert_type == AlertType.VISA_EXPIRED
+
+    def test_visa_day_one_is_emergency(self, base_client: ClientInfo):
+        """Day 1 (expiry == tomorrow) is emergency, not expired."""
+        checker = ExpiryChecker(today=date(2027, 1, 2))
+        client = base_client.model_copy()
+        client.visa_expiry = datetime(2027, 1, 3)
+
+        alert = checker._check_visa(client)
+
+        assert alert is not None
+        assert alert.alert_type == AlertType.VISA_EMERGENCY
+
+    def test_default_today_uses_wita_day(self):
+        """When today is omitted, ExpiryChecker anchors to today_wita()."""
+        with patch(
+            "backend.app.modules.notifications.checker.today_wita",
+            return_value=date(2027, 1, 3),
+        ):
+            checker = ExpiryChecker()
+
+        assert checker.today == datetime(2027, 1, 3)
 
 
 class TestBirthdayAlerts:

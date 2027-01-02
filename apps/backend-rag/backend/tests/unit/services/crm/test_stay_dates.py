@@ -113,9 +113,8 @@ def test_a_stamp_of_another_person_is_named_by_its_own_day() -> None:
 def test_the_card_speaks_when_no_paper_can() -> None:
     assert stay(card=9) == StayDate("known", day(9))
     assert stay() == StayDate("unknown")
-    for paper_on_file in (paper(1, "kitas", -360, 5), paper(1, "kitas", -400, -50)):
-        told = stay(paper_on_file, card=315)
-        assert (told.end, told.document_id) == (paper_on_file["expiry_date"], 1)
+    told = stay(paper(1, "kitas", -360, 5), card=315)
+    assert (told.end, told.document_id) == (day(5), 1)
 
 
 @pytest.mark.parametrize(
@@ -204,6 +203,14 @@ def test_the_way_back_in_is_for_the_stay_that_the_exit_closed() -> None:
     assert stay(late, paper(3, "epo", -5, 2)).state == "closed"
     # An exit before the stay that is running closed another one.
     assert stay(evisa, visit, paper(3, "epo", -60, -53)).end == day(40)
+
+
+def test_a_stamp_dated_in_the_future_does_not_hide_the_end_of_a_kitas() -> None:
+    kitas = paper(1, "kitas", -345, 20)
+    assert stay(kitas, paper(2, "itk", 25, 85)) == stay(kitas)
+    assert stay(kitas).end == day(20)
+    # one given today, after a KITAS that was over yesterday, is of a new visit
+    assert stay(paper(1, "kitas", -345, -1), paper(2, "itk", 0, 60)).end == day(60)
 
 
 def test_a_stamp_keeps_the_day_of_somebody_who_has_an_e_visa_to_enter_with() -> None:
@@ -337,6 +344,19 @@ def test_the_kind_that_the_reader_of_documents_says_wins_over_the_index() -> Non
         ([paper(1, "kitas", -295, 70)], (-20, 60), ("known", 60, 10), ("known", 70, 1)),
         ([paper(1, "kitas", -294, 71)], (-20, 60), ("known", 60, 10), ("entry", None, 9)),
         ([paper(1, "kitas", -65, 300)], (-20, -3), ("known", -3, 10), ("entry", None, 9)),
+        # The same limit for the stamp of the visit before.
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 71)],
+            (-20, 60),
+            ("known", 71, 2),
+            ("entry", None, 9),
+        ),
+        (
+            [paper(1, "visit visa", -300, 430), paper(2, "itk", -60, 70)],
+            (-20, 60),
+            ("known", 70, 2),
+            ("known", 70, 2),
+        ),
         # a visit visa does not replace another: the one that ends last speaks, until its stamp
         ([paper(1, "visit visa", -100, 200)], (-20, 10), ("known", 10, 10), ("entry", None, 1)),
         # given after an e-visa, it is what the person entered with

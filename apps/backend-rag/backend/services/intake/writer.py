@@ -601,6 +601,11 @@ async def plan_commit(
     )
 
     reasons: list[str] = []
+    # Every gate that files by itself comes through here. A person may still file it, and is
+    # "system:hitl" when the session has no address.
+    by_itself = str(committed_by).startswith("system:") and committed_by != "system:hitl"
+    if by_itself and _as_dict(dict(proposal).get("commit_gate")).get("own_invoice"):
+        reasons.append("an invoice of ours is nobody's document")
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
     if client_id is None and company_id is None:
@@ -1286,6 +1291,7 @@ async def execute_commit(
     dry_run: bool = True,
     advance_from: str = "review_claimed",
     advance_to: str = "routed",
+    enrich: bool = True,
 ) -> CommitResult:
     """Execute (or simulate) the commit plan.
 
@@ -1394,7 +1400,7 @@ async def execute_commit(
         # skips archive-only (client_id None), unknown doc_types, and absent fields.
         enriched: dict[str, Any] = {}
         # A relative's paper says nothing of the client: none of it goes on the card.
-        if plan.client_id is not None and plan.payload.get("family_member_id") is None:
+        if plan.client_id is not None and enrich and plan.payload.get("family_member_id") is None:
             try:
                 async with conn.transaction():
                     enriched = await enrich_client_from_extracted_fields(
