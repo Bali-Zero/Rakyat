@@ -1161,7 +1161,7 @@ def _classify_inbox(
 
 
 async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_RecordedCheck]) -> None:
-    """Suggest the first recorded invoice that can accept the transfer; none: "To choose".
+    """Suggest a recorded invoice only when exactly one strong match can take the transfer.
 
     A transfer with a standing confirmation is never linked (the link refuses it until its
     confirmations are undone), so it is not asked about at all.
@@ -1169,8 +1169,13 @@ async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_Recorded
     asked: dict[tuple[int, int, int], bool] = {}
     for item, ranked in checks:
         amount = item["amount_idr"]
-        # Only the invoices the candidates read can list are walked, so a suggestion is one of them.
-        for candidate in () if item["applied_idr"] > 0 else ranked[:CANDIDATE_LIMIT]:
+        # The panel cannot show all the strong matches beyond its limit. A choice
+        # among the visible ones alone would be unsafe even if only one fits.
+        item["suggestion"] = None
+        if item["applied_idr"] > 0 or len(ranked) > CANDIDATE_LIMIT:
+            item["light"] = YELLOW
+            continue
+        for candidate in ranked:
             key = (candidate.invoice_id, candidate.practice_id, amount)
             if key not in asked:
                 outcome = await link_outcome(
@@ -1181,11 +1186,12 @@ async def _check_recorded_links(conn: asyncpg.Connection, checks: list[_Recorded
                 )
                 asked[key] = outcome is not None and outcome.allowed
             if asked[key]:
+                if item["suggestion"] is not None:
+                    item["suggestion"] = None
+                    break
                 item["suggestion"] = _candidate_json(candidate)
-                break
-        else:
+        if item["suggestion"] is None:
             item["light"] = YELLOW
-            item["suggestion"] = None
 
 
 @router.get("/reconciliation-inbox")
