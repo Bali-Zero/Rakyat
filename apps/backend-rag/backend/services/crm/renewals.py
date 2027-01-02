@@ -30,7 +30,7 @@ Action = Literal[
     "confirm",  # the day has passed and nothing on file says what happened
     "file_stamp",  # arrival stamp missing (e-visa entry deadline or visit visa without ITK)
     "check_document",  # the only dated paper names another person
-    "find_date",  # holds a stay permit, and no paper gives its date
+    "find_date",  # holds a stay permit, and no paper gives its date for certain
 ]
 
 #: How far ahead the list looks.
@@ -91,23 +91,45 @@ WHERE family_member_id IS NOT NULL AND deleted_at IS NULL
   AND client_id = ANY($1::int[])
 ORDER BY id
 """
-_VISIT_DOCS_SQL = """
+#: What the reader of the archive kept beside document ``d``: from its fifth version, the first
+#: that reads the whole name, and only when it read the file that the document has today (the one of
+#: ``crm_visa_ocr_file``).
+_IN_ADDRESS = "'(?:/d/|[?&]id=)([A-Za-z0-9_-]+)'"
+_ARCHIVE_PAGE = f"""CASE WHEN (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
+    AND d.ocr_extracted_data->'archive_reading'->>'file_id' = coalesce(
+        nullif(btrim(d.file_id), ''),
+        substring(d.google_drive_file_url from {_IN_ADDRESS}),
+        substring(d.file_url from {_IN_ADDRESS}))
+    THEN d.ocr_extracted_data->'archive_reading' END"""
+#: The arrival stamp of an old file is known only to the reader of the archive.
+_VISIT_DOCS_SQL = f"""
 SELECT id, document_type, file_name, status, expiry_date,
        issue_date, created_at, deleted_at, is_archived,
        jsonb_build_object('raw_response', jsonb_build_object(
            'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
-           'permit_kind', ocr_extracted_data->'raw_response'->>'permit_kind',
+           'permit_kind', coalesce(ocr_extracted_data->'raw_response'->>'permit_kind',
+                                   ({_ARCHIVE_PAGE})->>'permit_kind'),
            'entry_deadline', ocr_extracted_data->'raw_response'->>'entry_deadline'
        )) AS ocr_extracted_data
-FROM documents
+FROM documents d
 WHERE id = ANY($1::int[])
 """
 
-_UNDATED_SQL = r"""
-SELECT d.client_id, d.family_member_id, d.id, d.file_name FROM documents d
+#: A permit that the reader of the archive read is a paper to open whatever it is filed as. Not a
+#: re-entry permit, however it is named: the stay has its own. The day it prints only puts the papers
+#: in order.
+_UNDATED_SQL = rf"""
+SELECT d.client_id, d.family_member_id, d.id, d.file_name, a.page ? 'permit_kind' AS was_read,
+       coalesce(a.page->>'expiry_date', a.page->>'entry_deadline') AS day_read,
+       substring(coalesce(nullif(d.google_drive_file_url, ''), d.file_url) from '^https://.+') AS url
+FROM documents d
+CROSS JOIN LATERAL (SELECT coalesce({_ARCHIVE_PAGE}, '{{}}') AS page) a
 WHERE d.client_id = ANY($1::int[]) AND d.deleted_at IS NULL
   AND d.is_archived IS NOT TRUE AND d.expiry_date IS NULL
-  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M')
+  AND coalesce(d.status, '') NOT IN ('deleted', 'rejected')
+  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M'
+       OR a.page ? 'permit_kind')
+  AND a.page->>'permit_kind' IS DISTINCT FROM 'imk'
 ORDER BY d.created_at DESC, d.id DESC
 """
 #: "2028-02-22 ITAS ..." and "... (22-02-2028)": the immigration office files and our own carry the
@@ -133,16 +155,37 @@ def day_in_name(file_name: str | None) -> date | None:
         return None
 
 
-def paper_to_open(papers: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
-    """The undated paper most likely to be the current permit; ``papers`` are newest first."""
-    return min(
-        papers,
-        key=lambda p: (
-            -(day_in_name(p["file_name"]) or date.min).toordinal(),
-            bool(_NOT_THE_PERMIT.search(p["file_name"] or "")),
-        ),
-        default=None,
-    )
+def _day_read(paper: Mapping[str, Any]) -> date | None:
+    return date.fromisoformat(paper["day_read"]) if paper["day_read"] else None
+
+
+def proposed_day(paper: Mapping[str, Any]) -> date | None:
+    """The day that one press writes on the paper: none when the reader of the archive read it.
+
+    Nobody has checked here whose permit it is: it may be of a relative or of a stranger, also when
+    the name of the file has a day. A person opens it, and types the day.
+    """
+    return None if paper["was_read"] else day_in_name(paper["file_name"])
+
+
+def paper_to_open(papers: Sequence[Mapping[str, Any]], today: date) -> Mapping[str, Any] | None:
+    """The undated paper most likely to be the current permit; ``papers`` are newest first.
+
+    A permit that was read and is over comes after the ones that nobody has read.
+    """
+
+    def order(paper: Mapping[str, Any]) -> tuple[int, bool, bool, int]:
+        read = _day_read(paper) or date.min
+        day = read if paper["was_read"] else day_in_name(paper["file_name"]) or date.min
+        over = paper["was_read"] and read < today
+        return (
+            -(date.min if over else day).toordinal(),
+            bool(_NOT_THE_PERMIT.search(paper["file_name"] or "")),
+            paper["was_read"],
+            -read.toordinal(),
+        )
+
+    return min(papers, key=order, default=None)
 
 
 def action_for(
@@ -310,7 +353,7 @@ async def fetch_renewals(
             )
             if action is None:
                 continue
-            paper = paper_to_open(papers) if action == "find_date" else None
+            paper = paper_to_open(papers, today) if action == "find_date" else None
             if missing_stamp:
                 row_date: date | None = None
                 days_left: int | None = None
@@ -332,7 +375,9 @@ async def fetch_renewals(
                     "old_date": old_date,
                     "permit": stay.label,
                     "document_id": paper["id"] if paper else stay.document_id,
-                    "suggested_date": day_in_name(paper["file_name"]) if paper else None,
+                    "suggested_date": proposed_day(paper) if paper else None,
+                    "document_name": paper["file_name"] if paper else None,
+                    "document_url": paper["url"] if paper else None,
                     "case": case and {k: case[k] for k in ("id", "status", "name")},
                 }
             )
