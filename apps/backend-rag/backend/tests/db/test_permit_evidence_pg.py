@@ -1,6 +1,7 @@
 """Document-bound CRM permit reads against a disposable schema with synthetic identities."""
 
 import asyncio
+import json
 import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -92,6 +93,18 @@ async def pool(monkeypatch):
         await db.close()
         await admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
         await admin.close()
+
+
+async def own_data(pool):
+    """What the document says of itself, without the page that was refused."""
+    data = json.loads(
+        await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") or "{}"
+    )
+    if isinstance(data, dict) and data.pop("refused_reading", None):
+        data.get("raw_response", {}).pop("holder_name", None)
+        if data.get("raw_response") == {}:
+            del data["raw_response"]
+    return data
 
 
 async def test_real_worker_read_and_idempotence(pool, monkeypatch):
@@ -191,7 +204,9 @@ async def test_permits_of_the_intake_are_queued_and_read_again_once(pool, monkey
               (14,42,'kitas','file-read-14','completed','ik:14'),
               (15,42,'kitas','file-issued-15','review','issued-stay:15')"""
     )
-    await pool.execute("UPDATE documents SET file_name=document_type||'-wa-mirror:1'")
+    await pool.execute(
+        "UPDATE documents SET file_name=document_type||'-wa-mirror:1',notes='intake:wa-mirror:1'"
+    )
     await pool.execute(
         """INSERT INTO crm_visa_ocr_jobs(document_id,status,attempts,available_at)
         SELECT id,CASE id WHEN 14 THEN 'completed' ELSE 'review' END,3,
@@ -215,6 +230,251 @@ async def test_permits_of_the_intake_are_queued_and_read_again_once(pool, monkey
     job = await jobs.claim(pool, doc_id=10)
     assert await jobs.finish(pool, job, None) == ("review", False)
     assert await jobs.enroll_intake_permits(pool) == 0
+
+
+@pytest_asyncio.fixture
+async def archive(pool, monkeypatch):
+    """Old permits, each on the card of a client without a date; what is read, in order."""
+    await pool.execute("DELETE FROM crm_visa_ocr_jobs; DELETE FROM documents; DELETE FROM clients")
+    read = []
+
+    async def page(job):
+        read.append(job["id"])
+        return dict(STAY, holder_name="ADA EXAMPLE", entry_deadline=None)
+
+    monkeypatch.setattr(jobs, "extract", page)
+
+    async def add(number, client="", **columns):
+        await pool.execute("INSERT INTO clients(id,full_name) VALUES($1,'ADA EXAMPLE')", number)
+        if client:
+            await pool.execute(f"UPDATE clients SET {client} WHERE id=$1", number)
+        await pool.execute(
+            """INSERT INTO documents(id,client_id,document_type,file_id,created_at)
+            VALUES($1::int,$1::int,'kitas','file-old-permit-'||$1::int,now()-interval '1 year')""",
+            number,
+        )
+        for name, value in columns.items():
+            await pool.execute(f"UPDATE documents SET {name}={value} WHERE id=$1", number)
+
+    async def go():
+        before = 2**62
+        while (before := await jobs.read_archived_permit(pool, before)) is not None:
+            pass
+        return read
+
+    add.go, add.read = go, read
+    return add
+
+
+async def test_an_old_permit_is_read_beside_the_document(pool, archive):
+    await archive(1)
+    await archive(2, status="'verified'", verified_by="'staff'", verified_at="now()")
+    await archive(3, ocr_extracted_data="""'{"note":"kept"}'""", ocr_status="'pending'")
+    before = await pool.fetch(
+        "SELECT to_jsonb(d)-'ocr_extracted_data' d FROM documents d ORDER BY id"
+    )
+    cards = await pool.fetch("SELECT to_jsonb(c) c FROM clients c")
+    assert await archive.go() == [3, 2, 1]
+
+    for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
+        saved = json.loads(row["ocr_extracted_data"])
+        assert saved.pop("archive_reading") == dict(
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}"
+        )
+        assert saved == ({"note": "kept"} if row["id"] == 3 else {})
+    assert (
+        await pool.fetch("SELECT to_jsonb(d)-'ocr_extracted_data' d FROM documents d ORDER BY id")
+        == before
+    )
+    assert await pool.fetch("SELECT to_jsonb(c) c FROM clients c") == cards
+    assert await pool.fetchval("SELECT count(*) FROM crm_visa_ocr_jobs") == 0
+    # Once for each file.
+    assert await archive.go() == [3, 2, 1]
+    await pool.execute("UPDATE documents SET file_id='file-new-permit' WHERE id=2")
+    assert await archive.go() == [3, 2, 1, 2]
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'archive_reading'->>'file_id' FROM documents WHERE id=2"
+        )
+        == "file-new-permit"
+    )
+
+
+@pytest.mark.parametrize(
+    ("client", "document"),
+    [
+        ("visa_expiry_date='2027-06-01'", {}),
+        ("status='archived'", {}),
+        ("status='inactive'", {}),
+        ("deleted_at=now()", {}),
+        ("", {"expiry_date": "'2026-01-01'"}),
+        ("", {"intake_idempotency_key": "'ik:1'"}),
+        ("", {"document_type": "'passport'"}),
+        ("", {"deleted_at": "now()"}),
+        ("", {"is_archived": "true"}),
+        ("", {"status": "'rejected'"}),
+        ("", {"ocr_extracted_data": "'[]'"}),
+        ("", {"ocr_status": "'completed'"}),
+        # The renewals list shows it until somebody reads it.
+        ("", {"practice_id": "7", "created_at": "now()-interval '30 days'"}),
+        ("", {"created_at": "now()-interval '30 days'"}),
+    ],
+)
+async def test_what_the_archive_leaves_alone(archive, client, document):
+    await archive(1, client, **document)
+    await archive(2, practice_id="7")
+    assert await archive.go() == [2]
+
+
+async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
+    pool, archive, monkeypatch
+):
+    await archive(1)
+    await archive(2)
+    await archive(3)
+    tried = []
+
+    async def page(job):
+        tried.append(job["id"])
+        if job["id"] == 2:
+            raise ValueError("unsupported_file")
+        if job["id"] == 3:
+            raise TimeoutError
+        return dict(STAY)
+
+    monkeypatch.setattr(jobs, "extract", page)
+    await archive.go()
+    assert tried == [3, 2, 1]
+    await archive.go()
+    assert tried == [3, 2, 1, 3]
+    saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
+    assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
+        {**STAY, "file_id": "file-old-permit-1"},
+        {"file_id": "file-old-permit-2"},
+        None,
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE documents SET file_id='file-another-0001' WHERE id=1",
+        "UPDATE documents SET client_id=9 WHERE id=1",
+        "UPDATE documents SET content_hash='another' WHERE id=1",
+        "INSERT INTO crm_visa_ocr_jobs(document_id) VALUES(1)",
+    ],
+)
+async def test_an_old_permit_that_changed_while_it_was_read_keeps_nothing(
+    pool, archive, monkeypatch, change
+):
+    await archive(1)
+
+    async def page(job):
+        await pool.execute(change)
+        return dict(STAY)
+
+    monkeypatch.setattr(jobs, "extract", page)
+    await archive.go()
+    assert await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") is None
+
+
+async def test_the_worker_reads_the_archive_when_nobody_waits(pool, archive, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def enter(*args, **kwargs):
+        yield pool
+
+    class Stop(asyncio.Event):
+        turns = 0
+
+        async def wait(self):
+            self.turns += 1
+            if self.turns == 3:
+                self.set()
+
+    await archive(1)
+    await archive(2, intake_idempotency_key="'ik:2'", ocr_status="'pending'")
+    await archive(3)
+    monkeypatch.setattr(jobs.asyncpg, "create_pool", enter)
+    await asyncio.wait_for(jobs.run_visa_loop("local", Stop()), timeout=3)
+    assert archive.read == [2, 3, 1]
+
+
+@pytest.mark.parametrize("member", [False, True])
+@pytest.mark.parametrize(
+    ("own_number", "name", "refused", "another"),
+    [
+        (True, "ADA EXAMPLE", False, False),
+        (False, "BEN SAMPLE", True, True),
+        # With the holder's own passport number the other name is a nickname on the card.
+        (True, "BEN SAMPLE", True, False),
+    ],
+)
+async def test_the_name_on_the_permit_is_kept(pool, member, own_number, name, refused, another):
+    from backend.services.crm.paper_holder import names_another
+
+    await pool.execute("UPDATE clients SET full_name='ADA EXAMPLE'")
+    await pool.execute("UPDATE client_family_members SET full_name='ADA EXAMPLE'")
+    await pool.execute(
+        "UPDATE documents SET ocr_extracted_data=$1::text::jsonb,family_member_id=$2 WHERE id=1",
+        '{"note":"kept","raw_response":{"address":"KEPT","holder_name":"OLD SAMPLE"},'
+        '"refused_reading":{"visa_number":"OLD"}}',
+        5 if member else None,
+    )
+    job = await jobs.claim(pool)
+    number = ("TEST98765" if member else "TEST12345") if own_number else "WRONG1234"
+    page = dict(STAY, holder_name=name, passport_number=number)
+    assert await jobs.finish(pool, job, dict(page, entry_deadline=None)) == (
+        ("review", False) if refused else ("completed", not member)
+    )
+    row = await pool.fetchrow("SELECT expiry_date,ocr_extracted_data FROM documents WHERE id=1")
+    saved = json.loads(row["ocr_extracted_data"])
+    assert saved["note"] == "kept" and saved["raw_response"]["address"] == "KEPT"
+    client = {"full_name": "ADA EXAMPLE", "client_type": "individual"}
+    assert names_another({"ocr_extracted_data": saved}, client) is another
+    if not refused:
+        assert saved["raw_response"]["holder_name"] == name
+        assert row["expiry_date"] == date(2027, 5, 14) and "refused_reading" not in saved
+        return
+    # Beside the document, where no date or number of the card is read from.
+    assert saved["refused_reading"] == page
+    assert set(saved["raw_response"]) == {"address", *(["holder_name"] if another else [])}
+    assert row["expiry_date"] is None and "auto_triggered" not in saved
+    assert await pool.fetchval("SELECT visa_expiry_date FROM clients WHERE id=42") is None
+
+
+async def test_a_refusal_keeps_the_name_of_an_accepted_reading(pool):
+    await pool.execute(
+        """UPDATE documents SET ocr_extracted_data='{"raw_response":{"holder_name":"ADA"}}'"""
+    )
+    page = dict(STAY, holder_name="BEN SAMPLE", visa_index="C7")
+    await jobs.finish(pool, await jobs.claim(pool), dict(page, holder_name="BEN SAMPLE"))
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'raw_response'->>'holder_name' FROM documents WHERE id=1"
+        )
+        == "ADA"
+    )
+
+
+async def test_a_broken_drive_is_not_the_files_fault(pool, monkeypatch):
+    def broken():
+        raise ValueError("GOOGLE_SERVICE_ACCOUNT_JSON not configured in settings")
+
+    monkeypatch.setattr(jobs, "ServiceAccountDriveService", broken)
+    await jobs.process_one(pool)
+    assert await pool.fetchval("SELECT status FROM crm_visa_ocr_jobs") == "pending"
+
+
+@pytest.mark.parametrize("old", ["[]", '"text"', '{"raw_response":[]}'])
+async def test_a_refused_reading_never_replaces_data_of_another_shape(pool, old):
+    await pool.execute("UPDATE documents SET ocr_extracted_data=$1::text::jsonb WHERE id=1", old)
+    job = await jobs.claim(pool)
+    assert await jobs.finish(pool, job, dict(STAY, holder_name="BEN SAMPLE")) == ("review", False)
+    assert json.loads(
+        await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1")
+    ) == json.loads(old)
 
 
 async def test_the_loop_queues_the_permits_of_the_intake_when_idle(pool, monkeypatch):
@@ -252,7 +512,8 @@ async def test_holder_fails_closed_before_any_saved_fields(pool, conflict):
     job = await jobs.claim(pool)
     assert await jobs.finish(pool, job, {**STAY, **conflict}) == ("review", False)
     assert await pool.fetchval(
-        "SELECT ocr_extracted_data IS NULL AND expiry_date IS NULL FROM documents WHERE id=1"
+        """SELECT ocr_extracted_data-'refused_reading'='{}' AND expiry_date IS NULL
+        FROM documents WHERE id=1"""
     )
     assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
 
@@ -287,7 +548,7 @@ async def test_conflicting_declared_type_never_saves_a_stay(pool, label, kind):
     assert await jobs.finish(pool, job, dict(STAY, permit_kind=kind)) == ("review", False)
     assert tuple(
         await pool.fetchrow(
-            "SELECT ocr_status,expiry_date,ocr_extracted_data FROM documents WHERE id=1"
+            "SELECT ocr_status,expiry_date,ocr_extracted_data->'raw_response' FROM documents WHERE id=1"
         )
     ) == ("review", None, None)
     assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
@@ -325,8 +586,8 @@ async def test_the_permit_corrects_only_the_type_the_intake_guessed(
     pool, key, guess, label, kind, index, saved
 ):
     await pool.execute(
-        """UPDATE documents SET document_type=$1,intake_idempotency_key=$2,file_name=$3
-        WHERE id=1""",
+        """UPDATE documents SET document_type=$1,intake_idempotency_key=$2,file_name=$3,
+        notes='intake:wa-mirror:0001' WHERE id=1""",
         label,
         key,
         guess and f"{guess}-wa-mirror:0001",
@@ -342,6 +603,29 @@ async def test_the_permit_corrects_only_the_type_the_intake_guessed(
         assert result == ("review", False)
         assert tuple(row) == (label, None)
         assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "document_type='itk',file_name='itk-probe.pdf'",
+        "document_type='itk',file_name='itk-wa-mirror:00012'",
+        "notes='Checked by phone'",
+        "notes=NULL",
+        # The page had its say once: a type after it is a person's.
+        """ocr_extracted_data='{"auto_triggered":true}'""",
+    ],
+)
+async def test_a_type_is_a_guess_only_under_the_whole_name_and_before_a_reading(pool, change):
+    await pool.execute(
+        """UPDATE documents SET document_type='itk',intake_idempotency_key='ik:0001',
+        file_name='itk-wa-mirror:0001',notes='intake:wa-mirror:0001' WHERE id=1"""
+    )
+    await pool.execute(f"UPDATE documents SET {change} WHERE id=1")
+    job = await jobs.claim(pool, 42, "file-first-01", 1, manual=True)
+    fields = dict(STAY, permit_kind="itas", visa_type="E28A", visa_index="E28A")
+    assert await jobs.finish(pool, job, fields) == ("review", False)
+    assert await pool.fetchval("SELECT document_type FROM documents WHERE id=1") == "itk"
 
 
 async def test_typed_upload_is_not_a_substitute_for_a_printed_stay(pool):
@@ -526,11 +810,11 @@ async def test_only_stays_advance_a_profile_and_keep_the_receipt(pool, monkeypat
 )
 async def test_identity_and_earlier_evidence_are_checked_before_any_field_changes(pool, change):
     await pool.execute(change)
-    old = await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1")
+    old = await own_data(pool)
     assert await jobs.finish(
         pool, await jobs.claim(pool), dict(STAY, holder_name="SAMPLE HOLDER")
     ) == ("review", False)
-    assert await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") == old
+    assert await own_data(pool) == old
     assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
 
 
@@ -825,15 +1109,14 @@ async def test_typed_and_previous_electronic_titles_protect_the_document(pool, l
             label,
             source,
         )
-    prior = await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1")
+    prior = await own_data(pool)
     job = await jobs.claim(pool)
     assert job
     assert await jobs.finish(pool, job, STAY) == ("review", False)
     assert tuple(
-        await pool.fetchrow(
-            "SELECT ocr_status,issue_date,expiry_date,ocr_extracted_data FROM documents WHERE id=1"
-        )
-    ) == ("review", None, None, prior)
+        await pool.fetchrow("SELECT ocr_status,issue_date,expiry_date FROM documents WHERE id=1")
+    ) == ("review", None, None)
+    assert await own_data(pool) == prior
     assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
 
 
@@ -963,10 +1246,8 @@ async def test_later_holder_kind_in_original_receipt(pool, kind, apply):
 async def test_invalid_earlier_index_or_title_stays_untouched(pool, payload):
     await pool.execute("UPDATE documents SET ocr_extracted_data=$1::jsonb WHERE id=1", payload)
     assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("review", False)
-    assert await pool.fetchval(
-        "SELECT ocr_extracted_data=$1::jsonb AND expiry_date IS NULL FROM documents WHERE id=1",
-        payload,
-    )
+    assert await own_data(pool) == json.loads(payload)
+    assert await pool.fetchval("SELECT expiry_date FROM documents WHERE id=1") is None
 
 
 @pytest.mark.parametrize(

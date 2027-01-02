@@ -800,15 +800,17 @@ async def _match_fuzzy_name(
     """pg_trgm fuzzy match on a name column. Returns top-2 with similarity.
 
     Reuses the wa_copilot/identity_resolver trgm pattern (``%`` operator + LIMIT 2
-    so the caller can apply the ambiguity margin).
+    so the caller can apply the ambiguity margin). A deleted client is never a
+    candidate: two of them would take both places and hide the live card.
     """
     if not name or len(name.strip()) < 3:
         return []
+    live = "AND deleted_at IS NULL" if table == "clients" else ""
     rows = await conn.fetch(
         f"""
         SELECT id, {name_col} AS name, similarity({name_col}, $1) AS sim
         FROM {table}
-        WHERE {name_col} %% $1
+        WHERE {name_col} %% $1 {live}
         ORDER BY sim DESC
         LIMIT 2
         """.replace("%%", "%"),
