@@ -23,7 +23,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
 from backend.services.intake import auto_attach, routing, writer
-from backend.services.intake.own_invoice import own_invoice
+from backend.services.intake.own_invoice import own_invoice, prints_our_invoice
 from backend.services.intake.preprocess import _extract_pdf_textlayer_sync
 from backend.services.intake.routing import route_stage
 from backend.services.invoicing.entities import ENTITIES
@@ -327,8 +327,32 @@ async def test_it_is_parked_and_never_offered_to_a_gate(arrive, on_disk, monkeyp
     monkeypatch.delenv("INTAKE_QUARANTINE_ENABLED")
     result, status, kept = await arrive(paper(text_of(invoice), via="apple_vision"))
     assert (status, kept["own_invoice"]) == ("review_pending", None)
-    assert kept["auto_attach_eligible"] and not arrive.refused["system:any-gate"]
-    assert offered == [result["proposal_id"]], "the same words on a photo go the way of every paper"
+    assert offered == [result["proposal_id"]], "a photo is offered like every paper"
+    assert arrive.refused["system:any-gate"], "and the writer knows our number and our tax number"
+
+
+def test_what_keeps_a_paper_from_the_gates(monkeypatch):
+    text = text_of(read(made()))
+    card = ISSUER.tax_id
+    for ours in (
+        paper(text + " PAID"),
+        paper("DUE IN 14 DAYS " + text),
+        paper("PASSPORT T1234567", text),
+        paper(text, via="apple_vision"),
+        paper(f"{NUMBER} NPWP {'.'.join(card)}"),
+    ):
+        assert own_invoice(ours, None) == (None, False)
+        assert prints_our_invoice(ours)
+    for theirs in (
+        paper(f"TRANSFER 1 JAN. NOTE: {NUMBER}"),
+        paper(f"NPWP {card} {ISSUER.company_name}"),
+        paper(f"INVOICE INV-202601-00042 NPWP {card[:-1]}"),
+        paper(),
+        {},
+    ):
+        assert not prints_our_invoice(theirs)
+    monkeypatch.setitem(sys.modules, "backend.services.invoicing.entities", None)
+    assert prints_our_invoice(paper(f"NOTE: {NUMBER}")), "no issuers: a person looks"
 
 
 @pytest.mark.asyncio

@@ -28,6 +28,28 @@ _FIRST_WORDS = b"ReportLab Generated PDF document"
 _NEVER_IN_OURS = (b"/Annot", b"/EmbeddedFile", b"/ObjStm", b"/Pattern")
 
 
+def prints_our_invoice(classify_out: dict[str, Any]) -> bool:
+    """Any page, scanned or not, edited or not, with a number of ours and our tax number.
+
+    Enough to keep a paper from the gates that file by themselves, and not to park it: what else is
+    in it is for a person to see.
+    """
+    text = " ".join(
+        str(page.get("text") or "").upper()
+        for page in classify_out.get("ocr_text_per_page") or []
+        if isinstance(page, dict)
+    )
+    if not _NUMBER.search(text):
+        return False
+    try:
+        from backend.services.invoicing.entities import ENTITIES
+    except Exception as exc:
+        logger.warning("own_invoice: issuers not available (%s)", type(exc).__name__)
+        return True
+    bare = re.sub(r"[\s.-]", "", text)
+    return any(ours and ours in bare for ours in (_digits(e.tax_id) for e in ENTITIES.values()))
+
+
 def _digits(value: str | None) -> str:
     return re.sub(r"\D", "", value or "")
 
@@ -71,10 +93,11 @@ def _as_it_was_made(path: str | None) -> bool:
 
 
 def own_invoice(classify_out: dict[str, Any], path: str | None) -> tuple[str | None, bool]:
-    """The number of our invoice when the text is one of ours, and whether the file is as made.
+    """The number of our invoice when its text is whole, and whether the file is as made.
 
-    Nobody has to file what Kita made. A copy that was edited, or a file that is gone, waits for a
-    person, and is no more the client's paper than the other: no gate files either.
+    Nobody has to file what Kita made. A copy that was edited inside, or a file that is gone, waits
+    for a person. Words added at either end, or a page more, make another text, which is not known
+    here: ``prints_our_invoice`` still keeps it from the gates.
     """
     pages = classify_out.get("ocr_text_per_page") or []
     page = pages[0] if len(pages) == 1 and isinstance(pages[0], dict) else {}

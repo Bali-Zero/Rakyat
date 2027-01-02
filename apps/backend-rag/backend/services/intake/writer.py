@@ -67,7 +67,7 @@ from backend.services.intake.client_enricher import (
 from backend.services.intake.closed_taxonomy import COMPLETE_DOCUMENT_CATEGORY_MAP
 from backend.services.intake.enqueue import PIPELINE_VERSION
 from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
-from backend.services.intake.own_invoice import own_invoice
+from backend.services.intake.own_invoice import prints_our_invoice
 
 logger = logging.getLogger("zantara.intake.writer")
 
@@ -607,7 +607,7 @@ async def plan_commit(
     by_itself = str(committed_by).startswith("system:") and committed_by != "system:hitl"
     # Asked of the text that was read and not of the mark on the proposal, which can be older than
     # the rule.
-    if by_itself and own_invoice(_as_dict(stage_output.get("classify")), None)[0]:
+    if by_itself and prints_our_invoice(_as_dict(stage_output.get("classify"))):
         reasons.append("an invoice of ours is nobody's document")
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
