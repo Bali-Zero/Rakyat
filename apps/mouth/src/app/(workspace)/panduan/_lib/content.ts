@@ -187,14 +187,14 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "lkpm",
         title: "Siapkan dan kirim LKPM",
         steps: [
-          "Di “LKPM”, pilih kuartal dan tahun, klik “Submit Data” di kanan atas, pilih perusahaan di kolom “Company”, isi angka realisasi investasi dan tenaga kerja, lalu klik “Kirim Data”. Ini membuat draf laporan.",
-          "Klik “Validate” pada baris draf. Kalau valid, laporan siap untuk persetujuan; kalau belum, perbaiki angkanya mengikuti alert.",
-          "Klien menyetujui di portalnya (tombol “Approve Draft”), atau admin CRM yang menyetujui. Setelah itu statusnya “Approved”.",
+          "Di “LKPM”, pilih kuartal dan tahun. Draf laporan dibuat saat klien mengirim data dari portalnya, atau oleh admin CRM — kamu melihat statusnya di batch.",
+          "Klik “Validate” pada baris draf. Kalau valid, laporan siap untuk persetujuan; kalau belum, alert menunjukkan alasannya dan data perlu diperbaiki oleh klien atau admin CRM.",
+          "Klien menyetujui di portalnya (tombol “Approve Draft”); admin CRM juga bisa menyetujui. Setelah itu statusnya “Approved”.",
           "Kirim laporan di OSS memakai akun perusahaan. Lalu di Kita: “View” → “Mark Submitted” → “Confirm”, dan “Upload Receipt” → isi “OSS Receipt Number” → “Save”.",
         ],
         image: {
           src: "/static/panduan/lkpm-flow.svg",
-          alt: "Contoh alur LKPM: Kirim Data membuat draf, Validate lalu persetujuan klien atau admin menjadi Approved, kirim di OSS, Mark Submitted dan Upload Receipt.",
+          alt: "Contoh alur LKPM: data masuk dari klien atau admin CRM, Validate lalu persetujuan klien menjadi Approved, kirim di OSS, Mark Submitted dan Upload Receipt.",
         },
       },
     ],
@@ -205,7 +205,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Angka realisasi LKPM belum ada.",
-        fix: "Jangan kirim laporan kosong. Minta datanya dulu ke klien lewat “Messages”.",
+        fix: "Jangan kirim laporan kosong. Minta datanya dulu ke klien — kontaknya ada di halaman Clients.",
       },
       {
         problem: "“Mark Submitted” tidak muncul.",
@@ -250,7 +250,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
         title: "Setujui cuti tim (untuk atasan)",
         steps: [
           "Buka email notifikasi cuti dan klik link “Review in HR Dashboard” (atau langsung ke /hr/leave). Bagian “Pending Approval” berisi pengajuan yang menunggu keputusanmu. Admin HR juga melihat tab “Leave” dan kartu “Leave to approve” di My HR.",
-          "Periksa tanggal dan sisa cuti anggota tim terkait.",
+          "Periksa tanggal, durasi, dan alasan pengajuan. Saldo cuti anggota tim hanya terlihat oleh admin HR: untuk saldo, tanya HR & Accounting — layar non-admin hanya menunjukkan saldomu sendiri.",
           "Klik ikon centang (“Approve”) untuk menyetujui, atau ikon silang (“Reject”), isi “Rejection reason...”, lalu klik “Confirm”.",
         ],
         image: {
@@ -353,7 +353,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
   {
     slug: "keuangan",
     title: "Tim Keuangan",
-    who: "Untuk tim keuangan: rekening koran, uang masuk, dan kas. Baca ±2 menit.",
+    who: "Untuk tim keuangan (halaman ini butuh hak akses accounting / admin CRM): rekening koran, uang masuk, dan kas. Baca ±2 menit.",
     morning: [
       {
         text: "Buka Accounting → tab “To do” — transfer masuk yang menunggu keputusanmu.",

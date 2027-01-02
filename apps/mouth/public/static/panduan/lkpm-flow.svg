@@ -3,13 +3,12 @@
   <text x="32" y="52" font-family="system-ui, sans-serif" font-size="26" font-weight="600" fill="#16213a">LKPM — dari draf sampai tanda terima</text>
   <g font-family="system-ui, sans-serif">
     <rect x="32" y="76" width="184" height="200" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-    <text x="124" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">1 · Isi data</text>
-    <text x="124" y="136" font-size="15" fill="#475372" text-anchor="middle">“Submit Data” →</text>
-    <text x="124" y="156" font-size="15" fill="#475372" text-anchor="middle">pilih “Company”,</text>
-    <text x="124" y="176" font-size="15" fill="#475372" text-anchor="middle">isi angka realisasi</text>
-    <rect x="56" y="196" width="136" height="36" rx="6" fill="#c9a96e"/>
-    <text x="124" y="220" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Kirim Data</text>
-    <text x="124" y="258" font-size="14" fill="#94a3b8" text-anchor="middle">= draf dibuat</text>
+    <text x="124" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">1 · Data masuk</text>
+    <text x="124" y="140" font-size="15" fill="#475372" text-anchor="middle">klien kirim data</text>
+    <text x="124" y="160" font-size="15" fill="#475372" text-anchor="middle">dari portalnya,</text>
+    <text x="124" y="180" font-size="15" fill="#475372" text-anchor="middle">atau admin CRM</text>
+    <text x="124" y="220" font-size="15" font-weight="600" fill="#16213a" text-anchor="middle">draf muncul</text>
+    <text x="124" y="240" font-size="15" font-weight="600" fill="#16213a" text-anchor="middle">di batch “LKPM”</text>
     <rect x="228" y="76" width="184" height="200" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
     <text x="320" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">2 · Validate &amp; setuju</text>
     <rect x="252" y="124" width="136" height="32" rx="6" fill="#ffffff" stroke="#5e7fb5"/>
