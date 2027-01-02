@@ -103,6 +103,7 @@ def gate(monkeypatch):
         "routing": {"doc_type": "nib", "client_id": 11, "company_id": None},
         "entity_resolution": {"decision": "LINK_CANDIDATE"},
         "sender_phone": None,
+        "source_context": {"chat_type": "direct"},
         "stage_output": {
             "extract": {"fields": named("PT ALFA SAMPLE STUDIO") | {"nib_number": NIB}},
             "classify": {"ocr_text_per_page": [{"page": 0, "text": "NIB"}, "page two", None]},
@@ -177,7 +178,7 @@ async def test_a_blocked_plan_leaves_the_proposal_in_review(gate):
     gate.calls.deliver.assert_not_awaited()
 
 
-async def test_a_team_number_is_no_proof(gate, monkeypatch):
+async def test_a_group_member_or_a_team_number_is_no_proof(gate, monkeypatch):
     gate.row["sender_phone"] = "+62 840-0022-0000"
     gate.row["stage_output"]["extract"]["fields"] = {"nib_number": NIB}
     match = AsyncMock(return_value=[{"id": 11}])
@@ -188,6 +189,11 @@ async def test_a_team_number_is_no_proof(gate, monkeypatch):
     match.assert_not_awaited()
     monkeypatch.setenv("BZ_INTERNAL_PHONE_NUMBERS", "")
     monkeypatch.setattr(auto_attach, "INTERNAL_PHONE_NUMBERS", ())
+    gate.row["source_context"] = {"chat_type": "group"}
+    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    assert verdict["skipped"] == "one_proof"
+    match.assert_not_awaited()
+    gate.row["source_context"] = {"chat_type": "direct"}
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert verdict["proofs"] == ["number", "sender"]
 

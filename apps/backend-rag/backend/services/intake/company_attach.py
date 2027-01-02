@@ -201,9 +201,9 @@ async def try_company_auto_attach(
 ) -> dict[str, Any]:
     """File one waiting company document, or say why not. Never raises for a benign skip.
 
-    The evidence is read again inside the transaction that files, under a lock on the proposal
-    and on the company: what the router saw earlier is not trusted. Reversible with the writer's
-    ``rollback_commit``.
+    The evidence is read again inside the transaction that files, under a lock on the proposal:
+    what the router saw earlier is not trusted. The writer checks the company once more.
+    Reversible with the writer's ``rollback_commit``.
     """
     proposal_id = dict(proposal)["id"]
 
@@ -221,7 +221,7 @@ async def try_company_auto_attach(
             """
             SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
                    p.entity_resolution, p.routing, p.commit_gate,
-                   q.sender_phone, q.stage_output
+                   q.sender_phone, q.source_context, q.stage_output
             FROM document_routing_proposal p
             JOIN intake_queue q ON q.id = p.queue_id
             WHERE p.id = $1
@@ -237,7 +237,9 @@ async def try_company_auto_attach(
         doc_type = (intake_writer._as_dict(locked["routing"]) or {}).get("doc_type")
         if doc_type not in DOC_TYPES:
             return skip("not_a_company_document")
-        sender = locked["sender_phone"]
+        # A group member passes on other people's papers: only a direct chat says who it is.
+        context = intake_writer._as_dict(locked["source_context"]) or {}
+        sender = locked["sender_phone"] if context.get("chat_type") == "direct" else None
         senders: set[int] = set()
         if sender and not auto_attach._is_internal_sender_phone(sender):
             senders = {row["id"] for row in await _match_sender_phone(conn, sender)}
