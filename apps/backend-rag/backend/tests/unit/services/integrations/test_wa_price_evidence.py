@@ -257,3 +257,110 @@ def test_reference_words_and_mixed_amounts_stay_local():
     assert not accepts_amounts("Please pay in 2000 dollars.", WIRE, BLOCK)
     assert not accepts_amounts("Our total: USD 130,000 deposit.", WIRE, BLOCK)
     assert accepts_amounts("Price Rp 750000 with USD 130,000 deposit.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "price list 2026",
+        "listino 2026",
+        "daftar harga 2026",
+        "2026 official price list",
+        "Law No. 63 of 2024",
+        "Legge n. 63 del 2024",
+        "from 2025",
+        "for 2026",
+        "before 2023",
+        "after 2023",
+        "dal 2024",
+        "sejak 2024",
+        "mulai 2025",
+    ],
+)
+def test_calendar_years_in_prose(reference):
+    assert accepts_amounts(f"{reference}.", {}, None)
+    assert accepts_amounts(f"{reference}: Rp 750,000.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our fee is 17m USD.",
+        "Our fee is USD 17m.",
+        "17 M USD",
+        "Our fee is 2 million dollars.",
+        "2 juta USD",
+        "2 milioni di dollari",
+        "Please pay in 2000 euro.",
+        "Please pay in 2000$.",
+        "Please pay in 2000 USD.",
+        "Cost may 2000 USD.",
+        "Our fee is 2,000,000 USD.",
+        "Price: 2 million euros",
+        "2 million GBP",
+        "USD 2000000",
+    ],
+)
+def test_explicit_currency_survives_normalization_and_reference_detection(text):
+    block = {
+        "results": {
+            "permits": {"one": {"price": "17.000.000 IDR"}, "two": {"price": "2.000.000 IDR"}}
+        }
+    }
+    assert not accepts_amounts(text, {"pricing_block": block}, block)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Minimum paid-up capital is IDR 2.5 billion (our fee is Rp 750.000).",
+        "Requires a USD 130,000 deposit — Bali Zero fee is Rp 750.000.",
+        "Price: Rp 750.000. Must be 100 m from a school.",
+        "Modal minimal 2,5 miliar rupiah.",
+    ],
+)
+def test_local_role_and_unit_boundaries(text):
+    assert accepts_amounts(text, WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "/month (government fees excluded).",
+        " per month (government fees excluded).",
+        " per legal entity (government fees excluded).",
+        " (government fees excluded, per legal entity).",
+        "/month per legal entity, government fees excluded.",
+    ],
+)
+def test_compliance_unit_does_not_change_the_charge(suffix):
+    block = {
+        "results": {
+            "compliance_retainers": {"compliance_core_retainer_monthly": {"price": "9.500.000 IDR"}}
+        }
+    }
+    wire = {"pricing_block": block}
+    assert accepts_amounts("9.500.000 IDR" + suffix, wire, block)
+    assert not accepts_amounts("9.500.000 IDR" + suffix + " PNBP Rp 9.500.000.", wire, block)
+
+
+def test_a_different_catalogue_price_is_not_the_sum_of_two_services():
+    block = {
+        "results": {
+            "group": {
+                "first": {"price": "750.000 IDR"},
+                "second": {"price": "850.000 IDR"},
+                "third": {"price": "950.000 IDR"},
+            }
+        }
+    }
+    text = "First Rp 750.000 plus second Rp 850.000, total Rp 950.000."
+    assert not accepts_amounts(text, {"pricing_block": block}, block)
+
+
+@pytest.mark.parametrize("word", ["USD", "EUR", "AUD", "SGD", "GBP", "$", "€", "£"])
+@pytest.mark.parametrize("value", ["17000000", "17m", "17 M", "17 million"])
+def test_foreign_markers_on_either_side_never_match_an_idr_row(word, value):
+    block = {"results": {"permits": {"one": {"price": "17.000.000 IDR"}}}}
+    for amount in (f"{word} {value}", f"{value} {word}"):
+        assert not accepts_amounts("Fee: " + amount, {"pricing_block": block}, block)

@@ -15,10 +15,9 @@ from functools import lru_cache
 from typing import Any
 
 from backend.services.integrations.wa_finalize import (
-    _BARE_SHORT_M_RE,
+    _BARE_AMOUNT_RE,
     _CURRENCY_AMOUNT_RE,
     _Amount,
-    _canonical_value,
     _currency_amounts,
     _is_shown_total,
     _PriceRow,
@@ -52,45 +51,79 @@ _AFTER = re.compile(r"^[)\]]?(?:/[ \t]*month)?[ \t]+(?:bank )?" + _LABEL, re.I)
 _BRACKET = re.compile(r"\d+(?:[.,]\d+)?%[ \t]+(?:up to|above|fino a|hingga)\s*$", re.I)
 _CHARGE = re.compile(
     r"\b(?:prices?|fees?|charges?|costs?|pay us|our rate|our total|service rate|quote|tariff[ae]?|"
-    r"prezz[oi]|cost[aoie]|compenso|biaya|harga|jasa|tarif jasa|pnbp)\b",
+    r"prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
     re.I,
 )
-_BOUNDARY = re.compile(r"[.;,!?\n+]|\b(?:and|dan|e|plus|but)\b", re.I)
-# Non-monetary references have a local format. Do not discard every
-# four-digit number on the strength of a year somewhere else in the reply.
+_BOUNDARY = re.compile(r"[.;,!?\n+–—]|\b(?:and|dan|e|plus|but)\b", re.I)
 _REFERENCE = re.compile(
-    r"\b(?:in|by|since|until|tahun|nel|entro|year)\s+(?:19|20)\d{2}\b(?!\s*(?:IDR|USD|EUR|SGD|GBP|AUD|Rp)\b)"
-    r"|\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
+    r"\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
     r"(?:\s*(?:,|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
     r"|\b(?:postal code|postcode|zip(?: code)?|kode pos|cap)\s*[:#-]?\s*\d{5}\b"
     r"|\b(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d\b"
     r"|\b(?:19|20)\d{2}-\d{2}-\d{2}\b|\b\d{1,3}/(?:19|20)\d{2}\b"
-    r"|\bKBLI\s+20\d{2}\b|\b20\d{2}(?=\s+(?:price list|listino|daftar harga)\b)"
-    r"|\b(?:jan(?:uary|uari)?|gennaio|feb(?:ruary|ruari|braio)?|mar(?:ch|zo|et)?|apr(?:ile?)?"
-    r"|may|mei|maggio|jun[ei]?|giugno|jul[yi]?|luglio|aug(?:ust)?|agosto|agustus"
-    r"|sep(?:tember)?|settembre|oct(?:ober)?|oktober|ottobre|nov(?:ember|embre)?"
-    r"|dec(?:ember)?|desember|dicembre)"
-    r"\s+(?:\d{1,2},?\s+)?(?:19|20)\d{2}\b"
-    r"|(?<!\w)\+(?:\d{10,15}|\d{1,3}(?:[ -]\d{2,4}){2,4})\b",
+    r"|(?<!\w)\+(?:\d{10,15}|\d{1,3}(?:[ -]\d{2,4}){2,4})\b"
+    r"|(?<![\w.,])(?P<year>(?:19|20)\d{2})\b(?![.,]\d)",
     re.I,
 )
-
-
-# ONE_PRICE permits the nonnumeric exclusion notice on compliance
-# retainers. An actual state charge must remain visible to the shared parser.
+_QUOTED = re.compile(
+    rf"(?:{_CHARGE.pattern}|\b(?:total[ei]?|pay|pagare|bayar))"
+    r"(?:\s+(?:is|of|are|only|è|di|adalah|sebesar))?[ :\t]*$",
+    re.I,
+)
+# ONE_PRICE permits a nonnumeric exclusion for compliance retainers.
+# Remove just that disclosure, never a government amount or its label.
 _EXCLUSION = re.compile(
+    r"(?:[ \t]*(?:/|per |a )\s*(?:month|mese|bulan|legal entity|entity|company)){0,2}"
     r"[ \t]*[(,–—-]?[ \t]*(?:government fees? (?:are |is )?(?:excluded|not included|extra)"
     r"|biaya pemerintah (?:tidak termasuk|terpisah)|spese governative escluse)"
-    r"(?=[ \t]*(?:[).;!\n]|$))",
+    r"(?=[ \t]*(?:[).;!\n]|,\s*per\b|$))",
     re.I,
 )
+_CURRENCY = r"(?:USD|EUR|IDR|GBP|SGD|AUD|RP\.?|[$€£])"
+_SHORT = re.compile(rf"(?<![\d.,])(\d+(?:[.,]\d{{1,2}})?)([ \t]*)([mM])(?=\b|{_CURRENCY}\b)", re.I)
 
 
 def _plain(text: str) -> str:
-    """Compare the same words in document markdown and WhatsApp markup."""
+    """Normalize both evidence and output before separating money from references."""
     text = text.translate(str.maketrans("", "", "*_~`"))
-    text = re.sub(r"(?<=\d)\s+dollars?\b", " USD", text, flags=re.I)
-    return re.sub(r"(?<=\d)\s+rupiah\b", " IDR", text, flags=re.I)
+    text = re.sub(
+        r"\b(?:di )?(?:US )?(?:dollars?|dollari|dolar(?: AS)?)\b", "USD", text, flags=re.I
+    )
+    text = re.sub(r"\b(?:di )?euros?\b", "EUR", text, flags=re.I)
+    text = re.sub(r"\brupiah\b", "IDR", text, flags=re.I)
+    text = re.sub(rf"(?<=\d)(?={_CURRENCY}\b)", " ", text, flags=re.I)
+
+    def expand(m: re.Match[str]) -> str:
+        # A spaced lower-case m is a length unless locally priced.
+        if m[2] and m[3] == "m":
+            left = text[max(0, m.start() - 60) : m.start()]
+            right = text[m.end() : m.end() + 12]
+            if not (
+                _QUOTED.search(left)
+                or re.search(rf"{_CURRENCY}\s*$", left, re.I)
+                or re.match(rf"\s*{_CURRENCY}", right, re.I)
+            ):
+                return m[0]
+        return m[1] + " million "
+
+    return _SHORT.sub(expand, text)
+
+
+def _without_references(text: str) -> str:
+    # Currency and magnitude always win, including a marker AFTER a year.
+    protected = {i for m in _CURRENCY_AMOUNT_RE.finditer(text) for i in range(*m.span())}
+    for token in _BARE_AMOUNT_RE.finditer(text):
+        if token[2]:
+            protected.update(range(*token.span()))
+
+    def keep_money(m: re.Match[str]) -> str:
+        if not protected.isdisjoint(range(*m.span())):
+            return m[0]
+        if m["year"] and (_QUOTED.search(text[: m.start()]) or text.strip(" .") == m[0]):
+            return m[0]
+        return " "
+
+    return _REFERENCE.sub(keep_money, text)
 
 
 def _facts(text: str) -> Iterator[tuple[re.Match[str], _Fact]]:
@@ -109,7 +142,7 @@ def _facts(text: str) -> Iterator[tuple[re.Match[str], _Fact]]:
             role = "ambiguous"
         # "Our fee includes a USD ... deposit" is not proof of a requirement.
         prefix = _BOUNDARY.split(left.rstrip(" :"))[-1]
-        suffix = _BOUNDARY.split(right.partition(":")[0], maxsplit=1)[0]
+        suffix = _BOUNDARY.split(re.split(r"[:(]", right, maxsplit=1)[0], maxsplit=1)[0]
         if _CHARGE.search(prefix) or _CHARGE.search(suffix):
             continue
         for currency, value in _currency_amounts(match[0]):
@@ -154,18 +187,8 @@ def accepts_amounts(text: str, wire: dict[str, Any], current: Any) -> bool:
         if prices and isinstance(notes, str) and notes == frozen.get("notes"):
             facts.update(fact for _, fact in _facts(_plain(notes)))
 
-    text = _plain(text)
-    # Preserve the offsets and separators between prices. Never exempt
-    # another occurrence of the same digits just because one was a fact.
-    # An explicit amount must not disappear just because it resembles a code.
-    text = _REFERENCE.sub(
-        lambda m: (
-            m[0]
-            if re.search(r"(?:rp\.?|idr|usd|eur|sgd|aud|gbp|[$€£])\s*$", text[: m.start()], re.I)
-            else " "
-        ),
-        text,
-    )
+    text = _without_references(_plain(text))
+    # Mask only a verified occurrence. Repeated digits can have different roles.
     prices_only = list(text)
     for occurrence, fact in _facts(text):
         if fact[0] == "ambiguous" or fact not in facts:
@@ -179,14 +202,19 @@ def accepts_amounts(text: str, wire: dict[str, Any], current: Any) -> bool:
             if notice and _currency_amounts(m[0])[0] in compliance:
                 prices_only[notice.start() : notice.end()] = " " * len(notice[0])
         remainder = "".join(prices_only)
-    millions = {
-        _canonical_value(m[1], "million")
-        for m in _BARE_SHORT_M_RE.finditer(remainder)
-        if not m[2] or m[0].endswith("M") or _CHARGE.search(remainder)
-    }
-    stated = _stated_amounts(remainder, {v for v in millions if v is not None}, spaced=True)
+    stated = _stated_amounts(remainder)
     known = {amount for row in rows for amount in row}
     shown = Counter(amount for amount, fee in stated if not fee and amount in known)
+    # A stated total cannot pass merely because another service costs
+    # that much. Keep the total itself out of the two visible addends.
+    total = re.search(r"\btotal(?:e)?\b|=", remainder, re.I)
+    if total and len(stated) >= 3:
+        ahead = len(_stated_amounts(remainder[: total.start()]))
+        index = min(ahead, len(stated) - 1)
+        value = stated[index][0]
+        addends = shown - Counter([value])
+        if len(stated) != 3 or not _is_shown_total(value, addends, rows):
+            return False
     for amount, fee in stated:
         if fee or (amount not in known and not _is_shown_total(amount, shown, rows)):
             return False
