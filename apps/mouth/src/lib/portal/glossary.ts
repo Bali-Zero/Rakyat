@@ -6,9 +6,9 @@
 
 export const PORTAL_GLOSSARY = {
   KITAS:
-    "Limited stay permit (Kartu Izin Tinggal Terbatas) that lets a foreigner live in Indonesia, usually for one or two years at a time.",
+    "Electronic limited stay permit (e-ITAS) to live in Indonesia, usually 1–2 years, or 5–10 years for Golden and Second Home visas.",
   KITAP:
-    "Permanent stay permit (Kartu Izin Tinggal Tetap) for long-term residents, valid for five years and renewable.",
+    "Electronic permanent stay permit (e-ITAP) for long-term residents, issued for 5 years and renewable indefinitely with 5-year reporting.",
   LKPM: "Investment activity report (Laporan Kegiatan Penanaman Modal) a company files with the government through OSS, every quarter or half-year.",
   NPWP: "Indonesian tax identification number (Nomor Pokok Wajib Pajak) for a person or a company, needed to report and pay tax.",
   Vault:

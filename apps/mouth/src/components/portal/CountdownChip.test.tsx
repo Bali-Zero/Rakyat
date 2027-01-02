@@ -49,14 +49,45 @@ describe("CountdownChip day basis (WITA)", () => {
     expect(chip("2026-12-10T00:00:00+00:00").textContent).toBe("today");
   });
 
-  it("keeps the English words and localises the date title (it, id)", () => {
+  it("localises both chip words and the date title (it, id, ru)", () => {
     mockLang = "it";
     const it = chip("2026-12-07T00:00:00+00:00");
-    expect(it.textContent).toBe("3d overdue");
+    expect(it.textContent).toBe("scaduto da 3 g");
     expect(it.querySelector("span")?.getAttribute("title")).toMatch(/dicembre/);
     mockLang = "id";
     const id = chip("2026-12-13T00:00:00+00:00");
-    expect(id.textContent).toBe("⏰ 3d left");
+    expect(id.textContent).toBe("⏰ 3 hari lagi");
     expect(id.querySelector("span")?.getAttribute("title")).toMatch(/Desember/);
+    mockLang = "ru";
+    const ruOneYear = chip("2027-12-12T00:00:00+00:00");
+    expect(ruOneYear.textContent).toBe("Осталось 1 г.");
+    const ruLong = chip("2032-12-10T00:00:00+00:00");
+    expect(ruLong.textContent).toBe("Осталось 6 л.");
+  });
+
+  it("uses singular agreement for 1 year spans in IT and FR", () => {
+    mockLang = "it";
+    expect(chip("2027-12-12T00:00:00+00:00").textContent).toBe(
+      "1 anno rimasto",
+    );
+    mockLang = "fr";
+    expect(chip("2027-12-12T00:00:00+00:00").textContent).toBe("1 an restant");
+  });
+
+  it("localises age mode past 7 days with singular and Russian plural forms", () => {
+    mockLang = "it";
+    expect(chip("2026-11-01T00:00:00+00:00", "age").textContent).toBe(
+      "1 mese fa",
+    );
+    expect(chip("2026-09-01T00:00:00+00:00", "age").textContent).toBe(
+      "3 mesi fa",
+    );
+    mockLang = "ru";
+    expect(chip("2024-12-01T00:00:00+00:00", "age").textContent).toBe(
+      "2 г. назад",
+    );
+    expect(chip("2021-12-01T00:00:00+00:00", "age").textContent).toBe(
+      "5 л. назад",
+    );
   });
 });

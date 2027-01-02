@@ -23,24 +23,20 @@ describe("portal countdown chips use years + months past a year", () => {
     const text = readFileSync(join(SRC, rel), "utf8");
     const isLocalizedProfile =
       rel === "app/portal/(authenticated)/profile/page.tsx";
+    const isLocalizedVisa = rel === "app/portal/(authenticated)/visa/page.tsx";
 
     it(`positive control: ${rel} still renders a "left" countdown`, () => {
-      if (isLocalizedProfile) {
+      if (isLocalizedProfile || isLocalizedVisa) {
         expect(text).toMatch(/copy\.profile\.passportDaysLeft/);
         expect(text).toMatch(/copy\.profile\.passportSpanLeft/);
       } else {
-        expect(text).toMatch(/d left`/);
+        expect(text).toMatch(/copy\.countdown\.daysLeft/);
+        expect(text).toMatch(/copy\.countdown\.spanLeft/);
       }
     });
 
     it(`${rel} formats long spans with years + months`, () => {
-      if (isLocalizedProfile) {
-        expect(text).toMatch(/formatLocalizedLongSpan\(days, copy\)/);
-        expect(text).toMatch(/Math\.floor\(whole \/ 365\)/);
-        expect(text).toMatch(/Math\.min\(11, Math\.floor\(\(whole % 365\) \/ 30\)\)/);
-      } else {
-        expect(text).toMatch(/\$\{formatLongSpan\([^)]*\)\} left`/);
-      }
+      expect(text).toMatch(/formatLocalizedLongSpan\(/);
     });
 
     it(`${rel} has no months-only "/ 30)}mo left" shape`, () => {

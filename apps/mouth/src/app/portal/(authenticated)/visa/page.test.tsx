@@ -172,6 +172,26 @@ describe("VisaPage (WS3 day pass)", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows 'Expires today' on day 0, never 'Expired 0d ago' or '0 days since expiry'", async () => {
+    await renderLoaded(0);
+
+    expect(screen.getAllByText("Expires today")).toHaveLength(2);
+    expect(screen.queryByText("Expired 0d ago")).not.toBeInTheDocument();
+    expect(screen.queryByText("days since expiry")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Your visa expires today/),
+    ).toBeInTheDocument();
+  });
+
+  it("uses singular grammar for 1 day remaining and 1 day since expiry", async () => {
+    const oneLeft = await renderLoaded(1);
+    expect(screen.getByText("day remaining")).toBeInTheDocument();
+    oneLeft.unmount();
+
+    await renderLoaded(-1);
+    expect(screen.getByText("day since expiry")).toBeInTheDocument();
+  });
+
   it("counts days since expiry for a permit already expired, never negative days remaining", async () => {
     await renderLoaded(-12);
 

@@ -8,6 +8,7 @@ export {
 } from "./components/ProgressRing";
 export {
   DeadlineBadge,
+  type DeadlineBadgeLabels,
   type DeadlineBadgeProps,
 } from "./components/DeadlineBadge";
 export { FactBadge, type FactBadgeProps } from "./components/FactBadge";

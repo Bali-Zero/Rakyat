@@ -37,6 +37,7 @@ import type {
 import { formatIDR } from "@balizero/core/utils";
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { formatTemplate, usePortalCopy } from "@/lib/portal/i18n";
 
 // Day card surface (GARUDA Day concept .panel): white card on warm paper,
 // hairline warm border, soft navy shadow (near-invisible on dark).
@@ -88,6 +89,7 @@ function LkpmMasthead() {
 export default function LKPMPage() {
   const { error } = useToast();
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
   const [history, setHistory] = useState<LKPMDraftSummary[]>([]);
   const [deadlines, setDeadlines] = useState<LKPMDeadline[]>([]);
   const [receipts, setReceipts] = useState<LKPMReceipt[]>([]);
@@ -339,11 +341,26 @@ export default function LKPMPage() {
               <p className="text-sm font-semibold">
                 {nextDeadline.quarter} {nextDeadline.year} —{" "}
                 {nextDeadlineIsOverdue
-                  ? `overdue by ${Math.abs(nextDeadline.days_remaining)} days`
-                  : `${nextDeadline.days_remaining} days remaining`}
+                  ? (() => {
+                      const absDays = Math.abs(nextDeadline.days_remaining);
+                      return formatTemplate(
+                        absDays === 1
+                          ? copy.lkpm.overdueByOne
+                          : copy.lkpm.overdueByMany,
+                        { n: absDays },
+                      );
+                    })()
+                  : nextDeadline.days_remaining === 0
+                    ? copy.lkpm.dueToday
+                    : formatTemplate(
+                        nextDeadline.days_remaining === 1
+                          ? copy.lkpm.daysRemainingOne
+                          : copy.lkpm.daysRemainingMany,
+                        { n: nextDeadline.days_remaining },
+                      )}
               </p>
               <p className="text-xs" style={{ color: "var(--bz-text-2)" }}>
-                Deadline:{" "}
+                {copy.lkpm.deadlineLabel}{" "}
                 {formatDay(nextDeadline.deadline, {
                   month: "long",
                   day: "numeric",

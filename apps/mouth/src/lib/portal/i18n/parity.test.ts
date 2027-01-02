@@ -104,5 +104,15 @@ describe("portal 5-language i18n parity", () => {
     expect(PORTAL_COPY.id.home.daysLeft).toContain("hari");
     expect(PORTAL_COPY.id.home.expiredAgo).toContain("hari");
     expect(PORTAL_COPY.id.profile.passportDaysLeft).toContain("hari");
+    expect(PORTAL_COPY.en.sidebar.clientPortal).toBe("Client Portal");
+    expect(PORTAL_COPY.ru.profile.spanYearsMany).toBe("{n} л.");
+    expect(PORTAL_COPY.ru.profile.memberSince).toContain(":");
+    expect(PORTAL_COPY.it.hero.nextSteps.action_needed).toContain("Bali Zero");
+    expect(PORTAL_COPY.fr.hero.submittedWithEta).toContain("au plus tard le");
+    expect(PORTAL_COPY.ru.hero.submittedWithEta).toContain("не позднее");
+    expect(PORTAL_COPY.id.home.expiresOn).toContain("hingga");
+    expect(PORTAL_COPY.ru.home.expiresOn).toContain("Действует до");
+    expect(PORTAL_COPY.it.home.daysLeftOne).toContain("giorno rimasto");
+    expect(PORTAL_COPY.fr.home.daysLeftOne).toContain("jour restant");
   });
 });

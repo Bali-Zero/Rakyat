@@ -1,3 +1,57 @@
+import type { PortalGlossaryTerm } from "@/lib/portal/glossary";
+import type { DocumentTypeOption } from "@/lib/types/required-documents";
+
+export type PortalDocTypeCopy = {
+  label: string;
+  hint: string;
+  description: string;
+};
+
+export type PortalStatusKey =
+  | "ok"
+  | "active"
+  | "compliant"
+  | "verified"
+  | "completed"
+  | "approved"
+  | "submitted"
+  | "filed"
+  | "paid"
+  | "unpaid"
+  | "partial"
+  | "applied"
+  | "pending"
+  | "processing"
+  | "attention"
+  | "warning"
+  | "expiring"
+  | "expiring_soon"
+  | "received"
+  | "upcoming"
+  | "uploaded"
+  | "draft"
+  | "expired"
+  | "critical"
+  | "overdue"
+  | "rejected"
+  | "cancelled"
+  | "accrued"
+  | "pending_approval"
+  | "ready_to_pay"
+  | "clawback_pending"
+  | "clawed_back"
+  | "inactive"
+  | "offset_applied"
+  | "waived"
+  | "repaid"
+  | "inquiry"
+  | "waiting_documents"
+  | "in_progress"
+  | "on_process"
+  | "sending_invoice"
+  | "under_review"
+  | "none";
+
 export interface PortalCopy {
   header: {
     goodMorning: string;
@@ -89,6 +143,11 @@ export interface PortalCopy {
     upload: string;
     stillNeededInline: string;
     deadlines30: string;
+    deadlineBadge: {
+      overdue: string;
+      today: string;
+      inDays: string;
+    };
     exportIcal: string;
     noUpcomingDeadlines: string;
     datesFromRecords: string;
@@ -193,8 +252,10 @@ export interface PortalCopy {
     daysPlural: string;
     dayOverdue: string;
     daysOverdue: string;
+    expiredAgoOne: string;
     expiredAgo: string;
     expiresToday: string;
+    daysLeftOne: string;
     daysLeft: string;
     expiresOn: string;
   };
@@ -282,10 +343,13 @@ export interface PortalCopy {
     hide: string;
     showFieldAria: string;
     hideFieldAria: string;
+    passportDaysLeftOne: string;
     passportDaysLeft: string;
+    passportSpanLeftOne: string;
     passportSpanLeft: string;
     spanYearOne: string;
     spanYears: string;
+    spanYearsMany: string;
     spanMonthOne: string;
     spanMonths: string;
     passportWarning: string;
@@ -305,5 +369,55 @@ export interface PortalCopy {
     toastRevealError: string;
     toastTryAgain: string;
     toastUpdateError: string;
+  };
+  visa: {
+    daysRemainingOne: string;
+    daysRemainingMany: string;
+    daysSinceExpiryOne: string;
+    daysSinceExpiryMany: string;
+    expiresTodayWarning: string;
+    expiredWarning: string;
+    expiringSoonWarning: string;
+    validNote: string;
+  };
+  lkpm: {
+    overdueByOne: string;
+    overdueByMany: string;
+    dueToday: string;
+    daysRemainingOne: string;
+    daysRemainingMany: string;
+    deadlineLabel: string;
+  };
+  glossary: Record<PortalGlossaryTerm, string>;
+  docTypes: Record<DocumentTypeOption, PortalDocTypeCopy>;
+  docPicker: {
+    searchLabel: string;
+    searchPlaceholder: string;
+    mostCommon: string;
+    allOtherTypes: string;
+    moreInfo: string;
+    aboutTitle: string;
+    closeInfo: string;
+    chooseThis: string;
+    noMatch: string;
+    fallbackLabel: string;
+  };
+  statuses: Record<PortalStatusKey, string>;
+  countdown: {
+    overdueOne: string;
+    overdue: string;
+    today: string;
+    tomorrow: string;
+    daysLeftOne: string;
+    daysLeft: string;
+    spanLeftOne: string;
+    spanLeft: string;
+    yearsAgoOne: string;
+    yearsAgo: string;
+    yearsAgoMany: string;
+    monthsAgoOne: string;
+    monthsAgo: string;
+    daysAgoOne: string;
+    daysAgo: string;
   };
 }
