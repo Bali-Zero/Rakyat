@@ -1,0 +1,76 @@
+{
+  "date": "2027-01-02",
+  "slug": "2027-01-02-new-year-compliance-reset",
+  "eyebrow": "Bali Zero Daily Editorial",
+  "title": "Use the Quiet Week: Five Rules to Check Before Bali Gets Busy Again",
+  "deck": "Crypto reporting, minimum tax, property duties, building heights and green claims all need a fresh look. Start with the ones that apply to you.",
+  "mood": "structural",
+  "mood_label": "Structural Shift",
+  "mood_note": "Five separate rules, one message: check your position early",
+  "byline": "Bali Zero Editorial Desk",
+  "reading_time_min": 3,
+  "paragraphs": [
+    "The first days of January are a good time to do the work nobody wants to do in March. Five stories on our desk this week cover crypto, multinational tax, property duties, building heights and green finance. They come from different authorities and affect different people, so nobody needs to panic about all five. But each one punishes the same habit: assuming that last year's understanding still holds. Our advice for the quiet week is simple. Work out which of these rules touch you, then check your position against the rule itself, not against what a friend, an agent or a seller once told you.",
+    "Start with crypto, because that is where the wishful thinking is strongest. Indonesia is set to implement the Crypto-Asset Reporting Framework, or CARF, in 2027. It is an OECD standard for the automatic exchange of crypto-related financial information between participating tax jurisdictions. Some holders will be tempted to treat cold storage as a way out. It is not one. Moving coins to an offline wallet changes where you keep them; it does not hide you from the DJP, Indonesia's tax authority. If you hold digital assets and have tax obligations here, spend this week putting your transaction history in order rather than shopping for hardware.",
+    "The second tax story concerns far fewer readers, but the stakes are larger. Indonesia has closed its first full operational year under the Global Anti-Base Erosion rules, the OECD's Pillar 2 framework, and the top-up tax deadline has elapsed. The rules impose a 15 percent global minimum effective tax rate on large multinational groups. A small, independently owned company is not the target. A local subsidiary of a big foreign group should not guess. Its directors should ask head office one direct question: are we in scope, and if so, who dealt with the deadline? A vague answer is a reason to keep asking.",
+    "Property owners face a more local problem. Bali has no single, island-wide property tax regime. The one-time acquisition duty, BPHTB, and the annual land and building tax, PBB, are both governed by regional regulations passed at regency or city level. A figure quoted by a neighbour across a regency line may be useless to you. Height is the opposite case: one clear limit, firmly defended. At a spatial planning forum on December 30, Governor Wayan Koster moved to end any ambiguity about the island's building height rules. The 15-metre cap is not negotiable. Any project whose numbers work only above that line has a design problem, and the cheapest time to fix it is before construction starts.",
+    "Then there is the language businesses use about themselves. The Financial Services Authority, OJK, has published POJK No. 28 of 2026, a major revision of the country's sustainable finance framework, and our January 1 coverage describes it as a crackdown on greenwashing. Firms under OJK supervision should read it closely. Everyone else can still take the hint and make sure a green claim has evidence behind it. So here is the whole checklist: crypto records, group tax scope, regency property rates, building height, green claims. Cross off what does not apply. For whatever remains, name one person responsible and get the answer in writing. That is a modest use of a slow week, and a better one than waiting for someone else to raise the question."
+  ],
+  "takeaways": [
+    {
+      "label": "Crypto records",
+      "detail": "Indonesia is set to implement CARF in 2027, and moving assets to cold storage will not hide them from the DJP."
+    },
+    {
+      "label": "Regency rates",
+      "detail": "BPHTB and annual PBB are set by regency or city regulation, so check the rules where the property actually sits."
+    },
+    {
+      "label": "Height limit",
+      "detail": "Bali's 15-metre building cap is not negotiable, so test any design against it before construction starts."
+    }
+  ],
+  "sources": [
+    {
+      "title": "Indonesia 2027: Moving Crypto to Cold Storage Won't Hide You from DJP",
+      "category": "taxes",
+      "slug": "indonesia-2027-moving-crypto-to-cold-storage-wont-hide-you-from-djp",
+      "url": "/taxes/indonesia-2027-moving-crypto-to-cold-storage-wont-hide-you-from-djp"
+    },
+    {
+      "title": "Indonesia's Pillar 2 Clock Runs Out: GloBE Top-Up Tax Deadline Elapsed",
+      "category": "taxes",
+      "slug": "indonesias-pillar-2-clock-runs-out-globe-top-up-tax-deadline-elapsed",
+      "url": "/taxes/indonesias-pillar-2-clock-runs-out-globe-top-up-tax-deadline-elapsed"
+    },
+    {
+      "title": "Bali Property Tax Decoded: BPHTB and Annual PBB Rates Vary by Regency",
+      "category": "business",
+      "slug": "bali-property-tax-decoded-bphtb-and-annual-pbb-rates-vary-by-regency",
+      "url": "/business/bali-property-tax-decoded-bphtb-and-annual-pbb-rates-vary-by-regency"
+    },
+    {
+      "title": "Koster Holds the Line: Bali's 15-Metre Building Cap Is Not Negotiable",
+      "category": "property",
+      "slug": "koster-holds-the-line-balis-15-metre-building-cap-is-not-negotiable",
+      "url": "/property/koster-holds-the-line-balis-15-metre-building-cap-is-not-negotiable"
+    },
+    {
+      "title": "Indonesia's Greenwashing Crackdown: POJK 28/2026 Takes Effect Today",
+      "category": "business",
+      "slug": "indonesias-greenwashing-crackdown-pojk-282026-takes-effect-today",
+      "url": "/business/indonesias-greenwashing-crackdown-pojk-282026-takes-effect-today"
+    }
+  ],
+  "cover": {
+    "src": "/static/editorial/2027-01-02.jpg",
+    "alt": "Unfinished concrete building beside a wet Bali rice terrace, with a burgundy cloth bow on a boundary post",
+    "caption": "Raw concrete meets a working rice terrace under monsoon cloud, where the limits on building matter most.",
+    "credit": "Bali Zero Visual Desk · Codex Imagegen"
+  },
+  "generated_by": {
+    "curator": "Grokbot (hermes:growth)",
+    "writer": "claude-opus-5-6",
+    "judge": "deterministic:validate_editorial_payload"
+  }
+}
