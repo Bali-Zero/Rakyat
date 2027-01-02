@@ -123,7 +123,7 @@ describe("kbli-data", () => {
     // 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     // lot 1/lot 2 by the compiler itself, same relabel. 839→837 gaps /
     // 720→722 located.
-    // 2027-01-02 (agy-pro Top-100 primary-source pass): 15 codes promoted
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
     // declared_gap->located (46333, 62110/62191/62199/63102, 9 clean residual).
     // 837->823 gaps / 722->736 located.
     expect(gaps).toHaveLength(823);

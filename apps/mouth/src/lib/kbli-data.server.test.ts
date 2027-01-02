@@ -95,7 +95,7 @@ describe("kbli-data.server — section derivation (Mandate 12 fix)", () => {
     // relabelled declared_gap→located. 1099→839 gaps.
     // 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     // lot 1/lot 2 by the compiler itself, same relabel. 839→837 gaps.
-    // 2027-01-02 (agy-pro Top-100 primary-source pass): 15 codes promoted
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
     // declared_gap->located (46333 body Pasal 6(3a)a, 4 Lampiran I priority,
     // 9 clean residual-besar-observed). 837->823 gaps.
     expect(gaps).toHaveLength(823);
