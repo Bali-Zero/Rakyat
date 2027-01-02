@@ -8,20 +8,11 @@
  * - Nuovi clienti
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import {
-  getSessionEpoch,
-  isSessionStorageEvent,
-  SESSION_CHANGED_EVENT,
-} from "@/lib/auth/session-signal";
+import { useSessionIdentity } from "@/lib/auth/session-identity";
+import { readWhatsApp } from "@/lib/crm/whatsapp";
 import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   ExpiryAlert,
@@ -115,18 +106,6 @@ function expiryWarning(
   };
 }
 
-function watchSession(refresh: () => void) {
-  const storage = (event: StorageEvent) => {
-    if (isSessionStorageEvent(event)) refresh();
-  };
-  window.addEventListener(SESSION_CHANGED_EVENT, refresh);
-  window.addEventListener("storage", storage);
-  return () => {
-    window.removeEventListener(SESSION_CHANGED_EVENT, refresh);
-    window.removeEventListener("storage", storage);
-  };
-}
-
 export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   const {
     unreadOnly = false,
@@ -136,18 +115,21 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
 
   // Pending work has no read acknowledgement. Keep it outside the list
   // so a slow desk cannot hold up or reorder the other notifications.
-  const epoch = useSyncExternalStore(watchSession, getSessionEpoch, () => 0);
+  const identity = useSessionIdentity();
   const whatsapp = useQuery({
-    queryKey: ["crm", "notifications", "whatsapp", epoch],
-    enabled: options.withWhatsApp === true,
+    queryKey: [
+      "crm",
+      "notifications",
+      "whatsapp",
+      identity?.sub,
+      identity?.epoch,
+    ],
+    enabled: options.withWhatsApp === true && !!identity,
     retry: false,
     gcTime: 0,
     refetchInterval: autoRefresh ? 60000 : false,
     queryFn: async () => {
-      const data = await api.crm.request<{ pending: number }>(
-        "/api/crm/notifications/whatsapp?summary=true",
-        { cache: "no-store" },
-      );
+      const data = await readWhatsApp<{ pending: number }>(identity, true);
       if (!Number.isSafeInteger(data.pending) || data.pending < 0)
         throw new Error("Invalid WhatsApp summary");
       return data.pending;

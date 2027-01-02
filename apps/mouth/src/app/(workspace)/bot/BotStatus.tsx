@@ -39,9 +39,11 @@ function parseReading(body: Reading & { channel: string }): Reading {
 export default function BotStatus({
   children,
   onRefresh,
+  refreshing = false,
 }: {
   children?: React.ReactNode;
   onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   const [reading, setReading] = useState<Reading | null>(null);
   const [failed, setFailed] = useState(false);
@@ -108,11 +110,11 @@ export default function BotStatus({
               refresh((n) => n + 1);
               onRefresh?.();
             }}
-            disabled={busy}
+            disabled={busy || refreshing}
             className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--tx-pure)] disabled:opacity-60"
           >
             <RefreshCw aria-hidden="true" size={16} />
-            {busy ? "Checking…" : "Check now"}
+            {busy || refreshing ? "Checking…" : "Check now"}
           </button>
         }
       />

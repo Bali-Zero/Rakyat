@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { z } from "zod";
-import { api } from "@/lib/api";
-import { useSessionState } from "@/hooks/useSessionState";
 import {
-  getSessionEpoch,
-  isSessionStorageEvent,
-  SESSION_CHANGED_EVENT,
-} from "@/lib/auth/session-signal";
+  useSessionIdentity,
+  type SessionIdentity,
+  isSameIdentity,
+  readSessionIdentity,
+} from "@/lib/auth/session-identity";
+import { readWhatsApp } from "@/lib/crm/whatsapp";
 import BotStatus from "./BotStatus";
 
 const count = z.number().int().nonnegative();
@@ -88,7 +88,15 @@ const date = new Intl.DateTimeFormat("en-GB", {
 });
 const format = (s: string) => date.format(new Date(s));
 
-function Followup({ ticket: t }: { ticket: Ticket }) {
+function Followup({
+  ticket: t,
+  identity,
+  refreshing,
+}: {
+  ticket: Ticket;
+  identity: SessionIdentity;
+  refreshing: boolean;
+}) {
   const [copy, setCopy] = useState("Copy draft");
   const reviewLanguage = !["en", "id", "it", "ru", "uk"].includes(t.language);
   return (
@@ -144,28 +152,40 @@ function Followup({ ticket: t }: { ticket: Ticket }) {
         >
           {t.draft}
         </p>
-        {!t.staff_pending && t.window_open && !reviewLanguage && (
-          <button
-            type="button"
-            className="mb-2 min-h-11 font-medium underline"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(t.draft);
-                setCopy("Copied");
-              } catch {
-                setCopy("Select the text to copy");
-              }
-            }}
-          >
-            {copy}
-          </button>
-        )}
+        {!refreshing &&
+          !t.staff_pending &&
+          t.window_open &&
+          !reviewLanguage && (
+            <button
+              type="button"
+              className="mb-2 min-h-11 font-medium underline"
+              onClick={async () => {
+                try {
+                  if (!isSameIdentity(identity, readSessionIdentity())) return;
+                  await navigator.clipboard.writeText(t.draft);
+                  setCopy("Copied");
+                } catch {
+                  setCopy("Select the text to copy");
+                }
+              }}
+            >
+              {copy}
+            </button>
+          )}
       </details>
     </li>
   );
 }
 
-function Results({ desk }: { desk: Desk }) {
+function Results({
+  desk,
+  identity,
+  refreshing,
+}: {
+  desk: Desk;
+  identity: SessionIdentity;
+  refreshing: boolean;
+}) {
   const d = desk.delivery;
   return (
     <section className="mt-7">
@@ -204,7 +224,18 @@ function Results({ desk }: { desk: Desk }) {
       {desk.followups.length ? (
         <ul>
           {desk.followups.map((t) => (
-            <Followup key={t.thread_id + "-" + t.latest_at} ticket={t} />
+            <Followup
+              key={JSON.stringify([
+                t.thread_id,
+                t.latest_at,
+                t.draft,
+                t.staff_pending,
+                t.window_open,
+              ])}
+              ticket={t}
+              identity={identity}
+              refreshing={refreshing}
+            />
           ))}
         </ul>
       ) : (
@@ -214,32 +245,26 @@ function Results({ desk }: { desk: Desk }) {
   );
 }
 
-function StaffDesk() {
-  const session = useSessionState();
+function StaffDesk({ identity }: { identity: SessionIdentity }) {
+  const [loaded, setLoaded] = useState(-1);
   const [desk, setDesk] = useState<Desk | null>(null);
   const [failed, setFailed] = useState(false);
   const [revision, refresh] = useState(0);
   useEffect(() => {
-    if (session !== "authenticated") return;
-    const epoch = getSessionEpoch();
-    const controller = new AbortController();
     let active = true;
     // The shared API client also owns a network timeout. Revoke this
-    // view independently even if the transport ignores our abort signal.
+    // view independently if a late response outlives the request timeout.
     const timeout = setTimeout(() => {
       active = false;
-      controller.abort();
       setDesk(null);
       setFailed(true);
     }, 10000);
     async function check() {
       try {
-        const data = await api.crm.request<unknown>(
-          "/api/crm/notifications/whatsapp",
-          { cache: "no-store", signal: controller.signal },
-        );
-        if (active && getSessionEpoch() === epoch) {
+        const data = await readWhatsApp<unknown>(identity);
+        if (active) {
           setDesk(response.parse(data));
+          setLoaded(revision);
           setFailed(false);
         }
       } catch {
@@ -257,11 +282,9 @@ function StaffDesk() {
       active = false;
       clearTimeout(timeout);
       clearTimeout(timer);
-      controller.abort();
     };
-  }, [session, revision]);
-  if (session === "pending") return <p role="status">Checking access…</p>;
-  if (session !== "authenticated" || failed)
+  }, [identity, revision]);
+  if (failed)
     return (
       <div role="alert" className="p-6">
         Could not verify staff access or load the desk.{" "}
@@ -272,32 +295,36 @@ function StaffDesk() {
     );
   if (!desk) return <p role="status">Checking your conversations…</p>;
   return (
-    <BotStatus onRefresh={() => refresh((n) => n + 1)}>
-      <Results desk={desk} />
+    <BotStatus
+      refreshing={loaded !== revision}
+      onRefresh={() => refresh((n) => n + 1)}
+    >
+      {loaded !== revision && <p role="status">Refreshing conversations…</p>}
+      <Results
+        desk={desk}
+        identity={identity}
+        refreshing={loaded !== revision}
+      />
     </BotStatus>
   );
 }
 
 export default function FollowupDesk() {
-  const [revision, refresh] = useState(0);
+  const identity = useSessionIdentity();
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
-    const clear = () => refresh((n) => n + 1);
-    const storage = (event: StorageEvent) => {
-      if (isSessionStorageEvent(event)) clear();
-    };
-    const visibility = () => {
-      setHidden(document.hidden);
-      clear();
-    };
-    window.addEventListener(SESSION_CHANGED_EVENT, clear);
-    window.addEventListener("storage", storage);
+    const visibility = () => setHidden(document.hidden);
+    visibility();
     document.addEventListener("visibilitychange", visibility);
-    return () => {
-      window.removeEventListener(SESSION_CHANGED_EVENT, clear);
-      window.removeEventListener("storage", storage);
-      document.removeEventListener("visibilitychange", visibility);
-    };
+    return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  return hidden ? null : <StaffDesk key={revision} />;
+  if (hidden) return null;
+  if (!identity)
+    return <p role="status">Sign in to view WhatsApp conversations.</p>;
+  return (
+    <StaffDesk
+      key={JSON.stringify([identity.sub, identity.epoch])}
+      identity={identity}
+    />
+  );
 }

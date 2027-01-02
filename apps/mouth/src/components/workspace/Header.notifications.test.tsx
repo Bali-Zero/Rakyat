@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
+import { tokenFor } from "@/lib/auth/session-test-utils";
+import { notifySessionChanged } from "@/lib/auth/session-signal";
 import { Header } from "./Header";
 
 const push = vi.hoisted(() => vi.fn());
@@ -9,8 +11,15 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
   useRouter: () => ({ push }),
 }));
+const sentSub = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
-  api: { crm: { request: vi.fn(), getExpiryAlerts: vi.fn() } },
+  api: {
+    crm: { request: vi.fn(), getExpiryAlerts: vi.fn() },
+    requestWithCredential: async (path: string) => ({
+      data: await mockedRequest(path),
+      sentSub: sentSub(),
+    }),
+  },
 }));
 vi.mock("@/lib/logger");
 vi.mock("@/components/ui/ThemeToggle", () => ({ ThemeToggle: () => null }));
@@ -41,6 +50,14 @@ const bellRow = (id: number, alertType: string, message: string) => ({
 
 const mockedExpiry = vi.mocked(api.crm.getExpiryAlerts);
 const mockedRequest = vi.mocked(api.crm.request);
+
+beforeEach(() => {
+  localStorage.setItem("auth_token", tokenFor("staff"));
+  sentSub.mockReturnValue("staff");
+});
+afterEach(() => {
+  localStorage.removeItem("auth_token");
+});
 
 const openBell = () => {
   const client = new QueryClient({
@@ -187,6 +204,36 @@ describe("WhatsApp pending work", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedExpiry.mockResolvedValue([] as never);
+  });
+
+  it("clears the summary on logout and makes no cookie-only request", async () => {
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true") ? { pending: 4 } : [],
+    );
+    openBell();
+    await screen.findByText(/4 conversations need a reply/);
+    localStorage.removeItem("auth_token");
+    act(() => notifySessionChanged());
+    expect(
+      screen.queryByText(/4 conversations need a reply/),
+    ).not.toBeInTheDocument();
+    expect(
+      mockedRequest.mock.calls.filter(([p]) =>
+        p.endsWith("whatsapp?summary=true"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("hides a count returned for a different login", async () => {
+    sentSub.mockReturnValue("other");
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true") ? { pending: 4 } : [],
+    );
+    openBell();
+    await screen.findByText(/WhatsApp count unavailable/);
+    expect(
+      screen.queryByText(/4 conversations need a reply/),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the desk above a full list across read acknowledgements and a newly due older case", async () => {

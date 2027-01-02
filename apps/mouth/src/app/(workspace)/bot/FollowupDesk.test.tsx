@@ -8,12 +8,19 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { notifySessionChanged } from "@/lib/auth/session-signal";
+import { tokenFor } from "@/lib/auth/session-test-utils";
 import FollowupDesk from "./FollowupDesk";
 
 const request = vi.hoisted(() => vi.fn());
-const session = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ api: { crm: { request } } }));
-vi.mock("@/hooks/useSessionState", () => ({ useSessionState: session }));
+const sent = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({
+  api: {
+    requestWithCredential: async (...args: unknown[]) => ({
+      data: await request(...args),
+      sentSub: sent(),
+    }),
+  },
+}));
 
 const ticket = {
   thread_id: 3,
@@ -38,7 +45,8 @@ const good = {
 };
 const copy = vi.fn();
 beforeEach(() => {
-  session.mockReturnValue("authenticated");
+  localStorage.setItem("auth_token", tokenFor("staff"));
+  sent.mockReturnValue("staff");
   request.mockResolvedValue(good);
   copy.mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -61,20 +69,66 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.removeItem("auth_token");
   vi.unstubAllGlobals();
   vi.resetAllMocks();
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
-it.each(["pending", "anonymous", "unknown"])(
-  "withholds the desk for %s",
-  (value) => {
-    session.mockReturnValue(value);
+it.each([
+  ["absent", ""],
+  ["invalid", "invalid"],
+  ["expired", tokenFor("staff", -3600)],
+])("withholds the desk for an %s identity", (_, value) => {
+  if (value) localStorage.setItem("auth_token", value);
+  else localStorage.removeItem("auth_token");
+  render(<FollowupDesk />);
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByText("WhatsApp assistant")).not.toBeInTheDocument();
+});
+
+it.each([null, "different"])(
+  "rejects an unbound response (%s)",
+  async (sub) => {
+    sent.mockReturnValue(sub);
     render(<FollowupDesk />);
-    expect(request).not.toHaveBeenCalled();
-    expect(screen.queryByText("WhatsApp assistant")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("staff access");
+    expect(screen.queryByText(ticket.draft)).not.toBeInTheDocument();
   },
 );
+
+it("drops the draft without a cookie fallback on cross-tab logout", async () => {
+  render(<FollowupDesk />);
+  await screen.findByText(ticket.draft);
+  localStorage.removeItem("auth_token");
+  act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: "auth_token" }));
+  });
+  expect(screen.queryByText(ticket.draft)).not.toBeInTheDocument();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("disables copy during refresh and forgets Copied on a changed draft for the same turn", async () => {
+  let finish!: (data: unknown) => void;
+  request.mockResolvedValueOnce(good).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(<FollowupDesk />);
+  fireEvent.click(await screen.findByText("Review draft"));
+  fireEvent.click(screen.getByText("Copy draft"));
+  await screen.findByText("Copied");
+  fireEvent.click(await screen.findByText("Check now"));
+  expect(screen.getByText("Refreshing conversations…")).toBeInTheDocument();
+  expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+  await act(async () =>
+    finish({ ...good, followups: [{ ...ticket, draft: "Updated draft" }] }),
+  );
+  await screen.findByText("Updated draft");
+  expect(screen.getByText("Copy draft")).toBeInTheDocument();
+});
 
 it("requires the staff endpoint, not just an authenticated shell", async () => {
   request.mockRejectedValue(new Error("Forbidden"));
@@ -100,7 +154,11 @@ it("separates delivery from follow-up and copies a draft without sending", async
   expect(request).toHaveBeenCalledTimes(1);
   expect(request).toHaveBeenCalledWith(
     "/api/crm/notifications/whatsapp",
-    expect.objectContaining({ cache: "no-store" }),
+    expect.objectContaining({
+      cache: "no-store",
+      redirectOnUnauthorized: false,
+    }),
+    10000,
   );
   expect(
     screen.queryByRole("button", { name: /send/i }),
