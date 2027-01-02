@@ -233,6 +233,7 @@ WAITING = {
         hit(1, "sender_phone"), hit(9, "sender_phone"), hit(10**20, "sender_phone")
     ),
     "routing": {"doc_type": "passport", "client_id": 9},
+    "commit_gate": '{"same_type_on_profile": false}',
     "created_at": datetime(2027, 1, 2, tzinfo=UTC),
     "stage_output": {"extract": {"fields": {"name": {"value": " Ada Example "}}}},
     "total": 31,
@@ -258,6 +259,11 @@ def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
         "Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's."
     )
     assert asked[1].args[1] == [1, 9]
+    # A document on which nothing was read comes last, on the page and in the query behind it.
+    assert re.findall(r"ORDER BY (.*)", asked[0].args[0]) == [
+        "blank, r.created_at DESC, r.id DESC",
+        "r.blank, r.created_at DESC, r.id DESC",
+    ]
     assert "@" not in str(body) and "stage_output" not in item and "ocr_pages" not in item
     assert asked[0].args[1:] == (["whatsapp"], False, "staff@example.invalid", 30, 5, 2147483647)
 
@@ -267,3 +273,13 @@ def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
     body, asked = ask(monkeypatch, user, [], [])
     assert body == {"total": 0, "items": []}
     assert asked[0].args[2] is True
+
+
+def test_a_second_document_of_a_type_says_so(monkeypatch):
+    user = {"email": "boss@example.invalid", "role": "admin"}
+    row = WAITING | {"commit_gate": {"same_type_on_profile": True}}
+    body, _ = ask(monkeypatch, user, [row], [CARD])
+    assert body["items"][0]["why"] == (
+        "Read on it: name Ada Example. There is already a document of this type on the card: look "
+        "if it is the same. Ada Example: the WhatsApp number is this client's."
+    )

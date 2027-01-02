@@ -103,8 +103,13 @@ def explain(
     entity_resolution: dict[str, Any],
     clients: list[dict[str, Any]],
     names: dict[str, list[str]],
+    *,
+    same_type_on_card: bool = False,
 ) -> str:
-    """``clients`` are the live candidates the reviewer can choose, ``names`` those read."""
+    """``clients`` are the live candidates the reviewer can choose, ``names`` those read.
+
+    ``same_type_on_card``: routing found the client, and a document of this type already there.
+    """
     said = []
     if names:
         read = "; ".join(f"{role} {', '.join(found)}" for role, found in names.items())
@@ -113,6 +118,8 @@ def explain(
     holder = reason.get("kita_holder") if isinstance(reason, dict) else None
     if isinstance(holder, dict) and holder.get("state") in _KITA:
         said.append(_KITA[holder["state"]])
+    if same_type_on_card:
+        said.append("There is already a document of this type on the card: look if it is the same.")
 
     found = [c for c in _list(entity_resolution.get("candidates")) if isinstance(c, dict)]
     people = {client["client_id"]: client["full_name"] for client in clients}
