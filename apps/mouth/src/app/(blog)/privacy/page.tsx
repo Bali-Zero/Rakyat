@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PrivacyRequestForm } from "@/components/privacy/PrivacyRequestForm";
+import { REQUEST_COPY } from "@/components/privacy/request-copy";
 
 export const metadata: Metadata = {
   // Self-canonical, not the root layout's `canonical: appUrl`. Inherited,
@@ -263,7 +265,9 @@ export default function PrivacyPolicyPage() {
             </li>
           </ul>
           <p className="text-sm mt-2">
-            To exercise your rights, contact our Data Protection Officer at{" "}
+            To use one of these rights, fill in the form below. You get a number
+            and the time by which a person of our team answers you. You can also
+            write to our Data Protection Officer at{" "}
             <a
               href="mailto:privacy@balizero.com"
               className="underline"
@@ -271,7 +275,17 @@ export default function PrivacyPolicyPage() {
             >
               privacy@balizero.com
             </a>
+            .
           </p>
+          <div id="request" className="mt-6 scroll-mt-24">
+            <h3
+              className="font-medium mb-4"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {REQUEST_COPY.en.title}
+            </h3>
+            <PrivacyRequestForm />
+          </div>
         </Section>
 
         <Section title="8. Data Security">

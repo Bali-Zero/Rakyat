@@ -18,6 +18,13 @@ import {
   stillUpcoming,
 } from "@/app/portal/(authenticated)/_lib/overdue";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { QuickUploadSheet } from "./QuickUploadSheet";
+import {
+  formatTemplate,
+  translateNextStep,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 
 const SERIF: React.CSSProperties = {
   fontFamily: "var(--font-serif)",
@@ -47,15 +54,11 @@ const PILL_TONE: Record<PillTone, string> = {
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-const NOT_READ = {
-  upcoming_deadlines: "We could not check your deadlines.",
-  open_actions: "We could not check what we need from you.",
-  unread_messages: "We could not check your messages.",
-};
-const ALL_READINGS = Object.keys(NOT_READ) as (keyof typeof NOT_READ)[];
-const EXTRA_NOT_READ: Record<string, string> = {
-  open_practices: "We could not check your open practices.",
-};
+const ALL_READINGS: string[] = [
+  "upcoming_deadlines",
+  "open_actions",
+  "unread_messages",
+];
 
 function StatePill({ tone, label }: { tone: PillTone; label: string }) {
   return (
@@ -123,12 +126,14 @@ export function HandlerAvatar({
 export function HandlerStrip({
   handler,
   practiceId,
-  eyebrow = "Handled by",
+  eyebrow,
 }: {
   handler: PortalPracticeHandler;
   practiceId?: number | string;
   eyebrow?: string;
 }) {
+  const copy = usePortalCopy();
+  const resolvedEyebrow = eyebrow ?? copy.hero.handledBy;
   const firstName = handler.name.trim().split(/\s+/)[0] || "team";
   const href = practiceId
     ? `/portal/messages?practice_id=${encodeURIComponent(String(practiceId))}`
@@ -138,7 +143,7 @@ export function HandlerStrip({
       <div className="flex min-w-0 items-center gap-3">
         <HandlerAvatar handler={handler} />
         <div className="min-w-0">
-          <p className={EYEBROW}>{eyebrow}</p>
+          <p className={EYEBROW}>{resolvedEyebrow}</p>
           <p className="truncate text-sm font-semibold text-[var(--tx-pure)]">
             {handler.name}
           </p>
@@ -160,7 +165,7 @@ export function HandlerStrip({
           className="h-4 w-4 text-[var(--bz-copper)]"
           aria-hidden="true"
         />
-        Message {firstName}
+        {formatTemplate(copy.hero.messageFirstName, { name: firstName })}
       </a>
     </div>
   );
@@ -176,14 +181,22 @@ function stillNeededText(items: string[]): string {
 function matterState(
   status: string | null,
   needed: string,
+  copy: PortalCopy,
   baton?: "your_turn" | "our_turn",
 ) {
   const st = (status ?? "").trim().toLowerCase();
   if (needed || st === "waiting_documents") {
     return {
       tone: "you" as PillTone,
-      label: "Needs you",
-      sentence: "Waiting for documents from you.",
+      label: copy.hero.pills.needsYou,
+      sentence: copy.hero.sentences.waitingDocuments,
+    };
+  }
+  if (st === "voa_blocked") {
+    return {
+      tone: "you" as PillTone,
+      label: copy.hero.pills.needsYou,
+      sentence: copy.hero.sentences.actionNeeded,
     };
   }
   if (
@@ -195,11 +208,11 @@ function matterState(
   ) {
     return {
       tone: "you" as PillTone,
-      label: "Needs you",
+      label: copy.hero.pills.needsYou,
       sentence:
         st === "quotation_sent"
-          ? "Quotation ready for your review."
-          : "Invoice ready for your review.",
+          ? copy.hero.sentences.reviewQuotation
+          : copy.hero.sentences.reviewInvoice,
     };
   }
   if (
@@ -210,14 +223,14 @@ function matterState(
   ) {
     return {
       tone: "ours" as PillTone,
-      label: "In progress",
-      sentence: "In progress with your team.",
+      label: copy.hero.pills.inProgress,
+      sentence: copy.hero.sentences.teamWorking,
     };
   }
   return {
     tone: "wait" as PillTone,
-    label: "Pending",
-    sentence: "Open with your team.",
+    label: copy.hero.pills.pending,
+    sentence: copy.hero.sentences.openWithTeam,
   };
 }
 
@@ -261,6 +274,12 @@ export function PracticeHeroCard({
   onOpenMatter: (id: number | string) => void;
 }) {
   const { formatDate } = usePortalDateFormat();
+  const copy = usePortalCopy();
+  const [activeUpload, setActiveUpload] = useState<{
+    practiceId: number | string;
+    documentType: string;
+    documentLabel: string;
+  } | null>(null);
   if (!summary) return null;
 
   const notRead = summary.not_read ?? ALL_READINGS;
@@ -299,11 +318,9 @@ export function PracticeHeroCard({
     <div role="alert" className="text-sm text-[var(--tx-primary)]">
       {notRead.map((name) => (
         <p key={name}>
-          {ALL_READINGS.includes(name as keyof typeof NOT_READ)
-            ? NOT_READ[name as keyof typeof NOT_READ]
-            : Object.prototype.hasOwnProperty.call(EXTRA_NOT_READ, name)
-              ? EXTRA_NOT_READ[name]
-              : "We could not check this right now."}
+          {Object.prototype.hasOwnProperty.call(copy.hero.notRead, name)
+            ? copy.hero.notRead[name as keyof typeof copy.hero.notRead]
+            : copy.hero.notRead.fallback}
         </p>
       ))}
       <button
@@ -315,7 +332,7 @@ export function PracticeHeroCard({
           FOCUS,
         )}
       >
-        Try again
+        {copy.hero.tryAgain}
       </button>
     </div>
   );
@@ -324,11 +341,11 @@ export function PracticeHeroCard({
     return (
       <section
         className={cn(CARD, "space-y-4 px-5 py-6 text-center md:px-6 md:py-8")}
-        aria-label="Your matters"
+        aria-label={copy.hero.sectionAria}
       >
         {notReadNotice}
         {lkpm.status !== "ready" && (
-          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
+          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} copy={copy} />
         )}
       </section>
     );
@@ -338,23 +355,23 @@ export function PracticeHeroCard({
     return (
       <section
         className={cn(CARD, "space-y-5 px-5 py-6 md:px-6 md:py-8")}
-        aria-label="Your matters"
+        aria-label={copy.hero.sectionAria}
       >
         <div className="text-center">
           <h2
             className="text-[24px] leading-[1.14] tracking-[-0.02em] text-[var(--state-success)]"
             style={SERIF}
           >
-            All caught up
+            {copy.hero.allCaughtUp}
           </h2>
           <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
-            Nothing overdue, no open actions, no deadlines in the next 30 days.
+            {copy.hero.allCaughtUpDesc}
           </p>
         </div>
         {summary.case_officer && (
           <HandlerStrip
             handler={summary.case_officer}
-            eyebrow="Your Bali Zero contact"
+            eyebrow={copy.hero.yourContact}
           />
         )}
       </section>
@@ -390,33 +407,39 @@ export function PracticeHeroCard({
       ? "our_turn"
       : lead?.baton;
   const leadState = lead
-    ? matterState(lead.status, leadNeeded, effectiveLeadBaton)
+    ? matterState(lead.status, leadNeeded, copy, effectiveLeadBaton)
     : null;
   const leadHandler = lead?.handler ?? summary.case_officer ?? null;
+  const translatedLeadNextStep = lead
+    ? translateNextStep(copy, lead.next_step_code, lead.next_step)
+    : null;
   const leadSentence = lead
     ? lead.filing
-      ? `Submitted ${formatDate(lead.filing.filed_on, CIVIL_DAY)}${
-          lead.filing.expected_by
-            ? ` · answer usually by ${formatDate(lead.filing.expected_by, CIVIL_DAY)}`
-            : ""
-        }.`
+      ? lead.filing.expected_by
+        ? formatTemplate(copy.hero.submittedWithEta, {
+            filedOn: formatDate(lead.filing.filed_on, CIVIL_DAY),
+            expectedBy: formatDate(lead.filing.expected_by, CIVIL_DAY),
+          })
+        : formatTemplate(copy.hero.submittedOn, {
+            filedOn: formatDate(lead.filing.filed_on, CIVIL_DAY),
+          })
       : lead.missing_docs.length > 0 &&
           requiredMissing.length === 0 &&
           !statusRequiresClient
         ? leadState?.sentence || ""
-        : lead.next_step || leadState?.sentence || ""
+        : translatedLeadNextStep || leadState?.sentence || ""
     : "";
 
   return (
-    <section className="space-y-5" aria-label="Your matters">
+    <section className="space-y-5" aria-label={copy.hero.sectionAria}>
       {notReadNotice}
       {lkpm.status === "checking" && (
-        <LkpmUnknownNotice status="checking" retry={lkpm.retry} />
+        <LkpmUnknownNotice status="checking" retry={lkpm.retry} copy={copy} />
       )}
       {lkpm.status === "error" && (
-        <LkpmUnknownNotice status="error" retry={lkpm.retry} />
+        <LkpmUnknownNotice status="error" retry={lkpm.retry} copy={copy} />
       )}
-      {overdue.length > 0 && <OverdueBand items={overdue} />}
+      {overdue.length > 0 && <OverdueBand items={overdue} copy={copy} />}
 
       {lead && leadState && (
         <article
@@ -427,8 +450,9 @@ export function PracticeHeroCard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className={EYEBROW}>
-              Your next move · matter{" "}
-              <span className="tabular-nums">{pad2(1)}</span> of{" "}
+              {copy.hero.yourNextMove}{" "}
+              <span className="tabular-nums">{pad2(1)}</span>{" "}
+              {copy.hero.matterOf}{" "}
               <span className="tabular-nums">{pad2(total)}</span>
             </p>
             <StatePill tone={leadState.tone} label={leadState.label} />
@@ -443,13 +467,13 @@ export function PracticeHeroCard({
                 {lead.title}
               </h2>
               <p className="mt-2 max-w-[56ch] text-[14px] leading-snug text-[var(--tx-secondary)]">
-                {leadNeeded && !lead.filing && !lead.next_step
+                {leadNeeded && !lead.filing && !translatedLeadNextStep
                   ? leadState.sentence
                   : leadSentence}
                 {leadNeeded && lead.missing_docs.length === 0 ? (
                   <>
                     {" "}
-                    Still needed from you:{" "}
+                    {copy.hero.stillNeededInline}{" "}
                     <b className="font-semibold text-[var(--bz-copper-text)]">
                       {leadNeeded}
                     </b>
@@ -462,14 +486,16 @@ export function PracticeHeroCard({
               onClick={() => onOpenMatter(lead.id)}
               className="min-h-12 w-full rounded bg-[var(--state-success)] px-[22px] text-[13px] font-semibold tracking-[0.02em] text-white hover:bg-[var(--state-success)]/90 md:w-auto md:min-w-[180px]"
             >
-              Open matter
+              {copy.hero.openMatter}
             </Button>
           </div>
 
           {requiredMissing.length > 0 && (
             <div className="border-t border-[var(--bz-border)] pt-3">
               <p className={cn(EYEBROW, "mb-2")}>
-                Still needed from you ({requiredMissing.length})
+                {formatTemplate(copy.hero.stillNeeded, {
+                  n: requiredMissing.length,
+                })}
               </p>
               <ul className="divide-y divide-[var(--bz-border)]">
                 {requiredMissing.slice(0, 4).map((doc) => (
@@ -480,16 +506,23 @@ export function PracticeHeroCard({
                     <span className="min-w-0 text-sm font-medium text-[var(--bz-copper-text)]">
                       {doc.document_label}
                     </span>
-                    <a
-                      href={`/portal/vault?practice=${encodeURIComponent(String(lead.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveUpload({
+                          practiceId: lead.id,
+                          documentType: doc.document_type,
+                          documentLabel: doc.document_label,
+                        })
+                      }
                       className={cn(
                         "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--bz-copper)] px-3.5 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)]",
                         FOCUS,
                       )}
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      Upload
-                    </a>
+                      {copy.hero.upload}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -499,7 +532,9 @@ export function PracticeHeroCard({
           {optionalMissing.length > 0 && (
             <div className="border-t border-[var(--bz-border)] pt-3">
               <p className={cn(EYEBROW, "mb-2")}>
-                Optional documents ({optionalMissing.length})
+                {formatTemplate(copy.hero.optionalDocs, {
+                  n: optionalMissing.length,
+                })}
               </p>
               <ul className="divide-y divide-[var(--bz-border)]">
                 {optionalMissing.slice(0, 4).map((doc) => (
@@ -510,16 +545,23 @@ export function PracticeHeroCard({
                     <span className="min-w-0 text-sm text-[var(--tx-secondary)]">
                       {doc.document_label}
                     </span>
-                    <a
-                      href={`/portal/vault?practice=${encodeURIComponent(String(lead.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveUpload({
+                          practiceId: lead.id,
+                          documentType: doc.document_type,
+                          documentLabel: doc.document_label,
+                        })
+                      }
                       className={cn(
                         "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--bz-border-hover)] px-3.5 text-xs font-semibold text-[var(--tx-primary)] transition-colors hover:bg-[var(--bz-base)]",
                         FOCUS,
                       )}
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      Upload
-                    </a>
+                      {copy.hero.upload}
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -556,7 +598,12 @@ export function PracticeHeroCard({
               !rowStatusNeedsClient
                 ? "our_turn"
                 : p.baton;
-            const state = matterState(p.status, needed, rowBaton);
+            const state = matterState(p.status, needed, copy, rowBaton);
+            const rowNextStep = translateNextStep(
+              copy,
+              p.next_step_code,
+              p.next_step,
+            );
             const handlerFirst = p.handler?.name.trim().split(/\s+/)[0];
             return (
               <li key={p.id}>
@@ -579,7 +626,7 @@ export function PracticeHeroCard({
                       {p.title}
                     </span>
                     <span className="block truncate text-[13px] text-[var(--tx-secondary)]">
-                      {needed || p.next_step || state.sentence}
+                      {needed || rowNextStep || state.sentence}
                       {handlerFirst ? ` · ${handlerFirst}` : ""}
                     </span>
                   </span>
@@ -595,7 +642,7 @@ export function PracticeHeroCard({
       )}
 
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <span className={EYEBROW}>Deadlines · next 30 days</span>
+        <span className={EYEBROW}>{copy.hero.deadlines30}</span>
         {deadlinesRead && (
           <a
             href="/api/portal/deadlines/ical"
@@ -605,15 +652,15 @@ export function PracticeHeroCard({
               FOCUS,
             )}
           >
-            Export iCal
+            {copy.hero.exportIcal}
           </a>
         )}
       </div>
       {upcoming.length === 0 ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">
           {deadlinesRead
-            ? "No upcoming deadlines."
-            : NOT_READ.upcoming_deadlines}
+            ? copy.hero.noUpcomingDeadlines
+            : copy.hero.notRead.upcoming_deadlines}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -626,8 +673,7 @@ export function PracticeHeroCard({
             </li>
           ))}
           <li className="text-xs text-[var(--tx-secondary)]">
-            These dates come from our records. If one is not right, or you have
-            already renewed,{" "}
+            {copy.hero.datesFromRecords}{" "}
             <a
               href="/portal/messages"
               className={cn(
@@ -635,7 +681,7 @@ export function PracticeHeroCard({
                 FOCUS,
               )}
             >
-              write to your Bali Zero team
+              {copy.hero.writeToTeam}
             </a>
             .
           </li>
@@ -657,10 +703,19 @@ export function PracticeHeroCard({
             <b className="font-semibold tabular-nums text-[var(--tx-pure)]">
               {summary.unread_messages}
             </b>{" "}
-            unread from your team
+            {copy.hero.unreadFromTeam}
           </span>
           <ChevronRight className="h-4 w-4" />
         </button>
+      )}
+      {activeUpload && (
+        <QuickUploadSheet
+          open={true}
+          practiceId={activeUpload.practiceId}
+          documentType={activeUpload.documentType}
+          documentLabel={activeUpload.documentLabel}
+          onClose={() => setActiveUpload(null)}
+        />
       )}
     </section>
   );
@@ -669,23 +724,22 @@ export function PracticeHeroCard({
 function LkpmUnknownNotice({
   status,
   retry,
+  copy,
 }: {
   status: "checking" | "error";
   retry: () => void;
+  copy: PortalCopy;
 }) {
   if (status === "checking") {
     return (
       <p className="text-sm text-[var(--tx-secondary)]" role="status">
-        Checking your filings…
+        {copy.hero.checkingFilings}
       </p>
     );
   }
   return (
     <div role="alert" className="text-sm text-[var(--tx-secondary)]">
-      <p className="text-[var(--tx-primary)]">
-        We could not check your LKPM filings, so we cannot confirm whether
-        anything is overdue.
-      </p>
+      <p className="text-[var(--tx-primary)]">{copy.hero.lkpmUnknown}</p>
       <button
         type="button"
         onClick={retry}
@@ -694,28 +748,36 @@ function LkpmUnknownNotice({
           FOCUS,
         )}
       >
-        Retry
+        {copy.hero.retry}
       </button>
     </div>
   );
 }
 
-function OverdueBand({ items }: { items: OverdueItem[] }) {
+function OverdueBand({
+  items,
+  copy,
+}: {
+  items: OverdueItem[];
+  copy: PortalCopy;
+}) {
   const [first] = items;
   const n = items.length;
+  const actionHeading = formatTemplate(
+    n === 1 ? copy.hero.overdue.actionSingular : copy.hero.overdue.actionPlural,
+    { n },
+  );
   return (
     <article
       className={cn(CARD, "border-[var(--bz-copper)] p-5 md:p-7")}
-      aria-label="Overdue"
+      aria-label={copy.hero.overdue.aria}
     >
-      <p className={EYEBROW}>
-        {n} action{n !== 1 ? "s" : ""} needed
-      </p>
+      <p className={EYEBROW}>{actionHeading}</p>
       <h2
         className="mt-2.5 text-[24px] leading-[1.12] tracking-[-0.02em] text-[var(--tx-pure)] md:text-[30px]"
         style={SERIF}
       >
-        {n} action{n !== 1 ? "s" : ""} needed — {first.label} overdue
+        {actionHeading} — {first.label} {copy.hero.overdue.overdueSuffix}
       </h2>
       <ul className="mt-4 flex flex-col gap-2">
         {items.map((item) => (
@@ -728,13 +790,21 @@ function OverdueBand({ items }: { items: OverdueItem[] }) {
               )}
             >
               <span className="min-w-0 truncate">
-                <b className="font-semibold">{item.label}</b> overdue ·{" "}
+                <b className="font-semibold">{item.label}</b>{" "}
+                {copy.hero.overdue.overdueSuffix} ·{" "}
                 <span className="tabular-nums text-[var(--bz-copper-text)]">
-                  {item.daysLate} day{item.daysLate !== 1 ? "s" : ""} late
+                  {formatTemplate(
+                    item.daysLate === 1
+                      ? copy.hero.overdue.dayLate
+                      : copy.hero.overdue.daysLate,
+                    { n: item.daysLate },
+                  )}
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-1 font-semibold text-[var(--bz-copper-text)]">
-                {item.href === "/portal/lkpm" ? "Open LKPM" : "Open"}
+                {item.href === "/portal/lkpm"
+                  ? copy.hero.overdue.openLkpm
+                  : copy.hero.overdue.open}
                 <ChevronRight className="h-4 w-4" />
               </span>
             </a>

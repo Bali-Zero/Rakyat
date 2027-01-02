@@ -1,10 +1,14 @@
 """The short review list: what it asks the database, and the doubt in plain words."""
 
+import asyncio
 import inspect
+import json
+import os
 import re
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
+import asyncpg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -233,6 +237,7 @@ WAITING = {
         hit(1, "sender_phone"), hit(9, "sender_phone"), hit(10**20, "sender_phone")
     ),
     "routing": {"doc_type": "passport", "client_id": 9},
+    "commit_gate": '{"same_type_on_profile": false}',
     "created_at": datetime(2027, 1, 2, tzinfo=UTC),
     "stage_output": {"extract": {"fields": {"name": {"value": " Ada Example "}}}},
     "total": 31,
@@ -258,8 +263,48 @@ def test_a_page_is_light_and_offers_only_live_clients(monkeypatch):
         "Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's."
     )
     assert asked[1].args[1] == [1, 9]
+    # A document on which nothing was read comes last, on the page and in the query behind it.
+    assert re.findall(r"ORDER BY (.*)", asked[0].args[0])[-2:] == [
+        "blank, r.created_at DESC, r.id DESC",
+        "r.blank, r.created_at DESC, r.id DESC",
+    ]
     assert "@" not in str(body) and "stage_output" not in item and "ocr_pages" not in item
     assert asked[0].args[1:] == (["whatsapp"], False, "staff@example.invalid", 30, 5, 2147483647)
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs Postgres")
+def test_blank_looks_where_the_page_looks(monkeypatch):
+    _, asked = ask(monkeypatch, {"email": "boss@example.invalid", "role": "admin"}, [], [])
+    blank = re.search(r"total, (NOT .*) AS blank", asked[0].args[0], re.DOTALL)[1]
+    read, unread = {"name": {"value": "Ada"}}, {"name": {"value": None}, "number": {"value": ""}}
+    cases = [
+        ({}, {"extract": {"fields": read}}, False),
+        ({}, {"route": {"fields": unread | read}}, False),
+        ({"fields": read}, None, False),
+        ({"fields": unread}, {"extract": {"fields": read}}, True),  # one document of a longer file
+        ({"fields": None}, {"extract": {"fields": unread}}, True),
+        ({}, {"extract": {"fields": [read]}}, True),
+        ({}, {"extract": {"fields": {"name": "Ada"}}}, True),
+        ({}, {}, True),
+        (None, None, True),
+    ]
+
+    async def answers():
+        conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        try:
+            return [
+                await conn.fetchval(
+                    f"SELECT {blank} FROM (SELECT $1::jsonb AS routing) r,"
+                    " (SELECT $2::jsonb AS stage_output) q",
+                    json.dumps(routing),
+                    json.dumps(stage_output),
+                )
+                for routing, stage_output, _ in cases
+            ]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(answers()) == [expected for *_, expected in cases]
 
 
 def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
@@ -267,3 +312,117 @@ def test_an_admin_sees_every_chat_and_an_empty_list_is_honest(monkeypatch):
     body, asked = ask(monkeypatch, user, [], [])
     assert body == {"total": 0, "items": []}
     assert asked[0].args[2] is True
+
+
+@pytest.mark.parametrize(
+    ("gate", "client_id", "said"),
+    [
+        ({"same_type_on_profile": True}, 1, ", a document of this type was on the card when this one was read"),
+        # Routing looked at another card, one that is not offered any more; or it says something odd.
+        ({"same_type_on_profile": True}, 9, ""),
+        ({"same_type_on_profile": True}, None, ""),
+        ({"same_type_on_profile": "false"}, 1, ""),
+        (None, 1, ""),
+    ],
+)
+def test_a_second_document_of_a_type_is_said_of_its_own_card(monkeypatch, gate, client_id, said):
+    user = {"email": "boss@example.invalid", "role": "admin"}
+    row = WAITING | {"commit_gate": gate, "routing": {"client_id": client_id}}
+    row["entity_resolution"] = entity(hit(1, "sender_phone"), hit(2, "passport_number"))
+    body, _ = ask(monkeypatch, user, [row], [CARD, CARD | {"id": 2, "full_name": "Bo Example"}])
+    assert body["items"][0]["why"] == (
+        f"Read on it: name Ada Example. Ada Example: the WhatsApp number is this client's{said}. "
+        "Bo Example: same passport number."
+    )
+
+
+TABLES = """
+CREATE TEMP TABLE clients (id int, deleted_at timestamptz);
+CREATE TEMP TABLE intake_queue (id bigint, source text, received_by text, blob_hash text,
+  stage_output jsonb);
+CREATE TEMP TABLE document_routing_proposal (id bigint, queue_id bigint, doc_index int, status text,
+  entity_resolution jsonb, routing jsonb, commit_gate jsonb, created_at timestamptz);
+CREATE TEMP TABLE intake_commit_audit (id serial, proposal_id bigint, client_id int, outcome text,
+  dry_run bool, plan jsonb);
+INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
+"""
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs Postgres")
+@pytest.mark.parametrize(
+    ("copies", "shown"),
+    [
+        # The same file, the same doubt: the last one that came. Another file is another document.
+        ([("a", [1, 2]), ("a", [2, 1]), ("b", [1, 2])], [3, 2]),
+        # Somebody else is possible on one copy: a person sees both.
+        ([("a", [1]), ("a", [1, 2])], [2, 1]),
+        # An archived client is nobody: the same doubt again, and no doubt left to settle.
+        ([("a", [1]), ("a", [1, 3]), ("b", [3])], [2]),
+        # Another type was read on one copy.
+        ([("a", [1]), ("a", [1], {"doc_type": "visa"})], [2, 1]),
+        # Two documents in one file.
+        ([("a", [1]), ("a", [1], {"doc_index": 1})], [2, 1]),
+        # A copy is filed on one of the possible clients, or on somebody else.
+        ([("a", [1, 2]), ("a", [1], {"filed": 1})], []),
+        ([("a", [1, 2]), ("a", [1], {"filed": 1, "status": "auto_routed"})], []),
+        ([("a", [2]), ("a", [1], {"filed": 1})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "doc_index": 1})], [1]),
+        ([("a", [1]), ("b", [1], {"filed": 1})], [1]),
+        # The filing was tried only, failed, or was taken back: the copy waits as before.
+        ([("a", [1]), ("a", [1], {"filed": 1, "dry_run": True})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "outcome": "failed"})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "status": "rejected"})], [1]),
+        # It was filed here and never reached Kita.
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": {"status": "rejected"}})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": None})], [1]),
+        ([("a", [1]), ("a", [1], {"filed": 1, "push": {"status": "already_delivered"}})], []),
+        # It was filed on one client, taken back, and filed on another.
+        ([("a", [1]), ("b", [2]), ("a", [1, 2], {"before": 1, "filed": 2})], [2, 1]),
+        # A copy in a chat this person does not see stands for nothing.
+        ([("a", [1]), ("a", [1], {"received_by": "other@example.invalid"})], [1]),
+    ],
+)
+def test_a_file_that_came_twice_is_shown_once(monkeypatch, copies, shown):
+    user = {"email": "staff@example.invalid", "role": "team"}
+    _, asked = ask(monkeypatch, user, [], [])
+
+    async def answers():
+        conn = await asyncpg.connect(os.environ["TEST_DATABASE_URL"])
+        try:
+            await conn.execute(TABLES)
+            for i, (file, clients, *more) in enumerate(copies, 1):
+                more = more[0] if more else {}
+                filed = more.get("filed")
+                await conn.execute(
+                    "INSERT INTO intake_queue VALUES ($1, 'whatsapp', $2, $3, '{}')",
+                    i,
+                    more.get("received_by", "staff@example.invalid"),
+                    file,
+                )
+                await conn.execute(
+                    "INSERT INTO document_routing_proposal"
+                    " VALUES ($1, $1, $2, $3, $4, $6, '{}', now() + $5 * interval '1 second')",
+                    i,
+                    more.get("doc_index", 0),
+                    more.get("status", "routed" if filed else "review_pending"),
+                    json.dumps(entity(*(hit(c, "sender_phone") for c in clients))),
+                    i,
+                    json.dumps({"doc_type": more.get("doc_type", "passport")}),
+                )
+                for client in filter(None, (more.get("before"), filed)):
+                    await conn.execute(
+                        "INSERT INTO intake_commit_audit (proposal_id, client_id, outcome,"
+                        " dry_run, plan) VALUES ($1, $2, $3, $4, $5)",
+                        i,
+                        client,
+                        more.get("outcome", "committed"),
+                        more.get("dry_run", False),
+                        json.dumps({"crm_push": more.get("push", {"status": "pushed"})}),
+                    )
+            rows = await conn.fetch(*asked[0].args)
+            assert all(row["total"] == len(rows) for row in rows)
+            return [row["id"] for row in rows]
+        finally:
+            await conn.close()
+
+    assert asyncio.run(answers()) == shown

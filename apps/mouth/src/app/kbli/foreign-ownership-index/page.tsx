@@ -13,39 +13,42 @@ const PAGE_URL = "https://balizero.com/kbli/foreign-ownership-index";
 const OG_IMAGE_URL = "/static/og-image.jpg";
 const PAGE_TITLE =
   "Indonesia KBLI 2025 & Bali Foreign Ownership Index (2026–2027)";
-const PAGE_DESCRIPTION =
-  "Search all 1,559 KBLI 2025 codes & BPS 2020 crosswalk: PT PMA foreign-ownership basis (722 verified, 837 NOT_VERIFIED), PP 28/2025 risk tiers, and Bali posture.";
 
-export const metadata: Metadata = {
-  title: PAGE_TITLE,
-  description: PAGE_DESCRIPTION,
-  alternates: {
-    canonical: PAGE_URL,
-    languages: { ...KBLI_HUB_ALTERNATES },
-  },
-  openGraph: {
+export async function generateMetadata(): Promise<Metadata> {
+  const { summary } = buildForeignOwnershipIndex();
+  const description = `Search all ${summary.totalCodes.toLocaleString("en-US")} KBLI 2025 codes & BPS 2020 crosswalk: PT PMA foreign-ownership basis (${summary.pmaVerifiedCount.toLocaleString("en-US")} verified, ${summary.pmaUnverifiedCount.toLocaleString("en-US")} NOT_VERIFIED), PP 28/2025 risk tiers, and Bali posture.`;
+
+  return {
     title: PAGE_TITLE,
-    description: PAGE_DESCRIPTION,
-    url: PAGE_URL,
-    siteName: "Bali Zero",
-    type: "website",
-    images: [
-      {
-        url: OG_IMAGE_URL,
-        width: 1200,
-        height: 630,
-        alt: "Indonesia KBLI 2025 & Bali Foreign Ownership Index — Bali Zero",
-      },
-    ],
-  },
-  twitter: {
-    card: "summary_large_image",
-    site: "@balizero",
-    creator: "@balizero",
-    title: PAGE_TITLE,
-    description: PAGE_DESCRIPTION,
-  },
-};
+    description,
+    alternates: {
+      canonical: PAGE_URL,
+      languages: { ...KBLI_HUB_ALTERNATES },
+    },
+    openGraph: {
+      title: PAGE_TITLE,
+      description,
+      url: PAGE_URL,
+      siteName: "Bali Zero",
+      type: "website",
+      images: [
+        {
+          url: OG_IMAGE_URL,
+          width: 1200,
+          height: 630,
+          alt: "Indonesia KBLI 2025 & Bali Foreign Ownership Index — Bali Zero",
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      site: "@balizero",
+      creator: "@balizero",
+      title: PAGE_TITLE,
+      description,
+    },
+  };
+}
 
 function buildFaqs(summary: {
   totalCodes: number;

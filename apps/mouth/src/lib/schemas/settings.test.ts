@@ -229,12 +229,12 @@ describe("NotificationPrefsInput (PUT)", () => {
 // ============================================
 
 describe("Language enum", () => {
-  it("accepts exactly the 3 supported locales", () => {
-    expect(Language.options).toEqual(["it", "en", "id"]);
+  it("accepts exactly the 5 supported locales", () => {
+    expect(Language.options).toEqual(["it", "en", "id", "fr", "ru"]);
   });
 
   it("rejects an unknown locale", () => {
-    expect(Language.safeParse("fr").success).toBe(false);
+    expect(Language.safeParse("de").success).toBe(false);
   });
 });
 

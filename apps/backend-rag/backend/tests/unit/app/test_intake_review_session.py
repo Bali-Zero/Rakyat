@@ -160,3 +160,28 @@ def test_bad_signature_and_duplicate_authorization_are_rejected_locally(reader):
         == 401
     )
     assert not requests
+
+
+ARRIVALS = "/api/intake/review/health/arrivals"
+
+
+def test_arrivals_admin_only(reader, monkeypatch, tmp_path):
+    from backend.app import intake_arrivals
+
+    monkeypatch.setattr(intake_arrivals, "STATE", tmp_path)
+    app, client, token, _, conn = reader
+    assert client.get(ARRIVALS).status_code == 401
+    app.state.answer = httpx.Response(200, json={"valid": True, "user": {**USER, "role": "staff"}})
+    response = client.get(ARRIVALS, headers={"Authorization": "Bearer " + token(role="staff")})
+    assert response.status_code == 403
+    conn.fetch.assert_not_awaited()
+    app.state.answer = httpx.Response(200, json={"valid": True, "user": USER})
+    response = client.get(ARRIVALS, headers={"Authorization": "Bearer " + token()})
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    assert response.json() == {
+        "drive": "stale",
+        "whatsapp": "stale",
+        "book": "unknown",
+        "dropbox": "unknown",
+    }
+    conn.fetch.assert_awaited_once()

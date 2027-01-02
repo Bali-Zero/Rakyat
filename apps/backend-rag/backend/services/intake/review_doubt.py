@@ -103,8 +103,13 @@ def explain(
     entity_resolution: dict[str, Any],
     clients: list[dict[str, Any]],
     names: dict[str, list[str]],
+    *,
+    has_this_type: int | None = None,
 ) -> str:
-    """``clients`` are the live candidates the reviewer can choose, ``names`` those read."""
+    """``clients`` are the live candidates the reviewer can choose, ``names`` those read.
+
+    ``has_this_type``: the client on whose card routing saw a document of this type.
+    """
     said = []
     if names:
         read = "; ".join(f"{role} {', '.join(found)}" for role, found in names.items())
@@ -125,5 +130,8 @@ def explain(
             twin = list(cards.values()).count(name) > 1
             marks = ", ".join(filter(None, [kind, f"card {card_id}" if twin else ""]))
             card = (name or nameless) + (f" ({marks})" if marks else "")
-            said.append(f"{card}: {_in_common(found, table, card_id)}.")
+            facts = _in_common(found, table, card_id)
+            if table == "clients" and card_id == has_this_type:
+                facts += ", a document of this type was on the card when this one was read"
+            said.append(f"{card}: {facts}.")
     return " ".join(said)

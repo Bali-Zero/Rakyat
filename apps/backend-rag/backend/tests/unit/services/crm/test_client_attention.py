@@ -9,7 +9,15 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from backend.services.crm.client_attention import build_client_attention, classify_immigration
+import pytest
+
+from backend.services.crm.client_attention import (
+    ENTRY,
+    build_client_attention,
+    classify_immigration,
+    read_immigration,
+)
+from backend.services.crm.stay_dates import StayDate
 
 TODAY = date(2026, 11, 3)
 
@@ -145,6 +153,11 @@ def test_the_last_day_to_enter_of_an_e_visa_is_never_the_end_of_a_stay() -> None
     assert permit([evisa]) is None
     assert permit([doc(1, "kitas", d(30), issue_date=d(-59))]) is None  # without the first day
     assert permit([doc(1, "kitas", d(30), issue_date=d(-61))]) == told("KITAS", 30)
+    titles = [("evisa", "Visa Tinggal Terbatas"), ("e-visa", "Limited Stay Visa"), ("visa", "VTT")]
+    for filed, text in [*titles, ("visa", "VTT-314"), ("visa", "Visa Tinggal Terbatas")]:
+        other = doc(3, filed, d(30), issue_date=d(-60), ocr_extracted_data=ocr(text))
+        assert permit([other]) is None
+        assert permit([other, doc(2, "kitas", d(60), issue_date=d(-300))]) == told("KITAS", 60)
     # It does not hide the permit of somebody who is here, nor the day on which it ended.
     assert permit([evisa, doc(2, "kitas", d(20), issue_date=d(-300))]) == told("KITAS", 20)
     assert permit([evisa, doc(2, "visit visa", d(5), issue_date=d(-80))]) == told("Visit visa", 5)
@@ -496,6 +509,78 @@ def test_family_visit_permit_ignores_an_itk_that_ends_before_it() -> None:
     assert (item["state"], item["note"]) == ("expired", "itk_missing")
 
 
+def test_a_visa_titled_vtt_hides_no_permit_when_it_can_not_be_a_last_day_to_enter() -> None:
+    kitas = doc(1, "kitas", d(20), issue_date=d(-345))
+    for issued in (None, d(-30), d(70)):
+        vtt = doc(2, "visa", d(60), issue_date=issued, ocr_extracted_data=ocr("VTT-314"))
+        assert [i["date"] for i in of_kind(run([kitas, vtt]), "permit")] == [d(20).isoformat()]
+        assert of_kind(run([vtt]), "permit") == []
+
+
+@pytest.mark.parametrize("text", ["VTT", "VTT-314"])
+def test_an_older_reading_titled_vtt_says_a_last_day_to_enter(text: str) -> None:
+    def read(days: int) -> Any:  # no kind was declared: the days from issue to expiry tell
+        paper = doc(1, "visa", d(30), issue_date=d(30 - days), ocr_extracted_data=ocr(text))
+        return read_immigration(paper)
+
+    assert [(read(days).bucket, read(days).expiry) for days in (89, 90)] == [(ENTRY, d(30))] * 2
+    assert read(88) is read(91) is None
+
+
+def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay() -> None:
+    def read(kind: str | None, text: str) -> Any:
+        reading = {"visa_type": text, "permit_kind": kind, "entry_deadline": d(40).isoformat()}
+        raw = {"raw_response": reading}
+        return read_immigration(doc(1, "visa", None, issue_date=d(-50), ocr_extracted_data=raw))
+
+    for text in ("E31B", "VTT"):
+        assert (read("evisa", text).bucket, read("evisa", text).expiry) == (ENTRY, d(40))
+    assert read("evisa", "D12") is read(None, "D12") is read("itas", "E31B") is None
+
+
+def test_a_stamp_uploaded_with_its_visa_extends_the_visit_when_it_ends_later() -> None:
+    visa, stamp = doc(1, "visit visa", d(20)), doc(2, "itk", d(60))  # one upload, no issue dates
+    assert [i["date"] for i in of_kind(run([visa, stamp]), "permit")] == [d(60).isoformat()]
+    shorter = {**stamp, "expiry_date": d(10)}
+    assert [i["date"] for i in of_kind(run([visa, shorter]), "permit")] == [d(20).isoformat()]
+
+
+def test_a_family_field_copied_from_a_paper_does_not_outlive_it() -> None:
+    def told_of(field: str, offset: int, *papers: dict[str, Any]) -> list[tuple[str, str]]:
+        son = {"id": 5, "full_name": "Son", "current_visa_type": field, "visa_expiry": d(offset)}
+        result = run([{**p, "family_member_id": 5} for p in papers], family=[son])
+        return [(i["label"], i["date"]) for i in of_kind(result, "permit")]
+
+    d12 = doc(1, "visit visa", d(300), issue_date=d(-60))
+    kitas = doc(2, "kitas", d(40), issue_date=d(-10))
+    assert told_of("D12", 300, d12, kitas) == [told("KITAS", 40)]
+    assert told_of("D12", 300, d12) == [told("Visit visa", 300)]
+    closed = doc(3, "epo", d(-3), issue_date=d(-5))
+    assert told_of("E31B", 40, kitas, closed) == []
+    assert told_of("E31B", 50, kitas) == [told("KITAS", 50)]
+    # Copied from the stamp of a stay whose permit was never filed: as old as the stamp.
+    stamp = doc(4, "itk", d(40), issue_date=d(-50))
+    assert told_of("E31B", 40, stamp) == [told("KITAS", 40)]
+    assert told_of("B211A", 40, stamp) == [told("Visit visa", 40)]
+    assert told_of("E31B", 40, stamp, closed) == told_of("B211A", 40, stamp, closed) == []
+    # An e-visa with the same last day to enter takes nothing from the stamp. Alone, it says it all,
+    # also when the day is where the reader of documents keeps it.
+    evisa = doc(5, "visa", d(40), issue_date=d(-50), ocr_extracted_data=ocr("Limited Stay Visa"))
+    assert told_of("B211A", 40, stamp, evisa) == [told("Visit visa", 40)]
+    reading = {"visa_type": "E31B", "permit_kind": "evisa", "entry_deadline": d(40).isoformat()}
+    read = {**evisa, "expiry_date": None, "ocr_extracted_data": {"raw_response": reading}}
+    assert told_of("E31B", 40, evisa) == told_of("E31B", 40, read)
+    assert ("KITAS", d(40).isoformat()) not in told_of("E31B", 40, read)
+
+
+def test_a_family_field_copied_from_a_stamp_has_its_stamp() -> None:
+    son = {"id": 5, "full_name": "Son", "current_visa_type": "B211A", "visa_expiry": d(40)}
+    for issue in (None, d(-50)):
+        stamp = doc(4, "itk", d(40), issue_date=issue, family_member_id=5)
+        item = run([stamp], family=[son])["attention"][0]
+        assert (item["date"], item["note"], item["document_id"]) == (d(40).isoformat(), None, 4)
+
+
 def test_unclassifiable_family_visa_gives_no_item() -> None:
     fam = [{"id": 5, "full_name": "Member B", "current_visa_type": "???", "visa_expiry": d(-3)}]
     assert run(family=fam)["attention"] == []
@@ -802,3 +887,53 @@ def test_client_level_spt_still_closes_a_single_company() -> None:
         companies=[TWO_CO[0]],
     )
     assert states == {10: "done"}
+
+
+def _permits(documents: list[dict[str, Any]], stay: StayDate) -> list[tuple[str, str, Any, Any]]:
+    told = build_client_attention(
+        client={"full_name": "Sample Person"},
+        family_members=[],
+        documents=documents,
+        company_links=[],
+        lkpm_reports=[],
+        today=TODAY,
+        stay=stay,
+    )
+    return [(i["label"], i["date"], i["document_id"], i["note"]) for i in of_kind(told, "permit")]
+
+
+def test_with_the_stay_date_the_permit_item_tells_that_day_and_no_other() -> None:
+    paper = doc(1, "kitas", d(20))
+    day, later = d(20).isoformat(), d(60).isoformat()
+    assert _permits([paper], StayDate("known", d(20), "KITAS", 1)) == [("KITAS", day, 1, None)]
+    assert _permits([paper], StayDate("closed", document_id=1)) == []
+    assert _permits([paper], StayDate("entry", None, "E31A", 1, d(20))) == []
+    assert _permits([paper], StayDate("misfiled", None, "KITAS", 1, d(20))) == []
+    assert _permits([paper], StayDate("unknown")) == []
+    # the client card knows more than an ended permit
+    assert _permits([paper], StayDate("known", d(60), "KITAS")) == [("KITAS", later, None, None)]
+    # fallback without a known permit label stays neutral and never emits a false itk_missing note
+    assert _permits([], StayDate("known", d(60))) == [("Stay permit", later, None, None)]
+    # a lone ITK stamp fallback never blames itself for a missing ITK
+    itk = doc(7, "itk", d(10))
+    assert _permits([itk], StayDate("known", d(10), "Visit visa", 7)) == [
+        ("Visit visa", d(10).isoformat(), 7, None)
+    ]
+    # same expiry date on another document id never borrows that document's metadata
+    other = doc(2, "kitas", d(20), ocr_extracted_data=ocr("E31A"))
+    assert _permits([other], StayDate("known", d(20), "KITAS", 1)) == [("KITAS", day, 1, None)]
+    # a stay permit far from its end asks for nothing
+    assert _permits([paper], StayDate("known", d(300), "KITAS")) == []
+
+
+def test_the_stay_of_the_client_leaves_the_family_alone() -> None:
+    told = build_client_attention(
+        client={"full_name": "Sample Person"},
+        family_members=[{"id": 5, "full_name": "Small Person"}],
+        documents=[doc(1, "kitas", d(20), family_member_id=5)],
+        company_links=[],
+        lkpm_reports=[],
+        today=TODAY,
+        stay=StayDate("closed", document_id=2),
+    )
+    assert [i["subject"] for i in of_kind(told, "permit")] == ["family_member"]

@@ -552,8 +552,8 @@ describe("restrictedPmaAnswer — the trailing absolute only holds when there is
 // the national side is open (added 2026-09-16, W-J B1 disclose).
 // =============================================================================
 describe("buildKbliFaq — a sourced Bali closure answers even when the national verdict is not located", () => {
-  it("68111 (Residential Property Development, declared_gap nationally) starts 'Not in Bali.' and never claims the national side is open", () => {
-    const code = getCode("68111") as KBLICode;
+  it("55909 (Other Accommodation, declared_gap nationally) starts 'Not in Bali.' and never claims the national side is open", () => {
+    const code = getCode("55909") as KBLICode;
     expect(code.provenance?.pma.status).toBe("declared_gap");
     expect(code.baliL4).toMatchObject({ status: "CHIUSO_BALI", blocked: true });
 
@@ -637,8 +637,8 @@ describe("buildKbliFaq — a sourced Bali closure answers even when the national
   // — but must still appear on an ordinary unverified code with no Bali
   // closure (innocence).
   describe("pmaSourceNote suppression on the sourced-Bali-closure branch", () => {
-    it("guilt: 68111 (sourced Bali closure, unverified nationally) never carries the generic disclaimer", () => {
-      const code = getCode("68111") as KBLICode;
+    it("guilt: 55909 (sourced Bali closure, unverified nationally) never carries the generic disclaimer", () => {
+      const code = getCode("55909") as KBLICode;
       expect(isSourcedBaliClosure(code.baliL4)).toBe(true);
       expect(isPmaVerdictVerified(code)).toBe(false);
 

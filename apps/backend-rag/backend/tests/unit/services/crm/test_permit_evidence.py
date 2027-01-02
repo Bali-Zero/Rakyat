@@ -1,11 +1,15 @@
 """Only complete native forms may populate the CRM. All examples are synthetic."""
 
+import hashlib
 from io import BytesIO
 
+import pypdfium2
 import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 
+from backend.services.crm import issued_stay_fields as issued
+from backend.services.crm import visa_reading as reading
 from backend.services.crm.issued_stay_fields import parse_stay_pdf
 from backend.services.crm.issued_visa_fields import UnverifiedIssuedPDF, parse_layout
 from backend.services.crm.permit_label import resolve_permit_label
@@ -459,3 +463,193 @@ def test_catalogue_boundaries_survive_fused_families_and_other_receipt_fields():
         )
     for label in ("BRIDGING", "Immigration", "Izin Tinggal Peralihan", "Temporary Permit"):
         assert later_record({"document_type": label}, catalogue) is LaterRecord.KEEP_SUMMARY
+
+
+def edition(*swaps, drop=()):
+    """The synthetic visit permit with some rows replaced by another edition's rows."""
+    rows = [row for row in stay() if row not in drop]
+    for old, new in swaps:
+        at = rows.index(old)
+        rows[at : at + 1] = new
+    return rows
+
+
+VALUES_ON_TRANSLATION_ROWS = [
+    (
+        "Passport Expiry : 13-09-2031",
+        ["Passport Expiry", "Tanggal Habis Berlaku Paspor : 13-09-2031"],
+    ),
+    ("Gender : M", ["Gender", "Jenis Kelamin : M"]),
+    ("Occupation : -", ["Occupation", "Jabatan : -"]),
+    (
+        "Guarantor : PT SYNTHETIC EXAMPLE",
+        ["Guarantor", "Penjamin : PT SYNTHETIC EXAMPLE"],
+    ),
+    ("Activity : TEST }", ["Activity", "Aktivitas : TEST }"]),
+]
+SPARE_TRANSLATIONS = (
+    "Tanggal Habis Berlaku Paspor",
+    "Jenis Kelamin",
+    "Jabatan",
+    "Penjamin",
+    "Aktivitas",
+)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        edition(
+            ("Address : TEST STREET C1,", ["Address : -"]), ("Address SAMPLE CITY", ["Address"])
+        ),
+        edition(("Passport Expiry : 13-09-2031", ["Passport Expiry :13-09-2031"])),
+        edition(("Activity : TEST }", ["Activity :TESTING, MEETING & MORE"])),
+        edition(drop=("Guarantor : PT SYNTHETIC EXAMPLE", "Penjamin")),
+        edition(drop=("Occupation : -", "Jabatan")),
+        edition(*VALUES_ON_TRANSLATION_ROWS, drop=SPARE_TRANSLATIONS),
+    ],
+)
+def test_other_editions_of_the_visit_permit(rows):
+    evidence = read_pdf(pdf(rows))
+    assert evidence["expiry_date"] == "2027-05-14" and evidence["issue_date"] == "2026-11-05"
+    assert evidence["passport_expiry"] == "2031-09-13"
+
+
+def test_index_label_on_the_expiry_row():
+    rows = stay()
+    at = rows.index("STAY PERMIT INDEX")
+    rows[at - 1 : at + 1] = [f"{rows[at - 1]} STAY PERMIT INDEX"]
+    assert read_pdf(pdf(rows))["visa_index"] == "D122B15"
+    rows.insert(at, "STAY PERMIT INDEX")
+    with pytest.raises(ValueError):
+        read_pdf(pdf(rows))
+
+
+@pytest.mark.parametrize(
+    ("born", "birth_row"),
+    [
+        ("SAMPLE TOWN, EXAMPLE / ", None),
+        ("", None),
+        ("SAMPLE TOWN / ", "Tempat / Tanggal Lahir : "),
+    ],
+)
+def test_birthplace_editions(born, birth_row):
+    rows = stay()
+    at = next(i for i, row in enumerate(rows) if "Date of Birth" in row or "DATE OF BIRTH" in row)
+    date = rows[at].rsplit(" ", 1)[-1]
+    if birth_row:
+        rows.remove("Tempat / Tanggal Lahir")
+        rows[at : at + 1] = ["Place / Date of Birth", f"{birth_row}{born}{date}"]
+    else:
+        rows[at] = f"Place / Date of Birth : {born}{date}"
+    assert read_pdf(pdf(rows))["birth_date"] == parse_stay_pdf(pdf(stay()))["birth_date"]
+
+
+def test_address_wrapped_around_its_label():
+    wrapped = edition(
+        ("Address : TEST STREET C1,", ["Address SAMPLE HOUSE,", "Address : TEST STREET C1,"]),
+        ("Address SAMPLE CITY", ["REGION, BALI"]),
+    )
+    assert read_pdf(pdf(wrapped))["permit_address"] == (
+        "SAMPLE HOUSE, TEST STREET C1, REGION, BALI"
+    )
+    for unknown in ["CANCELLED", "SAMPLE 31 DECEMBER BALI", "E28A BALI"]:
+        with pytest.raises(ValueError):
+            read_pdf(pdf([unknown if r == "REGION, BALI" else r for r in wrapped]))
+
+
+NOTES = ["DISCLAIMER:", "1.A synthetic note about", "2. another synthetic note."]
+OFFICE = "KANTOR IMIGRASI KELAS II NON TPI SAMPLE"
+
+
+def noted(monkeypatch, *tail, notes=NOTES):
+    known = reading._notes_digest(
+        ["DISCLAIMER:", "A SYNTHETIC NOTE ABOUT", "ANOTHER SYNTHETIC NOTE."]
+    )
+    monkeypatch.setattr(reading, "_STAY_NOTES", {known})
+    rows = stay()
+    return pdf(rows[:-1] + notes + rows[-1:] + list(tail))
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        (OFFICE,),
+        (OFFICE, OFFICE),
+        (OFFICE, OFFICE, "JL. UDAYANA NO.2 MATARAM"),
+    ],
+)
+def test_known_notes_and_any_immigration_office(monkeypatch, tail):
+    assert read_pdf(noted(monkeypatch, *tail))["issue_date"] == "2026-11-05"
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        (),
+        ("SAMPLE OFFICE",),
+        (OFFICE, "KANTOR IMIGRASI KELAS I TPI OTHER"),
+        (OFFICE, OFFICE, "JL. UNKNOWN NO. 1"),
+        (OFFICE, OFFICE, "JL. UDAYANA NO.2 MATARAM", "CANCELLED"),
+        (OFFICE, "SAMPLE CITY, 06 NOVEMBER 2026"),
+    ],
+)
+def test_unknown_office_block(monkeypatch, tail):
+    with pytest.raises(ValueError):
+        read_pdf(noted(monkeypatch, *tail))
+
+
+def test_unknown_notes(monkeypatch):
+    with pytest.raises(ValueError):
+        read_pdf(noted(monkeypatch, OFFICE, notes=[*NOTES, "Valid until 2030."]))
+
+
+def artwork(monkeypatch, kind="itas", name=("SAMPLE TEST HOLDER",)):
+    rows = stay()
+    rows[:3] = name
+    data = pdf(rows)
+    with pypdfium2.PdfDocument(data) as document:
+        top = document[0].render(scale=1, crop=(0, 842 - 67, 0, 0), grayscale=True)
+        digest = hashlib.sha256(top.to_pil().convert("L").tobytes()).hexdigest()
+    monkeypatch.setattr(issued, "_CRM_HEADERS", {digest: kind})
+    return data
+
+
+def test_artwork_limited_permit_without_a_reentry_row(monkeypatch):
+    data = artwork(monkeypatch)
+    evidence = read_pdf(data)
+    assert evidence["permit_kind"] == "itas" and evidence["expiry_date"] == "2027-05-14"
+    assert "reentry_expiry_date" not in evidence
+    with pytest.raises(issued.UnverifiedPermit, match="permit_title_unverified"):
+        parse_stay_pdf(data)  # issuance never learns the CRM-only letterheads
+
+
+def test_a_text_titled_limited_permit_still_needs_its_reentry_row():
+    rows = [row for row in stay("itas", "E28A2C11") if not row.startswith("MULTIPLE")]
+    with pytest.raises(ValueError, match="unsupported_stay_layout"):
+        read_pdf(pdf(rows))
+
+
+def test_unknown_letterhead(monkeypatch):
+    data = artwork(monkeypatch)
+    monkeypatch.setattr(issued, "_CRM_HEADERS", {})
+    with pytest.raises(ValueError, match="permit_title_unverified"):
+        read_pdf(data)
+
+
+def test_a_long_name_may_wrap_once(monkeypatch):
+    long_name = ("SAMPLE SYNTHETIC TEST", "HOLDER")
+    data = artwork(monkeypatch, name=long_name)
+    assert read_pdf(data)["holder_name"] == " ".join(long_name)
+    for name in [("SAMPLE TEST", "HOLDER"), (*long_name, "CANCELLED")]:
+        with pytest.raises(ValueError):
+            read_pdf(artwork(monkeypatch, name=name))
+
+
+@pytest.mark.parametrize("field", ["expiry_date", "index", "passport"])
+def test_the_two_readers_must_still_agree(monkeypatch, field):
+    data = artwork(monkeypatch)
+    second = issued.parse_stay_pdf(data, for_crm=True)
+    monkeypatch.setattr(reading, "parse_stay_pdf", lambda *a, **k: {**second, field: "2028-01-01"})
+    with pytest.raises(ValueError, match="visa_readers_disagree"):
+        read_pdf(data)

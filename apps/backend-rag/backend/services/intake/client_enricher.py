@@ -87,7 +87,7 @@ def _to_date(value: Any) -> date | None:
             return _plausible(datetime.strptime(s, fmt).date())
         except ValueError:
             continue
-    logger.warning("client_enricher: unparseable date %r — skipping field", s)
+    logger.warning("client_enricher: unparseable date (%d characters) — skipping field", len(s))
     return None
 
 
@@ -300,7 +300,15 @@ async def enrich_client_from_extracted_fields(
     # of these (e.g. an older dev snapshot) just gets None for it.
     fetch_cols = [
         c
-        for c in ("full_name", "passport_number", "kitas_number", "npwp", "nib", "custom_fields")
+        for c in (
+            "full_name",
+            "passport_number",
+            "kitas_number",
+            "kitas_expiry_date",
+            "npwp",
+            "nib",
+            "custom_fields",
+        )
         if c in existing_cols
     ]
     current: dict[str, Any] = {}
@@ -311,6 +319,14 @@ async def enrich_client_from_extracted_fields(
         if row:
             current = dict(row)
     current_full_name: str | None = current.get("full_name")
+
+    # A permit that ended, or that ends before the date on the card, is an old one sent again:
+    # its number and its date are not the card's. No exception for the number, because a renewal
+    # leaves the old number on the card. A wrong date on the card is corrected in Kita.
+    old_permit: tuple[str, ...] = ()
+    ends = _to_date(_unwrap(fields.get("expiry"))) if doc_type == "kitas" else None
+    if ends and ends < max(_to_date(current.get("kitas_expiry_date")) or date.min, date.today()):
+        old_permit = ("kitas_number", "kitas_expiry_date")
 
     written: dict[str, Any] = {}
     set_parts: list[str] = []
@@ -330,6 +346,8 @@ async def enrich_client_from_extracted_fields(
         if column == "full_name":
             if not _name_is_better(value, current_full_name):
                 continue
+        if column in old_permit:
+            continue
         if column in _IDENTITY_FILL_ONLY_COLUMNS:
             # F1 (design doc §8): fill-only. A non-empty current value that
             # normalizes DIFFERENTLY from the extracted one is a conflict

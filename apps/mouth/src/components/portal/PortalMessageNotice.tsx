@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { usePortalUnreadMessages } from "@/hooks/usePortalUnreadMessages";
+import { formatTemplate, usePortalCopy } from "@/lib/portal/i18n";
 
 export function PortalMessageNotice({
   compact = false,
@@ -11,6 +12,7 @@ export function PortalMessageNotice({
   compact?: boolean;
 }) {
   const pathname = usePathname();
+  const copy = usePortalCopy();
   const {
     data: count,
     isError,
@@ -38,23 +40,28 @@ export function PortalMessageNotice({
           >
             <MessageCircle className="h-6 w-6 shrink-0" aria-hidden="true" />
             <span className="min-w-0">
-              {count} unread message{count === 1 ? "" : "s"} from your team
-              <span className="block text-sm font-medium">Open messages →</span>
+              {formatTemplate(
+                count === 1
+                  ? copy.notice.unreadSingular
+                  : copy.notice.unreadPlural,
+                { n: count },
+              )}
+              <span className="block text-sm font-medium">
+                {copy.notice.openMessages}
+              </span>
             </span>
           </Link>
         ) : null}
         {isError && (
           <p className="mt-2 text-sm text-[var(--tx-secondary)]">
-            {count
-              ? "Message count may be out of date. "
-              : "Cannot check messages. "}
+            {count ? copy.notice.outOfDate : copy.notice.cannotCheck}
             <button
               type="button"
               className="underline focus-ring"
               disabled={isFetching}
               onClick={() => void refetch()}
             >
-              {isFetching ? "Checking…" : "Retry"}
+              {isFetching ? copy.notice.checking : copy.notice.retry}
             </button>
           </p>
         )}

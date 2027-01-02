@@ -20,7 +20,7 @@ from backend.services.kbli_licence_derivation import (
 
 # SHA-256 pins of public regulatory data, verified against the November 2026 OSS evidence.
 _DATASET_SHA256 = (
-    "75d5b9f527f3dbb56ebe560725ae260bc2ba5f897090495aec5c4c16c2ca7580"  # pragma: allowlist secret
+    "90c44a78e6c28a22636004331a6131524c5675b1288333326a2ab45b4824e90f"  # pragma: allowlist secret
 )
 _NATIVE_ROWS_SHA256 = {
     "42914": "97179155fd3ee19b1080c438326ad4773c041fb7c26a752d5815b2e403c7693b",  # pragma: allowlist secret
@@ -47,7 +47,7 @@ _NATIVE_ROWS_SHA256 = {
     "96230": "c7c173cca755cf95ce07a0bffffd95f76e3127e76bf4a9b026ddde658c0a1348",  # pragma: allowlist secret
 }
 _DATASET_VERSION = "v11.0-L2-oss-risk-20260911"
-_DATASET_SIZE = 38_651_062
+_DATASET_SIZE = 38_670_451
 _NATIVE_SOURCE = "OSS_RBA_resiko_2025"
 _LOAD_LOCK = Lock()
 
