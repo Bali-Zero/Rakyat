@@ -12,7 +12,9 @@ import re
 import ssl
 import threading
 from datetime import date
+from types import SimpleNamespace
 
+import certifi
 import httpx
 import pytest
 from pydantic import SecretStr
@@ -956,22 +958,31 @@ async def test_a_slow_own_reranker_serves_merge_inside_the_callers_budget(
     assert (hits, "none") == await lex_scope.fetch(QUESTION, 5)
 
 
-async def test_certificates_are_read_once_on_their_own_thread_and_only_for_own(
-    db, own, monkeypatch, caplog
-):
-    world(db)
+@pytest.fixture
+def reads(monkeypatch):
+    """Every read of the certificates: `reads.before()` runs inside each, `reads.by` has its thread."""
     lex_served._own_tls.cache_clear()
-    real, go, readers = httpx.create_ssl_context, threading.Event(), []
+    real, seen = certifi.where, SimpleNamespace(by=[], before=lambda: None)
 
-    def slow():
-        readers.append(threading.current_thread().name)
-        go.wait(5)
+    def where():
+        seen.by.append(threading.current_thread().name)
+        seen.before()
         return real()
 
-    monkeypatch.setattr(httpx, "create_ssl_context", slow)
+    monkeypatch.setattr(certifi, "where", where)
+    yield seen
+    lex_served._own_tls.cache_clear()
+
+
+async def test_certificates_are_read_once_on_their_own_thread_and_only_for_own(
+    db, own, reads, monkeypatch, caplog
+):
+    world(db)
+    go = threading.Event()
+    reads.before = lambda: go.wait(5)
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", "merge")
     merged = await search()
-    assert readers == []
+    assert reads.by == []
     monkeypatch.setattr(settings, "legal_lex_v1_rerank", "own")
     monkeypatch.setattr(lex_served, "OWN_TIMEOUT_SECONDS", 0.05)
     with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
@@ -981,42 +992,97 @@ async def test_certificates_are_read_once_on_their_own_thread_and_only_for_own(
     go.set()
     monkeypatch.setattr(lex_served, "OWN_TIMEOUT_SECONDS", 3.5)
     assert served_ids(await search()) != served_ids(merged) and len(own.asked) == 1
-    assert len(readers) == 1 and readers[0].startswith("lex-own-tls")
+    assert len(reads.by) == 1 and reads.by[0].startswith("lex-own-tls")
 
 
-async def test_the_own_client_is_built_from_the_certificates_already_read(own, monkeypatch):
+async def test_a_failed_read_of_the_certificates_is_tried_again(db, own, reads, caplog):
+    world(db)
+
+    def first_fails():
+        if len(reads.by) == 1:
+            raise OSError("no certificates")
+
+    reads.before = first_fails
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        await search()
+        assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: OSError"]
+        await search()
+    assert len(own.asked) == 1 and len(reads.by) == 2
+
+
+async def test_nothing_of_the_environment_reaches_the_own_client(own, monkeypatch, tmp_path):
+    for name in ("SSL_CERT_DIR", "SSL_CERT_FILE", "SSLKEYLOGFILE"):
+        monkeypatch.setenv(name, str(tmp_path / "x"))
+    monkeypatch.setenv("HTTPS_PROXY", "https://proxy.example")
+    lex_served._own_tls.cache_clear()
     tls = lex_served._own_tls()
+    assert tls.cert_store_stats()["x509_ca"] > 50  # read already, not looked up in a handshake
+    assert (tls.verify_mode, tls.check_hostname) == (ssl.CERT_REQUIRED, True)
+    assert tls.keylog_filename is None and not (tmp_path / "x").exists()
 
     def read_again(*args, **kwargs):
         raise AssertionError("certificates read on the event loop")
 
     monkeypatch.setattr(httpx, "AsyncClient", REAL_ASYNC_CLIENT)
     monkeypatch.setattr(ssl, "create_default_context", read_again)
-    monkeypatch.setenv("HTTPS_PROXY", "https://proxy.example")
     async with lex_served._own_client(settings, tls) as client:
         assert client.headers["accept-encoding"] == "identity"
         assert client.trust_env is False  # no proxy, which would read its own
-    with pytest.raises(AssertionError):
-        REAL_ASYNC_CLIENT()  # a plain client does read them
 
 
-async def test_a_failed_read_of_the_certificates_is_tried_again(db, own, monkeypatch, caplog):
+async def test_the_end_of_line_of_a_token_file_is_dropped(db, own, monkeypatch):
     world(db)
-    lex_served._own_tls.cache_clear()
-    real, tries = httpx.create_ssl_context, []
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank_token", SecretStr(OWN_TOKEN + "\n"))
+    await search()
+    assert len(own.asked) == 1  # `own` compares the header
 
-    def first_fails():
-        tries.append(1)
-        if len(tries) == 1:
-            raise OSError("no certificates")
-        return real()
 
-    monkeypatch.setattr(httpx, "create_ssl_context", first_fails)
-    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+@pytest.mark.parametrize("bad", ["", " ", "a b", "a\nb", "a\x00b", "è"])
+async def test_a_malformed_token_never_reaches_the_http_library(db, own, monkeypatch, caplog, bad):
+    world(db)
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank_token", SecretStr(OWN_TOKEN + bad + "z"))
+    if not bad.strip():
+        monkeypatch.setattr(settings, "legal_lex_v1_rerank_token", SecretStr(bad))
+    with caplog.at_level(logging.DEBUG):
         await search()
-        assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: OSError"]
-        await search()
-    assert len(own.asked) == 1 and len(tries) == 2
+    assert own.asked == [] and warnings_of(caplog) == ["legal_lex_v1 rerank failed: LexError"]
+    assert all(OWN_TOKEN not in record.getMessage() for record in caplog.records)
+
+
+async def test_a_failure_of_own_keeps_the_merge_order_and_not_the_rrf_one(db, own):
+    two_lists(db)
+    own.answer = OWN_FAILURES["http_500"]
+    assert served_ids(await search(limit=6)) == ["D0", "D5", "D1", "D2", "D3", "D4"]
+
+
+async def test_a_cancelled_question_stays_cancelled(db, own):
+    world(db)
+    asked = asyncio.Event()
+
+    async def never(_body):
+        asked.set()
+        await asyncio.Event().wait()
+
+    own.answer = never
+    task = asyncio.create_task(search())
+    await asyncio.wait_for(asked.wait(), 2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.parametrize("n", [0, 1])
+async def test_a_pool_of_none_or_one_is_not_sent(db, own, n):
+    world(db, n=n)
+    assert len(await search()) == n and own.asked == []
+
+
+@pytest.mark.parametrize("base", ["https://own.example/", "https://own.example"])
+async def test_the_address_may_end_with_a_slash(db, own, monkeypatch, base):
+    world(db)
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank_url", base)
+    await search()
+    assert len(own.asked) == 1  # `own` compares the whole address
 
 
 async def test_the_limit_of_own_holds_without_a_caller_deadline(db, own, monkeypatch, caplog):

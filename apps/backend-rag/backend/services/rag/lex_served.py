@@ -17,6 +17,7 @@ import functools
 import json
 import logging
 import math
+import re
 import ssl
 import threading
 import time
@@ -25,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Literal
 
+import certifi
 import httpx
 from qdrant_client import models
 
@@ -269,17 +271,23 @@ async def _paid_order(question: str, pool: list, cfg: Any) -> list[int]:
 
 @functools.cache
 def _own_tls() -> ssl.SSLContext:
-    return httpx.create_ssl_context()
+    """Certifi's roots, all read here: nothing from the environment and nothing left for later."""
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(certifi.where())
+    return tls
 
 
 def _own_client(cfg: Any, tls: ssl.SSLContext) -> httpx.AsyncClient:
     url, token = cfg.legal_lex_v1_rerank_url, cfg.legal_lex_v1_rerank_token
     if not url or token is None:
         raise lex_v1.LexError("own reranker is not configured")
+    bearer = token.get_secret_value().strip()
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", bearer):  # the HTTP library quotes a bad header
+        raise lex_v1.LexError("own reranker has a malformed token")
     return httpx.AsyncClient(  # golden-rule-10-exempt: the caller enters it with async with
         base_url=url,
         headers={
-            "Authorization": "Bearer " + token.get_secret_value(),
+            "Authorization": "Bearer " + bearer,
             "Accept-Encoding": "identity",
         },
         timeout=OWN_TIMEOUT_SECONDS,
