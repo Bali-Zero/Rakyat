@@ -28,6 +28,7 @@ from backend.app.services.hr.delivery_bonus import (
     resolve_delivery_bonus,
 )
 from backend.app.services.hr.hr_card_models import StaffCard, member_card
+from backend.app.services.hr.hr_december_tax import PayslipNotEditableError
 from backend.app.services.hr.hr_documents import (
     ALL_SLOTS,
     HRDocCode,
@@ -932,6 +933,32 @@ async def get_payslip_detail(
     return detail
 
 
+class DecemberPph21(BaseModel):
+    """The tax team's December PPh21: the year's tax minus Jan-Nov withheld; negative = refund."""
+
+    amount_idr: int = Field(ge=-1_000_000_000, le=1_000_000_000)
+
+
+@router.put("/payslips/{payslip_id}/december-pph21")
+async def set_december_pph21(
+    payslip_id: int,
+    data: DecemberPph21,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Enter the December PPh21 of one payslip (payroll writers only, period still calculated)."""
+    _require_payroll_writer(current_user)
+    service = _get_hr_service(db_pool)
+    try:
+        detail = await service.set_december_pph21(payslip_id, data.amount_idr)
+    except PayslipNotEditableError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Payslip not found")
+    await invalidate_cache("zantara:hr_payroll:*")
+    return detail
+
+
 @router.post("/payroll/{period_id}/approve")
 async def approve_payroll(
     period_id: int,
@@ -943,7 +970,7 @@ async def approve_payroll(
     service = _get_hr_service(db_pool)
     try:
         approver_id = _get_user_id(current_user)
-        result = await service.approve_payroll(period_id, approver_id)
+        result = await service.approve_payroll(period_id, approver_id, require_final_pph21=True)
         await invalidate_cache("zantara:hr_payroll:*")
         return {"success": True, "period": result}
     except PayrollBonusesChangedError as e:

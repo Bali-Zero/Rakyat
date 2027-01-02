@@ -16,6 +16,10 @@ import { workDayOf } from "@/lib/format/work-day";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
 import type { BonusRun, PayrollPeriod, Payslip } from "@/types/hr";
 import { BonusRuns } from "./_components/bonus-runs";
+import {
+  DecemberPph21,
+  isDecemberTaxPeriod,
+} from "./_components/december-pph21";
 import { periodQuestion } from "./_components/period-question";
 import { Money } from "@balizero/core";
 
@@ -358,6 +362,17 @@ export default function PayrollPage() {
             ))}
           </div>
         )}
+
+        {canRunPayroll &&
+          periods
+            .filter((p) => p.status === "calculated" && isDecemberTaxPeriod(p))
+            .map((p) => (
+              <DecemberPph21
+                key={p.id}
+                period={p}
+                onSaved={() => void rereadPeriods()}
+              />
+            ))}
 
         {bonusRuns === null ? (
           <p role="alert" className="text-sm text-[var(--bz-text-3)]">

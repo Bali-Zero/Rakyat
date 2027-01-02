@@ -6,6 +6,7 @@ import { ArrowLeft, FileText } from "lucide-react";
 import { getPayslipDetail } from "@/lib/api/hr/hr";
 import type { PayslipDetail, Deduction } from "@/types/hr";
 import { Money } from "@balizero/core";
+import { isDecemberTaxPeriod } from "../_components/december-pph21";
 
 /** Dashboard panel recipe — mirrors the day/dark-aware Kita surfaces. */
 const PANEL: React.CSSProperties = {
@@ -247,7 +248,12 @@ export default function PayslipDetailPage({
             </div>
             {slip.allowance_total_idr > 0 && (
               <div className="flex justify-between text-sm">
-                <span style={{ color: "var(--bz-text-1)" }}>Tunjangan</span>
+                <span style={{ color: "var(--bz-text-1)" }}>
+                  {/* A December refund is the only allowance payroll writes. */}
+                  {isDecemberTaxPeriod(slip)
+                    ? "Pengembalian PPh21"
+                    : "Tunjangan"}
+                </span>
                 <Money
                   value={slip.allowance_total_idr}
                   style={{ color: "var(--bz-text-1)" }}

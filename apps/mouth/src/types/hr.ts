@@ -219,6 +219,8 @@ export interface Payslip {
   payroll_year: number;
   period_status: PayrollStatus;
   notes: string | null;
+  /** The tax team's December PPh21 once entered (negative = refund), else null. */
+  december_pph21_idr?: number | null;
 }
 
 export interface PayslipDetail extends Payslip {

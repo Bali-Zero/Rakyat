@@ -365,6 +365,9 @@ takes a person off payroll; the read side (`member_card`) and the SQL predicate
   not client/monitoring/partner and not an owner account (`VISIBLE_PERSON_PREDICATE`), and the card
   not off payroll. Calculate,
   the approve drift check, the manual bonus and the employees flag all use it.
+- *December.* `hr_december_tax.py`: every December's PPh21 is entered per slip by a payroll writer
+  (`PUT /api/hr/payslips/{id}/december-pph21`, negative = refund) and the approve route answers 400
+  while a slip still has the estimate.
 - *Bonuses.* `approve_bonus` refuses a person outside the payroll set (409 `off_payroll`) under the
   bonus row lock. The practice-completion hooks that insert a pending bonus are left alone: a pending
   bonus for an off-payroll person is harmless now that approve refuses it. `calculate_payroll` and

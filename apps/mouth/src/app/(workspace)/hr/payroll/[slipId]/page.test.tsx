@@ -63,6 +63,22 @@ describe("payslip detail page", () => {
     expect(rowOf("Gaji Bersih")).toHaveTextContent(/4\.900\.000$/);
   });
 
+  it.each([
+    [12, 2026, "Pengembalian PPh21"],
+    [3, 2026, "Tunjangan"],
+  ])(
+    "names the allowance of %i/%i for what it is",
+    async (payroll_month, payroll_year, label) => {
+      getPayslipDetail.mockResolvedValue({
+        ...slip,
+        payroll_month,
+        payroll_year,
+      });
+      await open("5");
+      expect(rowOf(label)).toHaveTextContent(/40\.000$/);
+    },
+  );
+
   it("keeps the company's share out of the staff member's deductions", async () => {
     await open("5");
     const staff = within(screen.getByText("Potongan Karyawan").parentElement!);

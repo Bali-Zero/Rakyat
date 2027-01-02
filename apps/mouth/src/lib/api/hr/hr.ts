@@ -346,6 +346,14 @@ export const listPayslips = (
   );
 export const getPayslipDetail = (id: number) =>
   api.get<PayslipDetail>(`${BASE}/payslips/${id}`);
+/**
+ * Payroll writers only: the tax team's December PPh21 (the year's tax minus what
+ * Jan-Nov withheld). Negative is a refund. 409 once the period is approved.
+ */
+export const setDecemberPph21 = (payslipId: number, amount_idr: number) =>
+  api.put<PayslipDetail>(`${BASE}/payslips/${payslipId}/december-pph21`, {
+    amount_idr,
+  });
 export const approvePayroll = (periodId: number) =>
   api.post<{ success: boolean; period: PayrollPeriod }>(
     `${BASE}/payroll/${periodId}/approve`,
