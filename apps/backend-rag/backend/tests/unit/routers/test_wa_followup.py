@@ -131,3 +131,22 @@ def test_bell_never_loads_drafts_or_questions():
     db.fetch.assert_not_called()
     assert "i.body" not in desk.BELL
     assert "no-store" in response.headers["cache-control"]
+
+
+def test_no_language_guess_for_a_voice_note_and_no_lost_request_for_a_person():
+    data = desk.overview([turn(question=None, reason="manual"), turn(reason="human")], False)
+    item = data["followups"][0]
+    assert item["reason"] == "human" and item["questions"] == 2
+    assert item["topic"] == "media" and item["language"] == "auto"
+
+
+def test_authority_is_the_verified_auth_channel():
+    client, db = api()
+
+    @client.app.middleware("http")
+    async def machine(request, call_next):
+        request.state.auth_type = "api_key"
+        return await call_next(request)
+
+    assert client.get(PATH).status_code == 403
+    db.fetch.assert_not_awaited()

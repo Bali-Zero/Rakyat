@@ -2,6 +2,8 @@
 
 The inbox is the durable queue. Reading a bell, opening a draft or sending a
 second automatic reply does not constitute a confirmed human response.
+Non-text turns expose only a request to review the conversation. This desk
+never reads an attachment or its caption. Reactions do not need replies.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ WITH numbers AS (
     LEFT JOIN roster r USING(assigned)
     WHERE $2::boolean OR r.assigned=$1
 ), turns AS (
-    SELECT s.thread_id, s.client_id, s.owner_label, i.id, i.created_at,
+    SELECT s.thread_id, s.client_id, s.owner_label, i.id, i.created_at, i.media_type,
            i.created_at >= now() - interval '30 days' AS recent,
            coalesce(s.last_customer_at > now() - interval '24 hours', false) AS window_open,
            o.id IS NOT NULL AND coalesce(o.generation_fall_off_reason, '') NOT IN
@@ -61,6 +63,7 @@ WITH numbers AS (
                 WHEN o.served_by='scripted_human_handoff' THEN 'human'
                 WHEN o.served_by='support_abstain' OR o.abstained_at IS NOT NULL THEN 'uncertain'
                 WHEN o.status='failed' OR b.status='failed' THEN 'failed'
+                WHEN o.served_by='scripted_media_ack' THEN 'manual'
                 WHEN o.status IN ('claimed','pending','generating')
                      AND i.created_at < now() - interval '3 minutes' THEN 'delayed'
                 WHEN b.status='sent' AND b.sent_at < now() - interval '15 minutes'
@@ -69,7 +72,7 @@ WITH numbers AS (
     LEFT JOIN wa_outbox o ON o.thread_id=i.thread_id AND o.inbound_message_id=i.id
                            AND o.needs_generation
     LEFT JOIN meta_inbox_messages b ON b.thread_id=i.thread_id AND b.id=o.message_id
-    WHERE i.direction='inbound' AND i.sender_role='customer' AND i.media_type='text'
+    WHERE i.direction='inbound' AND i.sender_role='customer' AND i.media_type IN ('text','audio','image','video','document','unsupported')
       AND (o.id IS NOT NULL OR i.created_at >=
            (SELECT min(created_at) FROM wa_outbox WHERE inbound_message_id IS NOT NULL))
       AND coalesce(b.error,'') <> 'superseded_by_coalescing'
@@ -99,7 +102,7 @@ FROM open_turns WHERE reason IS NOT NULL
 DESK = (
     _TURNS
     + """
-SELECT o.*, CASE WHEN reason IS NOT NULL THEN left(i.body, 500) END AS question
+SELECT o.*, CASE WHEN reason IS NOT NULL AND o.media_type='text' THEN left(i.body, 500) END AS question
 FROM open_turns o JOIN meta_inbox_messages i USING(id)
 WHERE o.recent OR o.reason IS NOT NULL
 ORDER BY o.created_at DESC, o.id DESC
@@ -169,6 +172,12 @@ _DOCUMENTS = re.compile(r"document|dokumen|paperwork|checklist|syarat|докум
 
 
 def preview(question: str, reason: str) -> dict[str, str]:
+    if not question.strip():
+        return {
+            "language": "auto",
+            "topic": "media",
+            "draft": "Could you add a short note about what you would like me to check?",
+        }
     language = detect_language(question)
     price = has_pricing_intent(question) or re.search(
         r"стои[тм]|цена|вартість|ціна", question, re.I
@@ -228,6 +237,8 @@ def overview(rows: list[Any], owner: bool) -> dict[str, Any]:
                 "latest_at": row["created_at"],
                 **preview(row["question"] or "", row["reason"]),
             }
+        if row["reason"] == "human":
+            queue[key]["reason"] = "human"
         queue[key]["questions"] += 1
         queue[key]["since"] = row["created_at"]
     return {
