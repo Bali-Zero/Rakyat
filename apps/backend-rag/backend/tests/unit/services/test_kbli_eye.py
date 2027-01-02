@@ -582,3 +582,125 @@ def test_duplicate_current_code_refuses_only_that_exact_identity(
         }
         assert service.get_decision("55201", vintage=vintage)["kbli_2025"] == "55201"
     assert service.get_decision("55106", vintage="2020")["reason_code"] == "CROSSWALK_UNAVAILABLE"
+
+
+# --------------------------------------------------------------------------
+# BALI L4 GUARD — closed/scope-dependent Bali postures must never return APPROVED
+# --------------------------------------------------------------------------
+
+
+def _locate_clone(record: dict) -> dict:
+    return {
+        **record,
+        "pma_status": "TERBUKA",
+        "pma_max_asing": 100,
+        "pma_verification_status": "located",
+        "pma_official_basis": "Synthetic located basis for Bali L4 guard test",
+        "pma_source_vintage": "2021-05-25",
+        "pma_cap_verified": True,
+    }
+
+
+def test_bali_l4_blocked_codes_warn_when_located(records: list[dict]) -> None:
+    """GUILT: CHIUSO_BALI records promoted to located must never return APPROVED in Bali."""
+    by_code = {r["kode_kbli_2025"]: r for r in records}
+    targets = ("55901", "56303", "56400", "93116")
+    service = KBLIEye(db_path=str(DATASET))
+    service.data = [_locate_clone(by_code[c]) for c in targets]
+
+    for code in targets:
+        for loc in ("Bali", "bali", " Bali "):
+            out = service.get_decision(code, is_pma=True, location=loc)
+            assert out["audit"]["state"] == "WARNING", f"{code} ({loc}) must warn"
+            assert out["audit"]["reason_code"] == "BALI_L4_PMA_BLOCKED"
+
+
+def test_bali_l4_scope_and_non_classifiable_warn_when_located(records: list[dict]) -> None:
+    """GUILT: BLOCCATO_DIPENDE_SCOPE and NON_CLASSIFICABILE must warn for Bali PT PMA."""
+    by_code = {r["kode_kbli_2025"]: r for r in records}
+    scope_codes = ("46100", "47901", "93114")
+    non_class = next(
+        r
+        for r in records
+        if (r.get("l4_bali") or {}).get("status") == "NON_CLASSIFICABILE"
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_GOV_LETTER_CODES
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_MORATORIUM_RETAIL
+    )
+    service = KBLIEye(db_path=str(DATASET))
+    service.data = [_locate_clone(by_code[c]) for c in scope_codes] + [_locate_clone(non_class)]
+
+    for code in (*scope_codes, non_class["kode_kbli_2025"]):
+        out = service.get_decision(code, is_pma=True, location="Bali")
+        assert out["audit"]["state"] == "WARNING", f"{code} must warn"
+        assert out["audit"]["reason_code"] == "BALI_L4_SCOPE_REVIEW"
+
+
+def test_no_bali_blocked_or_scope_record_is_ever_approved_for_bali_pma(
+    eye: KBLIEye, records: list[dict]
+) -> None:
+    """Full-dataset invariant (live canonical AND synthetic all-located sweep)."""
+    guarded_statuses = {"BLOCCATO_DIPENDE_SCOPE", "NON_CLASSIFICABILE"}
+    synthetic = KBLIEye(db_path=str(DATASET))
+    synthetic.data = [_locate_clone(r) for r in records]
+
+    checked = 0
+    for r in records:
+        code = r["kode_kbli_2025"]
+        l4 = r.get("l4_bali") if isinstance(r.get("l4_bali"), dict) else {}
+        if not (l4.get("blocked") is True or l4.get("status") in guarded_statuses):
+            continue
+        checked += 1
+        assert eye.get_decision(code, is_pma=True, location="Bali")["audit"]["state"] != "APPROVED"
+        assert (
+            synthetic.get_decision(code, is_pma=True, location="Bali")["audit"]["state"]
+            != "APPROVED"
+        )
+    assert checked > 0
+
+
+def test_bali_l4_guard_innocence_twins(eye: KBLIEye, records: list[dict]) -> None:
+    """INNOCENCE: guard stays scoped to located Bali PT PMA and leaves safe paths alone."""
+    by_code = {r["kode_kbli_2025"]: r for r in records}
+    chiuso = by_code["56303"]
+
+    # Unlocated declared_gap stays PMA_NOT_VERIFIED (disclosure gate stays first).
+    unlocated = eye.get_decision("56303", is_pma=True, location="Bali")
+    assert unlocated["audit"]["state"] == "WARNING"
+    assert unlocated["audit"]["reason_code"] == "PMA_NOT_VERIFIED"
+
+    service = KBLIEye(db_path=str(DATASET))
+    clear_ok = next(
+        r
+        for r in records
+        if _located(r)
+        and r.get("pma_status") == "TERBUKA"
+        and (r.get("l4_bali") or {}).get("status") == "OK_or_HIGHER_RISK"
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_GOV_LETTER_CODES
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_MORATORIUM_RETAIL
+    )
+    clear_attn = next(
+        r
+        for r in records
+        if _located(r)
+        and r.get("pma_status") == "TERBUKA"
+        and (r.get("l4_bali") or {}).get("status") == "ATTENZIONE_FASCIA_BALI"
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_GOV_LETTER_CODES
+        and r["kode_kbli_2025"] not in KBLIEye.BALI_MORATORIUM_RETAIL
+    )
+    service.data = [_locate_clone(chiuso), clear_ok, clear_attn]
+
+    # Outside Bali: closure does not leak to Jakarta.
+    jk = service.get_decision("56303", is_pma=True, location="Jakarta")
+    assert jk["audit"]["state"] == "APPROVED"
+    assert jk["audit"]["reason_code"] == "STANDARD_COMPLIANCE"
+
+    # Domestic PMDN in Bali (outside moratorium retail): unaffected by PT PMA closure.
+    pmdn = service.get_decision("56303", is_pma=False, location="Bali")
+    assert pmdn["audit"]["state"] == "APPROVED"
+    assert pmdn["audit"]["reason_code"] == "STANDARD_COMPLIANCE"
+
+    # Located TERBUKA with clear / attention-only Bali status stays APPROVED.
+    for safe in (clear_ok, clear_attn):
+        out = service.get_decision(safe["kode_kbli_2025"], is_pma=True, location="Bali")
+        assert out["audit"]["state"] == "APPROVED"
+        assert out["audit"]["reason_code"] == "STANDARD_COMPLIANCE"

@@ -1,5 +1,6 @@
 "use client";
 
+import { clientPhoto } from "@/lib/crm/client-photo";
 import { formatIDR } from "@balizero/core/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,7 @@ export function CRMPanel({
   }
 
   const client = context?.client;
+  const photo = client && clientPhoto(client);
 
   return (
     <ScrollArea className="h-full">
@@ -60,9 +62,9 @@ export function CRMPanel({
           {client ? (
             <div className="rounded-lg bg-[var(--background-secondary)] p-3 space-y-2">
               <div className="flex items-center gap-2">
-                {client.avatar_url ? (
+                {photo ? (
                   <img
-                    src={client.avatar_url}
+                    src={photo}
                     alt=""
                     className="w-8 h-8 rounded-full object-cover"
                   />
