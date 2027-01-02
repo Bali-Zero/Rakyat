@@ -34,7 +34,8 @@ CREATE TEMP TABLE practice_types (id int PRIMARY KEY, code text, name text, cate
 CREATE TEMP TABLE practices (
     id int PRIMARY KEY, client_id int, client_visible boolean, status text, start_date date,
     completion_date date, family_member_id int, notes text, missing_documents text,
-    practice_type_id int, practice_type_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+    practice_type_id int, practice_type_code text, inquiry_date timestamptz,
+    created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
 CREATE TEMP TABLE practice_subject_company (practice_id int, company_id int);
 CREATE TEMP TABLE practice_delivery_slots (practice_id int, document_id int);
 CREATE TEMP TABLE documents (

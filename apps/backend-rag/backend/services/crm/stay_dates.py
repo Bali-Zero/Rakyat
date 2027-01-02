@@ -93,6 +93,14 @@ _RENEWAL_WINDOW = timedelta(days=90)
 #: unless somebody closed it late: two days are enough for a visit of 30 days.
 _SHORTEST_VISIT = timedelta(days=28)
 _CLOSING_CASES = ("other_epo", "other_erp")
+_STAY_CATEGORIES = (
+    "visa",
+    "kitas",
+    "kitap",
+    "single_entry_visa",
+    "multiple_entry_visa",
+    "visa_extension",
+)
 #: The cases that are completed with the new permit in hand: an extension, a KITAP, a bridging visa.
 #: The others are completed by an e-visa (``bonus_trigger`` in ``delivery_catalog.csv``).
 PERMIT_IN_HAND = re.compile(r"^(ext|extension|kitap)_|_(extend|extension)$|^visa_bridging$")
@@ -128,10 +136,10 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[M
     visit whose visa is not on file stands for a visa given with it.
     """
     rows = list(documents)
-    live = live_permit(read_all(rows))
+    live = live_permit(_read_all(rows))
     if live is None or live.bucket == EPO:
         rows = [_as_a_visit(d) for d in rows]
-        live = live_permit(read_all(rows))
+        live = live_permit(_read_all(rows))
     stamped = [
         {**{key: d.get(key) for key in _DATES}, "document_type": "visit visa"}
         for d in rows
@@ -142,7 +150,7 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[M
     return rows + stamped
 
 
-def read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
+def _read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
     return visits_to_come([i for i in map(read_immigration, documents) if i])
 
 
@@ -153,10 +161,15 @@ def _speaks(rows: Sequence[Mapping[str, Any]]) -> tuple[_Imm | None, list[_Imm]]
     Somebody can extend a visit and still be about to enter with an e-visa: only a permit that is on
     file follows it, not a stamp that stands for one.
     """
-    read = read_all(rows)
+    read = _read_all(rows)
     entries = to_enter_with([i for i in read if i.document_id])
     entries.sort(key=lambda i: (i.label == VISIT_LABEL, i.expiry, given_on(i), i.uploaded))
     return live_permit(read), entries[::-1]
+
+
+def visas_to_enter(documents: Iterable[Mapping[str, Any]], today: date) -> list[_Imm]:
+    """The visas that no permit on file followed: the person can still enter with one until its day."""
+    return _speaks(with_a_permit(documents, today))[1]
 
 
 def _is_a_new_visit(stamp: _Imm, live: _Imm | None, today: date) -> bool:
@@ -197,7 +210,7 @@ def _last(cases: Iterable[Case]) -> Case | None:
 
 def _end_of(live: _Imm, rows: Sequence[Mapping[str, Any]]) -> tuple[date, int | None]:
     """The last day of this stay and the paper that says it; None for the client card."""
-    says = says_the_end(live, read_all(rows))
+    says = says_the_end(live, _read_all(rows))
     return says.expiry, says.document_id
 
 
@@ -220,7 +233,7 @@ def of_another(document: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
 def _given(rows: Iterable[Mapping[str, Any]]) -> list[_Imm]:
     """The permits and stamps with the day they were given. An e-visa to enter with is not the
     permit of a case."""
-    return [i for i in read_all(rows) if i.issue and i.bucket not in (EPO, ENTRY)]
+    return [i for i in _read_all(rows) if i.issue and i.bucket not in (EPO, ENTRY)]
 
 
 def exit_papers(
@@ -306,7 +319,7 @@ def decide_stay(
     rows = with_a_permit(papers, today)
     live, entries = _speaks(rows)
     if live is None and card:
-        silent = {i.expiry for i in read_all(rows) if i.bucket == ENTRY}
+        silent = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
         silent |= {d["expiry_date"] for d in misfiled}
         waits = any(i.label == VISIT_LABEL or card < today <= i.expiry for i in entries)
         if card not in silent and not waits:
@@ -348,7 +361,7 @@ def decide_stay(
 
     if entries:
         live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
-    said = next(i for i in read_all(rows) if i.document_id == document_id)
+    said = next(i for i in _read_all(rows) if i.document_id == document_id)
     over = live.bucket == STAY and end < today
     if with_deleted and card and over and card >= today and not _is_on_a_paper(card, documents):
         return StayDate("known", card)
@@ -430,6 +443,7 @@ async def fetch_completed_cases(
         SELECT p.client_id, p.id, t.code = ANY($2::text[]) AS closes,
                t.category IN ('kitas', 'kitap') AS to_reside, t.code !~ $4 AS to_enter,
                LEAST(p.start_date::date,
+                     (p.inquiry_date AT TIME ZONE 'Asia/Makassar')::date,
                      (p.created_at AT TIME ZONE 'Asia/Makassar')::date,
                      (p.completion_date AT TIME ZONE 'Asia/Makassar')::date) AS began_on,
                (p.completion_date AT TIME ZONE 'Asia/Makassar')::date AS completed_on
@@ -439,16 +453,38 @@ async def fetch_completed_cases(
         WHERE p.status = 'completed'
           AND (p.completion_date AT TIME ZONE 'Asia/Makassar')::date <= $3
           AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
-          AND (t.code = ANY($2::text[])
-               OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
-                                 'multiple_entry_visa', 'visa_extension'))
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($5::text[]))
           AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
         """,
         client_ids,
         list(_CLOSING_CASES),
         today,
         PERMIT_IN_HAND.pattern,
+        list(_STAY_CATEGORIES),
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["client_id"]].append(case)
     return cases
+
+
+async def fetch_open_cases(
+    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None
+) -> dict[int, dict[str, Any]]:
+    """The newest case under way for the client's own next stay, or exit, when there is one."""
+    rows = await conn.fetch(
+        """
+        SELECT DISTINCT ON (p.client_id) p.client_id, p.id, p.status, t.name
+        FROM practices p
+        JOIN practice_types t ON t.id = p.practice_type_id
+          OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
+        WHERE p.status NOT IN ('completed', 'cancelled', 'expired', 'renewed', 'declined')
+          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
+          AND (t.code = ANY($2::text[]) OR t.category = ANY($3::text[]))
+          AND ($1::bigint[] IS NULL OR p.client_id = ANY($1::bigint[]))
+        ORDER BY p.client_id, p.created_at DESC, p.id DESC
+        """,
+        client_ids,
+        list(_CLOSING_CASES),
+        list(_STAY_CATEGORIES),
+    )
+    return {row["client_id"]: dict(row) for row in rows}
