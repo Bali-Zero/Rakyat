@@ -12,11 +12,16 @@
  * No route, field, hook or fetch changed.
  */
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AlertTriangle, Archive, MessageSquare, Upload } from "lucide-react";
 import { usePortalMatter } from "@/hooks";
-import { HandlerStrip, PortalBackButton } from "@/components/portal";
+import {
+  HandlerStrip,
+  PortalBackButton,
+  QuickUploadSheet,
+} from "@/components/portal";
 import {
   PortalLoadTimeout,
   usePortalLoadTimeout,
@@ -269,6 +274,10 @@ export default function PortalMatterDetailPage() {
   const { data, isLoading, isError, refetch } = usePortalMatter(matterId);
   const loadTimeout = usePortalLoadTimeout(isLoading);
   const { formatDay } = usePortalDateFormat();
+  const [activeUpload, setActiveUpload] = useState<{
+    documentType: string;
+    documentLabel: string;
+  } | null>(null);
 
   if (!matterId) {
     return (
@@ -446,14 +455,19 @@ export default function PortalMatterDetailPage() {
                           />
                           <span className="min-w-0">{doc.document_label}</span>
                         </span>
-                        <Link
-                          href={`/portal/vault?practice=${encodeURIComponent(String(data.id))}&type=${encodeURIComponent(doc.document_type)}`}
-                          prefetch={false}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveUpload({
+                              documentType: doc.document_type,
+                              documentLabel: doc.document_label,
+                            })
+                          }
                           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-copper)] px-3 text-xs font-semibold text-[var(--bz-copper-text)]"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                           Upload
-                        </Link>
+                        </button>
                       </li>
                     ))}
                     {needs.map((item, index) => (
@@ -483,14 +497,19 @@ export default function PortalMatterDetailPage() {
                         style={{ borderColor: "var(--bz-border)" }}
                       >
                         <span className="min-w-0">{doc.document_label}</span>
-                        <Link
-                          href={`/portal/vault?practice=${encodeURIComponent(String(data.id))}&type=${encodeURIComponent(doc.document_type)}`}
-                          prefetch={false}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveUpload({
+                              documentType: doc.document_type,
+                              documentLabel: doc.document_label,
+                            })
+                          }
                           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-border-hover)] px-3 text-xs font-semibold text-[var(--tx-primary)]"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                           Upload
-                        </Link>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -570,6 +589,15 @@ export default function PortalMatterDetailPage() {
           Message the team
         </Link>
       </section>
+      {activeUpload && (
+        <QuickUploadSheet
+          open={true}
+          practiceId={data.id}
+          documentType={activeUpload.documentType}
+          documentLabel={activeUpload.documentLabel}
+          onClose={() => setActiveUpload(null)}
+        />
+      )}
     </div>
   );
 }
