@@ -47,9 +47,10 @@ _LABEL = (
     r"\b(?:(?P<capital>capital[e]?|modal)"
     r"|(?P<investment>investments?|investasi|investiment[oi])"
     r"|(?P<property>qualifying property|proprietà idonea|properti yang memenuhi syarat)"
-    r"|(?P<deposit>deposits?|deposit[oi]|setoran|simpanan)"
-    r"|(?P<income>income|allowance|penghasilan|pendapatan|reddit[oi])"
-    r"|(?P<funds>bank statements?|funds?|balances?|saldo|rekening koran|dana|estratt[oi] conto|fondi)"
+    r"|(?P<equity>shareholdings?|share ownership|quota personale nella società|prova della tua quota personale)"
+    r"|(?P<deposit>impegno a depositare|deposits?|deposit[oi]|setoran|simpanan)"
+    r"|(?P<income>reddito o pensione ricorrente|income|allowance|penghasilan|pendapatan|reddit[oi])"
+    r"|(?P<funds>estratto conto(?: degli ultimi [0-9]{1,2} mesi)? con|bank statements?|funds?|balances?|saldo|rekening koran|dana|estratt[oi] conto|fondi)"
     r"|(?P<fine>fines?|penalt(?:y|ies)|denda|mult[ae]|sanzion[ei])"
     r"|(?P<tax>turnover|tax threshold|tax base|revenue|omzet|fatturato|soglia fiscale|imponibile))\b"
 )
@@ -86,6 +87,10 @@ def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
     left = _BREAK.split(text[previous:start])[-1]
     gap = text[end:following]
     right = _BREAK.split(gap, maxsplit=1)[0]
+    # Italian "di quote" describes the shares after this value. Limit
+    # the alias to this grammatical position. Every other "quote" keeps
+    # its existing meaning as a charge, including in the same gap.
+    right = re.sub(r"^[ \t]+di quote\b(?=[ \t]*(?:$|[,)]|e\b))", " shareholding", right, flags=re.I)
     before, after = _BEFORE.search(left), _AFTER.match(right)
     if not (before or after or _BRACKET.search(left)):
         return None
@@ -94,6 +99,8 @@ def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
     # take ownership of the label and turn this price into a requirement.
     if following is not None and right == gap:
         right = wa_money_text.QUOTED.sub("", right)
+    if re.search(r"\b(?:preventiv[oi]|onorari[oi]|corrispettiv[oi])\b", left + " " + right, re.I):
+        return None
     if wa_money_text.CHARGE.search(left) or wa_money_text.CHARGE.search(right):
         return None
     if before and after and before.lastgroup != after.lastgroup:
@@ -292,3 +299,28 @@ def quote_self_check() -> bool:
             and not check_answer(f"C1 (income proof required): {stale}", question, wire)
         )
     return False
+
+
+@lru_cache(maxsize=1)
+def requirement_self_check() -> bool:
+    """No-send language controls, independent of customer data or legal guidance."""
+    facts = {
+        "chunks": [
+            {
+                "text": "Bank statement: USD 4,600. Shareholding: IDR 7 billion. "
+                "Income: USD 3,700. Bank deposit: USD 51,000."
+            }
+        ]
+    }
+    sample = (
+        "Estratto conto degli ultimi 3 mesi con almeno USD 4.600. "
+        "Prova della tua quota personale di almeno Rp 7 miliardi. "
+        "Prova di reddito o pensione ricorrente di almeno USD 3.700. "
+        "Impegno a depositare almeno USD 51.000."
+    )
+    return (
+        accepts_amounts(sample, facts, None)
+        and not accepts_amounts(sample, {}, None)
+        and not accepts_amounts(sample.replace("4.600", "3.700"), facts, None)
+        and not accepts_amounts("Il nostro prezzo: Rp 7 miliardi di quote", facts, None)
+    )

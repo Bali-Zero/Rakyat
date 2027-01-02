@@ -117,9 +117,13 @@ async def channel_health(
         "window_minutes": 60,
     }
     if name == "whatsapp" and quote_check:
-        from backend.services.integrations.wa_price_evidence import quote_self_check
+        from backend.services.integrations.wa_price_evidence import (
+            quote_self_check,
+            requirement_self_check,
+        )
 
         metadata["quote_check"] = quote_self_check()
+        metadata["requirement_check"] = requirement_self_check()
 
     return {
         "status": _classify(queue_depth) if replies_ok else "fail",

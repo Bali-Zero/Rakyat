@@ -738,3 +738,66 @@ def test_front_total_and_comparison_prefixes():
     assert not accepts_amounts("Tier 0-50 Rp 760.000.", wire, block)
     assert accepts_amounts("Minimum land 1.000 m2.", {}, None)
     assert accepts_amounts("Bank balance 2000 USD 3 months.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "source", "wrong_type"),
+    [
+        ("Estratto conto con almeno USD 4.600", "Bank statement: USD 4,600", "Deposit: USD 4,600"),
+        (
+            "Estratto conto degli ultimi 3 mesi con almeno USD 4.600",
+            "Bank statement of at least USD 4,600",
+            "Income: USD 4,600",
+        ),
+        (
+            "Prova della tua quota personale di almeno Rp 7 miliardi",
+            "Shareholding: IDR 7 billion",
+            "Capital: IDR 7 billion",
+        ),
+        (
+            "Una quota personale nella società di almeno IDR 7 miliardi",
+            "Shareholding: Rp 7 miliar",
+            "Investment: IDR 7 billion",
+        ),
+        ("Rp 7 miliardi di quote", "Shareholding: IDR 7 billion", "Turnover: IDR 7 billion"),
+        (
+            "Prova di reddito o pensione ricorrente di almeno USD 4.600 al mese",
+            "Monthly income: USD 4,600",
+            "Deposit: USD 4,600",
+        ),
+        ("Impegno a depositare almeno USD 4.600", "Bank deposit: USD 4,600", "Balance: USD 4,600"),
+    ],
+)
+def test_requirement_wording_needs_matching_independent_evidence(phrase, source, wrong_type):
+    def evaluate(answer, evidence):
+        wire = {**WIRE, "chunks": [{"text": evidence}]}
+        return accepts_amounts(answer, wire, BLOCK)
+
+    assert evaluate(phrase, source)
+    assert evaluate(phrase + ". Prezzo: Rp 750.000.", source)
+    assert not evaluate(phrase, "")
+    assert not evaluate(phrase, wrong_type)
+    assert not evaluate(
+        phrase, source.replace("USD", "EUR").replace("IDR", "USD").replace("Rp", "USD")
+    )
+    assert not evaluate(phrase, source.replace("4,600", "4,610").replace("7", "8"))
+    assert not evaluate("Il nostro prezzo: " + phrase, source)
+    assert not evaluate("Il nostro preventivo: " + phrase, source)
+    assert not evaluate(phrase + ". Prezzo: Rp 760.000.", source)
+    assert not evaluate(
+        phrase + ". Our quote: " + ("USD 4,600" if "USD" in phrase else "IDR 7 billion"), source
+    )
+    assert not accepts_amounts(
+        phrase, {"chunks": [{"collection": "pricing", "text": source}]}, None
+    )
+
+
+def test_equity_wording_does_not_disable_the_english_quote_guard():
+    wire = {"chunks": [{"text": "Shareholding: IDR 7 billion."}]}
+    for text in (
+        "Our quote: Rp 7 miliardi di quote",
+        "Rp 7 miliardi di quote, our fee",
+        "Quote: IDR 7 billion",
+        "IDR 7 billion di quote di servizio",
+    ):
+        assert not accepts_amounts(text, wire, None)
