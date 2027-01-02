@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PracticeHeroCard, HandlerAvatar } from "./PracticeHeroCard";
 import type { DashboardSummary } from "@/lib/api/portal/portal.types";
 
@@ -76,13 +77,15 @@ describe("PracticeHeroCard", () => {
     };
 
     render(
-      <PracticeHeroCard
-        summary={summary}
-        lkpm={READY_LKPM}
-        retry={vi.fn()}
-        retrying={false}
-        onOpenMatter={onOpenMatter}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <PracticeHeroCard
+          summary={summary}
+          lkpm={READY_LKPM}
+          retry={vi.fn()}
+          retrying={false}
+          onOpenMatter={onOpenMatter}
+        />
+      </QueryClientProvider>,
     );
 
     expect(screen.getByText("New Company (PT PMA)")).toBeInTheDocument();
@@ -94,9 +97,13 @@ describe("PracticeHeroCard", () => {
     expect(
       screen.getByRole("link", { name: /Message Sari/i }),
     ).toHaveAttribute("href", "/portal/messages?practice_id=1791");
-    expect(screen.getByRole("link", { name: /Upload/i })).toHaveAttribute(
-      "href",
-      "/portal/vault?practice=1791&type=passport",
+    fireEvent.click(screen.getByRole("button", { name: /^Upload$/i }));
+    const dialog = screen.getByRole("dialog", { name: "Passport copy" });
+    expect(
+      within(dialog).getByRole("link", { name: "Open full Vault" }),
+    ).toHaveAttribute("href", "/portal/vault?practice=1791&type=passport");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Close upload sheet" }),
     );
     const secondRow = screen.getByText("KITAS Renewal").closest("button");
     expect(secondRow).not.toBeNull();
@@ -127,7 +134,7 @@ describe("PracticeHeroCard", () => {
       open_actions: [],
       open_practices: [],
       case_officer: {
-        name: "Dewa Ayu",
+        name: "Samira Example",
         role: "Supervisor",
         avatar_url: null,
       },
@@ -145,9 +152,9 @@ describe("PracticeHeroCard", () => {
       />,
     );
     expect(screen.getByText("All caught up")).toBeInTheDocument();
-    expect(screen.getByText("Dewa Ayu")).toBeInTheDocument();
+    expect(screen.getByText("Samira Example")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /Message Dewa/i }),
+      screen.getByRole("link", { name: /Message Samira/i }),
     ).toHaveAttribute("href", "/portal/messages");
   });
 
@@ -306,5 +313,44 @@ describe("PracticeHeroCard", () => {
     expect(screen.getByRole("link", { name: "Export iCal" }).className).toContain(
       "min-h-11",
     );
+  });
+
+  it("shows Action needed from you for voa_blocked when next_step is null", () => {
+    render(
+      <PracticeHeroCard
+        summary={{
+          open_actions: [],
+          open_practices: [
+            {
+              id: 210,
+              title: "VOA Extension",
+              type: "visa_voa",
+              category: "visa",
+              status: "voa_blocked",
+              baton: "your_turn",
+              progress: 40,
+              pending_from_client: [],
+              missing_docs: [],
+              handler: null,
+              next_step_code: "voa_blocked",
+              next_step: null,
+              filing: null,
+              updated_at: "2027-01-02T00:00:00+00:00",
+            },
+          ],
+          upcoming_deadlines: [],
+          unread_messages: 0,
+          not_read: [],
+        }}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Action needed from you.")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Invoice ready for your review/i),
+    ).not.toBeInTheDocument();
   });
 });

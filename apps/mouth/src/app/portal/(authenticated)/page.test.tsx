@@ -779,9 +779,9 @@ describe("PortalHomePage", () => {
           pending_from_client: [],
           missing_docs: [],
           handler: {
-            name: "Adi Example",
+            name: "Bintang Example",
             role: "Consultant",
-            avatar_url: "/static/team/adi.jpg",
+            avatar_url: "/static/team/sample-example.jpg",
           },
           next_step_code: "reviewing_request",
           next_step: "Your team is reviewing your request",
@@ -803,7 +803,7 @@ describe("PortalHomePage", () => {
       matters.compareDocumentPosition(editorial) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(within(matters).getByText("Adi Example")).toBeInTheDocument();
+    expect(within(matters).getByText("Bintang Example")).toBeInTheDocument();
   });
 
   describe("Tax card sub-label (WITA day basis)", () => {

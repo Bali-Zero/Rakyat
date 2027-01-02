@@ -18,6 +18,34 @@ vi.mock("@/components/portal", () => ({
   PortalBackButton: ({ label }: { label?: string }) => (
     <a href="/portal/matters">{label ?? "Back"}</a>
   ),
+  HandlerStrip: ({ handler }: { handler: { name: string } }) => (
+    <div>{handler.name}</div>
+  ),
+  QuickUploadSheet: ({
+    open,
+    practiceId,
+    documentType,
+    documentLabel,
+    onClose,
+  }: {
+    open: boolean;
+    practiceId: number | string;
+    documentType: string;
+    documentLabel: string;
+    onClose: () => void;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label={documentLabel}>
+        <a
+          href={`/portal/vault?practice=${encodeURIComponent(String(practiceId))}&type=${encodeURIComponent(documentType)}`}
+        >
+          Open full Vault
+        </a>
+        <button type="button" onClick={onClose}>
+          Close upload sheet
+        </button>
+      </div>
+    ) : null,
 }));
 
 import PortalMatterDetailPage from "./page";
@@ -267,6 +295,14 @@ describe("PortalMatterDetailPage", () => {
     expect(screen.getAllByText("Passport copy")).toHaveLength(1);
     expect(screen.getByText("Optional documents")).toBeInTheDocument();
     expect(screen.getByText("Optional ID Photo")).toBeInTheDocument();
+    const uploadButtons = screen.getAllByRole("button", { name: /^Upload$/i });
+    expect(uploadButtons).toHaveLength(2);
+    fireEvent.click(uploadButtons[0]);
+    const dialog = screen.getByRole("dialog", { name: "Passport copy" });
+    expect(dialog).toBeInTheDocument();
+    expect(
+      dialog.querySelector('a[href="/portal/vault?practice=11&type=passport"]'),
+    ).not.toBeNull();
   });
 });
 

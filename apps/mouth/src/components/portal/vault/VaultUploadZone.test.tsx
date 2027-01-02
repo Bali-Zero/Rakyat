@@ -19,9 +19,14 @@ vi.mock("@/hooks/useVaultUpload", () => ({
 }));
 
 const mockShrink = vi.fn();
-vi.mock("@/lib/vault/shrinkImage", () => ({
-  shrinkImage: (...args: unknown[]) => mockShrink(...args),
-}));
+vi.mock("@/lib/vault/shrinkImage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/vault/shrinkImage")>();
+  return {
+    ...actual,
+    shrinkImage: (...args: unknown[]) => mockShrink(...args),
+  };
+});
 
 import { VaultUploadZone } from "./VaultUploadZone";
 
@@ -174,5 +179,40 @@ describe("VaultUploadZone", () => {
     };
     render(<VaultUploadZone />);
     expect(screen.getByRole("status")).toHaveTextContent(/Uploaded: ok\.pdf/i);
+  });
+
+  it("offers a 48px Take photo camera button and optimizes webp photos", async () => {
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+    render(<VaultUploadZone practiceId={19} />);
+    expect(screen.getByRole("button", { name: "Take photo" }).className).toContain(
+      "min-h-12",
+    );
+    expect(screen.getByRole("button", { name: "Choose file" }).className).toContain(
+      "min-h-12",
+    );
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    expect(cameraInput).toHaveAttribute("capture", "environment");
+    expect(cameraInput).toHaveAttribute("accept", "image/*");
+
+    const webp = sized("cam.webp", 250 * 1024, "image/webp");
+    Object.defineProperty(cameraInput, "files", { value: [webp] });
+    fireEvent.change(cameraInput);
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+
+    const jpg = sized("cam.jpg", 120 * 1024, "image/jpeg");
+    resolveShrink(jpg);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+    expect(mockUpload).toHaveBeenCalledWith(jpg, {
+      practiceId: 19,
+      purpose: "",
+      documentType: "other",
+    });
   });
 });
