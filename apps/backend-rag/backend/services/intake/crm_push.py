@@ -397,6 +397,7 @@ async def push_committed_document(
     crm_write_key: str | None = None,
     client_id: int,
     confirmed_kita_client_id: int | None = None,
+    confirmed_kita_client_uuid: str | None = None,
     file_name: str,
     document_type: str,
     blob_path: str,
@@ -544,6 +545,8 @@ async def push_committed_document(
         # Re-resolved in crm_delivery by the client's uuid, or by passport and name. When a
         # phone comes along, the endpoint still verifies that this target owns it.
         fly_cid = confirmed_kita_client_id
+        if confirmed_kita_client_uuid is not None:
+            payload["expected_client_uuid"] = confirmed_kita_client_uuid
     else:
         resolution_key = crm_write_key or crm_write_key_from_env()
         if not resolution_key:
@@ -629,6 +632,12 @@ async def push_committed_document(
                 except ValueError:
                     error = None
                 detail_str = str(error.get("detail") or "") if isinstance(error, dict) else ""
+                if detail_str == "client_identity_changed":
+                    return CrmPushResult(
+                        ok=False,
+                        status="identity_unresolved",
+                        detail="the Kita client changed during delivery; resolve it again",
+                    )
                 if detail_str == "practice_identity_unresolved":
                     return CrmPushResult(
                         ok=False,

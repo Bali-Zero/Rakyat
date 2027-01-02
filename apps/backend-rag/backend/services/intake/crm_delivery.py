@@ -193,7 +193,7 @@ async def _resolve_and_push_locked(
     phone_core: str | None = None
     async with pool.acquire() as conn:
         async with conn.transaction():
-            confirmed_id = None
+            confirmed_id = confirmed_uuid = None
             holder = payload.get("kita_holder")  # a KITAS carries its own confirmation, below
             if plan.client_id is not None and holder is None:
                 card_uuid = await conn.fetchval(
@@ -210,7 +210,8 @@ async def _resolve_and_push_locked(
                             status="unreachable",
                             detail="Kita client lookup unavailable; retry delivery",
                         )
-                    confirmed_id = kita.get("id")
+                    if confirmed_id := kita.get("id"):
+                        confirmed_uuid = str(card_uuid)
             if plan.client_id is not None and holder is None and confirmed_id is None:
                 crow = await conn.fetchrow(
                     "SELECT full_name, phone_normalized, phone, whatsapp "
@@ -386,10 +387,11 @@ async def _resolve_and_push_locked(
                         status="identity_unresolved",
                         detail="approved holder no longer agrees with selected local and Kita records",
                     )
-                confirmed_id = live["id"]
+                confirmed_id, confirmed_uuid = live["id"], live["uuid"]
 
             push = await crm_push.push_committed_document(
                 confirmed_kita_client_id=confirmed_id,
+                confirmed_kita_client_uuid=confirmed_uuid,
                 bearer_token=bearer_token,
                 crm_write_key=crm_write_key,
                 client_id=int(plan.client_id),  # type: ignore[arg-type]  # committed means non-None
