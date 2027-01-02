@@ -6,9 +6,10 @@ import { Loader2 } from "lucide-react";
 import { publicAuth } from "@/lib/api/public-auth";
 import { sanitizeRedirect } from "@/lib/auth/sanitizeRedirect";
 import { logger } from "@/lib/logger";
-import { I18nProvider, useTranslation } from "@/i18n";
 
 import { CheckInbox } from "./CheckInbox";
+import type { DoorCopy } from "./door-copy";
+import { fill, useDoorCopy } from "./door-language";
 import { DoorTitle } from "./PortalDoor";
 import {
   readDoorMethod,
@@ -34,26 +35,24 @@ async function resolveStaffRedirect(
     : "/portal";
 }
 
-// Map HTTP status code → i18n error key. Unknown → server_error (5xx) or
+// Map HTTP status code → error sentence. Unknown → server_error (5xx) or
 // network_error (anything else, including status=0 from opaque fetch failures).
-function errorKeyFor(status: number): string {
+function errorKeyFor(status: number): keyof DoorCopy["errors"] {
   switch (status) {
     case 401:
-      return "portal.login.errors.invalid_credentials";
+      return "invalid_credentials";
     case 403:
-      return "portal.login.errors.portal_unavailable";
+      return "portal_unavailable";
     case 404:
-      return "portal.login.errors.email_not_found";
+      return "email_not_found";
     case 422:
-      return "portal.login.errors.invalid_2fa";
+      return "invalid_2fa";
     case 429:
-      return "portal.login.errors.rate_limited";
+      return "rate_limited";
     case 503:
-      return "portal.login.errors.maintenance";
+      return "maintenance";
     default:
-      return status >= 500
-        ? "portal.login.errors.server_error"
-        : "portal.login.errors.network_error";
+      return status >= 500 ? "server_error" : "network_error";
   }
 }
 
@@ -84,25 +83,14 @@ export interface SignInFormProps {
   focusTitle?: boolean;
 }
 
-export function SignInForm(props: SignInFormProps) {
-  // `useTranslation` requires an I18nProvider ancestor; the root layout does
-  // not wrap one (only (blog) does). Wrap locally so the door screens can
-  // consume the shared locale JSON without touching global providers.
-  return (
-    <I18nProvider>
-      <SignInFormInner {...props} />
-    </I18nProvider>
-  );
-}
-
-function SignInFormInner({
-  title = "Welcome back.",
+export function SignInForm({
+  title,
   hint,
   initialMethod,
   focusTitle = false,
 }: SignInFormProps) {
   const router = useRouter();
-  const { t } = useTranslation();
+  const copy = useDoorCopy();
   const [isHydrated, setIsHydrated] = useState(false);
   const [method, setMethod] = useState<DoorMethod>(initialMethod ?? "link");
   const [email, setEmail] = useState("");
@@ -157,9 +145,7 @@ function SignInFormInner({
       const status = cause instanceof LinkRequestError ? cause.status : 0;
       fail(
         "email",
-        status === 429
-          ? "Too many requests. Wait a minute, then try again."
-          : "We couldn’t send the link. Please try again.",
+        status === 429 ? copy.signIn.tooMany : copy.signIn.linkFailed,
       );
     }
   };
@@ -205,7 +191,7 @@ function SignInFormInner({
         component: "UpgradedLoginPage",
         action: "handleLogin",
         code: status,
-        reason: errorKeyFor(status),
+        reason: `portal.login.errors.${errorKeyFor(status)}`,
       } as const;
       if (status >= 400 && status < 500) {
         logger.info("Login denied", telemetryContext);
@@ -213,7 +199,7 @@ function SignInFormInner({
         logger.error("Login failed", telemetryContext);
       }
 
-      let message = t(errorKeyFor(status));
+      let message = copy.errors[errorKeyFor(status)];
       if (status === 429) {
         const retryAfter = (
           cause as {
@@ -221,8 +207,8 @@ function SignInFormInner({
           }
         )?.response?.headers?.get?.("retry-after");
         const seconds = retryAfter ? parseInt(retryAfter, 10) : 60;
-        message = t("portal.login.errors.rate_limited", {
-          seconds: String(Number.isFinite(seconds) ? seconds : 60),
+        message = fill(copy.errors.rate_limited, {
+          seconds: Number.isFinite(seconds) ? seconds : 60,
         });
       }
       fail("pin", message);
@@ -235,11 +221,11 @@ function SignInFormInner({
     if (inFlightRef.current) return;
     const address = email.trim();
     if (!/^[^\s@]+@[^\s@]+$/.test(address)) {
-      fail("email", "Enter your email address.");
+      fail("email", copy.signIn.emailInvalid);
       return;
     }
     if (method === "pin" && (pin.length < 4 || pin.length > 8)) {
-      fail("pin", "Enter your PIN (4 to 8 digits).");
+      fail("pin", copy.signIn.pinInvalid);
       return;
     }
     inFlightRef.current = true;
@@ -282,16 +268,14 @@ function SignInFormInner({
 
   return (
     <form onSubmit={submit} noValidate>
-      <DoorTitle focus={focusTitle}>{title}</DoorTitle>
+      <DoorTitle focus={focusTitle}>{title ?? copy.signIn.title}</DoorTitle>
       <p className="r19-hint">
         {hint ??
-          (method === "pin"
-            ? "Sign in with your email and PIN."
-            : "We’ll email you a link that signs you in. No password needed.")}
+          (method === "pin" ? copy.signIn.hintPin : copy.signIn.hintLink)}
       </p>
       <div className="r19-field">
         <label className="r19-eyebrow" htmlFor="portal-email">
-          Email
+          {copy.email}
         </label>
         <input
           ref={emailRef}
@@ -352,11 +336,11 @@ function SignInFormInner({
         )}
         {method === "pin"
           ? isBusy
-            ? "Signing in…"
-            : "Sign in"
+            ? copy.signIn.signingIn
+            : copy.signIn.submitPin
           : isBusy
-            ? "Sending…"
-            : "Email me a sign-in link"}
+            ? copy.signIn.sending
+            : copy.signIn.submitLink}
       </button>
       <div className="r19-alt">
         <button
@@ -365,15 +349,10 @@ function SignInFormInner({
           onClick={switchMethod}
           disabled={!isHydrated || isBusy}
         >
-          {method === "pin"
-            ? "Email me a sign-in link instead"
-            : "Use my PIN instead"}
+          {method === "pin" ? copy.signIn.useLink : copy.usePin}
         </button>
       </div>
-      <p className="r19-note">
-        New here? Your Bali Zero contact sends the invitation — there is nothing
-        to register.
-      </p>
+      <p className="r19-note">{copy.signIn.note}</p>
     </form>
   );
 }

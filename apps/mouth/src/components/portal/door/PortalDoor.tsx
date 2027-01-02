@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import Link from "next/link";
 import { BZLogo } from "@balizero/core/components/BZLogo";
+import {
+  DoorLanguagePicker,
+  DoorLanguageProvider,
+  useDoorCopy,
+} from "./door-language";
 
 const R19_STYLES = `
 .r19-gate{
@@ -29,8 +33,10 @@ const R19_STYLES = `
 .r19-hero-lede{margin:20px 0 0;max-width:34ch;font-size:15px;color:rgba(247,244,238,0.78)}
 .r19-hero-foot{display:flex;justify-content:space-between;gap:16px;color:rgba(247,244,238,0.72)}
 
-.r19-form{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:48px 32px}
+.r19-form{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:48px 32px}
 .r19-box{width:100%;max-width:400px}
+.r19-lang{position:absolute;top:20px;right:28px;min-height:44px;padding:0 8px;font-size:16px;color:var(--r19-muted);background:transparent;border:0;border-radius:0.25rem;cursor:pointer}
+.r19-lang option{color:var(--r19-ink);background:var(--r19-surface)}
 .r19-form h1{margin:0 0 10px;font-size:40px;line-height:1.08;color:var(--r19-ink);overflow-wrap:anywhere;text-wrap:balance}
 .r19-hint{margin:0 0 24px;color:var(--r19-muted)}
 .r19-hint strong{color:var(--r19-ink);font-weight:650;overflow-wrap:anywhere}
@@ -71,6 +77,7 @@ const R19_STYLES = `
   .r19-hero h2 br,.r19-hero-rule,.r19-hero-lede,.r19-hero-foot{display:none}
   .r19-form{padding:28px 22px 24px;justify-content:flex-start}
   .r19-form h1{font-size:32px}
+  .r19-lang{position:static;align-self:flex-end;margin:-16px -8px 4px 0}
 }
 @media (prefers-reduced-motion:reduce){
   .r19-gate *{animation:none !important;transition:none !important}
@@ -98,6 +105,15 @@ export function DoorTitle({
 
 /** The one look of every screen that lets a person into the portal. */
 export function PortalDoor({ children }: { children: React.ReactNode }) {
+  return (
+    <DoorLanguageProvider>
+      <DoorFrame>{children}</DoorFrame>
+    </DoorLanguageProvider>
+  );
+}
+
+function DoorFrame({ children }: { children: React.ReactNode }) {
+  const copy = useDoorCopy();
   // Same persona declaration the authenticated portal layout makes at mount
   // (portal/(authenticated)/layout.tsx): the sign-in page is part of My, so
   // the product token seam has to apply here too. No cleanup — the layout
@@ -126,19 +142,16 @@ export function PortalDoor({ children }: { children: React.ReactNode }) {
         <span className="r19-brand">
           <BZLogo variant="full" size={36} priority />
           <span className="r19-brand-text">
-            <span className="r19-brand-role r19-eyebrow">Client portal</span>
+            <span className="r19-brand-role r19-eyebrow">{copy.role}</span>
           </span>
         </span>
         <div>
           <div className="r19-hero-rule" aria-hidden="true" />
           <h2 className="r19-serif">
-            Your Bali file, <br />
-            kept in order.
+            {copy.heroLine1} <br />
+            {copy.heroLine2}
           </h2>
-          <p className="r19-hero-lede">
-            Visas, company, taxes and documents — one place, one team, and
-            always a clear next step.
-          </p>
+          <p className="r19-hero-lede">{copy.heroLede}</p>
         </div>
         <div className="r19-hero-foot r19-eyebrow">
           <span>my.balizero.com</span>
@@ -147,15 +160,17 @@ export function PortalDoor({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main className="r19-form">
+        <DoorLanguagePicker />
         <div className="r19-box">
           {children}
           <div className="r19-formfoot">
             <a href="mailto:zantara@balizero.com" className="r19-help">
-              Need help? Write to us
+              {copy.help}
             </a>
             <span>© Bali Zero</span>
-            <Link href="/privacy">Privacy</Link>
-            <Link href="/terms">Terms</Link>
+            {/* On the public site: a prefetch from here is blocked by CSP. */}
+            <a href="https://balizero.com/privacy">{copy.privacy}</a>
+            <a href="https://balizero.com/terms">{copy.terms}</a>
           </div>
         </div>
       </main>

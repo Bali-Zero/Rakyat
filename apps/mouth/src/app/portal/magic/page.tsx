@@ -5,15 +5,17 @@ import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
 import { SignInForm } from "@/components/portal/door/SignInForm";
+import { useDoorCopy } from "@/components/portal/door/door-language";
 import { rememberDoorMethod } from "@/components/portal/door/remember-method";
 import { useStillHere } from "@/components/portal/door/use-still-here";
 
 function Verifying() {
+  const copy = useDoorCopy();
   return (
     <>
-      <DoorTitle>Signing you in…</DoorTitle>
+      <DoorTitle>{copy.magic.title}</DoorTitle>
       <p className="r19-hint" role="status">
-        One moment while we check your link.
+        {copy.magic.hint}
       </p>
     </>
   );
@@ -24,6 +26,7 @@ function Verifying() {
  * (`GET /api/auth/verify-magic/{token}` sets the httpOnly cookie).
  */
 function MagicVerify() {
+  const copy = useDoorCopy();
   const token = useSearchParams().get("token");
   const [failed, setFailed] = useState(false);
   // StrictMode double-invoke must not consume a single-use token twice.
@@ -51,8 +54,8 @@ function MagicVerify() {
 
   return failed ? (
     <SignInForm
-      title="That link no longer works."
-      hint="Sign-in links work once and last 15 minutes. Ask for a new one."
+      title={copy.magic.deadTitle}
+      hint={copy.magic.deadHint}
       initialMethod="link"
       focusTitle
     />
