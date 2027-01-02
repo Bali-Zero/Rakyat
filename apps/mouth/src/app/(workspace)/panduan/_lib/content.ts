@@ -446,7 +446,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
         steps: [
           "Buka “Article Composer” dari Intelligence Center.",
           "Tempel bahan mentah, klik “Compose Executive Brief” agar AI membantu menyusun draf, lalu cek fakta dan angkanya satu per satu.",
-          "Klik “Edit” → “Save” bila perlu. Jangan klik “Publish to Site” tanpa perintah Zero.",
+          "Klik “Edit” → “Save” bila perlu. Di bagian “Publish to Site”, jangan klik “Publish Article” tanpa perintah Zero.",
         ],
       },
     ],
