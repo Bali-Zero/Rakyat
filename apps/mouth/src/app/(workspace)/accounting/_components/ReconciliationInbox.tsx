@@ -307,7 +307,7 @@ export function ReconciliationInbox({
   const onScreen = useVisit(openedKey);
 
   const loadCandidates = useCallback(
-    async (item: ReconciliationInboxItem, key: string) => {
+    async (item: ReconciliationInboxItem, key: string, visiting: () => boolean) => {
       const token = ++candReq.current;
       const refusedInvoice = refused.current.get(item.txn_id);
       setCandKey(key);
@@ -317,7 +317,22 @@ export function ReconciliationInbox({
       setCandFailed(false);
       setCandLoading(true);
       try {
-        const response = await accountingApi.getMatchCandidates(item.txn_id);
+        let response: MatchCandidatesResponse;
+        try {
+          response = await accountingApi.getMatchCandidates(item.txn_id);
+        } catch (err) {
+          // A temporary server failure can clear on the next read. Never retry
+          // an action, a refused request or a transfer the accountant has left.
+          const status = (err as { statusCode?: number } | null)?.statusCode;
+          if (!status || ![500, 502, 503, 504].includes(status)) throw err;
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          if (candReq.current !== token) return;
+          if (!visiting()) {
+            setCandFailed(true);
+            return;
+          }
+          response = await accountingApi.getMatchCandidates(item.txn_id);
+        }
         if (candReq.current !== token || response.txn_id !== item.txn_id)
           return;
         setCandidates(response);
@@ -354,11 +369,10 @@ export function ReconciliationInbox({
         if (candReq.current !== token) return;
         setCandFailed(true);
         error("Failed to load candidates", "Please try again");
-        logger.error(
-          `accounting candidates failed txn=${item.txn_id}`,
-          {},
-          err as Error,
-        );
+        const status = (err as { statusCode?: number } | null)?.statusCode;
+        logger.error("accounting candidates failed", {
+          code: status && Number.isInteger(status) && status >= 400 && status < 600 ? status : undefined,
+        });
       } finally {
         if (candReq.current === token) setCandLoading(false);
       }
@@ -368,7 +382,7 @@ export function ReconciliationInbox({
 
   // The candidates are read for one state of the open transfer, and again when it changes.
   useEffect(() => {
-    if (opened && openedKey) void loadCandidates(opened, openedKey);
+    if (opened && openedKey) void loadCandidates(opened, openedKey, onScreen);
     else {
       candReq.current += 1;
       setCandKey(null);
@@ -622,7 +636,7 @@ export function ReconciliationInbox({
             void load();
           }}
           onRetry={() => {
-            if (openedKey && onScreen()) void loadCandidates(opened, openedKey);
+            if (openedKey && onScreen()) void loadCandidates(opened, openedKey, onScreen);
           }}
           onChooseAnother={() => {
             if (onScreen()) setChooseAnotherTxn(opened.txn_id);

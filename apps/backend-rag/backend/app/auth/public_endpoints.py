@@ -365,6 +365,14 @@ _INFRA = (
         methods=("POST",),
         requires_route_auth=True,
     ),
+    PublicEndpoint(
+        "/api/crm/clients/resolve-uuid",
+        Category.INFRA,
+        "read-only live client id by uuid, scoped X-CRM-Write-Key enforced in-router",
+        match="exact",
+        methods=("POST",),
+        requires_route_auth=True,
+    ),
     # My Impact measuring scripts: automatic journey and repeat-contact observations. Public to
     # bypass HybridAuthMiddleware; the scoped X-Impact-Feed-Key (HR_IMPACT_FEED_KEY, 503 when
     # unset, constant-time compare) is the only credential and opens this one route.
@@ -935,6 +943,14 @@ _VISA_ORACLE = (
         Category.FUNNEL,
         "Public tax calendar — anonymous, stateless catalog projection, rate-limited 30/min",
         match="exact",
+    ),
+    PublicEndpoint(
+        "/api/public/privacy-requests",
+        Category.CLIENT_PORTAL,
+        "A person's request about their own data (PP 33/2026, Art. 21: an easy channel, client or not). "
+        "Writes one request for the team, never says whether the person is a client, rate-limited 10/min",
+        match="exact",
+        methods=("POST",),
     ),
     # Visa Check v1 homepage funnel (routers/visa_check.py, mounted at /api/visa).
     # Anonymous, no PII (nationality/purpose/budget only), rate-limited per-IP

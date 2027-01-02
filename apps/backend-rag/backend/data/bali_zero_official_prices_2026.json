@@ -261,7 +261,10 @@
         "notes": "",
         "verified_on": "2026-12-31",
         "description_en": "Standard work permit KITAS sponsored by an Indonesian employer. Onshore process via Altus, suited to candidates already in Indonesia.",
-        "icon_id": "kitas-working"
+        "icon_id": "kitas-working",
+        "keywords": [
+          "E23"
+        ]
       },
       "Working KITAS (Offshore)": {
         "name": "Working KITAS (Offshore)",
@@ -272,7 +275,10 @@
         "notes": "",
         "verified_on": "2026-12-31",
         "description_en": "Standard work permit KITAS sponsored by an Indonesian employer. Offshore process for candidates outside Indonesia at time of application.",
-        "icon_id": "kitas-working"
+        "icon_id": "kitas-working",
+        "keywords": [
+          "E23"
+        ]
       },
       "Working KITAS (Extend)": {
         "name": "Working KITAS (Extend)",
@@ -283,7 +289,10 @@
         "notes": "",
         "verified_on": "2026-12-31",
         "description_en": "Onshore extension of an existing Working KITAS sponsored by an Indonesian employer.",
-        "icon_id": "kitas-working"
+        "icon_id": "kitas-working",
+        "keywords": [
+          "E23"
+        ]
       },
       "Investor KITAS 2 Years (Altus/Onshore)": {
         "name": "Investor KITAS 2 Years (Altus/Onshore)",
@@ -293,7 +302,10 @@
         "validity": "",
         "notes": "All-inclusive price.",
         "description_en": "Investor KITAS valid 2 years for shareholders of a PT PMA. Onshore process via Altus.",
-        "icon_id": "kitas-investor"
+        "icon_id": "kitas-investor",
+        "keywords": [
+          "E28A"
+        ]
       },
       "Investor KITAS 2 Years (Offshore)": {
         "name": "Investor KITAS 2 Years (Offshore)",
@@ -303,7 +315,10 @@
         "validity": "",
         "notes": "All-inclusive price.",
         "description_en": "Investor KITAS valid 2 years for shareholders of a PT PMA. Offshore process for applicants outside Indonesia.",
-        "icon_id": "kitas-investor"
+        "icon_id": "kitas-investor",
+        "keywords": [
+          "E28A"
+        ]
       },
       "Investor KITAS 2 Years (Extend)": {
         "name": "Investor KITAS 2 Years (Extend)",
@@ -313,7 +328,10 @@
         "validity": "",
         "notes": "All-inclusive price.",
         "description_en": "Onshore extension of an existing 2-year Investor KITAS for shareholders of a PT PMA.",
-        "icon_id": "kitas-investor"
+        "icon_id": "kitas-investor",
+        "keywords": [
+          "E28A"
+        ]
       },
       "Freelance E23 (Altus/Onshore)": {
         "name": "Freelance E23 (Altus/Onshore)",
@@ -509,7 +527,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Spouse KITAS valid 1 year for foreign spouses of Indonesian citizens or KITAS/KITAP holders. Onshore process via Altus.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Spouse 1 Year (Offshore)": {
         "name": "Spouse 1 Year (Offshore)",
@@ -519,7 +541,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Spouse KITAS valid 1 year for foreign spouses of Indonesian citizens or KITAS/KITAP holders. Offshore process for applicants outside Indonesia.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Spouse 1 Year (Extend)": {
         "name": "Spouse 1 Year (Extend)",
@@ -529,7 +555,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Onshore extension of an existing 1-year Spouse KITAS.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Spouse 2 Years (Altus/Onshore)": {
         "name": "Spouse 2 Years (Altus/Onshore)",
@@ -539,7 +569,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Spouse KITAS valid 2 years for foreign spouses of Indonesian citizens or KITAS/KITAP holders. Onshore process via Altus.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Spouse 2 Years (Offshore)": {
         "name": "Spouse 2 Years (Offshore)",
@@ -549,7 +583,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Spouse KITAS valid 2 years for foreign spouses of Indonesian citizens or KITAS/KITAP holders. Offshore process for applicants outside Indonesia.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Spouse 2 Years (Extend)": {
         "name": "Spouse 2 Years (Extend)",
@@ -559,7 +597,11 @@
         "validity": "",
         "notes": "",
         "description_en": "Onshore extension of an existing 2-year Spouse KITAS.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31A",
+          "E31B"
+        ]
       },
       "Dependent 1 Year (Altus/Onshore)": {
         "name": "Dependent 1 Year (Altus/Onshore)",
@@ -569,7 +611,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Dependent KITAS valid 1 year for children or dependent family members of a primary KITAS/KITAP holder. Onshore process via Altus.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Dependent 1 Year (Offshore)": {
         "name": "Dependent 1 Year (Offshore)",
@@ -579,7 +630,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Dependent KITAS valid 1 year for children or dependent family members of a primary KITAS/KITAP holder. Offshore process for applicants outside Indonesia.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Dependent 1 Year (Extend)": {
         "name": "Dependent 1 Year (Extend)",
@@ -589,7 +649,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Onshore extension of an existing 1-year Dependent KITAS.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Dependent 2 Years (Altus/Onshore)": {
         "name": "Dependent 2 Years (Altus/Onshore)",
@@ -599,7 +668,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Dependent KITAS valid 2 years for children or dependent family members of a primary KITAS/KITAP holder. Onshore process via Altus.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Dependent 2 Years (Offshore)": {
         "name": "Dependent 2 Years (Offshore)",
@@ -609,7 +687,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Dependent KITAS valid 2 years for children or dependent family members of a primary KITAS/KITAP holder. Offshore process for applicants outside Indonesia.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Dependent 2 Years (Extend)": {
         "name": "Dependent 2 Years (Extend)",
@@ -619,7 +706,16 @@
         "validity": "",
         "notes": "",
         "description_en": "Onshore extension of an existing 2-year Dependent KITAS.",
-        "icon_id": "kitas-spouse"
+        "icon_id": "kitas-spouse",
+        "keywords": [
+          "E31C",
+          "E31D",
+          "E31E",
+          "E31F",
+          "E31G",
+          "E31H",
+          "E31J"
+        ]
       },
       "Born KITAS": {
         "name": "Born KITAS",

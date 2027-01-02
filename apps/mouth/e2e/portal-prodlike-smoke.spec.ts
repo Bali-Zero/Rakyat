@@ -1982,7 +1982,7 @@ test("@qa-be-003 real magic-link login is tenant-bound and single-use", async ({
     parsedMagicLink.hash ||
     [...parsedMagicLink.searchParams.keys()].some((key) => key !== "token") ||
     !token ||
-    !/^[A-Za-z0-9_-]{32,256}$/.test(token)
+    !/^[A-Za-z0-9_~-]{32,256}$/.test(token)
   ) {
     throw new Error("Synthetic sink returned an unsafe magic-link target");
   }

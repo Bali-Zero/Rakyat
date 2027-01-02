@@ -27,6 +27,7 @@ import {
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/ui/toast";
+import { lkpmDeadlineIso } from "@/lib/lkpm-deadline";
 import { logger } from "@/lib/logger";
 import type {
   LKPMDraftSummary,
@@ -668,19 +669,12 @@ function ReportCard({
       : "var(--bz-text-2)";
 
   // Deadline formatting helper
-  const QUARTER_DEADLINES: Record<string, [number, number]> = {
-    Q1: [4, 15],
-    Q2: [7, 15],
-    Q3: [10, 15],
-    Q4: [1, 15],
-  };
-  const deadlineEntry = QUARTER_DEADLINES[report.quarter];
-  let deadlineStr = "";
-  if (deadlineEntry) {
-    const [m, d] = deadlineEntry;
-    const dYear = report.quarter === "Q4" ? report.year + 1 : report.year;
-    deadlineStr = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${dYear}`;
-  }
+  const deadlineStr = /^Q[1-4]$/.test(report.quarter)
+    ? lkpmDeadlineIso(Number(report.quarter.slice(1)), report.year)
+        .split("-")
+        .reverse()
+        .join("/")
+    : "";
 
   const daysColor =
     report.days_to_deadline != null && report.days_to_deadline <= 3

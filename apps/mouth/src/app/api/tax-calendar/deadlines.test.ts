@@ -40,10 +40,44 @@ describe("monthly rule rollover (PPh 25, 15th of the month)", () => {
 
 describe("quarterly rule rollover (LKPM)", () => {
   it("Q4 → next year: after 15 Oct passes, the next occurrence is 15 January next year, labelled Q4 of the elapsed year", () => {
+    const now = new Date("2027-11-01T00:00:00Z");
+    const [lkpm] = getNextTaxDeadlines(now).filter((d) => d.id === "lkpm-q1");
+    expect(lkpm.date.slice(0, 10)).toBe("2028-01-15");
+    expect(lkpm.title).toBe("LKPM Q4 2027");
+  });
+
+  // OSS notice of 14 December 2026: Q4 2026 is filed from 1 to 10 January 2027.
+  it("Q4 2026 alone is due on 10 January 2027, the date OSS announced", () => {
     const now = new Date("2026-11-01T00:00:00Z");
     const [lkpm] = getNextTaxDeadlines(now).filter((d) => d.id === "lkpm-q1");
-    expect(lkpm.date.slice(0, 10)).toBe("2027-01-15");
+    expect(lkpm.date.slice(0, 10)).toBe("2027-01-10");
     expect(lkpm.title).toBe("LKPM Q4 2026");
+  });
+
+  it("the last day still counts, and the day after moves on to Q1 2027", () => {
+    const next = (iso: string) =>
+      getNextTaxDeadlines(new Date(iso)).find((d) => d.id === "lkpm-q1");
+    expect(next("2027-01-10T12:00:00Z")?.date.slice(0, 10)).toBe("2027-01-10");
+    expect(next("2027-01-11T00:00:00Z")?.date.slice(0, 10)).toBe("2027-04-15");
+  });
+
+  it("the calendar feed keeps the id of the period and lists Q4 2026 once", () => {
+    const fed = getUpcomingTaxDeadlines(new Date("2026-12-20T00:00:00Z"), 12)
+      .filter((d) => d.kind === "LKPM")
+      .map((d) => [d.id, d.date.slice(0, 10)]);
+    expect(fed).toEqual([
+      ["lkpm-q1-2027-01", "2027-01-10"],
+      ["lkpm-q1-2027-04", "2027-04-15"],
+      ["lkpm-q1-2027-07", "2027-07-15"],
+      ["lkpm-q1-2027-10", "2027-10-15"],
+    ]);
+  });
+
+  it("PPh 25 of the same month keeps its own 15 January 2027", () => {
+    const pph25 = getNextTaxDeadlines(new Date("2027-01-02T00:00:00Z")).find(
+      (d) => d.id === "pph25-monthly",
+    );
+    expect(pph25?.date.slice(0, 10)).toBe("2027-01-15");
   });
 
   it("labels the quarter the computed date actually belongs to, not a fixed 'Q1 2026'", () => {
@@ -182,11 +216,19 @@ describe("property sweep — independent oracle, every day 2026-09-28..2030-12-3
     months: number[] | "all";
     day: number | "last";
     rollWeekend: boolean;
+    /** Exact dates the authority announced instead of the computed one. */
+    moved?: { year: number; monthIndex: number; day: number }[];
   }
   const RULES: Record<string, RuleLike> = {
     "pph25-monthly": { months: "all", day: 15, rollWeekend: true },
     "ppn-monthly": { months: "all", day: "last", rollWeekend: true },
-    "lkpm-q1": { months: [0, 3, 6, 9], day: 15, rollWeekend: false },
+    // Written out here on purpose, not read from OSS_ADJUSTED_LKPM_DUE.
+    "lkpm-q1": {
+      months: [0, 3, 6, 9],
+      day: 15,
+      rollWeekend: false,
+      moved: [{ year: 2027, monthIndex: 0, day: 10 }],
+    },
     "pb1-badung": { months: "all", day: 10, rollWeekend: false },
     "pb1-gianyar": { months: "all", day: 15, rollWeekend: false },
     "spt-individual-2026": { months: [2], day: 31, rollWeekend: true },
@@ -206,8 +248,12 @@ describe("property sweep — independent oracle, every day 2026-09-28..2030-12-3
       const year = baseYear + Math.floor(monthIndexAbs / 12);
       const monthIndex = ((monthIndexAbs % 12) + 12) % 12;
       if (rule.months !== "all" && !rule.months.includes(monthIndex)) continue;
-      const day =
-        rule.day === "last"
+      const moved = rule.moved?.find(
+        (m) => m.year === year && m.monthIndex === monthIndex,
+      );
+      const day = moved
+        ? moved.day
+        : rule.day === "last"
           ? new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
           : rule.day;
       let due = new Date(Date.UTC(year, monthIndex, day));

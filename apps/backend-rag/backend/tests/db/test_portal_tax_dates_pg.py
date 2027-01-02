@@ -215,7 +215,9 @@ async def test_p3_the_carried_monthly_dates_with_the_15th_and_the_20th(world):
     assert ppn[0]["type"].endswith("(if PKP)")
     pph21 = [r for r in rows if r["rule_id"] == "pph21_payment"]
     assert all(r["type"].endswith("(if the company has employees)") for r in pph21)
-    assert not [r for r in rows if r["due_date"][8:10] == "10"]
+    # The 10th is no tax date any more; only the LKPM that OSS moved falls on it.
+    on_the_10th = {(r["rule_id"], r["period_key"]) for r in rows if r["due_date"][8:10] == "10"}
+    assert on_the_10th == {("lkpm_quarterly", "2026-Q4")}
     out = await overview(world, a)
     first = out["obligations"][0]
     assert out["summary"]["nextDeadline"] == first["dueDate"]
@@ -331,7 +333,7 @@ async def test_p11_a_company_with_no_claim_shows_one_date_per_applicable_rule(wo
         ("spt_masa_pph21", "2026-11"): "2026-12-21",
         ("spt_masa_pph23_26", "2026-11"): "2026-12-21",
         ("spt_masa_ppn", "2026-11"): "2026-12-31",
-        ("lkpm_quarterly", "2026-Q4"): "2027-01-15",
+        ("lkpm_quarterly", "2026-Q4"): "2027-01-10",
         ("spt_tahunan_badan", "FY2026"): "2027-04-30",
     }
     assert {(r["rule_id"], r["period_key"]): r["due_date"][:10] for r in y_rows} == expected

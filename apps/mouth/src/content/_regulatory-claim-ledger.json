@@ -112,8 +112,8 @@
       "id": "LKPM-DEADLINE-10TH",
       "domain": "company",
       "stale_pattern": "by April 10",
-      "current_fact": "LKPM deadlines moved to the 15th (window 1-15 of the month after each quarter) by PerBKPM 5/2025 Pasal 285(3); the old 'by the 10th' is abolished. (Fixed in batch-1 PR #1383 — ledger guards regression.)",
-      "source": "PerBKPM 5/2025 Pasal 285(3)",
+      "current_fact": "LKPM deadlines moved to the 15th (window 1-15 of the month after each quarter) by PerBKPM 5/2025 Pasal 286(3) and (5); the old 'by the 10th' is abolished. OSS can adjust a single period by official notice (Pasal 286(7) as amended by Permen 7/2026): for Q4 2026 and Semester II 2026 only, the window is 1-10 January 2027 (OSS notice of 14 December 2026). (Fixed in batch-1 PR #1383 — ledger guards regression.)",
+      "source": "PerBKPM 5/2025 Pasal 286, as amended by Permen 7/2026; oss.go.id notice of 14 December 2026",
       "severity": "P0"
     },
     {

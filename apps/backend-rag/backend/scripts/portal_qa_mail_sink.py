@@ -26,7 +26,8 @@ logger = get_logger(__name__)
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _SYNTHETIC_EMAIL_RE = re.compile(r"^[^@\s]+@example\.com$", re.IGNORECASE)
-_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
+# `<login>~<client>~<secret>`, as magic_link_service writes it.
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9_~-]{32,256}$")
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{32,256}$")
 _MAGIC_LINK_SUBJECT = "Your Bali Zero portal sign-in link"
 _SUPPORT_MAIL_SUBJECT = "📄 New Document Uploaded - Synthetic Active Portal Client"

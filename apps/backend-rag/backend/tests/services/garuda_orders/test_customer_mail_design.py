@@ -62,6 +62,12 @@ def test_every_transactional_state_has_a_readable_single_action_with_a_preview(m
         assert "test@example.invalid" not in markup
         assert all(link.startswith("https://") for link in doc.links)
         assert len(markup.encode()) < 30000
+        text = " ".join(" ".join(doc.text).split())
+        assert "Bali Zero Visa on Arrival Indonesia" in text, state
+        assert markup.endswith(
+            "</td></tr></table>\n<!--[if mso]></td></tr></table><![endif]-->\n"
+            "</td></tr></table></body></html>"
+        ), f"{state}: nothing after the card"
     assert _Message(mail["checkout"]).links[0] == "https://pay.invalid/test"
     assert "matching request in My Bali Zero" in mail["practice_blocked_email"]
     assert "keep passport images out of email replies" in mail["practice_blocked_email"]

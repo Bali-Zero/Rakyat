@@ -27,6 +27,16 @@ STAMP = {"ocr_extracted_data": '{"raw_response": {"visa_type": "VISIT STAY PERMI
 RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "RE-ENTRY PERMIT"}}'}
 UNPLACED = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
 HIDDEN = {"client_visible": False}
+# The last day to enter with a limited-stay e-visa; a re-entry permit with the index of a KITAS.
+E_VISA = {
+    "issue_date": -60,
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "Limited Stay Visa"}}',
+}
+DECLARED_RE_ENTRY = {
+    "issue_date": -5,
+    "ocr_extracted_data": '{"raw_response": {"visa_type": "E28A", "permit_kind": "imk"}}',
+}
+EXIT_BY_NAME = {"issue_date": -5, "file_name": "EPO - PERSON ONE.pdf"}
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +151,27 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         # and so is one read with words that kita cannot place
         (25, [("visa", 5, UNPLACED)], [("Visa expiry", 5)]),
         # a document the client may not see gives no date, unless another one says the same
+        # the last day to enter is no end of stay, on the paper or repeated on the card
+        (None, [("visa", 30, E_VISA)], []),
+        (30, [("visa", 30, E_VISA)], []),
+        (25, [("visa", 30, E_VISA)], [("Visa expiry", 25)]),
+        (None, [("kitas", 20, {"issue_date": -345}), ("visa", 30, E_VISA)], [("End of stay", 20)]),
+        (
+            None,
+            [
+                ("visit visa", -33, {"issue_date": -123}),
+                ("itk", 16, {"issue_date": -74}),
+                ("visa", 30, E_VISA),
+            ],
+            [("End of stay", 16)],
+        ),
+        # the kind that was read on the paper, and the name that the team gave to the file
+        (
+            None,
+            [("kitas", 20, {"issue_date": -345}), ("visa", 50, DECLARED_RE_ENTRY)],
+            [("End of stay", 20)],
+        ),
+        (None, [("kitas", 20, {"issue_date": -345}), ("visa", 10, EXIT_BY_NAME)], []),
         (9, [("kitas", 20, HIDDEN)], []),
         (9, [("kitas", 20, HIDDEN), ("kitas", 5, {})], []),
         (9, [("kitas", 20, HIDDEN), ("kitas", 20, {})], [("End of stay", 20)]),

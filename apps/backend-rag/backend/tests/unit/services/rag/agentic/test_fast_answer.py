@@ -287,6 +287,41 @@ def test_the_price_rule_leaves_a_government_tariff_question_a_legal_one() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "line"),
+    [
+        ("How much is an EPO?", "- EPO (Exit Permit Only): 800.000 IDR"),
+        ("Berapa harga SKCK?", "- SKCK: 2.000.000 IDR"),
+        (
+            "How much does the E28A cost?",
+            "- Investor KITAS 2 Years (Offshore) [E28A]: 17.000.000 IDR",
+        ),
+        (
+            "How much does this visa (E28A) cost?",
+            "- Investor KITAS 2 Years (Offshore) [E28A]: 17.000.000 IDR",
+        ),
+        (
+            "How much is a dependent KITAS?",
+            "- Dependent 2 Years (Offshore) [E31C, E31D, E31E, E31F, E31G, E31H, E31J]: 15.000.000 IDR",
+        ),
+    ],
+)
+async def test_the_prompt_holds_every_price_of_the_list(monkeypatch, query, line) -> None:
+    """The block was cut at 6,000 characters: 14 rows of 129 for a question without "visa", "KITAS" or "company"."""
+    complete = AsyncMock(return_value=SimpleNamespace(text="Synthetic answer"))
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+
+    await fast_answer.try_fast_answer(
+        query=query, conversation_history=None, vector_tool=_vector(), start_time=time.time()
+    )
+
+    block = complete.await_args.args[0].split("PRICING:\n", 1)[1]
+    whole_list = fast_answer.get_pricing_context_for_llm()
+    assert line in whole_list.splitlines()
+    assert whole_list in block
+
+
+@pytest.mark.asyncio
 async def test_pricing_failure_drops_only_pricing_block(monkeypatch) -> None:
     pricing = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("synthetic")))
     monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)

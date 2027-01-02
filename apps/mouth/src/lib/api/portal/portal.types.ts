@@ -650,12 +650,52 @@ export interface DashboardRecap {
   disclaimer: string;
 }
 
+export interface PortalPracticeHandler {
+  name: string;
+  role?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface PortalMissingDoc {
+  slot_id: number;
+  document_type: string;
+  document_label: string;
+  status: string;
+  is_required: boolean;
+}
+
+export interface DashboardOpenPractice {
+  id: number | string;
+  title: string;
+  type: string | null;
+  category: string;
+  status: string | null;
+  baton: "your_turn" | "our_turn";
+  progress: number;
+  pending_from_client: string[];
+  missing_docs: PortalMissingDoc[];
+  handler: PortalPracticeHandler | null;
+  next_step_code: string | null;
+  next_step: string | null;
+  filing: { filed_on: string; expected_by: string | null } | null;
+  updated_at: string | null;
+}
+
 export interface DashboardSummary {
   open_actions: DashboardSummaryAction[];
+  /** All active client-visible open practices, client-turn first (PR #3588+). */
+  open_practices?: DashboardOpenPractice[];
+  /** Client's assigned Bali Zero contact card (never email). */
+  case_officer?: PortalPracticeHandler | null;
   upcoming_deadlines: DashboardSummaryDeadline[];
   unread_messages: number;
   /** What the server could not read: empty above does not mean "nothing there". */
-  not_read?: ("open_actions" | "upcoming_deadlines" | "unread_messages")[];
+  not_read?: (
+    | "open_actions"
+    | "open_practices"
+    | "upcoming_deadlines"
+    | "unread_messages"
+  )[];
   /** The short update at the top: null when there is nothing to tell or something was not read. */
   recap?: DashboardRecap | null;
 }
@@ -668,6 +708,8 @@ export interface PortalMatter {
   type: "visa" | "company" | "tax" | "property" | "other";
   progress: number;
   pending_docs: string[];
+  missing_docs?: PortalMissingDoc[];
+  handler?: PortalPracticeHandler | null;
   next_deadline: string | null;
   next_step: string | null;
   /** While an On Process practice waits for the authority's answer: the day it was filed and the day an answer usually comes by. */
