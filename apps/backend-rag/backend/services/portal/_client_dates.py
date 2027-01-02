@@ -18,6 +18,7 @@ from backend.services.crm.client_attention import (
     _usable,
     build_client_attention,
     classify_document,
+    to_enter_with,
     today_wita,
 )
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
@@ -29,6 +30,7 @@ from backend.services.crm.stay_dates import (
     exit_papers,
     fetch_completed_cases,
     of_another,
+    read_all,
     says_a_stay,
     with_a_permit,
 )
@@ -106,7 +108,7 @@ async def _read(
     papers = list(map(as_paper, rows))
     documents = [d for d in papers if _usable(d) and d["expiry_date"]]
     cases = (await fetch_completed_cases(conn, [client_id], today=today)).get(client_id, [])
-    stay = decide_stay(card, papers, cases, today=today)
+    stay = decide_stay(card, papers, cases, today=today, with_deleted=True)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
     own = [d for d in documents if not of_another(d, card)]
     return own, card, stay, cases
@@ -168,9 +170,9 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
         return Stay(None, False, None, stay.case_id, since)
     if stay.end is None:
         # A visit visa that nobody can enter with any more proves no stay of today, when there is no
-        # e-visa that the person can still enter with.
+        # other visa that the person can still enter with: one that a permit followed was used.
         gone = stay.state == "entry" and stay.label == VISIT_LABEL and stay.old_date < today
-        to_enter = any(_says(d)[0] == ENTRY and d["expiry_date"] >= today for d in documents)
+        to_enter = any(v.expiry >= today for v in to_enter_with(read_all(documents)))
         return Stay(None, stay.state == "closed" or (gone and not to_enter), None)
     if stay.document_id is None:
         # The client card. One that was left behind says nothing about today.
