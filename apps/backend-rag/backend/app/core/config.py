@@ -105,7 +105,10 @@ class Settings(BaseSettings):
     legal_lex_v1_supersedes: str | None = None  # path of the pinned supersedes JSON
     legal_lex_v1_supersedes_sha256: str | None = None
     legal_lex_v1_federated: str = "merge"  # merge | share (env LEGAL_LEX_V1_FEDERATED)
-    legal_lex_v1_rerank: str = "off"  # off | merge | on (env LEGAL_LEX_V1_RERANK)
+    legal_lex_v1_rerank: str = "off"  # off | merge | own | on (env LEGAL_LEX_V1_RERANK)
+    # `own`: base URL and bearer token of our reranker (env LEGAL_LEX_V1_RERANK_URL and _TOKEN)
+    legal_lex_v1_rerank_url: str | None = None
+    legal_lex_v1_rerank_token: SecretStr | None = Field(default=None, exclude=True, repr=False)
     # 0..3 more lex hits after the legal positions of a `share` answer (env LEGAL_LEX_V1_SHARE_EXTRA)
     legal_lex_v1_share_extra: str = "0"
     embedding_dimensions: int = 1536  # Matches migrated collections

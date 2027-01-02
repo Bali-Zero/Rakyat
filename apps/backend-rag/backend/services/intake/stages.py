@@ -59,11 +59,13 @@ import asyncpg
 import httpx
 
 from backend.services.intake import classify as _classify
+from backend.services.intake import permit_pdf
 from backend.services.intake.extract import (
     canonical_doc_type,
     extract_stage,
     resolved_extraction_model_label,
 )
+from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
 from backend.services.intake.routing import route_stage as _route_stage_fase4
 from backend.services.intake.validate_rules import validate_stage
 from backend.services.intake.worker import TransientStageError
@@ -202,6 +204,10 @@ def build_real_stage_handler(pool: asyncpg.Pool) -> StageHandler:
                         "skipped": "proposal_only_skip_extract",
                         "_metric": {"model": "proposal-only-skip-extract", "confidence": 0.0},
                     }
+                if doc_type in PERMIT_DOC_TYPES:
+                    payload = await permit_pdf.extract(pool, job["id"])
+                    if payload is not None:
+                        return payload
                 payload = await extract_stage(enriched, stage)
                 payload.setdefault(
                     "_metric",
