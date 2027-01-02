@@ -1,4 +1,4 @@
-"""Read a KITAS holder's labeled identity without joining evidence across pages."""
+"""Read a stay permit holder's stated identity without joining evidence across pages."""
 
 from __future__ import annotations
 
@@ -8,12 +8,20 @@ import io
 import re
 import secrets
 
+# The permits whose holder is confirmed in Kita, by every name the pipeline gives them.
+PERMIT_DOC_TYPES = frozenset({"kitas", "itas", "kitas_card", "itap", "itk"})
+
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)
 _PASSPORT = re.compile(
     r"^(?:passport (?:no\.?|number)|(?:nomor|no\.?) paspor|paspor (?:no\.?|number))(?=$|[\s:\-])[ \t:\-]*(.*)$",
     re.I,
 )
 _NUMBER = re.compile(r"(?=[A-Z0-9]*[0-9])[A-Z0-9]{6,9}", re.ASCII)
+_PERMIT_NUMBER = re.compile(r"\bpermit number\b", re.I)
+_PASSPORT_LABEL = re.compile(
+    r"\b(?:(?:passport|paspor)\s*(?:number|no)\b|no(?:mor)?\b\.?\s*paspor\b)\.?\s*:?\s*(.*)", re.I
+)
+_SOMEBODY_ELSE = re.compile(r"guarantor|penjamin|sponsor|leader|officer|pejabat", re.I)
 _DATE = r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{4}-\d{2}-\d{2})"
 
 
@@ -80,6 +88,42 @@ def labeled_holder(pages: list[str]) -> tuple[tuple[str, int] | None, tuple[str,
     if name and number:
         name = name[0], number[1]
     return name, number
+
+
+def permit_passport(pages: list[str], name: str) -> tuple[str, int] | None:
+    """The one passport number an official stay permit prints, and its page.
+
+    The page gives the number only. Whose it is, is not read from the layout: Kita has to hold
+    this number on a client with the ``name`` the extraction read (``routing`` and ``writer`` ask
+    it). So the file must speak of one permit and one passport: one page with text, one permit
+    number, and the same value at every passport label. The name has to be printed on that page,
+    and never where the page names a guarantor, a sponsor or an officer.
+    """
+    written = [(page_no, text) for page_no, text in enumerate(pages, 1) if text.strip()]
+    if len(written) != 1 or len(name.split()) < 2:
+        return None
+    page_no, text = written[0]
+    lines = [line for raw in text.splitlines() if (line := raw.strip())]
+    if sum(bool(_PERMIT_NUMBER.search(line)) for line in lines) != 1 or "<<" in text:
+        return None
+
+    numbers = set()
+    for i, line in enumerate(lines):
+        if not (label := _PASSPORT_LABEL.search(line)):
+            continue
+        value, below = label[1].strip(), lines[i + 1] if i + 1 < len(lines) else ""
+        if not value and _PASSPORT_LABEL.search(below):
+            continue  # the form prints the label in two languages and the value once
+        numbers.add((value or below.lstrip(": ")).upper())
+    if len(numbers) != 1 or not _NUMBER.fullmatch(number := numbers.pop()):
+        return None
+
+    read = letters(name)
+    printed = [i for i, line in enumerate(lines) if read and read in letters(line)]
+    others = [i for i, line in enumerate(lines) if _SOMEBODY_ELSE.search(line)]
+    if not printed or any(0 <= i - other <= 2 for i in printed for other in others):
+        return None
+    return number, page_no
 
 
 def permit_expiry(text: str) -> str | None:
@@ -169,6 +213,11 @@ async def recheck_portal_passport(png, observations, recognize):
     if len(secondary) != 1 or secondary[0]["text"].strip() != noisy[1]:
         return observations
     return [{**o, "text": noisy[1]} if o is box else o for o in observations]
+
+
+def letters(value: str) -> str:
+    """A name without spaces and punctuation: OCR often joins two words."""
+    return "".join(c for c in value.casefold() if c.isalpha())
 
 
 def name_key(value: str) -> str:

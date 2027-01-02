@@ -66,6 +66,7 @@ from backend.services.intake.client_enricher import (
 )
 from backend.services.intake.closed_taxonomy import COMPLETE_DOCUMENT_CATEGORY_MAP
 from backend.services.intake.enqueue import PIPELINE_VERSION
+from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
 
 logger = logging.getLogger("zantara.intake.writer")
 
@@ -410,7 +411,7 @@ def _holder_fields(fields: dict[str, Any]) -> tuple[str, str]:
 async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection) -> str | None:
     """Bind the filing target to the verified holder before either CRM is written."""
     confirmed = plan.payload.get("kita_holder")
-    if not confirmed and plan.doc_type not in {"kitas", "itas", "kitas_card"}:
+    if not confirmed and plan.doc_type not in PERMIT_DOC_TYPES:
         return None
     from backend.services.intake.crm_push import lookup_kitas_holder
 

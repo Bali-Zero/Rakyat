@@ -1,5 +1,7 @@
 """Synthetic holder evidence across the shared intake entry point."""
 
+import json
+
 import pytest
 
 from backend.services.intake import extract
@@ -39,6 +41,128 @@ async def test_holder_pair_through_worker_input(monkeypatch, source, layout):
     assert fields["passport_no"]["value"] == "T12345678"
     assert fields["passport_no"]["source_page"] == 1
     assert fields["expiry"]["value"] == (None if layout == "portal" else "2028-03-12")
+
+
+PERMIT = "PERMIT NUMBER : 2C11XY12345\nSTAY PERMIT EXPIRY : 12/03/2028\n"
+TITLE = "HOLDER EXAMPLE\n" + PERMIT
+PASSPORT = "Passport Number\nNomor Paspor : T12345678\n"
+
+
+async def read_permit(doc_type, pages, name="Holder Example"):
+    async def model(*args):
+        return json.dumps(
+            {
+                "name": {"value": name, "confidence": 0.9, "source_page": 1},
+                "passport_no": {"value": "T12345678", "confidence": 1, "source_page": 1},
+            }
+        )
+
+    return (await extract.extract_fields(doc_type, pages, generate_fn=model))["fields"]
+
+
+@pytest.mark.parametrize("doc_type", ["itk", "itap"])
+@pytest.mark.parametrize(
+    "pages",
+    [
+        [TITLE + "Passport Number\r\nNomor Paspor : T12345678\r\nPassport Expiry"],
+        [TITLE + "Passport Number\nNomor Paspor\n: T12345678\nPassport Expiry"],
+        [TITLE + "Passport Number : T12345678"],
+        ["ELECTRONIC LIMITED STAY PERMIT\n" + TITLE + PASSPORT],
+        ["RESIDENCE PERMIT\n" + TITLE + "Guarantor Name : OTHER EXAMPLE\n" + PASSPORT],
+        ["Full Name : HOLDER EXAMPLE\nAddress\n" + PERMIT + PASSPORT],
+        [TITLE + PASSPORT + "Guarantor\nFull Name : OTHER EXAMPLE"],
+        [TITLE + "Passport No:\nPassport No: T12345678"],
+        [TITLE + "Nomor Paspor\nPassport Number : T12345678"],
+        [TITLE + "Passport Number : T12345678\nNomor Paspor : T12345678"],
+        ["", TITLE + PASSPORT, " \n"],
+    ],
+)
+async def test_an_official_permit_gives_the_number_beside_the_name_read(doc_type, pages):
+    fields = await read_permit(doc_type, pages)
+    assert fields["name"]["value"].upper() == "HOLDER EXAMPLE"
+    assert fields["passport_no"]["value"] == "T12345678"
+
+
+async def test_a_kitas_page_without_a_name_read_by_itself_gives_no_passport():
+    # The label reader takes this page without the model, and finds no name on it.
+    assert (await read_permit("kitas", [TITLE + PASSPORT]))["passport_no"]["value"] is None
+
+
+@pytest.mark.parametrize("doc_type", ["itk", "itap"])
+@pytest.mark.parametrize(
+    "pages",
+    [
+        # Two people, or a second person who cannot be read whole.
+        [TITLE + PASSPORT + TITLE.replace("HOLDER", "OTHER")],
+        [TITLE, TITLE.replace("HOLDER", "OTHER") + PASSPORT],
+        [TITLE + PASSPORT, TITLE.replace("HOLDER", "OTHER") + PASSPORT],
+        [TITLE + PASSPORT, "Name: OTHER EXAMPLE"],
+        ["HOLDER (1)\n" + PERMIT + PASSPORT + "OTHER EXAMPLE\n" + PERMIT],
+        [TITLE + PASSPORT + "Passport Number : T23456789"],
+        [TITLE + "Passport Number : T12345678\nNomor Paspor\n: T23456789"],
+        [TITLE + "Passport Number : T23456789\nNomor Paspor : T12345678"],
+        ["Full Name\nNama Penjamin HOLDER EXAMPLE\n" + PERMIT + PASSPORT],
+        # The name read is the guarantor's, whatever else it is on the page.
+        [TITLE + PASSPORT + "Guarantor Name : HOLDER EXAMPLE"],
+        [TITLE + PASSPORT + "Guarantor\nFull Name\nNama Lengkap : HOLDER EXAMPLE"],
+        [TITLE + PASSPORT + "SPONSOR NAME HOLDER EXAMPLE"],
+        [TITLE + PASSPORT + "Immigration officer\nHOLDER EXAMPLE"],
+        # A second paper in the file, whatever it is.
+        [TITLE + PASSPORT, "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999\nSTAY PERMIT EXPIRY : 1"],
+        [TITLE + PASSPORT + "OTHER EXAMPLE\nPERMIT NUMBER\n: 2C11XY99999"],
+        [TITLE + PASSPORT, "Surname : OTHER\nGiven Names : PERSON\nDocument No : P9876543"],
+        [TITLE + PASSPORT, "KARTU TANDA PENDUDUK\n5171010101900001\nOTHER EXAMPLE"],
+        [TITLE + PASSPORT + "P<XXXOTHER<<EXAMPLE<<<<<<"],
+        ["Guarantor\nPenjamin\n" + TITLE + PASSPORT],
+        # No number that can be a passport.
+        [TITLE + "Passport Number\nNomor Paspor\nPassport Expiry : 12/03/2028"],
+        [TITLE + "Passport Number : T1234567B90"],
+        [TITLE + "Passport Number :"],
+        ["HOLDER EXAMPLE\n" + PASSPORT],
+    ],
+)
+async def test_a_file_with_any_second_voice_gives_no_passport(doc_type, pages):
+    assert (await read_permit(doc_type, pages))["passport_no"]["value"] is None
+
+
+@pytest.mark.parametrize(
+    "name", [None, "", "Holder", "HolderExample", "- -", ". .", "Other Example", "Holder Exampel"]
+)
+async def test_the_name_read_has_to_be_whole_and_printed_on_the_page(name):
+    fields = await read_permit("itap", [TITLE + PASSPORT], name=name)
+    assert fields["passport_no"]["value"] is None
+    assert (fields["name"]["value"] or "") == (name or "")
+
+
+@pytest.mark.parametrize("doc_type", ["kitas", "itap", "itk"])
+@pytest.mark.parametrize(
+    ("state", "decision"),
+    [("name_conflict", "AMBIGUOUS"), ("ambiguous", "AMBIGUOUS"), ("not_found", "NO_MATCH")],
+)
+async def test_every_permit_passport_is_confirmed_in_kita(monkeypatch, doc_type, state, decision):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from backend.services.intake import crm_push, routing
+
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock()
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    asked = []
+
+    async def person_strong(_conn, fields):
+        asked.append(set(fields))
+        return []
+
+    lookup = AsyncMock(return_value={"state": state})
+    monkeypatch.setattr(crm_push, "lookup_kitas_holder", lookup)
+    monkeypatch.setattr(routing, "_match_person_strong", person_strong)
+    monkeypatch.setattr(routing, "_match_fuzzy_name", AsyncMock(return_value=[]))
+    fields = {"name": {"value": "Holder Example"}, "passport_no": {"value": "T12345678"}}
+    found = await routing.resolve_entity(fields, doc_type, pool)
+    assert found["decision"] == decision
+    lookup.assert_awaited_once_with("Holder Example", "T12345678")
+    assert all("passport_no" not in names for names in asked)
 
 
 @pytest.mark.parametrize(
