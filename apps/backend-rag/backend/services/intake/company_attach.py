@@ -4,15 +4,15 @@ The person gates (``auto_attach``) never file a company document, so each waited
 This gate takes only the papers an office issues to ONE bearer and that print the bearer's own
 number: the business registration (NIB) and the tax card or letter (NPWP, SKT). It files when
 
-  * the text has the words with which the office issues that paper, and the number is printed in
-    it. Screenshots of the portal, payment slips, licences and letters quote the same number and
-    name, and are read as a NIB or an NPWP; and
+  * it is that paper: the words with which the office issues it, the number and the name are on
+    its first page. Screenshots of the portal, payment slips, licences and letters quote the
+    number and the name too, and the reader takes them for a NIB or an NPWP; and
   * the bearer's number is in Kita on exactly one company, and on no person; and
   * the bearer's name is that company's name, whole. A name that is cut, longer or only similar
     is another name: a parent and its subsidiary differ by one word.
 
-Anything that speaks for somebody else and the paper stays in review: a second page (only a NIB
-has annexes, and the portal signs each), a second number that is not this company's, another known
+Anything that speaks for somebody else and the paper stays in review: a page that is
+not the annex of that NIB or the back of that card, a second number that is not this company's, another known
 company in the text, or a second company with this name. And a paper that names a
 company, or carries a company's number, is never offered to the gates that file on a person: the
 director who sent it, or whose card holds the company's tax number, is not its bearer. That stop
@@ -52,10 +52,14 @@ _FORM = re.compile(r"\b(?:P\.?\s?T\.?|PERSEROAN|TERBATAS|TBK|PMA)(?![A-Z0-9])")
 
 
 _NIB_ISSUED = re.compile(r"\bMENERBITKAN (?:NOMOR INDUK BERUSAHA(?: ?\(NIB\))?|NIB),? KEPADA\b")
-_NIB_ANNEX = re.compile(r"\bDITERBITKAN SISTEM OSS\b|\bLAMPIRAN NOMOR INDUK BERUSAHA\b")
-_NIB_PRINTED = re.compile(r"\bNOMOR INDUK BERUSAHA(?: ?\(NIB\))? ?[:;.]? ?(\d{13})\b")
-_TAX_LETTER = re.compile(r"\bSURAT KETERANGAN TERDAFTAR\W+NOMOR\W+S\W*\d+\W*KT\b")
-_TAX_CARD = re.compile(r"(?=.*\bKPP (?:PRATAMA|MADYA)\b).*\bTANGGAL TERDAFTAR\b")
+_NIB_ANNEX = re.compile(
+    r"\bNOMOR INDUK BERUSAHA ?: ?(\d{13}) LAMPIRAN BERIKUT INI MEMUAT DAFTAR BIDANG USAHA UNTUK"
+    r" ?(.{0,120}?) ?:"
+)
+_TAX_LETTER = re.compile(r"\bSURAT KETERANGAN TERDAFTAR ?NOMOR ?: ?S ?- ?\d+ ?/ ?S?KT\b")
+_TAX_OFFICE = re.compile(r"\b(?:KPP|KANTOR PELAYANAN PAJAK) (?:PRATAMA|MADYA)\b")
+# The longest certificate and the longest card seen, with room. A text that is longer has more in it.
+_PAGE, _CARD = 3000, 700
 _NPWP_PRINTED = re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}\b")
 
 
@@ -107,13 +111,33 @@ def npwp_key(value: object) -> str:
     return digits if len(digits) in (15, 16) else ""
 
 
-def is_the_paper_itself(kind: str, pages: list[str]) -> bool:
-    """The office issues it in this text; a text that only quotes the number is another paper."""
-    first, *annexes = [" ".join(page.upper().split()) for page in pages] or [""]
-    if kind == "npwp":
-        return not annexes and bool(_TAX_LETTER.search(first) or _TAX_CARD.search(first))
-    return bool(_NIB_ISSUED.search(first)) and all(
-        _NIB_ANNEX.search(page) and not _NIB_ISSUED.search(page) for page in annexes
+def is_the_paper_itself(doc_type: str, pages: list[str], number: str, own_name: str) -> bool:
+    """The office issues it here, to this name; a text that only quotes them is another paper."""
+    first, *rest = [" ".join(page.upper().split()) for page in pages] or [""]
+    if (
+        len(first) > _PAGE
+        or number not in re.sub(r"[^0-9]", "", first)
+        or f" {own_name} " not in f" {name_words(first)} "
+    ):
+        return False
+    if doc_type == "skt":
+        return not rest and bool(_TAX_LETTER.search(first))
+    if doc_type == "npwp":
+        back = not rest or (
+            len(rest) == 1 and "PAJAK KITA UNTUK KITA" in rest[0] and not re.search(r"\d", rest[0])
+        )
+        card = len(first) <= _CARD and "TANGGAL TERDAFTAR" in first and _TAX_OFFICE.search(first)
+        return bool(back and card and not re.search(r"\bNIK\b", first))
+    if not _NIB_ISSUED.search(first) or len(rest) > 2:
+        return False
+    if rest:
+        annex = _NIB_ANNEX.search(rest[0])
+        # The older form of the annex has no name between "untuk" and the colon.
+        if not annex or annex[1] != number or name_words(annex[2]) not in ("", own_name):
+            return False
+    # After the annex only the notes the portal prints under it: no value, and no number.
+    return all(
+        "DITERBITKAN SISTEM OSS" in page and not re.search(r":|\d\d", page) for page in rest[1:]
     )
 
 
@@ -138,21 +162,20 @@ def assess(
     if len(owners) != 1:
         return None, SEVERAL_COMPANIES if owners else NO_COMPANY
     text, target = "\n".join(pages), owners[0]
-    words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
-    if not is_the_paper_itself(kind, pages) or number not in digits:
+    own_name = name_words(target.name)
+    if not is_the_paper_itself(doc_type or "", pages, number, own_name):
         return None, NOT_THE_PAPER
+    words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
     if any(key == read["npwp"] or key in digits for key in person_npwps):
         return None, "a_person_holds_this_number"
 
     names = {name_words(_field_value(fields, key)) for key in ("company_name", "name")} - {""}
-    own_name = name_words(target.name)
     if names != {own_name}:
         return None, "the_name_is_not_this_company_s"
     if [name_words(c.name) for c in companies].count(own_name) > 1:
         return None, "several_companies_with_this_name"
     printed = {"nib": {read["nib"]}, "npwp": {read["npwp"]}}
     printed["npwp"] |= {npwp_key(number) for number in _NPWP_PRINTED.findall(text)}
-    printed["nib"] |= set(_NIB_PRINTED.findall(" ".join(text.upper().split())))
     for other_kind, others in printed.items():
         if (own := held[target.id][other_kind]) and others - {"", own}:
             return None, "a_second_number_disagrees"

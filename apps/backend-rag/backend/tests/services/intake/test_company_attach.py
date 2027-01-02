@@ -1,5 +1,6 @@
 """A company's own paper is filed alone only when Kita has both its number and its whole name."""
 
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -26,10 +27,14 @@ ISSUED = {
         Pemerintah Republik Indonesia menerbitkan Nomor Induk
         Berusaha (NIB) kepada: 1. Nama Pelaku Usaha : PT ALFA SAMPLE STUDIO""",
     "npwp": "KPP PRATAMA EXAMPLE 01.234.567.8-901.234 ALFA SAMPLE STUDIO Tanggal Terdaftar 01/02/2023",
-    "skt": "SURAT KETERANGAN TERDAFTAR\nNomor : S-1234/KT/KPP.000000/2023 NPWP : 01.234.567.8-901.234",
+    "skt": """SURAT KETERANGAN TERDAFTAR
+        Nomor : S-1234/KT/KPP.000000/2023 1. NPWP : 01.234.567.8-901.234 2. Nama : PT ALFA SAMPLE STUDIO""",
 }
-ANNEX = f"LAMPIRAN\nNOMOR INDUK BERUSAHA: {NIB} Lampiran berikut ini memuat daftar bidang usaha"
-BACK = "1. Dokumen ini diterbitkan sistem OSS berdasarkan data dari Pelaku Usaha."
+FOOT = "1. Dokumen ini diterbitkan sistem OSS berdasarkan data dari Pelaku Usaha."
+ANNEX = f"""{FOOT} LAMPIRAN NOMOR INDUK BERUSAHA: {NIB}
+    Lampiran berikut ini memuat daftar bidang usaha untuk PT. ALFA SAMPLE STUDIO: 1 56101 Bali"""
+NOTES = f"{FOOT} 5. Lampiran ini merupakan bagian tidak terpisahkan dari dokumen NIB tersebut."
+BACK = "www.pajak.go.id Pajak Kita Untuk Kita. Seluruh layanan perpajakan tidak dipungut biaya"
 NOT_THE_PAPER = "not_the_paper_itself"
 
 REAL_PLAN = intake_writer.plan_commit
@@ -87,33 +92,38 @@ def test_a_paper_that_names_several_companies_is_for_a_person(doc_type):
         ),
         ("npwp", paper(npwp_number=NPWP, nib_number="9" * 13), "", "a_second_number_disagrees"),
         ("nib", paper(nib_number=NIB), "NPWP 01.234.567.8-999.234", "a_second_number_disagrees"),
-        (
-            "nib",
-            paper(nib_number=NIB),
-            f" NOMOR INDUK BERUSAHA: {'9' * 13}",
-            "a_second_number_disagrees",
-        ),
         # Another company that Kita knows is in the text, by name or by number.
         ("nib", paper(nib_number=NIB), "Pemegang saham: Pt. Beta\nSample Trading", OTHER),
         ("nib", paper(nib_number=NIB), "NPWP 9876.5432.1098.7654", OTHER),
     ],
 )
 def test_any_doubt_stays_in_review(doc_type, fields, text, why):
-    assert assess(BOOK, set(), doc_type, fields, [ISSUED.get(doc_type, "") + text]) == (None, why)
+    assert assess(BOOK, set(), doc_type, fields, [f"{ISSUED[doc_type]} {text}"]) == (None, why)
 
 
 @pytest.mark.parametrize(
     ("doc_type", "pages"),
     [
-        ("nib", [ISSUED["nib"], ANNEX, BACK]),
-        ("nib", [ISSUED["nib"].replace("Nomor Induk\n        Berusaha (NIB)", "NIB"), BACK]),
-        ("npwp", ["Tanggal Terdaftar 01/02/2023 NPWP16 : 0012 3456 7890 1234 KPP MADYA EXAMPLE"]),
-        ("npwp", [ISSUED["skt"]]),
+        ("nib", [ISSUED["nib"], ANNEX]),
+        ("nib", [ISSUED["nib"], ANNEX.replace(" PT. ALFA SAMPLE STUDIO", ""), NOTES]),
+        ("nib", [ISSUED["nib"].replace("Nomor Induk\n        Berusaha (NIB)", "NIB")]),
+        ("npwp", [ISSUED["npwp"], BACK]),
+        (
+            "npwp",
+            [
+                "Kantor Pelayanan Pajak Madya Example 0012 3456 7890 1234 ALFA SAMPLE STUDIO"
+                " TANGGAL TERDAFTAR 01/02/2025"
+            ],
+        ),
+        ("skt", [ISSUED["skt"].replace("/KT/", "/SKT-WP-CT/")]),
     ],
 )
 def test_the_paper_its_office_issued_files_itself(doc_type, pages):
     fields = paper(nib_number=NIB) if doc_type == "nib" else paper(npwp_number=NPWP)
     assert assess(BOOK, set(), doc_type, fields, pages) == (ALFA, "number_and_name")
+
+
+WHO = f"PT ALFA SAMPLE STUDIO {NIB} 01.234.567.8-901.234"
 
 
 @pytest.mark.parametrize(
@@ -122,28 +132,55 @@ def test_the_paper_its_office_issued_files_itself(doc_type, pages):
         ("nib", []),
         ("nib", [""]),
         # The portal on a screen, a declaration, a letter, a licence: they quote the number.
-        ("nib", [f"Detail Data Pelaku Usaha NIB {NIB} Status Dicabut"]),
-        ("nib", [f"SURAT PERNYATAAN Nomor Induk Berusaha (NIB) : {NIB}"]),
-        ("nib", [f"Lampiran : NIB. Nomor Induk Berusaha (NIB) : {NIB}"]),
-        ("nib", [f"menerbitkan Sertifikat Standar kepada: NIB {NIB}"]),
+        ("nib", [f"Detail Data Pelaku Usaha NIB {WHO} Status Dicabut"]),
+        ("nib", [f"SURAT PERNYATAAN Nomor Induk Berusaha (NIB) : {WHO}"]),
+        ("nib", [f"Lampiran : NIB. Nomor Induk Berusaha (NIB) : {WHO}"]),
+        ("nib", [f"menerbitkan Sertifikat Standar kepada: {WHO}"]),
+        # The annex alone, before the certificate, or somebody else's.
         ("nib", [ANNEX]),
         ("nib", [ANNEX, ISSUED["nib"]]),
-        # A page that is not an annex of this NIB.
+        ("nib", [ISSUED["nib"], ANNEX.replace(NIB, "9" * 13)]),
+        ("nib", [ISSUED["nib"], ANNEX.replace("ALFA SAMPLE", "GAMMA SAMPLE")]),
+        # A page that is not of this NIB. The portal prints the same foot under all its papers.
         ("nib", [ISSUED["nib"], ""]),
-        ("nib", [ISSUED["nib"], "Lampiran"]),
-        ("nib", [ISSUED["nib"], f"{ISSUED['nib']} {BACK}"]),
-        # The number that was read is not the one on the paper.
+        ("nib", [ISSUED["nib"], NOTES]),
+        ("nib", [ISSUED["nib"], f"{FOOT} LAMPIRAN SERTIFIKAT STANDAR : {'9' * 20}"]),
+        ("nib", [ISSUED["nib"], ANNEX, f"{FOOT} PERSETUJUAN KEGIATAN PEMANFAATAN RUANG Nomor: 1"]),
+        ("nib", [ISSUED["nib"], ANNEX, f"{FOOT} NIB {'9' * 13}"]),
+        ("nib", [ISSUED["nib"], ANNEX, "PT GAMMA SAMPLE"]),
+        ("nib", [ISSUED["nib"], ANNEX, NOTES, NOTES]),
+        # The number or the name that was read is not on the certificate, or much more is.
         ("nib", [ISSUED["nib"].replace(NIB, "")]),
-        ("npwp", ["BUKTI PENERIMAAN NEGARA NPWP 01.234.567.8-901.234"]),
-        ("npwp", ["KPP PRATAMA EXAMPLE 01.234.567.8-901.234"]),
-        ("npwp", [ISSUED["nib"] + " 01.234.567.8-901.234"]),
-        ("npwp", [ISSUED["npwp"], BACK]),
-        ("skt", ["SURAT KETERANGAN SAKIT Nomor : 12/SKT/2026 01.234.567.8-901.234"]),
+        ("nib", [ISSUED["nib"].replace(NIB, ""), ANNEX]),
+        ("nib", [ISSUED["nib"].replace("ALFA", "GAMMA")]),
+        ("nib", [ISSUED["nib"] + " KBLI" * 800]),
+        ("npwp", [f"BUKTI PENERIMAAN NEGARA Tanggal {WHO}"]),
+        ("npwp", [f"KPP PRATAMA EXAMPLE {WHO}"]),
+        ("npwp", [f"Tanggal Terdaftar {WHO}"]),
+        ("npwp", [ISSUED["skt"]]),
+        ("npwp", [ISSUED["npwp"], f"{BACK} {NPWP}"]),
+        ("npwp", [ISSUED["npwp"], "PT GAMMA SAMPLE"]),
+        ("npwp", [ISSUED["npwp"], BACK, BACK]),
+        # One photo of the card and of a person's identity card, or of the card in a long text.
+        ("npwp", [ISSUED["npwp"] + " NIK : 0000000000000000"]),
+        ("npwp", [ISSUED["npwp"] + " lembar" * 100]),
+        ("skt", [ISSUED["npwp"]]),
+        ("skt", [ISSUED["skt"], BACK]),
+        ("skt", [f"SURAT KETERANGAN SAKIT Nomor : 12/SKT/2026 {WHO}"]),
     ],
 )
 def test_a_text_that_only_quotes_the_number_is_for_a_person(doc_type, pages):
     fields = paper(nib_number=NIB) if doc_type == "nib" else paper(npwp_number=NPWP)
     assert assess(BOOK, set(), doc_type, fields, pages) == (None, NOT_THE_PAPER)
+
+
+def test_a_very_long_text_is_read_at_once():
+    begin = time.perf_counter()
+    for doc_type, number in (("nib", NIB), ("npwp", NPWP), ("skt", NPWP)):
+        company_attach.is_the_paper_itself(
+            doc_type, [f"{number} KPP PRATAMA {'PT ALFA SAMPLE STUDIO ' * 20000}"], number, "ALFA"
+        )
+    assert time.perf_counter() - begin < 5
 
 
 def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
@@ -273,7 +310,7 @@ async def test_the_book_that_counts_is_the_locked_one(gate, monkeypatch):
     books = AsyncMock(side_effect=[(BOOK, set()), (moved, set())])
     monkeypatch.setattr(company_attach, "_book", books)
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
-    assert (verdict["skipped"], verdict["not_for_a_person"]) == (NAME_DIFFERS, True)
+    assert (verdict["skipped"], verdict["not_for_a_person"]) == (NOT_THE_PAPER, True)
     asked = [call.args[0] for call in gate.conn.execute.await_args_list]
     assert asked == [
         "SET LOCAL lock_timeout = '5s'",
