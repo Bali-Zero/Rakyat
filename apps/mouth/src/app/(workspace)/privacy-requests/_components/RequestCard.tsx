@@ -92,10 +92,13 @@ const mailto = (email: string) =>
 export function RequestCard({
   request: r,
   now,
+  onMail,
   children,
 }: {
   request: PrivacyRequest;
   now: number;
+  /** The address of the person was pressed. */
+  onMail?: () => void;
   /** What can be done with it. */
   children?: ReactNode;
 }) {
@@ -142,7 +145,11 @@ export function RequestCard({
           </span>
         )}
         {r.email && (
-          <a className={cn("underline", FOCUS)} href={mailto(r.email)}>
+          <a
+            className={cn("underline", FOCUS)}
+            href={mailto(r.email)}
+            onClick={onMail}
+          >
             {r.email}
           </a>
         )}

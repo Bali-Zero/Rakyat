@@ -371,6 +371,168 @@ describe("The steps of a request", () => {
     expect(await screen.findByLabelText(NOTE)).toHaveValue("");
   });
 
+  it("does not close it before somebody checked who is asking", async () => {
+    await show(request());
+    const close = screen.getByRole("button", { name: "Close as done" });
+    expect(close).toBeDisabled();
+    expect(close).toHaveAccessibleDescription(/checked who is asking/);
+    click("I checked who is asking");
+    await waitFor(() =>
+      expect(take).toHaveBeenCalledWith(PATH, { identity_confirmed: true }),
+    );
+  });
+
+  it.each([
+    ["Close as done", "done"],
+    ["Refuse, with the reason above", "refused"],
+  ])(
+    "%s: with what was answered, and the request goes",
+    async (name, status) => {
+      await show(request({ identity_checked_at: hours(-1) }));
+      ask.mockResolvedValue({ items: [], more: false });
+      write(" Told by e-mail. ");
+      click(name);
+      expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+      expect(take).toHaveBeenCalledExactlyOnceWith(PATH, {
+        status,
+        note: "Told by e-mail.",
+      });
+      expect(screen.queryByText(/DR-7K3M9QXA ·/)).toBeNull();
+      const notice = screen.getByText(new RegExp(`DR-7K3M9QXA: Closed as`));
+      expect(notice).toHaveTextContent(
+        `Closed as ${status}. It is not in this list any more`,
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+      // The button went away with the card.
+      expect(notice.closest('[tabindex="-1"]')).toHaveFocus();
+      click("Remove DR-7K3M9QXA from this page");
+      expect(screen.queryByText(/DR-7K3M9QXA/)).toBeNull();
+    },
+  );
+
+  it("passes it on when the button is pressed, not while choosing", async () => {
+    await show(request());
+    fireEvent.change(screen.getByLabelText("Colleague to pass it to"), {
+      target: { value: "budi@example.test" },
+    });
+    expect(take).not.toHaveBeenCalled();
+    click("Pass it on");
+    await waitFor(() =>
+      expect(take).toHaveBeenCalledWith(PATH, {
+        assigned_to: "budi@example.test",
+      }),
+    );
+    // For an admin the card stays, and the button has nobody to pass it to.
+    expect(await screen.findByText("Passed on.")).toHaveFocus();
+    const colleague = screen.getByLabelText("Colleague to pass it to");
+    await waitFor(() => expect(colleague).toBeEnabled());
+    // Another name is chosen: it was not passed on to them.
+    fireEvent.change(colleague, { target: { value: "" } });
+    fireEvent.change(colleague, { target: { value: "budi@example.test" } });
+    expect(screen.queryByText("Passed on.")).toBeNull();
+  });
+
+  it("passes the note on with the request, and says so before and after", async () => {
+    await show(request());
+    write(" Only the phone is wrong, I called. ");
+    fireEvent.change(screen.getByLabelText("Colleague to pass it to"), {
+      target: { value: "budi@example.test" },
+    });
+    ask.mockResolvedValue({ items: [], more: false });
+    expect(screen.getByLabelText(/goes along when you pass/)).toBeVisible();
+    click("Pass it on");
+    const notice = await screen.findByText(/DR-7K3M9QXA: Passed on, with/);
+    expect(take).toHaveBeenCalledExactlyOnceWith(PATH, {
+      assigned_to: "budi@example.test",
+      note: "Only the phone is wrong, I called.",
+    });
+    expect(notice.closest('[tabindex="-1"]')).toHaveFocus();
+    expect(screen.queryByText(/not saved/)).toBeNull();
+  });
+
+  it("does not pass it to who has it already, when somebody else was quicker", async () => {
+    await show(request());
+    fireEvent.change(screen.getByLabelText("Colleague to pass it to"), {
+      target: { value: "budi@example.test" },
+    });
+    expect(screen.getByRole("button", { name: "Pass it on" })).toBeEnabled();
+    ask.mockResolvedValue({
+      items: [request({ assigned_to: "budi@example.test" })],
+      more: false,
+    });
+    comeBack();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Pass it on" })).toBeDisabled(),
+    );
+    expect(screen.getByLabelText("Colleague to pass it to")).toHaveValue("");
+  });
+
+  it("passes on without a note too short to keep, and says it was not saved", async () => {
+    await show(request());
+    write("ok");
+    fireEvent.change(screen.getByLabelText("Colleague to pass it to"), {
+      target: { value: "budi@example.test" },
+    });
+    ask.mockResolvedValue({ items: [], more: false });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    click("Pass it on");
+    // The page does not jump to the line that says how it went.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+    expect(
+      await screen.findByText(/These words were not saved: ok/),
+    ).toBeInTheDocument();
+    expect(take).toHaveBeenCalledExactlyOnceWith(PATH, {
+      assigned_to: "budi@example.test",
+    });
+  });
+
+  it("closes no request by a second press when the page has moved", async () => {
+    await show(request());
+    write("Called, no answer.");
+    let settled = (_: unknown) => {};
+    still.mockReturnValue(new Promise((resolve) => (settled = resolve)));
+    ask.mockResolvedValue({
+      items: [request({ identity_checked_at: hours(0) })],
+      more: false,
+    });
+    click("I checked who is asking");
+    await waitFor(() => expect(still).toHaveBeenCalledOnce());
+    for (const name of [
+      "Close as done",
+      "Refuse, with the reason above",
+      "Pass it on",
+    ]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button);
+    }
+    expect(screen.getByLabelText("Colleague to pass it to")).toBeDisabled();
+    expect(take).toHaveBeenCalledOnce();
+    await act(async () => settled(undefined));
+    click("Close as done");
+    expect(take).toHaveBeenLastCalledWith(PATH, {
+      status: "done",
+      note: "Called, no answer.",
+    });
+  });
+
+  it("asks for the reason also right after a note was saved", async () => {
+    await show(request());
+    write("Called, no answer.");
+    click("Save the note");
+    expect(await screen.findByText("Note saved.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Refuse/ })).toHaveAttribute(
+        "aria-disabled",
+        "false",
+      ),
+    );
+    click("Refuse, with the reason above");
+    expect(screen.getByRole("alert")).toHaveTextContent("in a few words");
+    expect(take).toHaveBeenCalledOnce();
+  });
+
   it("sends a step once, however often it is pressed", async () => {
     await show(request());
     let done = (_: unknown) => {};
@@ -606,6 +768,110 @@ describe("The steps of a request", () => {
     click("Save the note");
     expect(await screen.findByText("Note saved.")).toBeInTheDocument();
     expect(leaves()).toBe(true);
+  });
+
+  it("does not ask when the mail program is opened, nor who is signed out already", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const asked = () =>
+      !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await show(request());
+    write("Called, no answer.");
+    fireEvent.click(screen.getByRole("link", { name: "orang@example.test" }));
+    expect(asked()).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    expect(asked()).toBe(true);
+    // The sign-in ran out by itself: nothing said so, and the words cannot be saved any more.
+    session.sub = "";
+    expect(asked()).toBe(false);
+  });
+
+  it("says how the last step went, not all of them", async () => {
+    await show(request(), request({ reference: "DR-NEXT2222" }));
+    clickOne("Start", 0);
+    await screen.findByText("Started.");
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: "Start" })[1],
+      ).toHaveAttribute("aria-disabled", "false"),
+    );
+    clickOne("Start", 1);
+    await waitFor(() => expect(take).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("Saving…")).toBeNull());
+    expect(screen.getAllByText("Started.")).toHaveLength(1);
+  });
+
+  it("does not give back the buttons of a newer step when an older one is still", async () => {
+    await show(request());
+    let settled = (_: unknown) => {};
+    still.mockReturnValueOnce(new Promise((resolve) => (settled = resolve)));
+    click("Start");
+    await waitFor(() => expect(still).toHaveBeenCalledOnce());
+    for (const sub of ["u-2", "u-1"]) {
+      cleanup();
+      session.sub = sub;
+      await show(request());
+    }
+    take.mockReturnValue(new Promise(() => {}));
+    click("Start");
+    await act(async () => settled(undefined));
+    expect(screen.getByRole("button", { name: "Start" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("takes spaces for no words", async () => {
+    await show(request());
+    write("   ");
+    click("Start");
+    expect(await screen.findByText("Started.")).toBeInTheDocument();
+    write("  ");
+    ask.mockResolvedValue({ items: [], more: false });
+    comeBack();
+    expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+    expect(screen.queryByText(/were not saved/)).toBeNull();
+  });
+
+  it("keeps nothing of a step whose person signed out meanwhile", async () => {
+    await show(request());
+    let fail = (_: unknown) => {};
+    take.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    write("We keep your passport scan.");
+    click("Save the note");
+    cleanup();
+    session.sub = "";
+    session.changed();
+    await act(async () => fail(new Error("The session changed.")));
+    session.sub = "u-1";
+    await show(request());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText(NOTE)).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Start" })).toHaveAttribute(
+      "aria-disabled",
+      "false",
+    );
+  });
+
+  it("does not let an old answer empty the words of a newer step", async () => {
+    await show(request());
+    let old = (_: unknown) => {};
+    take.mockReturnValueOnce(new Promise((resolve) => (old = resolve)));
+    write("First words.");
+    click("Save the note");
+    // Somebody else opens the page, and the first person comes back.
+    for (const sub of ["u-2", "u-1"]) {
+      cleanup();
+      session.sub = sub;
+      await show(request());
+    }
+    write("Second words.");
+    await act(async () => old(SAVED));
+    expect(screen.getByLabelText(NOTE)).toHaveValue("Second words.");
+    expect(screen.queryByText("Note saved.")).toBeNull();
+    // Nor does it give back the buttons while the newer step is on its way.
+    take.mockReturnValue(new Promise(() => {}));
+    click("Save the note");
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
   });
 
   it("forgets the words when who wrote them signs out, on whatever page", async () => {

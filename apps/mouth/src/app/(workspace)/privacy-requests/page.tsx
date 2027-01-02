@@ -21,7 +21,12 @@ import {
   type PrivacyRequest,
 } from "./_components/RequestCard";
 import { RequestSteps } from "./_components/RequestSteps";
-import { NOTHING, useSteps, type Draft } from "./_components/useSteps";
+import {
+  NOTHING,
+  openMail,
+  useSteps,
+  type Draft,
+} from "./_components/useSteps";
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -152,7 +157,7 @@ function Requests({ sub }: { sub: string }) {
     state === "open" && requests
       ? Object.entries(drafts).filter(
           ([reference, { note, problem, saved }]) =>
-            (problem || saved || (note && reference !== sending)) &&
+            (problem || saved || (note.trim() && reference !== sending)) &&
             !requests.some((request) => request.reference === reference),
         )
       : [];
@@ -223,7 +228,7 @@ function Requests({ sub }: { sub: string }) {
         <ul aria-label="Data requests" className="space-y-4">
           {requests.map((request) => (
             <li key={request.reference}>
-              <RequestCard request={request} now={now}>
+              <RequestCard request={request} now={now} onMail={openMail}>
                 {!request.closed_at && (
                   <RequestSteps
                     request={request}
