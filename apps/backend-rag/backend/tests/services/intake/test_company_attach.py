@@ -169,7 +169,7 @@ async def test_the_document_is_filed_on_the_company_and_on_no_client(gate):
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert verdict["committed"] is True
     assert (verdict["company_id"], verdict["status"]) == (1, "auto_routed")
-    assert "FOR UPDATE" in gate.conn.fetchrow.await_args.args[0]
+    assert "FOR UPDATE OF p" in gate.conn.fetchrow.await_args.args[0]
     planned = gate.calls.plan.await_args.kwargs
     assert (planned["override_company_id"], planned["company_explicit"]) == (1, True)
     assert (planned["override_client_id"], planned["client_explicit"]) == (None, True)
@@ -214,12 +214,17 @@ async def test_the_book_that_counts_is_the_locked_one(gate, monkeypatch):
     monkeypatch.setattr(company_attach, "_book", books)
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert (verdict["skipped"], verdict["not_for_a_person"]) == (NAME_DIFFERS, True)
-    assert "LOCK TABLE companies, clients" in gate.conn.execute.await_args.args[0]
+    asked = [call.args[0] for call in gate.conn.execute.await_args_list]
+    assert asked == [
+        "SET LOCAL lock_timeout = '5s'",
+        "LOCK TABLE clients, companies IN SHARE MODE",
+    ]
     gate.calls.plan.assert_not_awaited()
 
 
-async def test_a_book_that_stays_busy_leaves_the_paper_in_review(gate):
-    gate.conn.execute.side_effect = asyncpg.LockNotAvailableError("busy")
+@pytest.mark.parametrize("error", [asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError])
+async def test_a_book_that_stays_busy_leaves_the_paper_in_review(gate, error):
+    gate.conn.execute.side_effect = error("busy")
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert (verdict["skipped"], verdict["not_for_a_person"]) == ("the_book_is_changing", True)
     gate.calls.plan.assert_not_awaited()

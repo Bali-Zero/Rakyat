@@ -188,7 +188,7 @@ async def try_company_auto_attach(
         return skip("writer_off")
     try:
         return await _file(proposal_id, pool, skip)
-    except asyncpg.LockNotAvailableError:
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
         return skip("the_book_is_changing", not_for_a_person=True)
 
 
@@ -196,6 +196,7 @@ async def _file(
     proposal_id: int, pool: asyncpg.Pool, skip: Callable[..., dict[str, Any]]
 ) -> dict[str, Any]:
     async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '5s'")
         locked = await conn.fetchrow(
             """
             SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
@@ -204,7 +205,7 @@ async def _file(
             FROM document_routing_proposal p
             JOIN intake_queue q ON q.id = p.queue_id
             WHERE p.id = $1
-            FOR UPDATE
+            FOR UPDATE OF p
             """,
             proposal_id,
         )
@@ -223,8 +224,8 @@ async def _file(
             return skip("company_killswitch_off", not_for_a_person=True)
         if company is not None:
             # Nobody changes a card until this is filed: the answer is the one of the locked book.
-            await conn.execute("SET LOCAL lock_timeout = '5s'")
-            await conn.execute("LOCK TABLE companies, clients IN SHARE MODE")
+            # People first, then companies: the order of everything that writes both.
+            await conn.execute("LOCK TABLE clients, companies IN SHARE MODE")
             companies, person_npwps = await _book(conn)
             company, why = assess(companies, person_npwps, doc_type, fields, pages)
         if company is None:
