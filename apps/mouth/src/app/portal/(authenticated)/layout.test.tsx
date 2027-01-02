@@ -202,6 +202,7 @@ describe("PortalLayout", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -488,7 +489,6 @@ describe("PortalLayout", () => {
       expect(screen.queryAllByText(/our privacy page change/i)).toHaveLength(
         times,
       );
-      vi.useRealTimers();
     },
   );
 
