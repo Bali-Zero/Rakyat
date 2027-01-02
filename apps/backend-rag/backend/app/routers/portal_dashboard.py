@@ -199,14 +199,18 @@ async def _fetch_open_practices(
         pid = int(r["id"])
         status = r.get("status")
         legacy_missing = _pending_documents(
-            r.get("missing_documents") if "missing_documents" in r else r.get("pending_from_client")
+            r.get("missing_documents")
+            if "missing_documents" in r
+            else r.get("pending_from_client")
         )
         slots = slots_by_practice.get(pid, [])
         pending_labels = [s["document_label"] for s in slots] or legacy_missing
         has_missing = bool(slots or legacy_missing)
         baton = derive_baton(status, has_missing)
         filing = (
-            filings_by_practice.get(pid) if normalize_state(status or "") == "on_process" else None
+            filings_by_practice.get(pid)
+            if normalize_state(status or "") == "on_process"
+            else None
         )
         step_code, step_en = derive_next_step(status, slots, legacy_missing, filing)
         updated_raw = r.get("updated_at")
