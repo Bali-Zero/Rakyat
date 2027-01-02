@@ -35,8 +35,8 @@ from backend.services.portal._document_visibility import (
     practice_visible_clause,
 )
 
-#: What says something of a stay. A "visa" is a file whose text kita cannot place.
-_STAY_PAPERS = {STAY, VISIT, ITK, EPO, ENTRY, "visa"}
+#: The papers of a stay or a re-entry. A "visa" is a file whose text kita cannot place.
+_STAY_PAPERS = {STAY, VISIT, ITK, EPO, ENTRY, FAMILY_MERP, "visa"}
 
 
 class Stay(NamedTuple):

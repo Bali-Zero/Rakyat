@@ -62,5 +62,7 @@ def test_a_name_is_the_same_as_a_passport_writes_it(typed, printed) -> None:
 
 def test_a_company_has_the_papers_of_its_people() -> None:
     assert not another("Example Holdings", "Somebody Else", "company")
-    assert not another("PT Example", "Somebody Else")
+    for name in ("PT Example", "P.T. Example", "P. T. Example", "C.V. Example"):
+        assert not another(name, "Somebody Else")
+        assert not another("Person One", name)  # the sponsor was read, not the holder
     assert another("Example Holdings", "Somebody Else", None)

@@ -242,6 +242,13 @@ def refused(monkeypatch) -> list[Any]:
         (None, None, [("kitas", 40, OTHER_PERSON)], ("none", None, None)),
         ("completed", 40, [("kitas", 40, OTHER_PERSON)], ("active", MATTER, None)),
         (None, None, [("kitas", 40, OTHER_PERSON), ("kitas", 20, {})], ("warning", "kitas", 20)),
+        # and the e-visa of another person is no way back in after an exit
+        (
+            "completed",
+            None,
+            [("epo", -33, {}), ("kitas", 57, {**OTHER_PERSON, "issue_date": -33})],
+            ("none", None, None),
+        ),
         # a re-entry permit says nothing of the stay; an exit permit closes it
         (None, 40, [("visa", 5, RE_ENTRY)], ("warning", "Stay permit", 40)),
         (None, 40, [("re-entry visa", 5, {})], ("warning", "Stay permit", 40)),
