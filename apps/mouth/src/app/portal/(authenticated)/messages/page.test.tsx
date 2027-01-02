@@ -20,10 +20,12 @@ vi.mock("next/navigation", () => ({
 
 // Mock the api module
 const mockGetMessages = vi.fn();
+const mockSendMessage = vi.fn();
 vi.mock("@/lib/api", () => ({
   api: {
     portal: {
       getMessages: mockGetMessages,
+      sendMessage: mockSendMessage,
       markMessageRead: vi.fn().mockResolvedValue(undefined),
     },
   },
@@ -107,6 +109,48 @@ describe("MessagesPage – /portal/messages alias", () => {
     // Drain guard: no legacy hardcoded dark-glass colors
     expect(container.innerHTML).not.toContain("rgba(255,255,255");
     expect(container.innerHTML).not.toContain("#0c0c0e"); // token-lint-ok: drain-guard assertion string, not a color usage
+  });
+
+  it("scopes thread and outgoing messages when ?practice_id is provided with no prior messages", async () => {
+    const originalSearch = window.location.search;
+    try {
+      window.history.replaceState({}, "", "/portal/messages?practice_id=1791");
+      mockGetMessages.mockResolvedValue(EMPTY_RESPONSE);
+      mockSendMessage.mockResolvedValue({
+        id: "m-1",
+        content: "Hello Sari",
+        direction: "client_to_team",
+        sentBy: "You",
+        practiceId: 1791,
+        createdAt: "2027-01-02T00:00:00Z",
+      });
+
+      const { getByRole, getByPlaceholderText } = await act(async () =>
+        render(<MessagesPage />),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(getByRole("button", { name: "All" })).toBeInTheDocument();
+      expect(getByRole("button", { name: "Matter #1791" })).toBeInTheDocument();
+
+      const input = getByPlaceholderText(/message/i);
+      await act(async () => {
+        input.focus();
+        const { fireEvent } = await import("@testing-library/react");
+        fireEvent.change(input, { target: { value: "Hello Sari" } });
+        fireEvent.keyDown(input, { key: "Enter", shiftKey: false });
+      });
+
+      expect(mockSendMessage).toHaveBeenCalledWith({
+        content: "Hello Sari",
+        practiceId: 1791,
+      });
+    } finally {
+      mockSendMessage.mockReset();
+      window.history.replaceState({}, "", `/portal/messages${originalSearch}`);
+    }
   });
 });
 

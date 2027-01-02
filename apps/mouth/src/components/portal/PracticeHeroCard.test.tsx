@@ -172,4 +172,139 @@ describe("PracticeHeroCard", () => {
     );
     expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
   });
+
+  it("falls back to legacy open_actions when open_practices is in not_read", () => {
+    render(
+      <PracticeHeroCard
+        summary={{
+          open_actions: [
+            {
+              id: 88,
+              title: "KITAS Renewal",
+              type: "kitas_renewal",
+              status: "waiting_documents",
+              pending_from_client: ["Passport copy"],
+            },
+          ],
+          open_practices: [],
+          upcoming_deadlines: [],
+          unread_messages: 0,
+          not_read: ["open_practices"],
+        }}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "We could not check your open practices.",
+    );
+    expect(screen.getByText("KITAS Renewal")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open matter" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps optional missing_docs out of Still needed from you and Needs you", () => {
+    render(
+      <PracticeHeroCard
+        summary={{
+          open_actions: [],
+          open_practices: [
+            {
+              id: 99,
+              title: "Company Setup",
+              type: "company_pt_pma",
+              category: "company",
+              status: "on_process",
+              baton: "your_turn",
+              progress: 60,
+              pending_from_client: ["Optional ID Photo"],
+              missing_docs: [
+                {
+                  slot_id: 501,
+                  document_type: "photo",
+                  document_label: "Optional ID Photo",
+                  status: "pending",
+                  is_required: false,
+                },
+              ],
+              handler: null,
+              next_step_code: "upload_documents",
+              next_step: "Upload the requested documents",
+              filing: null,
+              updated_at: "2027-01-02T00:00:00+00:00",
+            },
+          ],
+          upcoming_deadlines: [],
+          unread_messages: 0,
+          not_read: [],
+        }}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText(/Still needed from you/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
+    expect(screen.getByText("In progress")).toBeInTheDocument();
+    expect(screen.getByText(/Optional documents \(1\)/i)).toBeInTheDocument();
+  });
+
+  it("retries loading avatar when avatar_url changes after a failure", () => {
+    const { rerender } = render(
+      <HandlerAvatar
+        handler={{
+          name: "Sari Example",
+          role: "Consultant",
+          avatar_url: "/static/team/bad.jpg",
+        }}
+      />,
+    );
+    fireEvent.error(screen.getByRole("img", { name: "Sari Example" }));
+    expect(screen.getByText("SE")).toBeInTheDocument();
+
+    rerender(
+      <HandlerAvatar
+        handler={{
+          name: "Sari Example",
+          role: "Consultant",
+          avatar_url: "/static/team/good.jpg",
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("img", { name: "Sari Example" }),
+    ).toHaveAttribute("src", "/static/team/good.jpg");
+  });
+
+  it("gives the standalone Export iCal link a 44px touch target", () => {
+    render(
+      <PracticeHeroCard
+        summary={{
+          open_actions: [],
+          open_practices: [],
+          upcoming_deadlines: [
+            {
+              id: "visa-1",
+              label: "Stay permit",
+              due_date: "2027-01-20",
+              kind: "visa",
+            },
+          ],
+          unread_messages: 0,
+          not_read: [],
+        }}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Export iCal" }).className).toContain(
+      "min-h-11",
+    );
+  });
 });

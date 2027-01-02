@@ -12,6 +12,7 @@ import { DOCUMENT_TYPE_OPTIONS } from "@/lib/types/required-documents";
 
 interface Props {
   practiceId?: number | string | null;
+  initialDocumentType?: string;
   onDone?: () => void;
   /** Blocks choosing/dropping a file; `disabledReason` tells the client why. */
   disabled?: boolean;
@@ -20,6 +21,7 @@ interface Props {
 
 export function VaultUploadZone({
   practiceId,
+  initialDocumentType,
   onDone,
   disabled = false,
   disabledReason,
@@ -29,8 +31,22 @@ export function VaultUploadZone({
   const [purpose, setPurpose] = useState("");
   // Same values staff use for Required Documents slots, so a typed upload can
   // fill its slot. "other" is the old behaviour and fills nothing.
-  const [documentType, setDocumentType] = useState("other");
+  const [documentType, setDocumentType] = useState(
+    initialDocumentType &&
+      DOCUMENT_TYPE_OPTIONS.some((opt) => opt.value === initialDocumentType)
+      ? initialDocumentType
+      : "other",
+  );
   const { state, upload, reset, retry, canRetry } = useVaultUpload();
+
+  useEffect(() => {
+    if (
+      initialDocumentType &&
+      DOCUMENT_TYPE_OPTIONS.some((opt) => opt.value === initialDocumentType)
+    ) {
+      setDocumentType(initialDocumentType);
+    }
+  }, [initialDocumentType]);
 
   useEffect(() => {
     if (state.status === "done") {

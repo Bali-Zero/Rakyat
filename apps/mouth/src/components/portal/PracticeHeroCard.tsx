@@ -88,17 +88,18 @@ export function HandlerAvatar({
   handler: PortalPracticeHandler;
   size?: "sm" | "md";
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const avatarUrl = handler.avatar_url ?? null;
   const dim = size === "sm" ? "h-8 w-8 text-[11px]" : "h-10 w-10 text-xs";
-  if (handler.avatar_url && !imgFailed) {
+  if (avatarUrl && failedUrl !== avatarUrl) {
     return (
       <img
-        src={handler.avatar_url}
+        src={avatarUrl}
         alt={handler.name}
         width={size === "sm" ? 32 : 40}
         height={size === "sm" ? 32 : 40}
         decoding="async"
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedUrl(avatarUrl)}
         className={cn(
           dim,
           "shrink-0 rounded-full border border-[var(--bz-border)] object-cover",
@@ -262,8 +263,10 @@ export function PracticeHeroCard({
   const { formatDate } = usePortalDateFormat();
   if (!summary) return null;
 
+  const notRead = summary.not_read ?? ALL_READINGS;
+  const openPracticesReadFailed = notRead.includes("open_practices");
   const practices: DashboardOpenPractice[] =
-    summary.open_practices !== undefined
+    summary.open_practices !== undefined && !openPracticesReadFailed
       ? summary.open_practices
       : summary.open_actions.map(actionToPractice);
 
@@ -274,7 +277,6 @@ export function PracticeHeroCard({
     now,
   });
   const upcoming = stillUpcoming(summary.upcoming_deadlines, now);
-  const notRead = summary.not_read ?? ALL_READINGS;
   const deadlinesRead = !notRead.includes("upcoming_deadlines");
 
   const empty =
@@ -299,7 +301,7 @@ export function PracticeHeroCard({
         <p key={name}>
           {ALL_READINGS.includes(name as keyof typeof NOT_READ)
             ? NOT_READ[name as keyof typeof NOT_READ]
-            : Object.hasOwn(EXTRA_NOT_READ, name)
+            : Object.prototype.hasOwnProperty.call(EXTRA_NOT_READ, name)
               ? EXTRA_NOT_READ[name]
               : "We could not check this right now."}
         </p>
@@ -361,8 +363,35 @@ export function PracticeHeroCard({
 
   const total = practices.length;
   const [lead, ...rest] = practices;
-  const leadNeeded = lead ? stillNeededText(lead.pending_from_client) : "";
-  const leadState = lead ? matterState(lead.status, leadNeeded, lead.baton) : null;
+  const requiredMissing = lead
+    ? lead.missing_docs.filter((doc) => doc.is_required)
+    : [];
+  const optionalMissing = lead
+    ? lead.missing_docs.filter((doc) => !doc.is_required)
+    : [];
+  const leadNeeded = lead
+    ? lead.missing_docs.length > 0
+      ? stillNeededText(requiredMissing.map((doc) => doc.document_label))
+      : stillNeededText(lead.pending_from_client)
+    : "";
+  const leadStatusNorm = (lead?.status ?? "").trim().toLowerCase();
+  const statusRequiresClient =
+    leadStatusNorm === "waiting_documents" ||
+    leadStatusNorm === "sending_invoice" ||
+    leadStatusNorm === "payment_pending" ||
+    leadStatusNorm === "waiting_payment" ||
+    leadStatusNorm === "quotation_sent" ||
+    leadStatusNorm === "voa_blocked";
+  const effectiveLeadBaton =
+    lead &&
+    lead.missing_docs.length > 0 &&
+    requiredMissing.length === 0 &&
+    !statusRequiresClient
+      ? "our_turn"
+      : lead?.baton;
+  const leadState = lead
+    ? matterState(lead.status, leadNeeded, effectiveLeadBaton)
+    : null;
   const leadHandler = lead?.handler ?? summary.case_officer ?? null;
   const leadSentence = lead
     ? lead.filing
@@ -371,7 +400,11 @@ export function PracticeHeroCard({
             ? ` · answer usually by ${formatDate(lead.filing.expected_by, CIVIL_DAY)}`
             : ""
         }.`
-      : lead.next_step || leadState?.sentence || ""
+      : lead.missing_docs.length > 0 &&
+          requiredMissing.length === 0 &&
+          !statusRequiresClient
+        ? leadState?.sentence || ""
+        : lead.next_step || leadState?.sentence || ""
     : "";
 
   return (
@@ -433,13 +466,13 @@ export function PracticeHeroCard({
             </Button>
           </div>
 
-          {lead.missing_docs.length > 0 && (
+          {requiredMissing.length > 0 && (
             <div className="border-t border-[var(--bz-border)] pt-3">
               <p className={cn(EYEBROW, "mb-2")}>
-                Still needed from you ({lead.missing_docs.length})
+                Still needed from you ({requiredMissing.length})
               </p>
               <ul className="divide-y divide-[var(--bz-border)]">
-                {lead.missing_docs.slice(0, 4).map((doc) => (
+                {requiredMissing.slice(0, 4).map((doc) => (
                   <li
                     key={doc.slot_id}
                     className="flex items-center justify-between gap-3 py-2"
@@ -463,6 +496,36 @@ export function PracticeHeroCard({
             </div>
           )}
 
+          {optionalMissing.length > 0 && (
+            <div className="border-t border-[var(--bz-border)] pt-3">
+              <p className={cn(EYEBROW, "mb-2")}>
+                Optional documents ({optionalMissing.length})
+              </p>
+              <ul className="divide-y divide-[var(--bz-border)]">
+                {optionalMissing.slice(0, 4).map((doc) => (
+                  <li
+                    key={doc.slot_id}
+                    className="flex items-center justify-between gap-3 py-2"
+                  >
+                    <span className="min-w-0 text-sm text-[var(--tx-secondary)]">
+                      {doc.document_label}
+                    </span>
+                    <a
+                      href={`/portal/vault?practice=${encodeURIComponent(String(lead.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                      className={cn(
+                        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--bz-border-hover)] px-3.5 text-xs font-semibold text-[var(--tx-primary)] transition-colors hover:bg-[var(--bz-base)]",
+                        FOCUS,
+                      )}
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      Upload
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {leadHandler && (
             <HandlerStrip handler={leadHandler} practiceId={lead.id} />
           )}
@@ -472,8 +535,28 @@ export function PracticeHeroCard({
       {rest.length > 0 && (
         <ol className="border-t border-[var(--bz-border)]">
           {rest.map((p, i) => {
-            const needed = stillNeededText(p.pending_from_client);
-            const state = matterState(p.status, needed, p.baton);
+            const rowRequired =
+              p.missing_docs.length > 0
+                ? p.missing_docs
+                    .filter((doc) => doc.is_required)
+                    .map((doc) => doc.document_label)
+                : p.pending_from_client;
+            const needed = stillNeededText(rowRequired);
+            const rowSt = (p.status ?? "").trim().toLowerCase();
+            const rowStatusNeedsClient =
+              rowSt === "waiting_documents" ||
+              rowSt === "sending_invoice" ||
+              rowSt === "payment_pending" ||
+              rowSt === "waiting_payment" ||
+              rowSt === "quotation_sent" ||
+              rowSt === "voa_blocked";
+            const rowBaton =
+              p.missing_docs.length > 0 &&
+              rowRequired.length === 0 &&
+              !rowStatusNeedsClient
+                ? "our_turn"
+                : p.baton;
+            const state = matterState(p.status, needed, rowBaton);
             const handlerFirst = p.handler?.name.trim().split(/\s+/)[0];
             return (
               <li key={p.id}>
@@ -517,7 +600,10 @@ export function PracticeHeroCard({
           <a
             href="/api/portal/deadlines/ical"
             download
-            className="text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]"
+            className={cn(
+              "inline-flex min-h-11 items-center rounded px-2 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
+              FOCUS,
+            )}
           >
             Export iCal
           </a>

@@ -303,12 +303,18 @@ export default function ChatPage() {
       el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
   };
 
-  // Arriving from the header help icon (?about=<section>): the page the
-  // client was on becomes an editable draft. Never sent on its own.
+  // Arriving from the header help icon (?about=<section>) or a practice card
+  // (?practice_id=<id>): scope the thread and/or prefill an editable draft.
   useEffect(() => {
-    const draft = askTeamDraft(
-      new URLSearchParams(window.location.search).get("about"),
-    );
+    const params = new URLSearchParams(window.location.search);
+    const practiceParam = params.get("practice_id")?.trim();
+    if (practiceParam && /^\d+$/.test(practiceParam)) {
+      const parsed = Number(practiceParam);
+      if (Number.isSafeInteger(parsed) && parsed > 0) {
+        setActiveThread(parsed);
+      }
+    }
+    const draft = askTeamDraft(params.get("about"));
     if (!draft) return;
     setNewMessage((current) => current || draft);
     inputRef.current?.focus();
@@ -479,8 +485,15 @@ export default function ChatPage() {
         if (allT) allT.unread++;
       }
     }
+    if (activeThread !== null && !threadMap.has(activeThread)) {
+      threadMap.set(activeThread, {
+        id: activeThread,
+        name: `Matter #${activeThread}`,
+        unread: 0,
+      });
+    }
     return Array.from(threadMap.values());
-  }, [messages]);
+  }, [messages, activeThread]);
 
   // Filter messages by active thread
   const filteredMessages = React.useMemo(() => {
