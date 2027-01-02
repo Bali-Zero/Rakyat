@@ -16,6 +16,8 @@ vi.mock("@/lib/portal-usage-context", () => ({
   readPortalUsageContext: () => ({ role: "client", impersonating: false }),
 }));
 
+import { PortalLanguageProvider, writeLanguageCookie } from "@/hooks/useLanguage";
+import { routeTitles } from "@/types/navigation";
 import { PortalHeader } from "./PortalHeader";
 
 function renderHeader(variant: "client" | "partner" = "client") {
@@ -54,5 +56,47 @@ describe("PortalHeader — Ask the team help icon", () => {
     pathname.value = "/portal/visa";
     renderHeader("partner");
     expect(screen.queryByRole("link", { name: "Ask the team" })).toBeNull();
+  });
+
+  it("localizes partner sub-routes in IT", async () => {
+    try {
+      pathname.value = "/portal/partner/commissions";
+      writeLanguageCookie("it");
+      render(
+        <PortalLanguageProvider>
+          <PortalHeader
+            userName="Partner"
+            variant="partner"
+            onMobileMenuToggle={() => {}}
+            isMobileMenuOpen={false}
+          />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findAllByText("Commissioni")).not.toHaveLength(0);
+    } finally {
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
+  });
+
+  it("prefers an exact routeTitles match over a translated parent prefix", async () => {
+    routeTitles["/portal/partner/exact-sub"] = "Exact Subpage";
+    try {
+      pathname.value = "/portal/partner/exact-sub";
+      writeLanguageCookie("it");
+      render(
+        <PortalLanguageProvider>
+          <PortalHeader
+            userName="Partner"
+            variant="partner"
+            onMobileMenuToggle={() => {}}
+            isMobileMenuOpen={false}
+          />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findAllByText("Exact Subpage")).not.toHaveLength(0);
+    } finally {
+      delete routeTitles["/portal/partner/exact-sub"];
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
   });
 });

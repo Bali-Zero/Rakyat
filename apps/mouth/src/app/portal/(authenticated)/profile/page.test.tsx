@@ -27,6 +27,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import type { PortalProfile } from "@/lib/api/portal/portal.types";
+import { PortalLanguageProvider, writeLanguageCookie } from "@/hooks/useLanguage";
 import ProfilePage from "./page";
 
 const daysFromNow = (days: number) =>
@@ -310,5 +311,45 @@ describe("ProfilePage (WS3 day pass)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Your Profile",
     );
+  });
+
+  it("localizes profile body, reveal buttons, and Indonesian full hari unit", async () => {
+    try {
+      writeLanguageCookie("it");
+      mockGetProfile.mockResolvedValue({
+        ...PROFILE,
+        passportExpiry: daysFromNow(120),
+      });
+      const itView = render(
+        <PortalLanguageProvider>
+          <ProfilePage />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findByText("Telefono")).toBeInTheDocument();
+      expect(screen.getByText("Nazionalità")).toBeInTheDocument();
+      expect(screen.getByText("Scadenza passaporto")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Modifica profilo" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Mostra numero passaporto" }),
+      ).toBeInTheDocument();
+      itView.unmount();
+
+      writeLanguageCookie("id");
+      mockGetProfile.mockResolvedValue({
+        ...PROFILE,
+        passportExpiry: daysFromNow(120),
+      });
+      render(
+        <PortalLanguageProvider>
+          <ProfilePage />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findByText("Masa Berlaku Paspor")).toBeInTheDocument();
+      expect(screen.getByText(/hari lagi/)).toBeInTheDocument();
+    } finally {
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
   });
 });

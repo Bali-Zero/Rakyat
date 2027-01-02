@@ -33,12 +33,12 @@ export function PortalBottomNav({ variant = "client" }: PortalBottomNavProps) {
             icon: Home,
           },
           {
-            name: "Referrals",
+            name: copy.nav.referrals,
             href: "/portal/partner/referrals",
             icon: Users,
           },
           {
-            name: "Commissions",
+            name: copy.nav.commissions,
             href: "/portal/partner/commissions",
             icon: CircleDollarSign,
           },
@@ -75,7 +75,7 @@ export function PortalBottomNav({ variant = "client" }: PortalBottomNavProps) {
           const showBadge = (tab.badge ?? 0) > 0;
           return (
             <Link
-              key={tab.name}
+              key={tab.href}
               href={tab.href}
               // Mobile links are still mounted when CSS hides this nav on
               // desktop, so prevent protected RSC prefetches in every profile.

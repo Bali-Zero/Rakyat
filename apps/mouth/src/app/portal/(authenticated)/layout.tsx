@@ -18,6 +18,7 @@ import { fetchPortalSuperuser } from "@/lib/portal/superuser";
 import { partnerPortalNavigation, portalNavigation } from "@/types/navigation";
 import { AdminImpersonationProvider } from "@/contexts/AdminImpersonationContext";
 import { PortalLanguageProvider } from "@/hooks/useLanguage";
+import { localizePortalNavigation, usePortalCopy } from "@/lib/portal/i18n";
 
 // Lazy: bottom nav is mobile-only and below-fold on desktop.
 // Reduces parallel chunks on /portal/* — ERR_INSUFFICIENT_RESOURCES mitigation.
@@ -43,10 +44,36 @@ export default function PortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const isPartnerPortal =
     pathname === "/portal/partner" || pathname.startsWith("/portal/partner/");
+
+  const wrappedPortal = (
+    <PortalLanguageProvider>
+      <PortalLayoutShell pathname={pathname} isPartnerPortal={isPartnerPortal}>
+        {children}
+      </PortalLayoutShell>
+    </PortalLanguageProvider>
+  );
+
+  if (isPartnerPortal) return wrappedPortal;
+
+  return (
+    <AdminImpersonationProvider>{wrappedPortal}</AdminImpersonationProvider>
+  );
+}
+
+function PortalLayoutShell({
+  children,
+  pathname,
+  isPartnerPortal,
+}: {
+  children: React.ReactNode;
+  pathname: string;
+  isPartnerPortal: boolean;
+}) {
+  const router = useRouter();
+  const copy = usePortalCopy();
   const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuToggleRef = useRef<HTMLButtonElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -299,18 +326,32 @@ export default function PortalLayout({
             }}
           />
           <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
-            Loading...
+            {copy.sidebar.loading}
           </p>
         </div>
       </div>
     );
   }
 
-  const portalContent = (
+  const localizedNav = localizePortalNavigation(
+    isPartnerPortal ? partnerPortalNavigation : portalNavigation,
+    copy,
+  );
+  const portalLabels = {
+    brandSubtitle: isPartnerPortal
+      ? copy.sidebar.partnerPortal
+      : copy.sidebar.clientPortal,
+    roleLabel: isPartnerPortal
+      ? copy.sidebar.partnerPortal
+      : copy.sidebar.clientPortal,
+    logoutLabel: copy.sidebar.logout,
+  };
+
+  return (
     <ToastProvider>
       <PortalUsageTracker />
       <a href="#portal-main-content" className="bz-skip-link">
-        Skip to main content
+        {copy.sidebar.skipToMain}
       </a>
       <div
         className="bz-product-my min-h-screen"
@@ -324,9 +365,8 @@ export default function PortalLayout({
               role: isPartnerPortal ? "partner" : "client",
               team: isPartnerPortal ? "Partner Portal" : "Client Portal",
             }}
-            navigationConfig={
-              isPartnerPortal ? partnerPortalNavigation : portalNavigation
-            }
+            navigationConfig={localizedNav}
+            portalLabels={portalLabels}
             isPortal={true}
             onLogout={handleLogout}
           />
@@ -344,7 +384,11 @@ export default function PortalLayout({
               ref={mobileSidebarRef}
               role="dialog"
               aria-modal="true"
-              aria-label={`${isPartnerPortal ? "Partner" : "Client"} portal navigation`}
+              aria-label={
+                isPartnerPortal
+                  ? copy.sidebar.partnerNavAria
+                  : copy.sidebar.clientNavAria
+              }
               className="fixed inset-y-0 left-0 z-[70] md:hidden"
               style={{ width: "var(--bz-sidebar-width, 216px)" }}
             >
@@ -355,9 +399,8 @@ export default function PortalLayout({
                   role: isPartnerPortal ? "partner" : "client",
                   team: isPartnerPortal ? "Partner Portal" : "Client Portal",
                 }}
-                navigationConfig={
-                  isPartnerPortal ? partnerPortalNavigation : portalNavigation
-                }
+                navigationConfig={localizedNav}
+                portalLabels={portalLabels}
                 isPortal={true}
                 onLogout={handleLogout}
               />
@@ -398,10 +441,10 @@ export default function PortalLayout({
             <span>© {new Date().getFullYear()} Bali Zero</span>
             <span>
               <a href="/privacy" className="hover:underline">
-                Privacy Policy
+                {copy.sidebar.privacyPolicy}
               </a>
               <a href="/terms" className="ml-4 hover:underline">
-                Terms of Service
+                {copy.sidebar.termsOfService}
               </a>
             </span>
           </footer>
@@ -411,15 +454,5 @@ export default function PortalLayout({
         <PortalBottomNav variant={isPartnerPortal ? "partner" : "client"} />
       </div>
     </ToastProvider>
-  );
-
-  const wrappedPortal = (
-    <PortalLanguageProvider>{portalContent}</PortalLanguageProvider>
-  );
-
-  if (isPartnerPortal) return wrappedPortal;
-
-  return (
-    <AdminImpersonationProvider>{wrappedPortal}</AdminImpersonationProvider>
   );
 }

@@ -71,7 +71,7 @@ import {
   maskDateOfBirth,
   maskPassportNumber,
 } from "@/lib/portal/identity-mask";
-import { usePortalCopy } from "@/lib/portal/i18n";
+import { formatTemplate, usePortalCopy, type PortalCopy } from "@/lib/portal/i18n";
 
 // ============================================================================
 // IDENTITY MASKING
@@ -86,21 +86,26 @@ function RevealToggle({
   label,
   revealed,
   onToggle,
+  copy,
 }: {
   label: string;
   revealed: boolean;
   onToggle: () => void;
+  copy: PortalCopy;
 }) {
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-pressed={revealed}
-      aria-label={`${revealed ? "Hide" : "Show"} ${label.toLowerCase()}`}
+      aria-label={formatTemplate(
+        revealed ? copy.profile.hideFieldAria : copy.profile.showFieldAria,
+        { field: label.toLowerCase() },
+      )}
       className="text-xs font-medium underline-offset-2 hover:underline"
       style={{ color: "var(--bz-text-2)" }}
     >
-      {revealed ? "Hide" : "Show"}
+      {revealed ? copy.profile.hide : copy.profile.show}
     </button>
   );
 }
@@ -182,6 +187,7 @@ export default function ProfilePage() {
   const router = useRouter();
   const { error, info } = useToast();
   const { formatDate: formatDateLocale } = usePortalDateFormat();
+  const copy = usePortalCopy();
   const [profile, setProfile] = useState<PortalProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
@@ -211,16 +217,18 @@ export default function ProfilePage() {
         (err as Error).message === "Forbidden" ||
         (err as Error).message.includes("HTTP 403");
       error(
-        "Failed to load profile",
-        is403 ? "Your account needs verification." : "Please try again later",
+        copy.profile.toastLoadError,
+        is403
+          ? copy.profile.toastNeedsVerification
+          : copy.profile.toastTryLater,
         is403
           ? {
-              label: "Contact your team",
+              label: copy.profile.toastContactTeam,
               onClick: () =>
                 window.open("https://wa.me/628213454721", "_blank"),
             }
           : {
-              label: "Chat with your team",
+              label: copy.profile.toastChatTeam,
               onClick: () => router.push("/portal/messages"),
             },
       );
@@ -242,7 +250,7 @@ export default function ProfilePage() {
       try {
         setIdentity(await api.portal.revealProfileIdentity());
       } catch (err) {
-        error("Couldn't show this detail", "Please try again");
+        error(copy.profile.toastRevealError, copy.profile.toastTryAgain);
         logger.error("Failed to reveal portal identity", {}, err as Error);
         return;
       }
@@ -276,9 +284,7 @@ export default function ProfilePage() {
       (stored.phone && !editData.phone.trim()) ||
       (stored.whatsapp && !editData.whatsapp.trim())
     ) {
-      setSaveNotice(
-        "Contact numbers can't be removed here. Ask your consultant.",
-      );
+      setSaveNotice(copy.profile.contactCannotRemove);
       return;
     }
     setSaveNotice(null);
@@ -303,10 +309,10 @@ export default function ProfilePage() {
       setProfile(updated);
       setIsEditing(false);
       if (contactChangeRequested && contactChangeRequested.length > 0) {
-        info("Your consultant will confirm the new number.");
+        info(copy.profile.contactChangeConfirmed);
       }
     } catch (err) {
-      error("Failed to update profile", "Please try again");
+      error(copy.profile.toastUpdateError, copy.profile.toastTryAgain);
       logger.error("Failed to update portal profile", {}, err as Error);
     } finally {
       setIsSaving(false);
@@ -380,12 +386,12 @@ export default function ProfilePage() {
             className="text-lg font-semibold"
             style={{ color: "var(--bz-text-2)" }}
           >
-            Unable to load profile
+            {copy.profile.unableTitle}
           </h2>
           {/* WS3 AA: guidance copy reads --bz-text-2 (7.64:1 on card);
               --bz-text-3 was 3.49:1 — below the 4.5:1 floor. */}
           <p className="text-sm mt-1" style={{ color: "var(--bz-text-2)" }}>
-            Please refresh the page or contact support if the issue persists.
+            {copy.profile.unableDesc}
           </p>
         </section>
       </div>
@@ -465,10 +471,11 @@ export default function ProfilePage() {
           <div className="text-center">
             <h2 className="text-xl font-bold">{profile.fullName}</h2>
             <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
-              Member since{" "}
-              {formatDateLocale(profile.memberSince, {
-                month: "long",
-                year: "numeric",
+              {formatTemplate(copy.profile.memberSince, {
+                date: formatDateLocale(profile.memberSince, {
+                  month: "long",
+                  year: "numeric",
+                }),
               })}
             </p>
             {isBirthday && (
@@ -476,7 +483,7 @@ export default function ProfilePage() {
                 className="text-sm font-medium mt-1 animate-pulse"
                 style={{ color: "var(--state-warning)" }}
               >
-                🎉 Happy Birthday! 🎉
+                {copy.profile.happyBirthday}
               </p>
             )}
           </div>
@@ -489,27 +496,31 @@ export default function ProfilePage() {
         >
           <ProfileField
             icon={Mail}
-            label="Email"
-            value={profile.email || "Not provided"}
+            label={copy.profile.fields.email}
+            value={profile.email || copy.profile.notProvided}
             muted={!profile.email}
+            readOnlyLabel={copy.profile.readOnly}
           />
           <ProfileField
             icon={Phone}
-            label="Phone"
-            value={profile.phone || "Not provided"}
+            label={copy.profile.fields.phone}
+            value={profile.phone || copy.profile.notProvided}
             muted={!profile.phone}
+            readOnlyLabel={copy.profile.readOnly}
           />
           <ProfileField
             icon={Phone}
-            label="WhatsApp"
-            value={profile.whatsapp || "Not provided"}
+            label={copy.profile.fields.whatsapp}
+            value={profile.whatsapp || copy.profile.notProvided}
             muted={!profile.whatsapp}
+            readOnlyLabel={copy.profile.readOnly}
           />
           <ProfileField
             icon={Globe}
-            label="Nationality"
-            value={profile.nationality || "Not provided"}
+            label={copy.profile.fields.nationality}
+            value={profile.nationality || copy.profile.notProvided}
             muted={!profile.nationality}
+            readOnlyLabel={copy.profile.readOnly}
           />
 
           {/* Date of Birth with Birthday Glow */}
@@ -553,14 +564,15 @@ export default function ProfilePage() {
                     className="text-xs mb-0.5"
                     style={{ color: "var(--bz-text-2)" }}
                   >
-                    Date of Birth
+                    {copy.profile.fields.dateOfBirth}
                   </p>
                   <RevealToggle
-                    label="Date of Birth"
+                    label={copy.profile.fields.dateOfBirth}
                     revealed={showDateOfBirth}
                     onToggle={() =>
                       toggleReveal(showDateOfBirth, setShowDateOfBirth)
                     }
+                    copy={copy}
                   />
                 </div>
                 <p
@@ -575,7 +587,7 @@ export default function ProfilePage() {
                   {showDateOfBirth && fullDateOfBirth
                     ? formatDate(fullDateOfBirth)
                     : maskDateOfBirth(profile.dateOfBirth)}
-                  {isBirthday && " 🎂 (Today!)"}
+                  {isBirthday && copy.profile.birthdayTodaySuffix}
                 </p>
               </div>
             </div>
@@ -585,19 +597,21 @@ export default function ProfilePage() {
           {profile.passportNumber && (
             <ProfileField
               icon={CreditCard}
-              label="Passport Number"
+              label={copy.profile.fields.passportNumber}
               value={
                 showPassportNumber && fullPassportNumber
                   ? fullPassportNumber
                   : maskPassportNumber(profile.passportNumber)
               }
+              readOnlyLabel={copy.profile.readOnly}
               action={
                 <RevealToggle
-                  label="Passport Number"
+                  label={copy.profile.fields.passportNumber}
                   revealed={showPassportNumber}
                   onToggle={() =>
                     toggleReveal(showPassportNumber, setShowPassportNumber)
                   }
+                  copy={copy}
                 />
               }
             />
@@ -636,7 +650,7 @@ export default function ProfilePage() {
                   className="text-xs mb-0.5"
                   style={{ color: "var(--bz-text-2)" }}
                 >
-                  Passport Expiry
+                  {copy.profile.fields.passportExpiry}
                 </p>
                 <p
                   className="text-sm font-medium break-words"
@@ -654,12 +668,18 @@ export default function ProfilePage() {
                           : "success";
                     const chipText =
                       days < 0
-                        ? `Expired ${Math.abs(days)}d ago`
+                        ? formatTemplate(copy.home.expiredAgo, {
+                            n: Math.abs(days),
+                          })
                         : days === 0
-                          ? "Expires today"
+                          ? copy.home.expiresToday
                           : days <= 365
-                            ? `⏰ ${days}d left`
-                            : `${formatLongSpan(days)} left`;
+                            ? formatTemplate(copy.profile.passportDaysLeft, {
+                                n: days,
+                              })
+                            : formatTemplate(copy.profile.passportSpanLeft, {
+                                span: formatLongSpan(days),
+                              });
                     return (
                       <span
                         className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
@@ -680,8 +700,7 @@ export default function ProfilePage() {
                     style={{ color: "var(--state-warning)" }}
                   >
                     <AlertCircle className="w-3 h-3 inline mr-1" />
-                    Your passport expires in less than 14 months. Contact your
-                    embassy to begin renewal process.
+                    {copy.profile.passportWarning}
                   </p>
                 )}
                 {passportLevel === "critical" && (
@@ -690,9 +709,7 @@ export default function ProfilePage() {
                     style={{ color: "var(--state-danger)" }}
                   >
                     <AlertCircle className="w-3 h-3 inline mr-1" />
-                    URGENT: Your passport expires in less than 9 months. You may
-                    not be able to travel internationally. Contact your embassy
-                    immediately!
+                    {copy.profile.passportCritical}
                   </p>
                 )}
                 {passportLevel === "expired" && (
@@ -701,8 +718,7 @@ export default function ProfilePage() {
                     style={{ color: "var(--state-danger)" }}
                   >
                     <AlertCircle className="w-3 h-3 inline mr-1" />
-                    Your passport has EXPIRED! Contact your embassy immediately
-                    for emergency renewal.
+                    {copy.profile.passportExpired}
                   </p>
                 )}
               </div>
@@ -712,8 +728,9 @@ export default function ProfilePage() {
           {profile.address && (
             <ProfileField
               icon={MapPin}
-              label="Address"
+              label={copy.profile.fields.address}
               value={profile.address}
+              readOnlyLabel={copy.profile.readOnly}
             />
           )}
         </div>
@@ -722,7 +739,7 @@ export default function ProfilePage() {
       {!isEditing ? (
         <section className="flex justify-end">
           <Button variant="outline" onClick={handleEdit}>
-            Edit Profile
+            {copy.profile.editProfile}
           </Button>
         </section>
       ) : (
@@ -730,7 +747,7 @@ export default function ProfilePage() {
           className="space-y-4 rounded-xl border p-6"
           style={PROFILE_CARD_STYLE}
         >
-          <h2 className="text-lg font-semibold">Edit Profile</h2>
+          <h2 className="text-lg font-semibold">{copy.profile.editProfile}</h2>
           <div className="space-y-3">
             <div>
               <label
@@ -738,7 +755,7 @@ export default function ProfilePage() {
                 className="text-xs mb-1 block"
                 style={{ color: "var(--bz-text-2)" }}
               >
-                Phone
+                {copy.profile.fields.phone}
               </label>
               <input
                 id="edit-phone"
@@ -761,7 +778,7 @@ export default function ProfilePage() {
                 className="text-xs mb-1 block"
                 style={{ color: "var(--bz-text-2)" }}
               >
-                WhatsApp
+                {copy.profile.fields.whatsapp}
               </label>
               <input
                 id="edit-whatsapp"
@@ -784,7 +801,7 @@ export default function ProfilePage() {
                 className="text-xs mb-1 block"
                 style={{ color: "var(--bz-text-2)" }}
               >
-                Address
+                {copy.profile.fields.address}
               </label>
               <textarea
                 id="edit-address"
@@ -816,10 +833,10 @@ export default function ProfilePage() {
               onClick={() => setIsEditing(false)}
               disabled={isSaving}
             >
-              Cancel
+              {copy.profile.cancel}
             </Button>
             <Button onClick={handleSave} disabled={isSaving}>
-              {isSaving ? "Saving..." : "Save Changes"}
+              {isSaving ? copy.profile.saving : copy.profile.saveChanges}
             </Button>
           </div>
         </section>
@@ -838,17 +855,19 @@ function ProfileField({
   value,
   muted,
   action,
+  readOnlyLabel = "read-only",
 }: {
   icon: React.ElementType;
   label: string;
   value: string;
   muted?: boolean;
   action?: React.ReactNode;
+  readOnlyLabel?: string;
 }) {
   return (
     <div
       className="flex items-start gap-3 group"
-      aria-label={`${label}: ${value} (read-only)`}
+      aria-label={`${label}: ${value} (${readOnlyLabel})`}
     >
       <div
         className="p-2 rounded-md backdrop-blur-sm shadow-sm"

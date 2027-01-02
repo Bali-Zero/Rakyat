@@ -23,6 +23,8 @@ export interface PortalCopy {
       settings: string;
       lkpm: string;
       billing: string;
+      referrals: string;
+      commissions: string;
     };
   };
   nav: {
@@ -31,6 +33,39 @@ export interface PortalCopy {
     vault: string;
     messages: string;
     profile: string;
+    referrals: string;
+    commissions: string;
+  };
+  sidebar: {
+    sections: {
+      services: string;
+      account: string;
+    };
+    items: {
+      dashboard: string;
+      process: string;
+      vault: string;
+      messages: string;
+      companies: string;
+      visa: string;
+      taxes: string;
+      lkpm: string;
+      billing: string;
+      profile: string;
+      family: string;
+      settings: string;
+      referrals: string;
+      commissions: string;
+    };
+    clientPortal: string;
+    partnerPortal: string;
+    logout: string;
+    skipToMain: string;
+    loading: string;
+    clientNavAria: string;
+    partnerNavAria: string;
+    privacyPolicy: string;
+    termsOfService: string;
   };
   notice: {
     unreadSingular: string;
@@ -226,5 +261,45 @@ export interface PortalCopy {
   profile: {
     title: string;
     subtitle: string;
+    unableTitle: string;
+    unableDesc: string;
+    memberSince: string;
+    happyBirthday: string;
+    birthdayTodaySuffix: string;
+    fields: {
+      email: string;
+      phone: string;
+      whatsapp: string;
+      nationality: string;
+      dateOfBirth: string;
+      passportNumber: string;
+      passportExpiry: string;
+      address: string;
+    };
+    notProvided: string;
+    readOnly: string;
+    show: string;
+    hide: string;
+    showFieldAria: string;
+    hideFieldAria: string;
+    passportDaysLeft: string;
+    passportSpanLeft: string;
+    passportWarning: string;
+    passportCritical: string;
+    passportExpired: string;
+    editProfile: string;
+    cancel: string;
+    saveChanges: string;
+    saving: string;
+    contactCannotRemove: string;
+    contactChangeConfirmed: string;
+    toastLoadError: string;
+    toastNeedsVerification: string;
+    toastTryLater: string;
+    toastContactTeam: string;
+    toastChatTeam: string;
+    toastRevealError: string;
+    toastTryAgain: string;
+    toastUpdateError: string;
   };
 }

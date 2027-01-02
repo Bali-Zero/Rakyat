@@ -74,6 +74,12 @@ interface AppSidebarProps {
    * cleared; the portal never does.
    */
   prefetchRoute?: (href: string) => void;
+  /** Optional localized strings for the portal rail (`isPortal` only). */
+  portalLabels?: {
+    brandSubtitle?: string;
+    roleLabel?: string;
+    logoutLabel?: string;
+  };
 }
 
 export function AppSidebar({
@@ -89,6 +95,7 @@ export function AppSidebar({
   onZantaraToggle,
   isZantaraOpen = false,
   prefetchRoute,
+  portalLabels,
 }: AppSidebarProps) {
   const pathname = usePathname();
   // Never on the portal, whatever it is handed (see the Link comment below).
@@ -434,7 +441,7 @@ export function AppSidebar({
                 Bali Zero
               </span>
               <span className="mt-[5px] text-[9px] font-[650] uppercase tracking-[.16em] text-[var(--tx-secondary)]">
-                Client portal
+                {portalLabels?.brandSubtitle ?? "Client portal"}
               </span>
             </span>
           )}
@@ -556,7 +563,9 @@ export function AppSidebar({
               }
               style={isPortal ? undefined : { color: "var(--nav-fg-muted)" }}
             >
-              {isPortal ? "Client Portal" : user.role || user.team || "Team"}
+              {isPortal
+                ? (portalLabels?.roleLabel ?? "Client Portal")
+                : user.role || user.team || "Team"}
             </div>
           </div>
         </div>
@@ -585,7 +594,7 @@ export function AppSidebar({
           }
         >
           <LogOut size={13} />
-          <span>Logout</span>
+          <span>{isPortal ? (portalLabels?.logoutLabel ?? "Logout") : "Logout"}</span>
         </button>
       </div>
     </aside>
