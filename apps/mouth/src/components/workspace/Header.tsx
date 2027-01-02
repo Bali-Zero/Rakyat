@@ -49,6 +49,7 @@ export function Header({
     unreadCount,
     whatsappPending,
     whatsappFailed,
+    whatsappLoading,
     isLoading: notifLoading,
     isError: notifFailed,
     clientAlertsFailed,
@@ -308,9 +309,11 @@ export function Header({
                         className="p-6 text-[11px] text-center"
                         style={{ color: "var(--bz-text-3)" }}
                       >
-                        {whatsappPending || whatsappFailed
-                          ? "No other notifications"
-                          : "No notifications"}
+                        {whatsappLoading
+                          ? "Checking WhatsApp…"
+                          : whatsappPending || whatsappFailed
+                            ? "No other notifications"
+                            : "No notifications"}
                       </div>
                     )
                   ) : (

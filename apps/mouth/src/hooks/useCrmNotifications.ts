@@ -276,6 +276,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     unreadCount,
     whatsappPending: whatsapp.isError ? undefined : whatsapp.data,
     whatsappFailed: whatsapp.isError,
+    whatsappLoading: whatsapp.isLoading,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,
