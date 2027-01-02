@@ -204,6 +204,10 @@ class KBLIEye:
 
         # 3. Matrice di Decisione (Determinismo puro)
         resolved_code = kbli["kode_kbli_2025"]
+        l4_bali = kbli.get("l4_bali")
+        bali_status = l4_bali.get("status") if isinstance(l4_bali, dict) else None
+        bali_blocked = bool(l4_bali.get("blocked")) if isinstance(l4_bali, dict) else False
+        is_bali = isinstance(location, str) and location.strip().lower() == "bali"
 
         if is_pma and not pma_verified:
             # The national PMA tuple is the disclosure gate for the decision.
@@ -216,16 +220,26 @@ class KBLIEye:
             # before advisory Bali warnings so e.g. 47111 remains REJECTED.
             state = "REJECTED"
             reason = "PERPRES_10_2021_RESERVATION"  # DNI list — 0% asing
-        elif is_pma and location == "Bali" and resolved_code in self.BALI_GOV_LETTER_CODES:
+        elif is_pma and is_bali and resolved_code in self.BALI_GOV_LETTER_CODES:
             # 9 codici citati nella Surat Gubernur 28 Gen 2026. This local
             # advisory is emitted only after the national tuple clears the
             # disclosure gate; otherwise PMA_NOT_VERIFIED is the atomic answer.
             state = "WARNING"
             reason = "BALI_GOV_LETTER_9_CODES"
-        elif location == "Bali" and resolved_code in self.BALI_MORATORIUM_RETAIL:
+        elif is_bali and resolved_code in self.BALI_MORATORIUM_RETAIL:
             # Moratorium toko modern berjejaring (INGUB 6/2025)
             state = "WARNING"
             reason = "BALI_INGUB_6_2025_MORATORIUM"
+        elif is_pma and is_bali and bali_blocked:
+            # Canonical l4_bali overlay marks this code closed/blocked for PT PMA
+            # in Bali (e.g. CHIUSO_BALI, CHIUSO_MORATORIA_BALI, CHIUSO_PMA_NO_BESAR).
+            state = "WARNING"
+            reason = "BALI_L4_PMA_BLOCKED"
+        elif is_pma and is_bali and bali_status in ("BLOCCATO_DIPENDE_SCOPE", "NON_CLASSIFICABILE"):
+            # Scope-dependent or detached-risk Bali posture requires manual review;
+            # never return unqualified STANDARD_COMPLIANCE for a Bali PT PMA.
+            state = "WARNING"
+            reason = "BALI_L4_SCOPE_REVIEW"
         elif is_pma and not is_open_pma:
             # Limitato, NON chiuso. Un PMA può salire fino a `cap` (o deve
             # soddisfare una condizione non-percentuale). WARNING, mai

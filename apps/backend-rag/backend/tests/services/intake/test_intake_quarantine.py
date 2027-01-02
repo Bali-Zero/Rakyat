@@ -11,14 +11,14 @@ noise it exists to catch). The 2026-06-12 backlog poisoning (782 empty-OCR
 
 from __future__ import annotations
 
-import pytest
-
+from backend.services.intake import closed_taxonomy, extract
 from backend.services.intake.routing import (
     QUARANTINE_MIN_OCR_CHARS,
     _ocr_char_count,
     client_already_has_doc_type,
     dedup_wall_enabled,
     is_noise_proposal,
+    names_of_type,
     quarantine_enabled,
 )
 
@@ -27,7 +27,9 @@ def _classify(doc_type_pages_text):
     """Build a classify stage_output dict from a list of per-page text strings."""
     pages, texts = doc_type_pages_text
     return {
-        "ocr_text_per_page": [{"text": t, "confidence": 0.0 if not t.strip() else 0.7} for t in texts],
+        "ocr_text_per_page": [
+            {"text": t, "confidence": 0.0 if not t.strip() else 0.7} for t in texts
+        ],
         "n_pages": len(texts),
     }
 
@@ -137,48 +139,42 @@ def test_quarantine_disabled_when_falsy(monkeypatch):
 # LEVA 3 — dedup wall (already-on-profile pre-filter)
 # --------------------------------------------------------------------------- #
 class _FakeConn:
-    """Stub asyncpg conn: returns a preset row for fetchrow, records the query."""
+    """Stub asyncpg conn: the numbers of the client's filed documents; records the query."""
 
-    def __init__(self, row):
-        self._row = row
-        self.called = False
+    def __init__(self, *numbers):
+        self._rows = [{"number": number} for number in numbers]
+        self.asked = None
 
-    async def fetchrow(self, *args, **kwargs):
-        self.called = True
-        return self._row
+    async def fetch(self, _sql, *args):
+        self.asked = args
+        return self._rows
 
-
-@pytest.mark.asyncio
-async def test_dedup_guilt_client_has_same_type():
-    """client_id resolved + already has this doc_type → dedup True (parked)."""
-    conn = _FakeConn(row={"?column?": 1})  # a matching documents row exists
-    assert await client_already_has_doc_type(conn, 659, "sk_kemenkumham") is True
-    assert conn.called is True  # the DB was actually queried
+    async def fetchrow(self, _sql, *args):
+        self.asked = args
+        return self._rows[0] if self._rows else None
 
 
-@pytest.mark.asyncio
-async def test_dedup_innocence_client_has_no_such_type():
-    """client resolved but NO existing doc of this type → not a dup (stays review)."""
-    conn = _FakeConn(row=None)
-    assert await client_already_has_doc_type(conn, 659, "passport") is False
-    assert conn.called is True
+def test_one_type_has_every_name_the_reader_and_the_crm_give_it():
+    assert names_of_type("kitas") == names_of_type(" ITAS ") == ["itas", "kitas", "kitas_card"]
+    assert names_of_type("visa") == names_of_type("voa")
+    assert names_of_type("nib") == names_of_type("oss_certificate")
+    assert names_of_type("itk") == ["itk"], "another permit, another document"
+    # A code the two taxonomies know as one and the same is one type here as well.
+    for reader, crm in closed_taxonomy.CODE_ALIASES.items():
+        assert crm == "other" or crm in names_of_type(reader)
+    # And a name the reader turns into another one, when a card can have it.
+    for name, reader in extract._DOC_TYPE_ALIASES.items():
+        if name in {*closed_taxonomy.COMPLETE_DOCUMENT_CATEGORY_MAP, "evisa", "kitap", "kitas_card", "oss"}:
+            assert name in names_of_type(reader)
 
 
-@pytest.mark.asyncio
-async def test_dedup_innocence_unresolved_client_short_circuits():
-    """No client_id → never a dup, and the DB is NOT queried (cheap short-circuit)."""
-    conn = _FakeConn(row={"x": 1})
-    assert await client_already_has_doc_type(conn, None, "nib") is False
-    assert conn.called is False
-
-
-@pytest.mark.asyncio
-async def test_dedup_innocence_unknown_type_short_circuits():
-    """doc_type 'unknown' (or empty) has nothing to dedup against → False, no query."""
-    conn = _FakeConn(row={"x": 1})
-    assert await client_already_has_doc_type(conn, 659, "unknown") is False
-    assert await client_already_has_doc_type(conn, 659, "") is False
-    assert conn.called is False
+async def test_a_document_of_the_same_type_is_seen_whatever_it_says():
+    assert await client_already_has_doc_type(_FakeConn(None), 659, "travel_ticket") is True
+    assert await client_already_has_doc_type(_FakeConn(), 659, "travel_ticket") is False
+    for client_id, doc_type in ((None, "nib"), (659, "unknown"), (659, "")):
+        conn = _FakeConn(None)
+        assert await client_already_has_doc_type(conn, client_id, doc_type) is False
+        assert conn.asked is None
 
 
 def test_dedup_wall_disabled_by_default(monkeypatch):

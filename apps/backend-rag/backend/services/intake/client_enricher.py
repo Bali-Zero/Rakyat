@@ -87,7 +87,7 @@ def _to_date(value: Any) -> date | None:
             return _plausible(datetime.strptime(s, fmt).date())
         except ValueError:
             continue
-    logger.warning("client_enricher: unparseable date %r — skipping field", s)
+    logger.warning("client_enricher: unparseable date (%d characters) — skipping field", len(s))
     return None
 
 

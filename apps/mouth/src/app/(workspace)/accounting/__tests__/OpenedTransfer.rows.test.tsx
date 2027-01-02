@@ -312,3 +312,29 @@ describe("the invoices of another amount", () => {
     expect(row(9)).toHaveTextContent("9.000.000");
   });
 });
+
+describe("paid invoices that cannot take the transfer", () => {
+  it("can narrow the list without choosing any invoice or dropping an unknown verdict", () => {
+    open([], {
+      recorded: [
+        invoice(1, "2026-12-19", { link_allowed: false }),
+        invoice(2, "2026-12-19", { link_allowed: true }),
+        invoice(3, "2026-12-19"),
+      ],
+    });
+    expect(row(1)).toHaveTextContent("Cannot link");
+    const toggle = screen.getByRole("checkbox", { name: /Hide 1 invoice/ });
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("cc-cand-1")).toBeNull();
+    for (const id of [2, 3])
+      expect(within(row(id)).getByRole("radio")).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(within(row(1)).getByRole("radio")).not.toBeChecked();
+  });
+
+  it("keeps the reasons visible when every listed link is refused", () => {
+    open([], { recorded: [invoice(1, "2026-12-19", { link_allowed: false })] });
+    expect(row(1)).toHaveTextContent("Cannot link");
+    expect(screen.queryByRole("checkbox", { name: /Hide/ })).toBeNull();
+  });
+});

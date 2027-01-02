@@ -100,6 +100,7 @@ export function disclosePmaInfo(
       capVerified: false,
       routeTo: null,
       citation: null,
+      verifiedAt: null,
     };
   }
 
@@ -114,6 +115,7 @@ export function disclosePmaInfo(
     verificationStatus: "located",
     officialBasis: provenance.pma.locator,
     sourceVintage: provenance.pma.vintage,
+    verifiedAt: publicText(raw.pma_verified_at),
     capSpecial: maxForeign === "special",
     capVerified: maxForeign !== null,
     routeTo: publicText(raw.pma_route_to),
@@ -335,6 +337,7 @@ export function discloseBaliL4(
     needsReview: l4.needs_review,
     blocked: l4.blocked,
     from2020: publicText(l4.from_2020),
+    verifiedAt: publicText(l4.verified_at),
     moratorium,
     closure,
   };

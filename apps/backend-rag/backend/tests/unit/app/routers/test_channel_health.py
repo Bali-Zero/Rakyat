@@ -22,7 +22,7 @@ def _build_app_with_db_pool(db_pool=None):
     return app
 
 
-def _fake_pool(pending: int = 5, last_ts: float | None = 12345.0):
+def _fake_pool(pending: int = 5, last_ts: float | None = 12345.0, *, available=True):
     """Build a fake db_pool that returns the given queue depth."""
 
     class FakePool:
@@ -30,6 +30,12 @@ def _fake_pool(pending: int = 5, last_ts: float | None = 12345.0):
             class _Cm:
                 async def __aenter__(self_inner):
                     class _Conn:
+                        async def fetchval(self_c, sql, **kwargs):
+                            assert "wa_broker_gauge" in sql and "wa_outbox" in sql
+                            if isinstance(available, Exception):
+                                raise available
+                            return available
+
                         async def fetchrow(self_c, sql, *args):
                             return {"pending": pending, "last_ts": last_ts}
 
@@ -69,8 +75,7 @@ def test_channel_health_unknown_channel_returns_404():
     assert r.status_code == 404
 
 
-def test_channel_health_no_db_pool_returns_zero_queue_depth():
-    """When db_pool is None (no DB available), endpoint returns ok with queue_depth=0."""
+def test_channel_health_missing_pool_cannot_confirm_whatsapp():
     app = _build_app_with_db_pool(db_pool=None)
     client = TestClient(app)
 
@@ -78,8 +83,31 @@ def test_channel_health_no_db_pool_returns_zero_queue_depth():
     assert r.status_code == 200
     body = r.json()
     assert body["queue_depth"] == 0
-    assert body["status"] == "ok"
+    assert body["status"] == "fail"
     assert body["last_event_seen_at"] is None
+    assert client.get("/api/channels/web/health").json()["status"] == "ok"
+
+
+def test_whatsapp_cannot_be_green_from_an_empty_webhook_queue_alone():
+    for available in (False, None, TimeoutError()):
+        pool = _fake_pool(pending=0, available=available)
+        client = TestClient(_build_app_with_db_pool(pool))
+        result = client.get("/api/channels/whatsapp/health")
+        assert result.status_code == 200
+        assert result.json()["status"] == "fail"
+        assert result.json()["queue_depth"] == 0
+        assert client.get("/api/channels/instagram/health").json()["status"] == "ok"
+
+
+def test_whatsapp_still_observes_queue_depth_with_healthy_replies():
+    for count, status in [(0, "ok"), (21, "degraded"), (101, "fail")]:
+        client = TestClient(_build_app_with_db_pool(_fake_pool(pending=count)))
+        body = client.get("/api/channels/whatsapp/health").json()
+        assert body["status"] == status
+        assert body["metadata"] == {
+            "thresholds": {"ok": 20, "degraded": 100},
+            "window_minutes": 60,
+        }
 
 
 def test_channel_health_classifies_status_by_queue_depth():

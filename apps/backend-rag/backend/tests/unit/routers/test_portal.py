@@ -638,6 +638,26 @@ class TestSettings:
         data = response.json()
         assert data["success"] is True
 
+    @pytest.mark.parametrize("lang", ["en", "it", "id", "fr", "ru"])
+    def test_update_preferences_accepts_supported_languages(
+        self,
+        client,
+        mock_portal_service,
+        lang,
+    ):
+        """All five portal languages are accepted by PATCH /api/portal/settings."""
+        mock_portal_service.update_preferences.return_value = {
+            "language": lang,
+        }
+
+        response = client.patch(
+            "/api/portal/settings",
+            json={"language": lang},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["data"]["language"] == lang
+
     def test_update_preferences_rejects_unsupported_language(
         self,
         client,
@@ -646,7 +666,7 @@ class TestSettings:
         """Only languages supported by the client portal can be persisted."""
         response = client.patch(
             "/api/portal/settings",
-            json={"language": "fr"},
+            json={"language": "de"},
         )
 
         assert response.status_code == 422
