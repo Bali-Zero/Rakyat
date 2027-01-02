@@ -169,7 +169,7 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
       "Beberapa halaman juga menyimpan catatan kecil di peramban Anda tanpa cookie: bahasa dan warna pilihan Anda, artikel yang Anda sukai, kotak yang Anda centang dalam sebuah daftar, obrolan yang Anda mulai beserta kode acak untuk peramban Anda, pesan yang Anda sematkan, dan jawaban yang Anda berikan kepada alat visa kami. Catatan itu tersimpan di peramban Anda sampai masa berlakunya habis, atau sampai Anda menghapus data situs kami di pengaturan peramban.",
     ],
     questions:
-      "Jika ada pertanyaan, hubungi [privacy@balizero.com](mailto:privacy@balizero.com). Lihat juga [Kebijakan Privasi](/privacy) kami.",
+      "Jika ada pertanyaan, hubungi [privacy@balizero.com](mailto:privacy@balizero.com). Lihat juga [Kebijakan Privasi](/id/privacy) kami.",
   },
   it: {
     title: "Cookie Policy",
@@ -239,7 +239,7 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
       "Alcune pagine tengono anche piccole note nel tuo browser senza cookie: la lingua e i colori, gli articoli che ti sono piaciuti, le caselle che hai spuntato in un elenco, una chat che hai iniziato, con un codice casuale per il tuo browser, i messaggi che hai fissato in alto e le risposte che dai ai nostri strumenti per i visti. Restano nel tuo browser fino alla scadenza, o finché non cancelli i dati del nostro sito dalle impostazioni del browser.",
     ],
     questions:
-      "Per domande scrivi a [privacy@balizero.com](mailto:privacy@balizero.com). Leggi anche la nostra [Informativa sulla privacy](/privacy).",
+      "Per domande scrivi a [privacy@balizero.com](mailto:privacy@balizero.com). Leggi anche la nostra [Informativa sulla privacy](/it/privacy).",
   },
   ru: {
     title: "Политика cookie",
@@ -309,7 +309,7 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
       "Некоторые страницы также хранят в вашем браузере небольшие записи без cookie: язык и цвета, понравившиеся вам статьи, отмеченные пункты списка, начатый чат и случайный код вашего браузера, закреплённые сообщения и ответы, которые вы даёте нашим визовым инструментам. Они хранятся в вашем браузере до истечения срока или пока вы не удалите данные нашего сайта в настройках браузера.",
     ],
     questions:
-      "С вопросами пишите на [privacy@balizero.com](mailto:privacy@balizero.com). См. также нашу [Политику конфиденциальности](/privacy).",
+      "С вопросами пишите на [privacy@balizero.com](mailto:privacy@balizero.com). См. также нашу [Политику конфиденциальности](/ru/privacy).",
   },
   fr: {
     title: "Politique de cookies",
@@ -376,7 +376,7 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
       "Certaines pages gardent aussi de petites notes dans votre navigateur, sans cookie : votre langue et vos couleurs, les articles que vous avez aimés, les cases cochées dans une liste, une discussion commencée, avec un code aléatoire propre à votre navigateur, les messages épinglés et les réponses que vous donnez à nos outils de visa. Elles restent dans votre navigateur jusqu'à leur expiration, ou jusqu'à ce que vous effaciez les données de notre site dans les réglages du navigateur.",
     ],
     questions:
-      "Pour toute question, écrivez à [privacy@balizero.com](mailto:privacy@balizero.com). Voir aussi notre [Politique de confidentialité](/privacy).",
+      "Pour toute question, écrivez à [privacy@balizero.com](mailto:privacy@balizero.com). Voir aussi notre [Politique de confidentialité](/fr/privacy).",
   },
 };
 
