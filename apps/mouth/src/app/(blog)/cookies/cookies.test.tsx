@@ -8,6 +8,12 @@ import { BZ_SESSION_COOKIE } from "@balizero/core/auth";
 import { INTERNAL_ACCESS_COOKIE } from "@/app/(visa-oracle)/visa-oracle/_lib/internal-access";
 import { COOKIE as TAX_INTERVIEW_COOKIE } from "@/app/(assessment)/tax_interview/_server/access";
 import { ASSESSMENT_COOKIE } from "@/app/api/assessment/_access";
+import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
+import { isR19Route } from "@/components/r19/routePolicy";
+import { CookiePolicy } from "@/components/privacy/cookies/CookiePolicy";
+import { COOKIE_TEXTS, cookiesPath } from "@/components/privacy/cookies/texts";
+import { POLICIES, policyPath } from "@/components/privacy/policy";
+import { LOCALES } from "@/i18n/types";
 import { PENDING_COOKIE } from "@/app/visa/voa/auth/contract";
 import { VOA_LOCALE_COOKIE } from "@/app/visa/voa/voa-locale";
 
@@ -60,11 +66,37 @@ describe("the cookie page", () => {
         .getAllByRole("row")
         .filter((row) =>
           row
-            .querySelector("td span")
+            .querySelector("th span")
             ?.textContent?.split(" / ")
             .includes(name),
         ),
     ).toHaveLength(1);
+  });
+
+  it.each(LOCALES)("is the same page in %s", (locale) => {
+    const { container } = render(<CookiePolicy locale={locale} />);
+    expect(container.firstElementChild).toHaveAttribute("lang", locale);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      COOKIE_TEXTS[locale].title,
+    );
+    // The times are the same numbers, and each row says its own.
+    const numbers = (text: string) => text.match(/\d+/g);
+    Object.entries(COOKIE_TEXTS[locale].about).forEach(([name, [lifetime]]) =>
+      expect(numbers(lifetime), name).toEqual(
+        numbers(
+          COOKIE_TEXTS.en.about[name as keyof typeof COOKIE_TEXTS.en.about][0],
+        ),
+      ),
+    );
+    expect(container.querySelector(`a[href="${policyPath(locale)}"]`)).not.toBe(
+      null,
+    );
+    expect(JSON.stringify(POLICIES[locale])).toContain(
+      `](${cookiesPath(locale)})`,
+    );
+    expect(container.textContent).not.toMatch(/\]\(/);
+    expect(classifyTwoSegmentPath(cookiesPath(locale))).toBe("pass");
+    expect(isR19Route(cookiesPath(locale))).toBe(true);
   });
 
   it("knows every file that writes a cookie", () => {

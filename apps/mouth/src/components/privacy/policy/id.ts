@@ -46,7 +46,7 @@ export const id: Policy = {
         {
           list: [
             "Jawaban yang Anda berikan pada alat kami, seperti kuis visa",
-            "Data penggunaan (halaman yang dikunjungi, jenis perangkat dan peramban, sumber kunjungan), melalui Google Analytics dengan IP yang dianonimkan. Di balizero.com cookie-nya aktif secara bawaan; di portal klien cookie itu tetap nonaktif (lihat [Kebijakan Cookie](/cookies))",
+            "Data penggunaan (halaman yang dikunjungi, jenis perangkat dan peramban, sumber kunjungan), melalui Google Analytics dengan IP yang dianonimkan. Di balizero.com cookie-nya aktif secara bawaan; di portal klien cookie itu tetap nonaktif (lihat [Kebijakan Cookie](/id/cookies))",
             "Catatan kami sendiri tentang kunjungan Anda: halaman, asal kunjungan, dan kode yang dibuat dari alamat IP Anda",
             "Alamat email Anda, jika Anda meminta pengingat",
             "Catatan teknis setiap permintaan ke sistem kami, dengan alamat IP Anda",
@@ -70,10 +70,10 @@ export const id: Policy = {
       blocks: [
         {
           list: [
-            "**Perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya",
-            "**Persetujuan eksplisit (Pasal 20 ayat (2) huruf a UU PDP):** jika diwajibkan hukum, misalnya untuk data anak dan data keuangan pribadi, serta untuk pengingat yang Anda minta",
-            "**Kewajiban hukum (Pasal 20 ayat (2) huruf c UU PDP):** untuk menyimpan catatan pajak sesuai hukum pajak Indonesia",
-            "**Kepentingan yang sah (Pasal 20 ayat (2) huruf f UU PDP):** untuk menjawab Anda sebelum menjadi klien, memeriksa jawaban AI kami, mengetahui bagaimana situs web kami dipakai, menjaga keamanan sistem kami, dan meningkatkan layanan kami",
+            "**Pemenuhan kewajiban perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya",
+            "**Persetujuan yang sah secara eksplisit (Pasal 20 ayat (2) huruf a UU PDP):** jika diwajibkan hukum, misalnya untuk data anak dan data keuangan pribadi, serta untuk pengingat yang Anda minta",
+            "**Pemenuhan kewajiban hukum (Pasal 20 ayat (2) huruf c UU PDP):** untuk menyimpan catatan pajak sesuai hukum pajak Indonesia",
+            "**Pemenuhan kepentingan yang sah lainnya (Pasal 20 ayat (2) huruf f UU PDP):** untuk menjawab Anda sebelum menjadi klien, memeriksa jawaban AI kami, mengetahui bagaimana situs web kami dipakai, menjaga keamanan sistem kami, dan meningkatkan layanan kami",
           ],
         },
         {
@@ -141,7 +141,7 @@ export const id: Policy = {
               ["Xendit", "Pembayaran online", "Indonesia"],
               [
                 "Sentry, Langfuse",
-                "Laporan kesalahan dan mutu, tanpa data pribadi",
+                "Laporan kesalahan dan mutu, dengan rincian pribadi yang sudah dihapus",
                 "Di luar Indonesia",
               ],
             ],
@@ -175,7 +175,7 @@ export const id: Policy = {
                 "30 hari, atau 90 hari jika Anda meminta kami meneruskannya kepada konsultan",
               ],
               [
-                "Penghitung waktu visa dan pengingatnya",
+                "Visa clock, penghitung waktu menuju akhir visa, dan pengingatnya",
                 "90 hari, atau sampai tanggal visa Anda jika tanggal itu jatuh lebih belakangan",
               ],
               [
@@ -187,7 +187,7 @@ export const id: Policy = {
                 "Paling lama 14 bulan",
               ],
               ["Salinan sementara", "Dari beberapa detik hingga 7 hari"],
-              ["Log teknis dengan alamat IP", "90 hari"],
+              ["Catatan teknis dengan alamat IP", "90 hari"],
               [
                 "Salinan cadangan basis data dan indeks pencarian kami",
                 "30 salinan harian terbaru, dan untuk indeks pencarian juga 4 salinan mingguan terbaru; yang tertua dihapus saat salinan baru dibuat",
@@ -207,7 +207,7 @@ export const id: Policy = {
           ],
         },
         {
-          p: "Sebagian log teknis sudah melewati batas di tabel dan menunggu dihapus. Berkas klien, pindaian dokumen, dan catatan pajak tidak pernah dihapus oleh komputer saja: seseorang memeriksanya lebih dulu. Anda dapat meminta kami menghapus data Anda melalui formulir di akhir halaman ini. Jawaban Visa on Arrival juga dapat dihapus dari halaman hasil, di peramban yang sama, sampai Anda menutupnya atau memulai pemeriksaan baru.",
+          p: "Sebagian catatan teknis sudah melewati batas di tabel dan menunggu dihapus. Berkas klien, pindaian dokumen, dan catatan pajak tidak pernah dihapus oleh komputer saja: seseorang memeriksanya lebih dulu. Anda dapat meminta kami menghapus data Anda melalui formulir di akhir halaman ini. Jawaban Visa on Arrival juga dapat dihapus dari halaman hasil, di peramban yang sama, sampai Anda menutupnya atau memulai pemeriksaan baru.",
         },
       ],
     },
@@ -222,14 +222,14 @@ export const id: Policy = {
             "**Penghapusan:** Meminta kami berhenti memakai data Anda dan menghapusnya. Setelah memastikan bahwa permintaan itu dari Anda, kami menghapusnya, lalu memberi tahu Anda paling lambat 3 x 24 jam (72 jam) setelah penghapusan. Data yang wajib kami simpan menurut hukum (misalnya catatan pajak, 10 tahun) dihapus saat masa retensi itu berakhir, dan salinan cadangan terhapus saat digantikan yang lebih baru, sesuai tabel di atas",
             "**Portabilitas:** Menerima data Anda dalam format yang terstruktur",
             "**Penarikan persetujuan:** Menarik kembali, kapan saja, persetujuan yang pernah Anda berikan, melalui formulir di akhir halaman ini",
-            "**Pembatasan:** Meminta kami menunda atau membatasi pemakaian data Anda",
+            "**Pembatasan:** Meminta kami menunda atau membatasi pemrosesan data Anda",
             "**Keberatan:** Mengajukan keberatan atas keputusan yang dibuat hanya oleh komputer dan berdampak penting bagi Anda",
             "**Pengaduan:** Mengajukan pengaduan kepada lembaga pelindungan data pribadi Indonesia",
-            "**Ganti rugi:** Menggugat dan menerima ganti rugi jika data pribadi Anda diproses dengan melanggar hukum",
+            "**Ganti rugi:** Menggugat di pengadilan dan menerima ganti rugi, sesuai peraturan perundang-undangan, jika data pribadi Anda diproses dengan melanggar hukum",
           ],
         },
         {
-          p: "Formulir di akhir halaman ini adalah cara tercepat. Anda dapat memakainya untuk diri sendiri, untuk anak Anda, atau untuk orang yang Anda wakili. Anda mendapat nomor dan batas waktu jawaban dari tim kami: 3 x 24 jam (72 jam). Hukum memberi kami waktu yang sama untuk memperlihatkan data Anda, memperbaikinya, atau berhenti memakainya. Sebelum mengirim atau mengubah apa pun, kami memeriksa bahwa permintaan itu benar-benar dari Anda, misalnya dengan menulis ke email atau nomor telepon yang sudah ada di berkas Anda. Anda juga dapat menulis kepada Pejabat Pelindungan Data Pribadi kami di [privacy@balizero.com](mailto:privacy@balizero.com).",
+          p: "Formulir di akhir halaman ini adalah cara tercepat. Anda dapat memakainya untuk diri sendiri, untuk anak Anda, atau untuk orang yang Anda wakili. Anda mendapat nomor dan batas waktu jawaban dari tim kami: 3 x 24 jam (72 jam). Hukum memberi kami waktu yang sama untuk memperlihatkan data Anda, memperbaikinya, atau berhenti memakainya. Sebelum mengirim atau mengubah apa pun, kami memeriksa bahwa permintaan itu benar-benar dari Anda, misalnya dengan menulis ke email atau nomor telepon yang sudah ada di berkas Anda. Anda juga dapat menulis kepada Pejabat atau Petugas Pelindungan Data Pribadi kami di [privacy@balizero.com](mailto:privacy@balizero.com).",
         },
       ],
     },
@@ -250,7 +250,7 @@ export const id: Policy = {
       title: "8. Jika Terjadi Masalah",
       blocks: [
         {
-          p: "Jika terjadi kegagalan pelindungan data pribadi yang menyangkut data Anda, kami akan memberi tahu Anda dan otoritas Indonesia yang berwenang (Komdigi, yaitu Kementerian Komunikasi dan Digital, serta Lembaga PDP) dalam **72 jam** (3 x 24 jam) sejak diketahui, sesuai Pasal 46 UU PDP.",
+          p: "Jika terjadi kegagalan pelindungan data pribadi yang menyangkut data Anda, kami akan memberi tahu Anda dan otoritas Indonesia yang berwenang (Komdigi, yaitu Kementerian Komunikasi dan Digital, serta Lembaga PDP, yaitu lembaga pelindungan data pribadi) dalam **72 jam** (3 x 24 jam) sejak diketahui, sesuai Pasal 46 UU PDP.",
         },
       ],
     },
@@ -258,7 +258,7 @@ export const id: Policy = {
       title: "9. Kontak",
       blocks: [
         {
-          p: "**Pejabat Pelindungan Data Pribadi:** [privacy@balizero.com](mailto:privacy@balizero.com)",
+          p: "**Pejabat atau Petugas Pelindungan Data Pribadi:** [privacy@balizero.com](mailto:privacy@balizero.com)",
         },
         {
           p: "**Pertanyaan umum:** [info@balizero.com](mailto:info@balizero.com)",

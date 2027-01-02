@@ -46,6 +46,12 @@ describe.each(LOCALES)("the privacy policy in %s", (locale) => {
     expect(screen.getByRole("link", { current: "page" })).toHaveTextContent(
       LOCALE_NAMES[locale],
     );
+    const menu = { en: "Languages", id: "Bahasa", it: "Lingue", ru: "Языки" };
+    expect(
+      screen.getByRole("navigation", {
+        name: { ...menu, fr: "Langues" }[locale],
+      }),
+    ).toBeInTheDocument();
     for (const other of LOCALES)
       expect(
         screen.getByRole("link", { name: LOCALE_NAMES[other] }),

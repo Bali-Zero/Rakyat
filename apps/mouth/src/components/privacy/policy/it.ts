@@ -46,7 +46,7 @@ export const it: Policy = {
         {
           list: [
             "Le risposte che dai ai nostri strumenti, come il quiz sui visti",
-            "Dati di utilizzo (pagine visitate, tipo di dispositivo e browser, provenienza), tramite Google Analytics con IP anonimizzato. Su balizero.com i suoi cookie sono attivi dall'inizio; nel portale clienti restano spenti (vedi la [Cookie Policy](/cookies))",
+            "Dati di utilizzo (pagine visitate, tipo di dispositivo e browser, provenienza), tramite Google Analytics con IP anonimizzato. Su balizero.com i suoi cookie sono attivi per impostazione predefinita; nel portale clienti restano spenti (vedi la [Cookie Policy](/it/cookies))",
             "Il nostro registro della tua visita: le pagine, da dove arrivi e un codice ricavato dal tuo indirizzo IP",
             "La tua email, se ci chiedi un promemoria",
             "Registri tecnici di ogni richiesta ai nostri sistemi, con il tuo indirizzo IP",
@@ -145,7 +145,7 @@ export const it: Policy = {
               ["Xendit", "Pagamenti online", "Indonesia"],
               [
                 "Sentry, Langfuse",
-                "Segnalazioni di errori e qualità, senza dati personali",
+                "Segnalazioni di errori e qualità, con i dettagli personali tolti",
                 "Fuori dall'Indonesia",
               ],
             ],
@@ -179,7 +179,7 @@ export const it: Policy = {
                 "30 giorni, o 90 se ci chiedi di passarli a un consulente",
               ],
               [
-                "Conto alla rovescia del visto e promemoria",
+                "Visa clock, il conto alla rovescia del visto, e i suoi promemoria",
                 "90 giorni, o fino alla data del visto se arriva dopo",
               ],
               [

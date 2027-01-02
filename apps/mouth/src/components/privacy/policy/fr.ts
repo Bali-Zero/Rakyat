@@ -30,7 +30,7 @@ export const fr: Policy = {
         {
           list: [
             "Nationalité, date de naissance, sexe et adresse",
-            "Numéro de passeport, copie du passeport et photographie",
+            "Numéro de passeport, scan du passeport et photographie",
             "KTP (carte d'identité indonésienne) et NPWP (numéro fiscal)",
             "Visas et permis, avec leurs dates d'expiration",
             "Documents de la société et personnes qui y figurent",
@@ -46,7 +46,7 @@ export const fr: Policy = {
         {
           list: [
             "Les réponses que vous donnez à nos outils, comme le quiz visa",
-            "Données de visite (pages vues, type d'appareil et de navigateur, provenance), par Google Analytics avec IP anonymisée. Sur balizero.com, ses cookies sont actifs d'emblée ; sur le portail client, ils restent désactivés (voir la [Politique de cookies](/cookies))",
+            "Données de visite (pages vues, type d'appareil et de navigateur, provenance), par Google Analytics avec IP anonymisée. Sur balizero.com, ses cookies sont actifs par défaut ; sur le portail client, ils restent désactivés (voir la [Politique de cookies](/fr/cookies))",
             "Notre propre trace de votre visite : les pages, votre provenance et un code tiré de votre adresse IP",
             "Votre e-mail, si vous nous demandez un rappel",
             "Traces techniques de chaque requête à nos systèmes, avec votre adresse IP",
@@ -141,7 +141,7 @@ export const fr: Policy = {
               ["Xendit", "Paiements en ligne", "Indonésie"],
               [
                 "Sentry, Langfuse",
-                "Rapports d'erreurs et de qualité, sans données personnelles",
+                "Rapports d'erreurs et de qualité, dont les détails personnels sont retirés",
                 "Hors d'Indonésie",
               ],
             ],
@@ -178,7 +178,7 @@ export const fr: Policy = {
                 "30 jours, ou 90 si vous nous demandez de les transmettre à un consultant",
               ],
               [
-                "Compte à rebours du visa et rappels",
+                "Visa clock, notre compte à rebours jusqu'à la fin du visa, et ses rappels",
                 "90 jours, ou jusqu'à la date de votre visa si elle est plus tardive",
               ],
               [
@@ -210,7 +210,7 @@ export const fr: Policy = {
           ],
         },
         {
-          p: "Certaines traces techniques ont déjà dépassé la durée du tableau et attendent d'être supprimées. Les dossiers clients, les copies de documents et les documents fiscaux ne sont jamais supprimés par un ordinateur seul : une personne vérifie d'abord. Vous pouvez nous demander de supprimer vos données avec le formulaire à la fin de cette page. Les réponses sur le visa à l'arrivée peuvent aussi être supprimées depuis la page du résultat, dans le même navigateur, tant que vous ne le fermez pas et ne commencez pas un nouveau contrôle.",
+          p: "Certaines traces techniques ont déjà dépassé la durée du tableau et attendent d'être supprimées. Les dossiers clients, les scans de documents et les documents fiscaux ne sont jamais supprimés par un ordinateur seul : une personne vérifie d'abord. Vous pouvez nous demander de supprimer vos données avec le formulaire à la fin de cette page. Les réponses sur le visa à l'arrivée peuvent aussi être supprimées depuis la page du résultat, dans le même navigateur, tant que vous ne le fermez pas et ne commencez pas un nouveau contrôle.",
         },
       ],
     },
@@ -267,7 +267,7 @@ export const fr: Policy = {
           p: "**Questions générales :** [info@balizero.com](mailto:info@balizero.com)",
         },
         {
-          p: "Bali Zero · Jalan Raya Anyar No. 2, Kerobokan, Badung, Bali 80361, Indonesia · +62 821 3454 721 · Enregistrement comme opérateur de systèmes électroniques (PSE) : TD-PSE 029817.01/DJAI.PSE/09/2026 (Komdigi, enregistré le 14 septembre 2026)",
+          p: "Bali Zero · Jalan Raya Anyar No. 2, Kerobokan, Badung, Bali 80361, Indonésie · +62 821 3454 721 · Enregistrement comme opérateur de systèmes électroniques (PSE) : TD-PSE 029817.01/DJAI.PSE/09/2026 (Komdigi, enregistré le 14 septembre 2026)",
         },
       ],
     },
