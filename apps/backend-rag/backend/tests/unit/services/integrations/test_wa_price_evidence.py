@@ -171,3 +171,89 @@ def test_live_public_service_notes_are_requirements_not_price_fields():
     wire = {"pricing_block": block}
     assert check_answer(f"Price: {entry['price']}. Requires a USD 130,000 deposit.", question, wire)
     assert not check_answer("Our fee is USD 130,000.", question, wire)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "Source: PP 48/2021, Article 123",
+        "UU 63/2024",
+        "UU PPh No. 36/2008, Pasal 26",
+        "PP 28/2025",
+        "Permenkumham 22/2023",
+        "2026-01-01",
+        "4 August 2023",
+        "KBLI 2025",
+        "2026 price list",
+    ],
+)
+def test_citations_and_calendar_dates_never_authorize_a_second_number(reference):
+    assert accepts_amounts(reference, {}, None)
+    assert accepts_amounts(f"{reference}. Price Rp 750.000.", WIRE, BLOCK)
+    assert not accepts_amounts(f"{reference}. Price 3200000.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our fee: a USD 130,000 deposit.",
+        "Price: minimum deposit USD 130,000.",
+        "Biaya jasa: modal minimal IDR 2.5 billion.",
+        "PNBP: deposit USD 130,000.",
+        "La nostra tariffa: deposito di *USD 130,000*.",
+    ],
+)
+def test_charge_label_survives_colon(text):
+    assert not accepts_amounts(text, WIRE, BLOCK)
+
+
+def test_whatsapp_formatting_does_not_change_a_fact():
+    wire = {
+        "chunks": [
+            {"text": "Paid-up capital: **IDR 2.5 billion**. Requires a _USD 130,000_ deposit."}
+        ]
+    }
+    assert accepts_amounts("Minimum capital is *IDR 2.5 billion*.", wire, None)
+    assert accepts_amounts("Requires a *USD 130,000* deposit.", wire, None)
+    assert accepts_amounts("Minimum capital (IDR 2.5 billion).", wire, None)
+    assert not accepts_amounts("Our fee: *USD 130,000* deposit.", wire, None)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Compliance Takeover",
+        "Compliance Core Retainer",
+        "Compliance Employer Retainer",
+        "PSE Registration",
+        "PMSE VAT Assessment",
+    ],
+)
+def test_compliance_disclosure_is_not_a_separate_charge(name):
+    from backend.services.integrations.wa_price_evidence import check_answer
+    from backend.services.pricing.pricing_service import get_pricing_service
+    from backend.services.rag.agentic.wa_package_builder import _sanitize_pricing_block
+
+    query = "Price " + name
+    block = _sanitize_pricing_block(get_pricing_service().search_service(query))
+    assert block
+    price = next(
+        row["price"]
+        for row in block["results"]["compliance_retainers"].values()
+        if name in row["name"]
+    )
+    wire = {"pricing_block": block}
+    for notice in (
+        " (government fees excluded)",
+        ", government fees not included",
+        " (government fees are extra)",
+    ):
+        assert check_answer(name + ": " + price + notice, query, wire)
+    assert not check_answer(f"{price} (government fees excluded) + PNBP {price}", query, wire)
+    assert not check_answer("PNBP: " + price, query, wire)
+
+
+def test_reference_words_and_mixed_amounts_stay_local():
+    assert not accepts_amounts("Please pay in 2000 dollars.", WIRE, BLOCK)
+    assert not accepts_amounts("Our total: USD 130,000 deposit.", WIRE, BLOCK)
+    assert accepts_amounts("Price Rp 750000 with USD 130,000 deposit.", WIRE, BLOCK)
