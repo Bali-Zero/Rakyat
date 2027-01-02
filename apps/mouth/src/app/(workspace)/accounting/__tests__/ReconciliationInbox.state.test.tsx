@@ -45,6 +45,7 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
   accountingApi: {
     getReconciliationInbox: vi.fn(),
     getMatchCandidates: vi.fn(),
+    confirm: vi.fn(),
     getBankTransactions: vi.fn(),
     getDoneToday: vi.fn(),
     getSetAsideLabel: vi.fn(),
@@ -1198,5 +1199,66 @@ describe("the open transfer and the state its answer belongs to", () => {
       expect(last()).toMatchObject({ pick: null });
       expect(last().props.pair).toBe(false);
     });
+  });
+});
+
+describe("a temporary error reading invoices", () => {
+  function show() {
+    api.getReconciliationInbox.mockResolvedValue([transfer({ light: "yellow" })]);
+    return render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+      />,
+    );
+  }
+
+  it("recovers one failed read without selecting an invoice or writing", async () => {
+    api.getMatchCandidates.mockRejectedValueOnce({ statusCode: 500 }).mockResolvedValue(answer([eleven]) as never);
+    show();
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, failed: false, candidates: [11], pick: null }));
+    expect(api.getMatchCandidates.mock.calls).toEqual([[1], [1]]);
+    expect(api.confirm).not.toHaveBeenCalled();
+    expect(api.linkRecorded).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 404, 422, 429, 500, 502, 503, 504])("stops and offers a manual retry for %i", async (statusCode) => {
+    api.getMatchCandidates.mockRejectedValue({ statusCode });
+    show();
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, failed: true, pick: null }));
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(statusCode >= 500 ? 2 : 1);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repeat a failed read after switching to a new transfer", async () => {
+    api.getReconciliationInbox.mockResolvedValue([
+      transfer({ txn_id: 1, light: "yellow" }),
+      transfer({ txn_id: 2, light: "yellow" }),
+    ]);
+    api.getMatchCandidates
+      .mockRejectedValueOnce({ statusCode: 500 })
+      .mockResolvedValue({ ...answer([twelve]), txn_id: 2 } as never);
+    render(
+      <ReconciliationInbox onConfirmed={vi.fn()} doneVersion={0} onOpenCashout={vi.fn()} onOpenOutgoings={vi.fn()} />,
+    );
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledWith(1));
+    fireEvent.click(screen.getByTestId("inbox-row-2"));
+    await waitFor(() => expect(last()).toMatchObject({ loading: false, failed: false, candidates: [12] }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 500)); });
+    expect(api.getMatchCandidates.mock.calls).toEqual([[1], [2]]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("does not retry after the reader leaves during the delay", async () => {
+    api.getMatchCandidates.mockRejectedValue({ statusCode: 500 });
+    const view = show();
+    await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(1));
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
