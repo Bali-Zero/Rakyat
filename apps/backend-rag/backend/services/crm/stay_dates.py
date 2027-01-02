@@ -15,6 +15,9 @@ cases and the papers of somebody else. In this order, the first that holds:
    not renew the permit it gave. For a KITAS or KITAP case, the visit visas and stamps given before it
    was completed are of the visit that it replaces. An e-visa to enter with is no permit. Near the
    end: after the middle of the paper, for a KITAS or KITAP also less than 90 days before its end.
+   A case done abroad (an offshore KITAS, a visit visa) is completed by an e-visa to enter with, and
+   the person can still be here on the stay that they have, which ends on its day until they leave.
+   So such a case says nothing before that day is over.
 4. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
    permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
    that day was the way back in, and a permit that is over gives way while the person can still enter.
@@ -40,6 +43,7 @@ Nothing is stored: a new paper changes the answer at once, for every reader that
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
@@ -77,6 +81,9 @@ State = Literal["known", "renewed", "closed", "entry", "misfiled", "unknown"]
 #: A KITAS renewal is completed at most this long before the old permit ends.
 _RENEWAL_WINDOW = timedelta(days=90)
 _CLOSING_CASES = ("other_epo", "other_erp")
+#: The cases that give the next stay to somebody who is here: an extension, a change of stay, a KITAP.
+#: The others are completed by an e-visa to enter with (``delivery_catalog.csv``).
+DONE_HERE = re.compile(r"^(ext|extension|kitap)_|_(extend|onshore)$|^visa_bridging$")
 _DATES = ("issue_date", "expiry_date", "created_at")
 
 
@@ -88,6 +95,7 @@ class Case(NamedTuple):
     completed_on: date  # the day somebody closed it, which can be weeks after its permit was given
     closes: bool  # an exit, not a new stay
     to_reside: bool = False  # for a KITAS or KITAP
+    to_enter: bool = False  # done abroad: completed by an e-visa to enter with
 
 
 class StayDate(NamedTuple):
@@ -309,7 +317,7 @@ def decide_stay(
     if entry and (live is None or end < today <= entry.expiry):
         live, end, document_id = entry, entry.expiry, entry.document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
-    if case := _renewed_by(renewals, said, end):
+    if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
     if live is entry:
         return StayDate("entry", None, live.label, document_id, end)
@@ -377,7 +385,7 @@ async def fetch_completed_cases(
     for row in await conn.fetch(
         """
         SELECT p.client_id, p.id, t.code = ANY($2::text[]) AS closes,
-               t.category IN ('kitas', 'kitap') AS to_reside,
+               t.category IN ('kitas', 'kitap') AS to_reside, t.code !~ $4 AS to_enter,
                LEAST(p.start_date::date,
                      (p.created_at AT TIME ZONE 'Asia/Makassar')::date,
                      (p.completion_date AT TIME ZONE 'Asia/Makassar')::date) AS began_on,
@@ -396,6 +404,7 @@ async def fetch_completed_cases(
         client_ids,
         list(_CLOSING_CASES),
         today,
+        DONE_HERE.pattern,
     ):
         case = Case(**{field: row[field] for field in Case._fields})
         cases[row["client_id"]].append(case)

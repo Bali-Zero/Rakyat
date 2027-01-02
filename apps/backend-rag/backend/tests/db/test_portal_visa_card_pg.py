@@ -322,9 +322,11 @@ async def test_the_card_and_the_page_tell_the_same(
     [
         ("ZZ1", -300, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
         # the case, or the exit before it, was closed weeks after this permit was given
-        ("ZZ1", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
+        ("ext_x", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
         ("other_epo", -2, None, ("kitas", 20, {"issue_date": -40}), ("warning", "kitas", 20)),
-        ("ZZ1", -2, None, ("kitas", 5, {}), ("active", MATTER, None)),  # renewed
+        ("ext_x", -2, None, ("kitas", 5, {}), ("active", "ext_x - Zz visa", None)),  # renewed
+        # a visa to come back with: the person is still here on the old stay
+        ("visa_x", -2, None, ("kitas", 5, {}), ("warning", "kitas", 5)),
         ("other_epo", -2, None, ("kitas", 5, {}), ("none", None, None)),  # left
         ("ZZ1", -300, 5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
         ("other_epo", -2, None, ("kitas", 5, OTHER_PERSON), ("none", None, None)),

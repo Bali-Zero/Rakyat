@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import csv
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from backend.services.crm.stay_dates import Case, StayDate, decide_stay
+from backend.services.crm import stay_dates
+from backend.services.crm.stay_dates import DONE_HERE, Case, StayDate, decide_stay
 from backend.tests.unit.services.crm.test_stay_dates import TODAY, at, day, paper
 
 
@@ -206,6 +209,64 @@ def test_an_e_visa_to_enter_with_is_not_the_permit_of_a_renewal() -> None:
     old, evisa = paper(1, "kitas", -360, 5), paper(2, "kitas", -10, 80)
     assert stay(old, evisa, cases=[done(-25)]).state == "renewed"
     assert stay(old, evisa).end == day(5)
+
+
+@pytest.mark.parametrize("filed", [True, False])  # the e-visa that completed the case
+@pytest.mark.parametrize(
+    ("papers", "ends"),
+    [
+        ([("visit visa", -45, 15), ("itk", -45, 15)], 15),
+        ([("itk", -45, 15)], 15),
+        ([("kitas", -335, 30)], 30),
+        ([("visit visa", -20, 9)], 9),
+        ([("itk", -60, 0)], 0),  # the last day is a day of the stay
+    ],
+)
+def test_a_visa_to_come_back_with_does_not_hide_the_stay_that_goes_on(papers, ends, filed) -> None:
+    here = [paper(n, *of) for n, of in enumerate(papers, 1)]
+    evisa = [paper(9, "kitas", -3, 87)] if filed else []
+    case = done(-3, began=-30, to_reside=True, to_enter=True)
+    told = stay(*here, *evisa, cases=[case])
+    assert told == stay(*here)
+    assert (told.state, told.end) == ("known", day(ends))
+    # a stay given to somebody who is here takes the place of the old one at once
+    assert stay(*here, *evisa, cases=[case._replace(to_enter=False)]).state == "renewed"
+    # an exit ends the stay that goes on
+    left = done(-1, closes=True, number=8)
+    assert stay(*here, *evisa, cases=[case, left]).state == ("entry" if filed else "closed")
+
+
+def test_a_visa_to_come_back_with_counts_once_the_old_stay_is_over() -> None:
+    old, case = paper(1, "itk", -61, -1), done(-3, began=-30, to_enter=True)
+    assert stay(old, cases=[case]) == StayDate("renewed", None, "Visit visa", 1, day(-1), 7)
+    evisa = paper(2, "kitas", -3, 87)
+    assert stay(old, evisa, cases=[case]) == StayDate("entry", None, "KITAS", 2, day(87))
+    assert stay(old, paper(3, "itk", -1, 59), cases=[case]).end == day(59)
+
+
+def test_what_a_case_gives_is_what_the_delivery_catalogue_says() -> None:
+    with (Path(stay_dates.__file__).parent / "delivery_catalog.csv").open() as catalogue:
+        given = {
+            row.pop("service_code"): " ".join(map(str, row.values()))
+            for row in csv.DictReader(catalogue)
+        }
+    stays = {code: text for code, text in given.items() if code.startswith(("visa", "ext", "kita"))}
+    stays.pop("kitas_born")  # never read: of a newborn
+    after_entry = {
+        code
+        for code, text in stays.items()
+        if "after confirmed entry" in text or "after entry" in text
+    }
+    assert len(after_entry) > 20 and len(stays) - len(after_entry) > 15
+    assert {code for code in stays if not DONE_HERE.search(code)} == after_entry
+
+
+def test_a_renewal_is_completed_after_the_middle_and_in_the_last_90_days() -> None:
+    visit, kitas = paper(1, "visit visa", -30, 30), paper(1, "kitas", -275, 90)
+    assert stay(visit, cases=[done(0)]).end == day(30)
+    assert stay(paper(1, "visit visa", -31, 29), cases=[done(0)]).state == "renewed"
+    assert stay(kitas, cases=[done(0)]).end == day(90)
+    assert stay(paper(1, "kitas", -276, 89), cases=[done(0)]).state == "renewed"
 
 
 @pytest.mark.parametrize(

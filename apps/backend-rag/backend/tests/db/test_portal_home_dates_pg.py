@@ -251,12 +251,19 @@ async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, to
 @pytest.mark.parametrize(
     ("category", "code", "completed", "told"),
     [
-        ("kitas", "any", -2, []),  # renewed: the old date is no longer true
+        ("kitas", "kitas_x_extend", -2, []),  # renewed: the old date is no longer true
+        ("kitas", "kitas_x_offshore", -2, [("End of stay", 5)]),  # an e-visa: still here until then
+        ("single_entry_visa", "visa_x", -2, [("End of stay", 5)]),
         ("other", "other_epo", -2, []),  # left
         ("other", "other_epo", -400, [("End of stay", 5)]),  # left before this stay
         ("other", "any", -2, [("End of stay", 5)]),  # a case that gives no stay
-        ("kitas", "any", -300, [("End of stay", 5)]),  # the case that gave this very permit
-        ("kitas", "any", 2, [("End of stay", 5)]),  # not completed yet, whatever was typed
+        ("kitas", "kitas_x_extend", -300, [("End of stay", 5)]),  # the case that gave this permit
+        (
+            "kitas",
+            "kitas_x_extend",
+            2,
+            [("End of stay", 5)],
+        ),  # not completed yet, whatever was typed
         ("other", "other_epo", 2, [("End of stay", 5)]),
         ("kitas", "kitas_born", -2, [("End of stay", 5)]),  # of a newborn, not of the parent
     ],
