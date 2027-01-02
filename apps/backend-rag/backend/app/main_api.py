@@ -1055,13 +1055,17 @@ _LEAD_INTENTS_PURGE_GRACE = timedelta(days=62)
 
 
 async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
-    """Hourly in-process TTL purge for `lead_intents` and for the visits in `funnel_sessions`.
+    """Hourly in-process TTL purge for `lead_intents`, the visits in `funnel_sessions` and `broker_jobs`.
 
     `/api/lead/capture` is a public writer into `lead_intents` and
     `LeadIntentRepository.purge_expired` had no caller, so the table grew
     without bound. Same shape as the visa purge above: runs in the
     `api` process group that serves the route, reuses this process's pool,
     and the DELETE is idempotent so several machines running it is fine.
+
+    `broker_jobs`: migration 270 promises that a finished job leaves after 7 days and
+    that a dead one loses its client text. Both functions existed with no caller. The
+    stale jobs are closed first, which empties their text, then the old ones are removed.
 
     Each tick calls the bounded purge until a call deletes fewer rows than the
     batch, with `_LEAD_INTENTS_PURGE_MAX_LOOPS` as a hard cap. NEVER RAISES
@@ -1070,10 +1074,16 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
 
     import random
 
+    from backend.services.integrations.wa_broker import expire_stale_jobs, sweep_terminal_rows
     from backend.services.lead_capture.attribution import purge_old_sessions
     from backend.services.lead_capture.repository import LeadIntentRepository
 
     pool = app.state.db_pool
+
+    async def purge_broker_jobs(_limit: int) -> int:
+        await expire_stale_jobs(pool)
+        return await sweep_terminal_rows(pool)
+
     initial_delay = random.uniform(
         _LEAD_INTENTS_PURGE_INITIAL_DELAY_MIN_SECONDS,
         _LEAD_INTENTS_PURGE_INITIAL_DELAY_MAX_SECONDS,
@@ -1091,6 +1101,7 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
             limit=limit, grace=_LEAD_INTENTS_PURGE_GRACE
         ),
         "funnel-sessions": lambda limit: purge_old_sessions(pool, limit=limit),
+        "broker-jobs": purge_broker_jobs,
     }
     while True:
         for name, purge in purges.items():
