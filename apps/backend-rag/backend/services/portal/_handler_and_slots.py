@@ -149,6 +149,8 @@ def derive_next_step(
         return ("waiting_authority", "Submitted to the authority — waiting for the answer")
     if st in ("on_process", "in_progress", "submitted_to_gov", "under_review"):
         return ("team_working", "Your Bali Zero team is working on this")
+    if st == "approved":
+        return ("approved", "Approved — preparing final handover")
     return ("reviewing_request", "Your team is reviewing your request")
 
 

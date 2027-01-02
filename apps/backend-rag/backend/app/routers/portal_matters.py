@@ -31,6 +31,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
+from backend.services.crm.document_requests import CLOSED_STATUSES
 from backend.services.crm.practice_state_machine import normalize_state
 from backend.services.crm.practice_stay import propose_entry, stay_of
 from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
@@ -42,6 +43,8 @@ from backend.services.portal._handler_and_slots import (
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/portal/matters", tags=["portal-matters"])
+
+_CLOSED_MATTER_STATUSES = CLOSED_STATUSES | {"rejected"}
 
 
 # Map practice_types.category → MatterCard `type` union
@@ -484,18 +487,23 @@ async def list_matters(
                 ],
             )
             practice_ids = [int(r["id"]) for r in rows]
+            open_practice_ids = [
+                int(r["id"])
+                for r in rows
+                if (r.get("status") or "").strip().lower() not in _CLOSED_MATTER_STATUSES
+            ]
             handlers = await fetch_practice_handlers(conn, client_id, practice_ids)
-            slots_by_practice = await fetch_pending_required_slots(conn, practice_ids)
+            slots_by_practice = await fetch_pending_required_slots(conn, open_practice_ids)
             matters = []
             for row in rows:
                 pid = int(row["id"])
                 matter = {**_shape_matter(row), "stay": await _stay_of_matter(conn, row)}
                 matter["handler"] = handlers.get(pid)
-                slots = slots_by_practice.get(pid, [])
-                if slots:
-                    matter["missing_docs"] = slots
-                    if not matter["pending_docs"]:
-                        matter["pending_docs"] = [s["document_label"] for s in slots]
+                is_closed = (row.get("status") or "").strip().lower() in _CLOSED_MATTER_STATUSES
+                slots = [] if is_closed else slots_by_practice.get(pid, [])
+                matter["missing_docs"] = slots
+                if slots and not matter["pending_docs"]:
+                    matter["pending_docs"] = [s["document_label"] for s in slots]
                 if row["id"] in stages:
                     _apply_voa_stage(matter, stages[row["id"]])
                 matters.append(matter)
@@ -571,13 +579,15 @@ async def get_matter_detail(
             matter = _shape_matter_detail(row, wording)
             matter["stay"] = await _stay_of_matter(conn, row)
             handlers = await fetch_practice_handlers(conn, client_id, [matter_id])
-            slots_by_practice = await fetch_pending_required_slots(conn, [matter_id])
+            is_closed = (row.get("status") or "").strip().lower() in _CLOSED_MATTER_STATUSES
+            slots_by_practice = (
+                {} if is_closed else await fetch_pending_required_slots(conn, [matter_id])
+            )
             matter["handler"] = handlers.get(matter_id)
-            slots = slots_by_practice.get(matter_id, [])
-            if slots:
-                matter["missing_docs"] = slots
-                if not matter["pending_docs"]:
-                    matter["pending_docs"] = [s["document_label"] for s in slots]
+            slots = [] if is_closed else slots_by_practice.get(matter_id, [])
+            matter["missing_docs"] = slots
+            if slots and not matter["pending_docs"]:
+                matter["pending_docs"] = [s["document_label"] for s in slots]
             if is_garuda_voa(row.get("practice_creator"), row.get("service_code")):
                 stages = await stages_for_cases(conn, client_id, [matter_id])
                 if matter_id in stages:

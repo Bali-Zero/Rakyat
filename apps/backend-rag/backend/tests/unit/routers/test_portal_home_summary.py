@@ -10,7 +10,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.app.routers import portal_matters
-from backend.app.routers.portal_dashboard import _fetch_open_practices
+from backend.app.routers.portal_dashboard import (
+    _STATUS_TO_PROGRESS,
+    _fetch_open_practices,
+)
 from backend.services.portal._handler_and_slots import (
     derive_baton,
     derive_next_step,
@@ -346,7 +349,7 @@ async def test_matters_enriches_handler_missing_docs_and_clears_terminal_voa(mon
             "id": 13,
             "title": "VOA",
             "category": "visa",
-            "status": "completed",
+            "status": "on_process",
             "missing_documents": None,
             "updated_at": datetime(2027, 1, 2, tzinfo=timezone.utc),
             "practice_creator": "garuda_voa",
@@ -488,3 +491,71 @@ async def test_best_effort_reads_use_savepoint_when_in_transaction() -> None:
         "savepoint_enter",
         "savepoint_rollback",
     ]
+
+
+@pytest.mark.asyncio
+async def test_completed_non_voa_matter_skips_required_slots_in_list_and_detail(
+    monkeypatch,
+) -> None:
+    completed_row = {
+        "id": 77,
+        "title": "PT PMA Annual Tax",
+        "category": "tax",
+        "status": "completed",
+        "missing_documents": None,
+        "updated_at": datetime(2027, 1, 2, tzinfo=timezone.utc),
+        "practice_creator": "staff",
+        "service_code": "tax_annual",
+    }
+    queried_slot_ids: list[list[int]] = []
+
+    async def fake_fetch(sql: str, *args):
+        if sql == portal_matters.MATTERS_SQL:
+            return [completed_row]
+        if "FROM practice_required_documents" in sql:
+            queried_slot_ids.append(list(args[0]))
+            return [
+                {
+                    "id": 901,
+                    "practice_id": 77,
+                    "document_type": "passport",
+                    "document_label": "Passport copy",
+                    "status": "pending",
+                    "is_required": True,
+                }
+            ]
+        return []
+
+    conn = AsyncMock()
+    conn.fetch.side_effect = fake_fetch
+    conn.fetchrow.return_value = completed_row
+
+    class _Pool:
+        def acquire(self):
+            ctx = AsyncMock()
+            ctx.__aenter__.return_value = conn
+            ctx.__aexit__.return_value = False
+            return ctx
+
+    monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(return_value=None))
+    monkeypatch.setattr(portal_matters, "stages_for_cases", AsyncMock(return_value={}))
+    monkeypatch.setattr(portal_matters, "documents_pending", AsyncMock(return_value=None))
+
+    listed = await portal_matters.list_matters(client={"client_id": 42}, pool=_Pool())
+    assert listed["matters"][0]["missing_docs"] == []
+    assert listed["matters"][0]["pending_docs"] == []
+
+    detail = await portal_matters.get_matter_detail(
+        matter_id=77, client={"client_id": 42}, pool=_Pool()
+    )
+    assert detail["matter"]["missing_docs"] == []
+    assert detail["matter"]["pending_docs"] == []
+    assert queried_slot_ids == []
+
+
+def test_sending_invoice_progress_and_approved_next_step() -> None:
+    assert _STATUS_TO_PROGRESS["sending_invoice"] == 40
+    assert derive_next_step("approved", [], [], None) == (
+        "approved",
+        "Approved — preparing final handover",
+    )

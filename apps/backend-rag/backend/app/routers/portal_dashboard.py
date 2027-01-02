@@ -42,7 +42,7 @@ router = APIRouter(prefix="/api/portal/dashboard", tags=["portal-dashboard"])
 _STATUS_TO_PROGRESS = {
     "inquiry": 10,
     "quotation_sent": 20,
-    "sending_invoice": 30,
+    "sending_invoice": 40,
     "payment_pending": 35,
     "waiting_payment": 35,
     "waiting_documents": 30,
