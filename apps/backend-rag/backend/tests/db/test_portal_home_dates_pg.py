@@ -17,7 +17,7 @@ import pytest
 from backend.app.routers import portal_dashboard as home
 from backend.services.crm import client_attention, stay_dates
 from backend.services.crm.client_attention import build_client_attention, today_wita
-from backend.services.crm.stay_dates import fetch_stay_dates
+from backend.services.crm.stay_dates import fetch_completed_cases, fetch_stay_dates
 from backend.services.portal import _client_dates
 
 # days from today, and "now": the clock is read when the row is written, not at collection
@@ -302,6 +302,49 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
         seen,
     )
     assert await _told(db_tx, client) == told
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["kitas_x_extend", "other_epo"])
+@pytest.mark.parametrize(
+    ("status", "relative", "before_midnight", "told"),
+    [
+        ("completed", None, 1, []),  # the last second of today in Bali
+        ("completed", None, 86_399, []),  # the first one: in UTC it is still yesterday
+        ("completed", None, 0, [("End of stay", 5)]),  # already tomorrow there, not in UTC
+        ("cancelled", None, 1, [("End of stay", 5)]),
+        ("on_process", None, 1, [("End of stay", 5)]),
+        ("completed", 7, 1, [("End of stay", 5)]),  # of a relative
+    ],
+)
+async def test_only_the_client_own_cases_completed_by_today_in_bali_are_read(
+    db_tx, code, status, relative, before_midnight, told
+) -> None:
+    await db_tx.execute("SET LOCAL timezone TO 'UTC'")  # as in production
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 5, issue_date=-360)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    for moment in ("completion_date", "created_at"):
+        await db_tx.execute(f"ALTER TABLE practices ALTER {moment} TYPE timestamptz")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', 'kitas')",
+        code,
+    )
+    await db_tx.execute(
+        "INSERT INTO practices"
+        " (id, client_id, practice_type_id, status, family_member_id, completion_date)"
+        " VALUES (1, $1, 1, $2, $3, ($4::date + 1)::timestamp AT TIME ZONE 'Asia/Makassar'"
+        "  - $5 * interval '1 second')",
+        client,
+        status,
+        relative,
+        today_wita(),
+        before_midnight,
+    )
+    assert await _told(db_tx, client) == told
+    for case in (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]:
+        assert (case.began_on, case.completed_on) == (today_wita(), today_wita())
 
 
 @pytest.mark.asyncio

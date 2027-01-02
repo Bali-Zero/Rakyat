@@ -83,7 +83,7 @@ _RENEWAL_WINDOW = timedelta(days=90)
 _CLOSING_CASES = ("other_epo", "other_erp")
 #: The cases that give the next stay to somebody who is here: an extension, a change of stay, a KITAP.
 #: The others are completed by an e-visa to enter with (``delivery_catalog.csv``).
-DONE_HERE = re.compile(r"^(ext|extension|kitap)_|_(extend|onshore)$|^visa_bridging$")
+DONE_HERE = re.compile(r"^(ext|extension|kitap)_|_(extend|extension|onshore)$|^visa_bridging$")
 _DATES = ("issue_date", "expiry_date", "created_at")
 
 
@@ -238,9 +238,12 @@ def exit_papers(
     return [{"document_type": "epo", "issue_date": d, "expiry_date": d} for d in days]
 
 
-def _still_to_file(cases: Iterable[Case], rows: Iterable[Mapping[str, Any]]) -> list[Case]:
-    """The completed stay cases whose permit is not on file: none was given since the case began."""
-    given = _given(rows)
+def _still_to_file(
+    cases: Iterable[Case], rows: Iterable[Mapping[str, Any]], today: date
+) -> list[Case]:
+    """The completed stay cases whose permit is not on file: none was given since the case began. A
+    paper with a day still to come was typed wrong, and is the permit of no case."""
+    given = [i for i in _given(rows) if i.issue <= today]
 
     def since(case: Case, paper: _Imm) -> date:
         # The stamps of a visit can be given while the KITAS that replaces it is under way.
@@ -298,7 +301,7 @@ def decide_stay(
     if old.bucket != EPO:
         closed = (old.label, *reversed(_end_of(old, rows)))
     rows = with_a_permit([*papers, *exit_papers(cases, papers)], today)
-    renewals = _still_to_file(cases, rows)
+    renewals = _still_to_file(cases, rows, today)
     live, entry = _speaks(rows)
     if live and live.bucket == EPO:
         if entry is None or given_on(live) > entry.expiry:

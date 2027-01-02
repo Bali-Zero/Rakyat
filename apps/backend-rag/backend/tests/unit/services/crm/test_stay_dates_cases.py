@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from backend.services.crm import stay_dates
+from backend.services.crm import delivery_catalog, stay_dates
 from backend.services.crm.stay_dates import DONE_HERE, Case, StayDate, decide_stay
 from backend.tests.unit.services.crm.test_stay_dates import TODAY, at, day, paper
 
@@ -259,6 +259,14 @@ def test_what_a_case_gives_is_what_the_delivery_catalogue_says() -> None:
     }
     assert len(after_entry) > 20 and len(stays) - len(after_entry) > 15
     assert {code for code in stays if not DONE_HERE.search(code)} == after_entry
+    for old, code in delivery_catalog._LEGACY_CODES.items():
+        assert bool(DONE_HERE.search(old)) == bool(DONE_HERE.search(code)), old
+
+
+def test_a_stamp_dated_after_today_is_not_the_permit_of_a_case() -> None:
+    kitas, case = paper(1, "kitas", -345, 20), done(-2, began=-20, to_reside=True)
+    assert stay(kitas, paper(2, "itk", 25, 85), cases=[case]).state == "renewed"
+    assert stay(kitas, paper(2, "kitas", 0, 365), cases=[case]).end == day(365)
 
 
 def test_a_renewal_is_completed_after_the_middle_and_in_the_last_90_days() -> None:
