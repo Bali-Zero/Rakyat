@@ -1,6 +1,7 @@
 "use client";
 
 import { clientPhoto } from "@/lib/crm/client-photo";
+import { AvatarWithFallback } from "@/components/ui/avatar-with-fallback";
 import React, { useEffect, useRef, useState } from "react";
 import { User, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -303,27 +304,28 @@ export function EditClientModal({
       <div className="flex items-center gap-6 pb-6 border-b border-[var(--bz-border)]">
         <div className="relative">
           <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-[var(--bz-border)] bg-[var(--bz-surface)] flex items-center justify-center">
-            {photo ? (
-              <img
-                src={photo}
-                alt="Avatar preview"
-                className="w-full h-full object-cover"
-              />
-            ) : formData.status === "lead" ? (
-              <img
-                src="/avatars/default-lead.svg"
-                alt="Default Lead"
-                className="w-full h-full object-cover"
-              />
-            ) : formData.status === "active" ? (
-              <img
-                src="/avatars/default-active.svg"
-                alt="Default Active"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <User className="w-12 h-12 text-[var(--bz-text-2)]" />
-            )}
+            <AvatarWithFallback
+              src={photo}
+              alt="Avatar preview"
+              className="w-full h-full object-cover"
+              fallback={
+                formData.status === "lead" ? (
+                  <img
+                    src="/avatars/default-lead.svg"
+                    alt="Default Lead"
+                    className="w-full h-full object-cover"
+                  />
+                ) : formData.status === "active" ? (
+                  <img
+                    src="/avatars/default-active.svg"
+                    alt="Default Active"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <User className="w-12 h-12 text-[var(--bz-text-2)]" />
+                )
+              }
+            />
           </div>
           {formData.avatar_url && (
             <button

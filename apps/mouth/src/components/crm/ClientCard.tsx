@@ -141,32 +141,29 @@ export const ClientCard = React.memo(
             <div
               className={`relative w-10 h-10 rounded-full ${ringColor} ring-2 ring-offset-2 ring-offset-[var(--background-secondary)] shrink-0`}
             >
-              {avatarSrc ? (
-                <img
-                  src={avatarSrc}
-                  alt={client.full_name}
-                  loading="lazy"
-                  className="w-full h-full rounded-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = "none";
-                  }}
-                />
-              ) : null}
-              {!avatarSrc && (
-                <div className="w-full h-full rounded-full bg-[rgba(255,255,255,0.05)] flex items-center justify-center text-[var(--tx-pure)]">
-                  {countryFlag ? (
-                    <span className="text-lg leading-none">{countryFlag}</span>
-                  ) : (
-                    <span className="text-xs font-bold opacity-80 uppercase">
-                      {client.full_name
-                        ?.split(" ")
-                        .slice(0, 2)
-                        .map((n) => n[0]?.toUpperCase())
-                        .join("") || "?"}
-                    </span>
-                  )}
-                </div>
-              )}
+              <AvatarWithFallback
+                src={avatarSrc}
+                alt={client.full_name}
+                loading="lazy"
+                className="w-full h-full rounded-full object-cover"
+                fallback={
+                  <div className="w-full h-full rounded-full bg-[rgba(255,255,255,0.05)] flex items-center justify-center text-[var(--tx-pure)]">
+                    {countryFlag ? (
+                      <span className="text-lg leading-none">
+                        {countryFlag}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-bold opacity-80 uppercase">
+                        {client.full_name
+                          ?.split(" ")
+                          .slice(0, 2)
+                          .map((n) => n[0]?.toUpperCase())
+                          .join("") || "?"}
+                      </span>
+                    )}
+                  </div>
+                }
+              />
 
               {/* Status Dot */}
               <div
