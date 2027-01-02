@@ -334,7 +334,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     title: "Pendirian PT PMA, Akta Perubahan & OSS-RBA / KBLI 2025",
     category: "company",
     ringkasan:
-      "Modal disetor >= Rp 2,5M (lock-in 12 bln khusus Capex), rencana investasi > Rp 10M/KBLI 5 digit. Di Bali, OSS memblokir KBLI risiko rendah & Virtual Office.",
+      "Modal disetor >= Rp 2,5M (lock-in 12 bln khusus Capex), rencana investasi > Rp 10M/KBLI 5 digit. Di Bali, OSS membatasi 18 KBLI tertentu untuk PT PMA baru — wajib pra-cek KBLI.",
     estimasiWaktu: "2–4 minggu kerja (Pra-cek OSS → Akta/AHU/BO → NIB & KKPR)",
     skus: [
       { label: "Pendirian PT PMA Baru", category: "company_services", key: "New Company (PT PMA)" },
@@ -342,17 +342,17 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     ],
     aturan2027: [
       "BKPM 5/2025 jo. BKPM 7/2026 (19 Nov 2026): modal disetor >= Rp 2,5 miliar wajib mengendap 12 bulan dan hanya untuk belanja modal/Capex (Pasal 27); rencana investasi > Rp 10 miliar per KBLI 5 digit per lokasi.",
-      "Sejak 13 Mei 2026, OSS memblokir pendirian PT PMA baru di Bali untuk semua KBLI risiko Rendah & Menengah-Rendah serta menolak Virtual Office (wajib alamat fisik/sewa komersial sesuai RDTR).",
+      "Sejak minggu ketiga Mei 2026 hingga kebijakan lebih lanjut (siaran pers Pemprov Bali 24 Jul 2026 bersama BKPM), OSS membatasi perizinan PT PMA baru di Bali untuk 18 bidang usaha KBLI tertentu — bukan seluruh KBLI risiko rendah/menengah-rendah; selalu cek status KBLI di KBLI Navigator dan uji OSS live sebelum akta.",
       "Permenkum 24/2026 (3 Nov 2026): batas daftar akta/RUPS di SABH 30 hari + wajib lapor RUPS tahunan; Permenkum 35/2026: update Pemilik Manfaat (BO) maks. 3 hari kerja.",
     ],
     dokumenKlien: [
       "Paspor & alamat min. 2 pemegang saham, 1 direktur, 1 komisaris",
       "3 usulan nama PT (3 kata) & daftar kode KBLI 2025 yang sudah lolos cek OSS Bali",
-      "Kontrak sewa/bukti alamat kantor fisik komersial sesuai zonasi RDTR (bukan Virtual Office)",
+      "Bukti alamat/kontrak sewa kantor sesuai zonasi RDTR & syarat KKPR KBLI yang diajukan (cek kelayakan domisili di OSS sebelum akta)",
       "Data Pemilik Manfaat (Beneficial Owner) untuk pelaporan AHU",
     ],
     jebakanFatal: [
-      "Membuat akta PT PMA di Bali sebelum cek KBLI 2025 & tes OSS live → NIB tertolak permanen untuk KBLI risiko rendah/menengah-rendah atau Virtual Office.",
+      "Membuat akta PT PMA di Bali sebelum cek KBLI 2025 & tes OSS live → berisiko tertolak jika masuk daftar 18 KBLI terbatas di Bali atau tidak memenuhi KKPR/zonasi RDTR.",
       "Menarik modal disetor Rp 2,5 miliar untuk biaya operasional (Opex) dalam 12 bulan pertama → melanggar BKPM 7/2026 Pasal 27.",
       "Lupa lapor RUPS tahunan (Permenkum 24/2026) atau update BO 3 hari kerja (Permenkum 35/2026) → blokir berantai SABH → OSS → LKPM.",
     ],
@@ -361,6 +361,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
       "Permeninvestasi/BKPM 5/2025 jo. 7/2026 Pasal 26–27",
       "PerbanBPS 7/2025 (KBLI 2025)",
       "Permenkum 24/2026 & 35/2026",
+      "Siaran Pers Pemprov Bali 24 Jul 2026 (pembatasan 18 KBLI OSS Bali)",
     ],
     kataKunci: ["pt pma", "oss", "nib", "kbli 2025", "virtual office", "modal 2.5", "akta perubahan", "bo", "rups"],
     verifikasi: "2 Jan 2027",
@@ -531,20 +532,20 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
       { label: "Bridging Visa (60 hari)", category: "single_entry_visas", key: "Bridging Visa" },
     ],
     aturan2027: [
-      "Hanya untuk pemegang e-VOA B1 (dari evisa.imigrasi.go.id), ITAS (KITAS), atau ITAP (KITAP) yang akan beralih status onshore (Permenkumham 11/2024 Pasal 94A(2)).",
+      "Hanya untuk pemegang ITK dari Visa Kunjungan saat Kedatangan (VOA/e-VOA B1), ITAS (KITAS), atau ITAP (KITAP) yang akan beralih status onshore (Permenkumham 11/2024 Pasal 94A(2)).",
       "Masa berlaku 60 hari, TIDAK dapat diperpanjang (Pasal 86A(1)), dan batal seketika jika WNA meninggalkan Indonesia.",
-      "Pengajuan & pembayaran PNBP wajib tuntas paling lambat 3 hari sebelum izin tinggal lama berakhir (Pasal 94A(4)); bila tepat waktu, tidak kena overstay selama diproses.",
+      "Pengajuan & pembayaran PNBP wajib tuntas paling lambat 3 hari sebelum izin tinggal lama berakhir (Pasal 94A(4)); bila tepat waktu, tidak kena overstay selama diproses (Pasal 94A(5)).",
     ],
     dokumenKlien: [
       "Paspor berlaku min. 6 bln (saran >= 18/30 bln jika langsung lanjut KITAS)",
-      "e-VOA B1 / e-ITAS / e-ITAP aktif",
+      "ITK dari VOA/e-VOA B1, e-ITAS, atau e-ITAP aktif",
       "Surat permohonan & jaminan sponsor (materai Rp 10.000) + surat penjelasan tujuan alih status",
       "Pasfoto terbaru (dan surat pelepasan sponsor lama jika pindah sponsor KITAS)",
     ],
     jebakanFatal: [
       "Klien terbang keluar negeri selama 60 hari Bridging Visa → izin otomatis hangus dan harus mulai dari awal di luar negeri.",
-      "Mengajukan kurang dari 3 hari sebelum izin lama kedaluwarsa → sistem e-Visa menolak otomatis.",
-      "Masuk dengan VOA kertas bandara atau C1/D12 lalu menjanjikan Bridging Visa → hanya e-VOA B1, ITAS, dan ITAP yang memenuhi Pasal 94A(2).",
+      "Mengajukan kurang dari 3 hari sebelum izin lama kedaluwarsa → melanggar batas waktu wajib Pasal 94A(4) Permenkumham 11/2024 dan berisiko overstay.",
+      "Mengajukan Bridging Visa dari A1 BVK atau C1/D12 → hanya ITK dari VOA/e-VOA B1, ITAS, dan ITAP yang termasuk daftar Pasal 94A(2) (untuk C1/C2 cek alih status langsung Pasal 167).",
     ],
     sumberHukum: [
       "Permenkumham 11/2024 Pasal 86A, 94A & 94B",
