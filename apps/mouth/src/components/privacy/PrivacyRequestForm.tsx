@@ -51,6 +51,8 @@ async function send(portal: boolean, body: Record<string, unknown>) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    // As the portal's own client: a person does not wait longer than this.
+    signal: AbortSignal.timeout(30_000),
   });
   if (!answer.ok) throw new ApiError("not sent", answer.status);
   return (await answer.json()) as Receipt;
@@ -63,19 +65,30 @@ async function send(portal: boolean, body: Record<string, unknown>) {
 export function PrivacyRequestForm({
   locale = "en",
   portal = false,
-  onSent,
+  onSettled,
 }: {
   locale?: Locale;
   portal?: boolean;
-  onSent?: () => void;
+  /** After every attempt, a failed one too: the server may have kept the request. */
+  onSettled?: () => void;
 }) {
   const copy = REQUEST_COPY[locale];
   const id = useId();
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<
-    "contactMissing" | "detailsMissing" | "check" | "tooMany" | "failed" | null
+    | "contactMissing"
+    | "detailsMissing"
+    | "check"
+    | "tooMany"
+    | "failed"
+    | "unsure"
+    | null
   >(null);
+  // The page is static: until its scripts run, a press would be the browser's own, which loses the
+  // request and, without `method="post"`, writes the person's data in the address.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   // The form and the receipt replace each other, and the button that was pressed goes with them:
   // the keyboard goes on from the top of what took its place.
   const receiptRef = useRef<HTMLDivElement>(null);
@@ -116,7 +129,6 @@ export function PrivacyRequestForm({
             }),
       });
       setReceipt(made);
-      onSent?.();
     } catch (failure) {
       const status = failure instanceof ApiError ? failure.statusCode : 0;
       setProblem(
@@ -124,10 +136,14 @@ export function PrivacyRequestForm({
           ? "tooMany"
           : status === 422 && !portal
             ? "check"
-            : "failed",
+            : // No answer, or one of a server in trouble: the request may be there all the same.
+              status >= 400 && status < 500
+              ? "failed"
+              : "unsure",
       );
     } finally {
       setSending(false);
+      onSettled?.();
     }
   }
 
@@ -157,7 +173,7 @@ export function PrivacyRequestForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form method="post" onSubmit={submit} className="space-y-5">
       <div className="space-y-1">
         <label htmlFor={`${id}-kind`} className="block text-sm font-semibold">
           {copy.kindLabel}
@@ -290,7 +306,7 @@ export function PrivacyRequestForm({
       {problem && (
         <p role="alert" className="text-sm font-semibold">
           {copy[problem]}
-          {problem === "failed" && (
+          {(problem === "failed" || problem === "unsure") && (
             <>
               {" "}
               <a href={`mailto:${PRIVACY_EMAIL}`} className="underline">
@@ -303,7 +319,7 @@ export function PrivacyRequestForm({
 
       <button
         type="submit"
-        disabled={sending}
+        disabled={!ready || sending}
         className={`min-h-11 rounded px-5 py-2 text-sm font-semibold disabled:opacity-60 ${FOCUS}`}
         style={{ border: `2px solid ${ACCENT}`, color: "inherit" }}
       >

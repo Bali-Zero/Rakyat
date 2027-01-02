@@ -68,7 +68,7 @@ export function PrivacySettings() {
         <PrivacyRequestForm
           portal
           locale={locale}
-          onSent={() => void refetch()}
+          onSettled={() => void refetch()}
         />
       ) : (
         <p className="text-sm">{copy.readOnly}</p>

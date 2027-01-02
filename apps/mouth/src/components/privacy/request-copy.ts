@@ -38,7 +38,10 @@ export interface RequestCopy {
   /** The server refused what was typed: a name of one letter, a phone without its digits. */
   check: string;
   tooMany: string;
+  /** The server refused it. */
   failed: string;
+  /** No answer came back: it may have arrived. Saying "not sent" would be untrue. */
+  unsure: string;
   /** What only the portal's privacy tab says. */
   portal: {
     intro: string;
@@ -85,8 +88,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sending: "Sending…",
     sentTitle: "We have received your request",
     sentNumber: "Your request number is {reference}. Please keep it.",
-    sentDeadline:
-      "The law gives us 3 x 24 hours to answer: until {due}, Bali time.",
+    sentDeadline: "We answer within 3 x 24 hours: by {due}, Bali time.",
     sentNext:
       "A person of our team follows it. They may first ask you to show that it is really you, so nobody else can get or change your data.",
     another: "Send another request",
@@ -95,6 +97,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     check: "Check your name, e-mail and phone: one of them is incomplete.",
     tooMany: "Too many requests at once. Please wait a minute and send again.",
     failed: "The request was not sent. Please try again, or write to us at",
+    unsure:
+      "We cannot tell if your request arrived. Please send it again (twice does no harm), or write to us at",
     portal: {
       intro:
         "You can see, copy, correct or delete the personal data we keep about you. A person of our team answers within 3 x 24 hours.",
@@ -146,7 +150,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sentTitle: "Permintaan Anda sudah kami terima",
     sentNumber: "Nomor permintaan Anda {reference}. Mohon disimpan.",
     sentDeadline:
-      "Menurut hukum, kami punya waktu 3 x 24 jam untuk menjawab: sampai {due}, waktu Bali.",
+      "Kami menjawab dalam 3 x 24 jam: paling lambat {due}, waktu Bali.",
     sentNext:
       "Seorang anggota tim kami menanganinya. Kami mungkin lebih dulu meminta bukti bahwa ini benar-benar Anda, supaya orang lain tidak bisa mengambil atau mengubah data Anda.",
     another: "Kirim permintaan lain",
@@ -159,6 +163,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       "Terlalu banyak permintaan sekaligus. Mohon tunggu satu menit, lalu kirim lagi.",
     failed:
       "Permintaan tidak terkirim. Mohon coba lagi, atau tulis kepada kami di",
+    unsure:
+      "Kami belum tahu apakah permintaan Anda sudah masuk. Silakan kirim lagi (terkirim dua kali tidak masalah), atau tulis kepada kami di",
     portal: {
       intro:
         "Anda dapat melihat, menyalin, memperbaiki atau menghapus data pribadi Anda yang kami simpan. Seorang anggota tim kami menjawab dalam 3 x 24 jam.",
@@ -208,8 +214,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sending: "Invio in corso…",
     sentTitle: "Abbiamo ricevuto la tua richiesta",
     sentNumber: "Il numero della richiesta è {reference}. Conservalo.",
-    sentDeadline:
-      "La legge ci dà 3 x 24 ore per rispondere: fino al {due}, ora di Bali.",
+    sentDeadline: "Ti rispondiamo in 3 x 24 ore: entro il {due}, ora di Bali.",
     sentNext:
       "La segue una persona del nostro team. Prima potrebbe chiederti di dimostrare che sei davvero tu, così nessun altro può avere o cambiare i tuoi dati.",
     another: "Invia un'altra richiesta",
@@ -219,6 +224,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     check: "Controlla nome, e-mail e telefono: uno dei tre è incompleto.",
     tooMany: "Troppe richieste insieme. Aspetta un minuto e invia di nuovo.",
     failed: "La richiesta non è partita. Riprova, oppure scrivici a",
+    unsure:
+      "Non sappiamo se la richiesta è arrivata. Mandala di nuovo (due volte non fa danno), oppure scrivici a",
     portal: {
       intro:
         "Puoi vedere, copiare, correggere o cancellare i dati personali che teniamo su di te. Una persona del nostro team risponde entro 3 x 24 ore.",
@@ -269,7 +276,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sentTitle: "Мы получили ваш запрос",
     sentNumber: "Номер запроса: {reference}. Сохраните его.",
     sentDeadline:
-      "По закону у нас есть 3 x 24 часа на ответ: до {due} по времени Бали.",
+      "Мы ответим в течение 3 x 24 часов: до {due} по времени Бали.",
     sentNext:
       "Запросом занимается сотрудник нашей команды. Сначала он может попросить вас подтвердить, что это действительно вы, чтобы никто другой не смог получить или изменить ваши данные.",
     another: "Отправить ещё один запрос",
@@ -280,6 +287,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     tooMany:
       "Слишком много запросов сразу. Подождите минуту и отправьте ещё раз.",
     failed: "Запрос не отправлен. Попробуйте ещё раз или напишите нам:",
+    unsure:
+      "Мы не знаем, дошёл ли ваш запрос. Отправьте его ещё раз (если придут два, это не страшно) или напишите нам:",
     portal: {
       intro:
         "Вы можете посмотреть, скопировать, исправить или удалить персональные данные, которые мы о вас храним. Сотрудник нашей команды ответит в течение 3 x 24 часов.",
@@ -330,7 +339,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     sentTitle: "Nous avons reçu votre demande",
     sentNumber: "Le numéro de votre demande est {reference}. Gardez-le.",
     sentDeadline:
-      "La loi nous donne 3 x 24 heures pour répondre : jusqu'au {due}, heure de Bali.",
+      "Nous répondons sous 3 x 24 heures : au plus tard le {due}, heure de Bali.",
     sentNext:
       "Une personne de notre équipe la suit. Elle peut d'abord vous demander de prouver que c'est bien vous, pour que personne d'autre ne puisse obtenir ou modifier vos données.",
     another: "Envoyer une autre demande",
@@ -342,6 +351,8 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     tooMany:
       "Trop de demandes à la fois. Attendez une minute et envoyez à nouveau.",
     failed: "La demande n'est pas partie. Réessayez, ou écrivez-nous à",
+    unsure:
+      "Nous ne savons pas si votre demande est arrivée. Envoyez-la de nouveau (en double, ce n'est pas un problème), ou écrivez-nous à",
     portal: {
       intro:
         "Vous pouvez voir, copier, corriger ou supprimer les données personnelles que nous gardons sur vous. Une personne de notre équipe répond sous 3 x 24 heures.",

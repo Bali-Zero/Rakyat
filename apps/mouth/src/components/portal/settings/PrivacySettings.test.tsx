@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PrivacySettings } from "./PrivacySettings";
 
-const { get, portal } = vi.hoisted(() => ({
+const { get, post, portal } = vi.hoisted(() => ({
   get: vi.fn(),
+  post: vi.fn(),
   portal: { language: "en", viewedAs: null as number | null },
 }));
 vi.mock("@/hooks/usePortal", () => ({
@@ -14,7 +15,7 @@ vi.mock("@/hooks/usePortal", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     get,
-    post: vi.fn(),
+    post,
     getUserProfile: () => ({ id: "u-1" }),
     getPortalImpersonation: () => portal.viewedAs,
   },
@@ -34,6 +35,7 @@ const show = () =>
 describe("PrivacySettings", () => {
   beforeEach(() => {
     get.mockReset();
+    post.mockReset();
     portal.language = "en";
     portal.viewedAs = null;
   });
@@ -81,6 +83,22 @@ describe("PrivacySettings", () => {
     ).toBeInTheDocument();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
     expect(screen.queryByText("Your requests")).toBeNull();
+  });
+
+  it.each([
+    ["the server answered", { reference: "DR-7K3M9QXA", due_at: "2027-01-19" }],
+    ["no answer came back", new Error("Request timeout")],
+  ])("reads the list again after a request when %s", async (_, outcome) => {
+    get.mockResolvedValue({ items: [] });
+    if (outcome instanceof Error) post.mockRejectedValue(outcome);
+    else post.mockResolvedValue(outcome);
+    show();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Your request"), {
+      target: { value: "A copy of my data" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
   });
 
   it("shows what became of the requests already sent", async () => {

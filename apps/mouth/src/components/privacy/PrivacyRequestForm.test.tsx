@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCALES } from "@/i18n/types";
@@ -64,7 +65,8 @@ describe("PrivacyRequestForm", () => {
   it.each([
     [422, "Check your name, e-mail and phone"],
     [429, "Too many requests at once"],
-    [500, "The request was not sent"],
+    [403, "The request was not sent"],
+    [502, "We cannot tell if your request arrived"],
   ])(
     "says so when the server answers %i, and keeps the text",
     async (status, words) => {
@@ -80,6 +82,31 @@ describe("PrivacyRequestForm", () => {
       );
     },
   );
+
+  it("does not say that a request was not sent when no answer came back", async () => {
+    const fetched = vi.fn().mockRejectedValue(new TypeError("network"));
+    vi.stubGlobal("fetch", fetched);
+    render(<PrivacyRequestForm />);
+    fill("Full name", "Contoh Orang");
+    fill("E-mail", "orang@example.com");
+    fill("Your request", "Which data do you keep?");
+    press("Send the request");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("We cannot tell if your request arrived");
+    expect(alert).toHaveTextContent("privacy@balizero.com");
+    expect(fetched.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("cannot be sent by the browser itself before the page is ready", () => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToString(<PrivacyRequestForm />);
+    expect(page.querySelector("form")).toHaveAttribute("method", "post");
+    expect(page.querySelector("button")).toBeDisabled();
+    render(<PrivacyRequestForm />);
+    expect(
+      screen.getByRole("button", { name: "Send the request" }),
+    ).toBeEnabled();
+  });
 
   it("sends no request without words", () => {
     const fetched = answer(201);
@@ -108,12 +135,11 @@ describe("PrivacyRequestForm", () => {
 
   it("on the portal asks only for the request, and sends no name", async () => {
     post.mockResolvedValue(RECEIPT);
-    const onSent = vi.fn();
-    render(<PrivacyRequestForm portal onSent={onSent} />);
+    render(<PrivacyRequestForm portal />);
     expect(screen.queryByLabelText("Full name")).toBeNull();
     fill("Your request", "A copy of my data");
     press("Send the request");
-    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    await screen.findByRole("status");
     expect(post).toHaveBeenCalledWith("/api/portal/privacy-requests", {
       kind: "access",
       details: "A copy of my data",
