@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncpg
 import pytest
 
-from backend.services.intake import auto_attach, company_attach, routing
+from backend.services.intake import auto_attach, company_attach, family_attach, routing
 from backend.services.intake import writer as intake_writer
 from backend.services.intake.company_attach import Company, assess
 
@@ -443,6 +443,7 @@ async def test_a_company_paper_is_offered_to_the_company_before_the_sender(
     )
     monkeypatch.setattr(auto_attach, "try_auto_attach", record("person", no))
     monkeypatch.setattr(auto_attach, "try_direct_phone_auto_attach", record("direct_phone", no))
+    monkeypatch.setattr(family_attach, "a_person_decided", AsyncMock(return_value=False))
     await routing._try_auto_attach_after_route(
         proposal_id=5,
         proposal={

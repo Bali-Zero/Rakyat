@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from backend.services.intake import auto_attach, client_enricher, crm_push
+from backend.services.intake import auto_attach, client_enricher, crm_push, routing
 from backend.tests.services.intake.test_client_enricher_name import FakeConn
 from backend.tests.services.intake.test_intake_recovery_v1_dedup_wall import (  # noqa: F401
     _file_on_profile,
@@ -436,3 +436,69 @@ async def test_an_earlier_permit_leaves_the_card_as_it_is(doc_type):
     written = await client_enricher.enrich_client_from_extracted_fields(conn, 123, doc_type, read)
     assert not {"kitas_number", "kitas_expiry_date"} & set(written)
     assert conn.execute_calls == []
+
+
+# --------------------------------------------------------------------------- #
+# The case, and a person's no
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(("model", "keeps_the_case"), [("permit_pdf", False), ("qwen", True)])
+async def test_a_certain_permit_goes_on_the_card_with_no_case(
+    pool, card, monkeypatch, model, keeps_the_case
+):
+    proposal_id = await _waiting(pool, card, model=model)
+    async with pool.acquire() as conn:
+        case = await conn.fetchval(
+            "INSERT INTO practices (client_id, practice_type_code, title, status)"
+            " VALUES ($1, 'synthetic', 'synthetic', 'on_process') RETURNING id",
+            card["id"],
+        )
+        await conn.execute(
+            "UPDATE document_routing_proposal SET routing = routing || $2::jsonb WHERE id = $1",
+            proposal_id,
+            json.dumps({"practice_id": case}),
+        )
+    try:
+        assert await _gate(pool, monkeypatch, proposal_id) == "filed"
+        filed = "SELECT practice_id FROM documents WHERE intake_proposal_id = $1"
+        assert await _run(pool, filed, proposal_id) == (case if keeps_the_case else None)
+    finally:
+        await _run(pool, "UPDATE documents SET practice_id = NULL WHERE practice_id = $1", case)
+        await _run(pool, "DELETE FROM practices WHERE id = $1", case)
+
+
+@pytest.mark.parametrize(
+    ("decided", "said"),
+    [
+        (None, None),
+        (
+            "INSERT INTO intake_commit_audit (proposal_id, queue_id, dry_run, outcome,"
+            " idempotency_key, committed_by, plan) SELECT id, queue_id, false, 'rolled_back',"
+            " gen_random_uuid()::text, 'x', '{}' FROM document_routing_proposal WHERE id = $1",
+            "a_person_decided",
+        ),
+        (
+            "INSERT INTO document_routing_proposal (queue_id, doc_index, pipeline_version,"
+            " routing_key, entity_resolution, routing, commit_gate, status) SELECT queue_id, 1,"
+            " 'intake-v1', gen_random_uuid()::text, '{}', '{}', '{}', 'rejected'"
+            " FROM document_routing_proposal WHERE id = $1",
+            "a_person_decided",
+        ),
+    ],
+)
+async def test_no_gate_files_what_a_person_refused(pool, card, monkeypatch, decided, said):
+    proposal_id = await _waiting(pool, card)
+    for name in ("WRITER", "AUTO_ATTACH", "NAMEID_AUTO_ATTACH"):
+        monkeypatch.setenv(f"INTAKE_{name}_ENABLED", "true")
+    if decided:
+        await _run(pool, decided, proposal_id)
+    verdict = await routing._try_auto_attach_after_route(
+        proposal_id=proposal_id,
+        proposal={"routing": {"doc_type": "itk"}, "entity_resolution": {"decision": "AUTO_ATTACH"}},
+        pool=pool,
+        sender_phone=None,
+        source_context=None,
+        effective_status="review_pending",
+    )
+    assert (verdict.get("skipped"), bool(verdict.get("committed"))) == (said, said is None)

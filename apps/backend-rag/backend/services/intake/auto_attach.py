@@ -1449,8 +1449,13 @@ async def _try_nameid_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
+            # The routing proposes the client's newest open case: a certain permit, often an older
+            # one, is not known to be its result, so it goes on the card with no case.
             plan = await intake_writer.plan_commit(
-                locked, conn, committed_by=NAMEID_AUTO_ATTACH_ACTOR
+                locked,
+                conn,
+                committed_by=NAMEID_AUTO_ATTACH_ACTOR,
+                practice_explicit=permit is not None,
             )
             if plan.blocked:
                 logger.warning(

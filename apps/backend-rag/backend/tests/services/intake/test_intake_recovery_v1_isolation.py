@@ -24,7 +24,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from backend.services.intake import auto_attach, routing
+from backend.services.intake import auto_attach, family_attach, routing
 from backend.services.intake import worker as worker_module
 from backend.services.intake.enqueue import enqueue
 from backend.services.intake.worker import (
@@ -119,6 +119,7 @@ async def test_neighbouring_tags_still_reach_the_attach_gate(monkeypatch, tag):
         return sentinel
 
     monkeypatch.setattr(auto_attach, "try_auto_attach", _gate)
+    monkeypatch.setattr(family_attach, "a_person_decided", AsyncMock(return_value=False))
 
     verdict = await routing._try_auto_attach_after_route(
         proposal_id=902,
