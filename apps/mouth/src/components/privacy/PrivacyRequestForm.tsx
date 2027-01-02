@@ -262,10 +262,7 @@ export function PrivacyRequestForm({
           {problem === "failed" && (
             <>
               {" "}
-              <a
-                href={`mailto:${PRIVACY_EMAIL}`}
-                className="underline"
-              >
+              <a href={`mailto:${PRIVACY_EMAIL}`} className="underline">
                 {PRIVACY_EMAIL}
               </a>
             </>
