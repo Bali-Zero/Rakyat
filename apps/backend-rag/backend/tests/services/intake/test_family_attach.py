@@ -1,0 +1,308 @@
+"""A relative's passport is filed under the relative only when every proof agrees."""
+
+import json
+import os
+import uuid
+from datetime import date
+from unittest.mock import AsyncMock
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from backend.services.intake import crm_push, family_attach, routing
+from backend.services.intake.family_attach import Relative, assess
+
+ADA = Relative(7, 11, "Ada Marie Example", "TEST12345", date(2015, 1, 2), True)
+BO = Relative(8, 12, "Bo Sample", "TEST99999", None, True)
+
+
+def paper(name="Ada Marie Example", number="TEST12345", dob="2015-01-02", **more):
+    values = {"name": name, "passport_no": number, "dob": dob, **more}
+    return {key: {"value": value} for key, value in values.items() if value is not None}
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [paper(), paper("EXAMPLE, ADA", "test-123 45", None), paper(passport_number="TEST12345")],
+)
+def test_the_number_and_the_whole_name_are_the_relative(fields):
+    assert assess([ADA, BO], set(), "passport", fields) == (ADA, "number_and_name")
+
+
+@pytest.mark.parametrize(
+    ("relatives", "clients", "doc_type", "fields", "why"),
+    [
+        ([ADA], set(), "ktp", paper(), "not_a_family_document"),
+        ([ADA], set(), "passport", paper(number=None), "no_passport_number"),
+        ([ADA], set(), "passport", paper(number="A1234"), "no_passport_number"),
+        ([ADA], set(), "kitas", paper(passport_number="TEST99999"), "two_passport_numbers"),
+        ([ADA], set(), "passport", paper(number="TEST54321"), "number_of_no_relative"),
+        ([ADA], {"TEST12345"}, "passport", paper(), "a_client_card_holds_this_number"),
+        (
+            [ADA, Relative(9, 12, ADA.name, ADA.passport, None, True)],
+            set(),
+            "passport",
+            paper(),
+            "several_relatives_with_this_number",
+        ),
+        ([ADA], set(), "passport", paper("Bo Example"), "the_name_does_not_agree"),
+        ([ADA], set(), "passport", paper("Ada"), "the_name_does_not_agree"),
+        ([ADA], set(), "passport", paper(name=None), "the_name_does_not_agree"),
+        ([ADA], set(), "passport", paper(dob="1985-01-02"), "birth_date_differs"),
+        ([ADA], set(), "passport", paper(dob="second of May"), "birth_date_differs"),
+        (
+            [Relative(7, 11, ADA.name, ADA.passport, None, False)],
+            set(),
+            "passport",
+            paper(),
+            "client_not_live",
+        ),
+    ],
+)
+def test_any_doubt_waits(relatives, clients, doc_type, fields, why):
+    assert assess(relatives, clients, doc_type, fields) == (None, why)
+
+
+DSN = os.getenv("INTAKE_TEST_DSN", "postgresql://nuzantara@127.0.0.1:5432/nuzantara_dev")
+TABLES = (
+    "clients",
+    "documents",
+    "intake_queue",
+    "document_routing_proposal",
+    "intake_commit_audit",
+    "intake_corrections",
+)
+FAMILY = """CREATE TABLE client_family_members (id int PRIMARY KEY, client_id int NOT NULL,
+    full_name text NOT NULL, passport_number text, date_of_birth date)"""
+
+
+@pytest_asyncio.fixture
+async def book(tmp_path, monkeypatch):
+    """A card, a child of it and the child's waiting passport, in a schema of their own."""
+    schema = f"family_{uuid.uuid4().hex[:10]}"
+    try:
+        pool = await asyncpg.create_pool(
+            DSN, min_size=1, max_size=3, server_settings={"search_path": f"{schema},public"}
+        )
+    except (OSError, asyncpg.PostgresError):
+        pytest.skip("no local Postgres")
+    scan = tmp_path / "scan.pdf"
+    scan.write_bytes(b"synthetic passport")
+    async with pool.acquire() as conn:
+        await conn.execute(f"CREATE SCHEMA {schema}")
+        for table in TABLES:
+            if not await conn.fetchval("SELECT to_regclass($1)", f"public.{table}"):
+                await conn.execute(f"DROP SCHEMA {schema} CASCADE")
+                await pool.close()
+                pytest.skip("no intake schema")
+            await conn.execute(f"CREATE TABLE {table} (LIKE public.{table} INCLUDING ALL)")
+        await conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS content_hash text")
+        await conn.execute(FAMILY)
+        client = await conn.fetchval(
+            "INSERT INTO clients (full_name, uuid, status) VALUES ('Eve Example', $1, 'active')"
+            " RETURNING id",
+            str(uuid.uuid4()),
+        )
+        await conn.execute(
+            "INSERT INTO client_family_members VALUES (7, $1, 'Ada Marie Example', 'TEST12345', $2)",
+            client,
+            ADA.born,
+        )
+        queue = await conn.fetchval(
+            """INSERT INTO intake_queue (instance_id, source, source_ref, blob_path, blob_hash,
+                 pipeline_version, status, intake_key, stage_output)
+               VALUES (1, 'drive', 'ref', $1, $2, 'intake-v1', 'done', 'key', $3::jsonb)
+               RETURNING id""",
+            str(scan),
+            "a" * 64,
+            json.dumps({"extract": {"fields": paper(passport_expiry="2031-01-02")}}),
+        )
+        proposal = await conn.fetchval(
+            """INSERT INTO document_routing_proposal (queue_id, doc_index, pipeline_version,
+                 routing_key, entity_resolution, routing, commit_gate, status)
+               VALUES ($1, 0, 'intake-v1', $2, '{"decision": "NO_MATCH"}',
+                 $3::jsonb, '{}', 'review_pending') RETURNING id""",
+            queue,
+            schema,
+            json.dumps({"doc_type": "passport", "fields": paper(passport_expiry="2031-01-02")}),
+        )
+    for name in ("INTAKE_NAMEID_AUTO_ATTACH_ENABLED", "INTAKE_WRITER_ENABLED"):
+        monkeypatch.setenv(name, "true")
+    deliver = AsyncMock(return_value={"status": "pushed"})
+    monkeypatch.setattr(family_attach.intake_crm_delivery, "deliver_committed_to_crm", deliver)
+    monkeypatch.setattr(routing, "_match_sender_phone", AsyncMock(return_value=[]))
+
+    async def attach():
+        return await family_attach.try_family_auto_attach({"id": proposal}, pool)
+
+    async def sql(query, *args):
+        async with pool.acquire() as conn:
+            return await conn.fetch(query, *args)
+
+    yield {"attach": attach, "sql": sql, "client": client, "deliver": deliver, "pool": pool}
+    await sql(f"DROP SCHEMA {schema} CASCADE")
+    await pool.close()
+
+
+async def test_filed_under_the_relative_and_nothing_goes_on_the_client_card(book):
+    before = await book["sql"]("SELECT * FROM clients")
+    verdict = await book["attach"]()
+    assert verdict["committed"] is True, verdict
+    assert (verdict["client_id"], verdict["family_member_id"]) == (book["client"], 7)
+    filed = await book["sql"]("SELECT client_id, family_member_id FROM documents")
+    assert [tuple(row) for row in filed] == [(book["client"], 7)]
+    assert await book["sql"]("SELECT * FROM clients") == before
+    audit = (await book["sql"]("SELECT committed_by, plan FROM intake_commit_audit"))[0]
+    assert audit["committed_by"] == family_attach.ACTOR
+    assert json.loads(audit["plan"])["payload"]["family_member_id"] == 7
+    assert book["deliver"].await_args.kwargs["plan"].payload["family_member_id"] == 7
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (
+            "INSERT INTO clients (full_name, passport_number, deleted_at)"
+            " VALUES ('Old', 'TEST 12345', now())",
+            "a_client_card_holds_this_number",
+        ),
+        ("UPDATE clients SET status = 'inactive'", "client_not_live"),
+        ("UPDATE clients SET deleted_at = now()", "client_not_live"),
+        (
+            "INSERT INTO documents (client_id, document_type, family_member_id)"
+            " SELECT id, 'relative:passport', 7 FROM clients",
+            "the_relative_has_one",
+        ),
+        (
+            "INSERT INTO documents (client_id, document_type, content_hash)"
+            " SELECT id, 'other', md5('synthetic passport') FROM clients",
+            "the_card_has_this_file",
+        ),
+        ("UPDATE document_routing_proposal SET status = 'quarantine'", "not_review_pending"),
+        (
+            "UPDATE document_routing_proposal SET pipeline_version = 'recovery-v1'",
+            "suppressed_pipeline_version",
+        ),
+        (
+            "INSERT INTO intake_commit_audit (proposal_id, queue_id, dry_run, outcome,"
+            " idempotency_key, committed_by, plan) SELECT id, queue_id, false, 'rolled_back', 'k',"
+            " 'x', '{}' FROM document_routing_proposal",
+            "a_person_decided",
+        ),
+        ("ALTER TABLE documents DROP COLUMN content_hash", "the_book_has_no_fingerprints"),
+        ("DROP TABLE client_family_members", "the_book_has_no_relatives"),
+        (
+            "UPDATE document_routing_proposal SET entity_resolution = jsonb_build_object("
+            "'reason', jsonb_build_object('kita_holder', jsonb_build_object('state', 'exact')))",
+            "a_client_holds_this_passport_in_kita",
+        ),
+        (
+            "WITH q AS (INSERT INTO intake_queue (instance_id, source, source_ref, blob_path,"
+            " blob_hash, pipeline_version, status, intake_key) SELECT 2, source, 'two', blob_path,"
+            " blob_hash, pipeline_version, status, 'two' FROM intake_queue RETURNING id)"
+            " INSERT INTO document_routing_proposal (queue_id, doc_index, pipeline_version,"
+            " routing_key, entity_resolution, routing, commit_gate, status) SELECT id, 0,"
+            " 'intake-v1', 'two', '{}', '{}', '{}', 'rejected' FROM q",
+            "a_person_decided",
+        ),
+    ],
+)
+async def test_the_paper_waits(book, change, why):
+    await book["sql"](change)
+    verdict = await book["attach"]()
+    assert (verdict["committed"], verdict["skipped"]) == (False, why)
+    assert await book["sql"]("SELECT * FROM documents WHERE intake_proposal_id IS NOT NULL") == []
+
+
+async def test_the_book_that_counts_is_the_locked_one(book, monkeypatch):
+    reads = AsyncMock(side_effect=[([ADA], set()), ([ADA], {"TEST12345"})])
+    monkeypatch.setattr(family_attach, "_book", reads)
+    assert (await book["attach"]())["skipped"] == "a_client_card_holds_this_number"
+
+
+@pytest.mark.parametrize("filed", ["itas", "relative:kitas"])
+async def test_a_stay_permit_under_another_name_is_the_same_paper(book, filed):
+    for table in ("intake_queue SET stage_output", "document_routing_proposal SET routing"):
+        await book["sql"](
+            f"UPDATE {table} = replace({table.split()[-1]}::text, '\"passport\"', '\"itap\"')::jsonb"
+        )
+    await book["sql"](
+        "INSERT INTO documents (client_id, document_type, family_member_id)"
+        f" SELECT id, '{filed}', 7 FROM clients"
+    )
+    assert (await book["attach"]())["skipped"] == "the_relative_has_one"
+
+
+async def test_another_relatives_paper_of_the_type_does_not_count(book):
+    await book["sql"](
+        "INSERT INTO documents (client_id, document_type, family_member_id)"
+        " SELECT id, 'passport', 8 FROM clients"
+    )
+    assert (await book["attach"]())["committed"] is True
+
+
+async def test_a_sender_who_is_another_client_waits(book, monkeypatch):
+    other = [{"id": book["client"] + 1}]
+    monkeypatch.setattr(routing, "_match_sender_phone", AsyncMock(return_value=other))
+    assert (await book["attach"]())["skipped"] == "the_sender_is_another_client"
+
+
+@pytest.mark.parametrize("off", ["INTAKE_NAMEID_AUTO_ATTACH_ENABLED", "INTAKE_WRITER_ENABLED"])
+async def test_nothing_without_the_switches(book, monkeypatch, off):
+    monkeypatch.delenv(off)
+    assert (await book["attach"]())["committed"] is False
+    assert await book["sql"]("SELECT * FROM intake_commit_audit") == []
+
+
+@pytest.mark.parametrize("confirmed", [{"id": 900}, {}])
+async def test_delivery_names_the_relative_and_never_looks_for_the_card_by_phone(
+    book, monkeypatch, confirmed
+):
+    await book["attach"]()
+    plan = book["deliver"].await_args.kwargs["plan"]
+    push = AsyncMock(return_value=crm_push.CrmPushResult(ok=True, status="pushed"))
+    monkeypatch.setattr(
+        crm_push, "resolve_client_uuid", AsyncMock(return_value={"state": "ok", **confirmed})
+    )
+    monkeypatch.setattr(crm_push, "push_committed_document", push)
+    from backend.services.intake import crm_delivery
+
+    result = await crm_delivery._resolve_and_push_locked(
+        pool=book["pool"],
+        plan=plan,
+        payload=plan.payload,
+        queue_id=plan.queue_id,
+        blob_path="/tmp/scan.pdf",
+        mime_type=None,
+        bearer_token=None,
+        crm_write_key="k",
+    )
+    if confirmed:
+        assert push.await_args.kwargs["family_member_id"] == 7
+    else:
+        assert result.status == "identity_unresolved"
+        push.assert_not_awaited()
+
+
+@pytest.mark.parametrize("filed", [False, True])
+async def test_the_router_asks_only_when_the_person_gates_did_not_file(monkeypatch, filed):
+    from backend.services.intake import auto_attach
+
+    person = {"committed": filed, "skipped": None if filed else "not_concordant"}
+    family = AsyncMock(return_value={"committed": True, "status": "auto_routed"})
+    monkeypatch.setattr(auto_attach, "try_direct_phone_auto_attach", AsyncMock(return_value=person))
+    monkeypatch.setattr(family_attach, "try_family_auto_attach", family)
+    verdict = await routing._try_auto_attach_after_route(
+        proposal_id=5,
+        proposal={
+            "routing": {"doc_type": "passport"},
+            "entity_resolution": {"decision": "LINK_CANDIDATE"},
+        },
+        pool=None,
+        sender_phone=None,
+        source_context=None,
+        effective_status="review_pending",
+    )
+    assert family.await_count == (0 if filed else 1)
+    assert verdict["committed"] is True

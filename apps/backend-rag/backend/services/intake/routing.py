@@ -1559,7 +1559,7 @@ async def _try_auto_attach_after_route(
         return {"skipped": "suppressed_pipeline_version", "pipeline_version": _pv}
 
     decision = proposal["entity_resolution"]["decision"]
-    from backend.services.intake import company_attach
+    from backend.services.intake import company_attach, family_attach
     from backend.services.intake.auto_attach import (
         try_auto_attach,
         try_direct_phone_auto_attach,
@@ -1577,6 +1577,7 @@ async def _try_auto_attach_after_route(
         company_verdict = await company_attach.try_company_auto_attach(payload, pool)
         if company_verdict.get("committed") or company_verdict.get("not_for_a_person"):
             return company_verdict
+    verdict = None
     if decision == DECISION_AUTO_ATTACH:
         verdict = await try_auto_attach(payload, pool, sender_phone=sender_phone)
         if isinstance(verdict, dict) and verdict.get("skipped") == "not_concordant":
@@ -1587,15 +1588,21 @@ async def _try_auto_attach_after_route(
             nameid_verdict = await try_nameid_auto_attach(payload, pool)
             if nameid_verdict.get("committed"):
                 return nameid_verdict
-        return verdict
-    if decision == DECISION_LINK_CANDIDATE:
-        return await try_direct_phone_auto_attach(
+    elif decision == DECISION_LINK_CANDIDATE:
+        verdict = await try_direct_phone_auto_attach(
             payload,
             pool,
             sender_phone=sender_phone,
             source_context=source_context,
         )
-    return None
+    if (
+        proposal["routing"].get("doc_type") in family_attach.DOC_TYPES
+        and not (verdict or {}).get("committed")
+    ):
+        family_verdict = await family_attach.try_family_auto_attach(payload, pool)
+        if family_verdict.get("committed"):
+            return family_verdict
+    return verdict
 
 
 async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noqa: ARG001 — StageHandler contract

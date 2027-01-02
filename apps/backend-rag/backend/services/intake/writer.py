@@ -457,6 +457,7 @@ async def plan_commit(
     company_explicit: bool = False,
     final_fields: dict[str, Any] | None = None,
     locked_queue: dict[str, Any] | asyncpg.Record | None = None,
+    family_member_id: int | None = None,
 ) -> CommitPlan:
     """Build the structured write-plan for a proposal — and validate it.
 
@@ -541,6 +542,7 @@ async def plan_commit(
     human_field_overrides = dict(final_fields or {})
     payload["practice_id"] = practice_id
     payload["company_id"] = company_id
+    payload["family_member_id"] = family_member_id
     explicit_visible = explicit_client_visible(str(pipeline_version))
     if explicit_visible is not None:
         payload["client_visible"] = explicit_visible
@@ -1388,7 +1390,8 @@ async def execute_commit(
         # client's profile (renewal-alert clock, identity fields). Conservative:
         # skips archive-only (client_id None), unknown doc_types, and absent fields.
         enriched: dict[str, Any] = {}
-        if plan.client_id is not None:
+        # A relative's paper says nothing of the client: none of it goes on the card.
+        if plan.client_id is not None and plan.payload.get("family_member_id") is None:
             try:
                 async with conn.transaction():
                     enriched = await enrich_client_from_extracted_fields(

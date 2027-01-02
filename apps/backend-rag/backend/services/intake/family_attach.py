@@ -1,0 +1,255 @@
+"""File a relative's passport or stay permit on the client's card, under the relative.
+
+Kita keeps a relative's paper on the client's card with ``documents.family_member_id``. The person
+gates look at client cards only, so such a paper waited as "nobody in the book". This gate files it
+only when the passport number printed on it belongs to exactly one relative and to no client card,
+the whole name and the birth date agree, the client is live, and the relative has no such paper.
+In doubt the paper waits. Nothing read from it is ever written on the client's card.
+
+Armed by the same switch as the name-and-number gate.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+
+from backend.services.intake import auto_attach, client_enricher, routing
+from backend.services.intake import crm_delivery as intake_crm_delivery
+from backend.services.intake import writer as intake_writer
+
+logger = logging.getLogger("zantara.intake.family_attach")
+
+ACTOR = "system:auto-family"
+DOC_TYPES = frozenset({"passport", "itk", "kitas", "itap", "visa"})
+
+# One permit under four names: the reader calls an ITAS "itap" often enough.
+_STAY_PERMITS = ("kitas", "itas", "itap", "kitap")
+_RELATIVES = """SELECT f.id, f.client_id, f.full_name, f.passport_number, f.date_of_birth,
+       c.deleted_at IS NULL AND lower(coalesce(c.status, '')) NOT IN ('inactive', 'archived') AS live
+FROM client_family_members f JOIN clients c ON c.id = f.client_id"""
+# A person undid a filing of this paper, or refused these bytes.
+_A_PERSON_SAID_NO = """SELECT 1 FROM intake_commit_audit WHERE queue_id = $1 AND outcome = 'rolled_back'
+UNION ALL SELECT 1 FROM document_routing_proposal p JOIN intake_queue q ON q.id = p.queue_id
+WHERE q.blob_hash = $2 AND p.status = 'rejected' LIMIT 1"""
+_HAS_HASH = """SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+    AND table_name = 'documents' AND column_name = 'content_hash'"""
+_SAME_BYTES = """SELECT 1 FROM documents d
+LEFT JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
+LEFT JOIN intake_queue q ON q.id = p.queue_id
+WHERE d.client_id = $1 AND (d.content_hash = $2 OR q.blob_hash = $3) LIMIT 1"""
+_HAS_ONE = "SELECT 1 FROM documents WHERE family_member_id = $1 AND document_type = ANY($2::text[]) LIMIT 1"
+
+
+@dataclass(frozen=True)
+class Relative:
+    id: int
+    client_id: int
+    name: str
+    passport: str
+    born: date | None
+    client_live: bool
+
+
+def passport_key(value: object) -> str:
+    """At least six characters, and not a blank such as 000000."""
+    number = re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+    return number if len(number) >= 6 and len(set(number)) > 2 else ""
+
+
+def names_for(doc_type: str) -> list[str]:
+    return list(_STAY_PERMITS) if doc_type in _STAY_PERMITS else routing.names_of_type(doc_type)
+
+
+def assess(
+    relatives: list[Relative],
+    client_passports: set[str],
+    doc_type: str | None,
+    fields: dict[str, Any],
+) -> tuple[Relative | None, str]:
+    """Pure: the relative this paper is about, or None and why."""
+    if doc_type not in DOC_TYPES:
+        return None, "not_a_family_document"
+    read = {
+        passport_key(routing._field_value(fields, key))
+        for key in ("passport_no", "passport_number")
+    } - {""}
+    if len(read) != 1:
+        return None, "two_passport_numbers" if read else "no_passport_number"
+    number = read.pop()
+    owners = [r for r in relatives if passport_key(r.passport) == number]
+    if not owners:
+        return None, "number_of_no_relative"
+    if number in client_passports:
+        return None, "a_client_card_holds_this_number"
+    if len(owners) > 1:
+        return None, "several_relatives_with_this_number"
+    relative = owners[0]
+    if auto_attach._name_conflict(routing._field_value(fields, "name"), relative.name):
+        return None, "the_name_does_not_agree"
+    born = routing._field_value(fields, "dob")
+    if born and relative.born and client_enricher._to_date(born) != relative.born:
+        return None, "birth_date_differs"
+    if not relative.client_live:
+        return None, "client_not_live"
+    return relative, "number_and_name"
+
+
+async def _book(conn: asyncpg.Connection) -> tuple[list[Relative], set[str]]:
+    relatives = [
+        Relative(
+            r["id"],
+            r["client_id"],
+            r["full_name"],
+            r["passport_number"] or "",
+            r["date_of_birth"],
+            r["live"],
+        )
+        for r in await conn.fetch(_RELATIVES)
+    ]
+    # Archived and deleted cards too: a number that was ever a client's is not a relative's alone.
+    cards = await conn.fetch(
+        "SELECT passport_number FROM clients WHERE passport_number IS NOT NULL"
+    )
+    return relatives, {key for r in cards if (key := passport_key(r["passport_number"]))}
+
+
+def _md5(path: str) -> str:
+    return hashlib.md5(Path(path).read_bytes(), usedforsecurity=False).hexdigest()
+
+
+async def try_family_auto_attach(
+    proposal: dict[str, Any] | asyncpg.Record, pool: asyncpg.Pool
+) -> dict[str, Any]:
+    """File one waiting paper of a relative, or say why not. Never raises for a benign skip."""
+    proposal_id = dict(proposal)["id"]
+
+    def skip(why: str, **more: Any) -> dict[str, Any]:
+        logger.info("family_auto_attach.skip proposal=%s reason=%s", proposal_id, why)
+        return {"committed": False, "skipped": why, "proposal_id": proposal_id, **more}
+
+    if not auto_attach.nameid_auto_attach_enabled():
+        return skip("nameid_killswitch_off")
+    if not intake_writer.writer_enabled():
+        return skip("writer_off")
+    try:
+        return await _file(proposal_id, pool, skip)
+    except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
+        return skip("the_book_is_changing")
+    except asyncpg.UndefinedTableError:
+        return skip("the_book_has_no_relatives")
+
+
+async def _file(
+    proposal_id: int, pool: asyncpg.Pool, skip: Callable[..., dict[str, Any]]
+) -> dict[str, Any]:
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '5s'")
+        await auto_attach._lock_queue_row(conn, proposal_id)
+        locked = await conn.fetchrow(
+            """
+            SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
+                   p.entity_resolution, p.routing, p.commit_gate,
+                   q.stage_output, q.sender_phone, q.blob_path, q.blob_hash
+            FROM document_routing_proposal p
+            JOIN intake_queue q ON q.id = p.queue_id
+            WHERE p.id = $1
+            FOR UPDATE OF p
+            """,
+            proposal_id,
+        )
+        if locked is None:
+            return skip("not_found")
+        if locked["status"] != "review_pending":
+            return skip("not_review_pending", status=locked["status"])
+        if routing._pipeline_version_suppressed(str(locked["pipeline_version"] or "")):
+            return skip("suppressed_pipeline_version")
+        if await conn.fetchval(_A_PERSON_SAID_NO, locked["queue_id"], locked["blob_hash"]):
+            return skip("a_person_decided")
+        reason = intake_writer._as_dict(locked["entity_resolution"]).get("reason")
+        if intake_writer._as_dict(reason).get("kita_holder", {}).get("state") == "exact":
+            return skip("a_client_holds_this_passport_in_kita")
+        doc_type = intake_writer._as_dict(locked["routing"]).get("doc_type")
+        extract = intake_writer._as_dict(locked["stage_output"]).get("extract") or {}
+        fields = extract.get("fields") or {}
+        relative, why = assess(*await _book(conn), doc_type, fields)
+        if relative is not None:
+            # Nobody changes the book until this is filed: the answer is the one of the locked book.
+            await conn.execute("LOCK TABLE clients, client_family_members IN SHARE MODE")
+            relative, why = assess(*await _book(conn), doc_type, fields)
+        if relative is None:
+            return skip(why)
+        senders = await routing._match_sender_phone(conn, locked["sender_phone"])
+        if senders and relative.client_id not in {row["id"] for row in senders}:
+            return skip("the_sender_is_another_client")
+
+        names = names_for(doc_type)
+        # The lock of the person gates: two copies side by side are a second document too.
+        alone = await conn.fetchval(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+            f"intake-file:{relative.client_id}:{names[0]}",
+        )
+        if not alone or await conn.fetchval(
+            _HAS_ONE, relative.id, names + [f"relative:{name}" for name in names]
+        ):
+            return skip("the_relative_has_one")
+        if not await conn.fetchval(_HAS_HASH):
+            return skip("the_book_has_no_fingerprints")
+        try:
+            digest = await asyncio.to_thread(_md5, locked["blob_path"])
+        except OSError:
+            return skip("the_file_cannot_be_read")
+        if await conn.fetchval(_SAME_BYTES, relative.client_id, digest, locked["blob_hash"]):
+            return skip("the_card_has_this_file")
+
+        plan = await intake_writer.plan_commit(
+            locked,
+            conn,
+            committed_by=ACTOR,
+            override_client_id=relative.client_id,
+            client_explicit=True,
+            practice_explicit=True,
+            company_explicit=True,
+            family_member_id=relative.id,
+        )
+        advance = (
+            {}
+            if plan.blocked
+            else {"advance_from": "review_pending", "advance_to": auto_attach.AUTO_ROUTED_STATUS}
+        )
+        result = await intake_writer.execute_commit(plan, conn, dry_run=False, **advance)
+        if plan.blocked:
+            return skip("plan_blocked", block_reasons=plan.block_reasons)
+
+    committed = result.outcome == "committed"
+    delivery = None
+    if committed:
+        delivery = await intake_crm_delivery.deliver_committed_to_crm(
+            pool=pool, queue_id=plan.queue_id, plan=plan, result=result
+        )
+    logger.info(
+        "family_auto_attach.%s proposal=%s client=%s family_member=%s",
+        "COMMITTED" if committed else result.outcome,
+        proposal_id,
+        relative.client_id,
+        relative.id,
+    )
+    return {
+        "committed": committed,
+        "outcome": result.outcome,
+        "proposal_id": proposal_id,
+        "client_id": relative.client_id,
+        "family_member_id": relative.id,
+        "doc_id": result.doc_id,
+        "status": auto_attach.AUTO_ROUTED_STATUS if committed else None,
+        "delivery": delivery or {"status": "not_committed"},
+    }
