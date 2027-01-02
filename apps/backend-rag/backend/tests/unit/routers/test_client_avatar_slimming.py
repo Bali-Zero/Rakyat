@@ -88,6 +88,83 @@ class TestAvatarEndpoint:
         assert resp.status_code == 302
         assert resp.headers["location"] == "https://cdn.example.com/a.jpg"
 
+    @staticmethod
+    def _storage(monkeypatch, content_type="image/png", fails=None):
+        """Our storage, holding one photo."""
+        import io
+        from unittest.mock import MagicMock
+
+        from backend.services.canva_renderer_v2 import _tigris
+
+        s3 = MagicMock()
+        s3.get_object.side_effect = fails or (
+            lambda **_: {"Body": io.BytesIO(b"photo"), "ContentType": content_type}
+        )
+        monkeypatch.setattr(_tigris, "get_s3_client", lambda: s3)
+        return s3, f"https://{_tigris.PUBLIC_HOST}/client-avatar/1/ab12cd34.png"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("stored", "sent"), [("image/png", "image/png"), ("text/html", "image/jpeg")]
+    )
+    async def test_photo_in_our_storage_is_read_with_our_key(self, monkeypatch, stored, sent):
+        """No redirect: the browser never learns an address that opens without a login."""
+        from backend.app.routers.crm_clients import get_client_avatar
+        from backend.services.canva_renderer_v2 import _tigris
+
+        s3, url = self._storage(monkeypatch, stored)
+        resp = await get_client_avatar(
+            client_id=1, db_pool=self._pool(url), current_user={"email": "z@balizero.com"}
+        )
+        assert (resp.status_code, resp.body, resp.media_type) == (200, b"photo", sent)
+        assert "location" not in resp.headers
+        assert resp.headers["cache-control"].startswith("private")
+        s3.get_object.assert_called_once_with(
+            Bucket=_tigris.BUCKET, Key="client-avatar/1/ab12cd34.png"
+        )
+
+    @pytest.mark.asyncio
+    async def test_who_may_not_see_the_client_gets_no_photo(self, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        import backend.app.routers.crm_clients as mod
+
+        s3, url = self._storage(monkeypatch)
+        refuse = AsyncMock(side_effect=HTTPException(status_code=403, detail="no"))
+        monkeypatch.setattr(mod, "verify_client_access", refuse)
+        with pytest.raises(HTTPException) as exc:
+            await mod.get_client_avatar(
+                client_id=1, db_pool=self._pool(url), current_user={"email": "x@balizero.com"}
+            )
+        assert exc.value.status_code == 403
+        s3.get_object.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_storage_down_is_502_and_names_no_address(self, monkeypatch, caplog):
+        from backend.app.routers.crm_clients import get_client_avatar
+
+        _, url = self._storage(monkeypatch, fails=RuntimeError("client-avatar/1/ab12cd34.png"))
+        with pytest.raises(HTTPException) as exc:
+            await get_client_avatar(
+                client_id=1, db_pool=self._pool(url), current_user={"email": "z@balizero.com"}
+            )
+        assert exc.value.status_code == 502
+        assert "ab12cd34" not in caplog.text + str(exc.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_other_files_of_the_same_storage_still_redirect(self, monkeypatch):
+        """Only photos of clients are read here: the public covers stay public."""
+        from backend.app.routers.crm_clients import get_client_avatar
+        from backend.services.canva_renderer_v2 import _tigris
+
+        s3, _ = self._storage(monkeypatch)
+        url = f"https://{_tigris.PUBLIC_HOST}/wr2-pdf/cover.png"
+        resp = await get_client_avatar(
+            client_id=1, db_pool=self._pool(url), current_user={"email": "z@balizero.com"}
+        )
+        assert resp.status_code == 302
+        s3.get_object.assert_not_called()
+
     @pytest.mark.asyncio
     async def test_no_avatar_is_404(self):
         from backend.app.routers.crm_clients import get_client_avatar

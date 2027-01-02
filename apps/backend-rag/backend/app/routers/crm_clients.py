@@ -1172,7 +1172,9 @@ async def get_client_avatar(
     ~10MB). Cards lazy-load the image here when `has_avatar` is true.
 
     - Stored as a `data:` URI  -> decoded and streamed as image bytes.
-    - Stored as an http(s) URL  -> 302 redirect to that URL.
+    - In our own storage        -> read with our key and streamed: a client's photo must not
+      need an address that opens without a login.
+    - Any other http(s) URL     -> 302 redirect to that URL.
 
     Access Control: admin sees any client; a team member only their assigned
     ones (same rule as `GET /{client_id}`).
@@ -1187,6 +1189,21 @@ async def get_client_avatar(
 
         if not avatar_url:
             raise HTTPException(status_code=404, detail="No avatar for this client")
+
+        if key := _own_avatar_key(avatar_url):
+            try:
+                # Off the event loop, as the upload below.
+                data, media_type = await asyncio.to_thread(_get_avatar_object, key)
+            except Exception as e:
+                logger.error(
+                    "Avatar read from Tigris failed for client %s: %s", client_id, type(e).__name__
+                )
+                raise HTTPException(status_code=502, detail="Avatar storage failed") from e
+            return Response(
+                content=data,
+                media_type=media_type,
+                headers={"Cache-Control": "private, max-age=86400"},
+            )
 
         if avatar_url.startswith("http://") or avatar_url.startswith("https://"):
             return RedirectResponse(url=avatar_url, status_code=302)
@@ -1223,6 +1240,26 @@ _AVATAR_CONTENT_TYPES = {
     "image/png": "png",
     "image/webp": "webp",
 }
+
+
+def _own_avatar_key(avatar_url: str) -> str | None:
+    """The object's key when the photo is in our storage, else None."""
+    from backend.services.canva_renderer_v2 import _tigris
+
+    host = f"https://{_tigris.PUBLIC_HOST}/"
+    key = avatar_url.removeprefix(host)
+    return key if key != avatar_url and key.startswith("client-avatar/") else None
+
+
+def _get_avatar_object(key: str) -> tuple[bytes, str]:
+    """Blocking object-store read; the handler runs it in a worker thread."""
+    from backend.services.canva_renderer_v2 import _tigris
+
+    found = _tigris.get_s3_client().get_object(Bucket=_tigris.BUCKET, Key=key)
+    media_type = found.get("ContentType")
+    with found["Body"] as body:
+        # Only an image type goes out, whatever was written next to the object.
+        return body.read(), media_type if media_type in _AVATAR_CONTENT_TYPES else "image/jpeg"
 
 
 def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
@@ -2159,9 +2196,7 @@ class ClientInternalNoteAppend(BaseModel):
     @model_validator(mode="after")
     def _ensure_marker_in_line(self) -> "ClientInternalNoteAppend":
         if not _APPENDED_NOTE_MARKER_RE.fullmatch(self.dedup_marker):
-            raise ValueError(
-                "dedup_marker must match [<namespace>:dedup:<key>] format"
-            )
+            raise ValueError("dedup_marker must match [<namespace>:dedup:<key>] format")
         if self.dedup_marker not in self.line:
             raise ValueError("dedup_marker must appear verbatim inside line")
         return self
