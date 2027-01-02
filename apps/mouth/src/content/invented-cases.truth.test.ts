@@ -50,10 +50,10 @@ const saysItIsNot =
 const denied =
   /(?:is(?:n['’]t| not)|are(?:n['’]t| not)) (?:an? )?hypothetical|bukan(?:lah| sekadar)? (?:hal |skenario |sebuah )?hipote[st]|non (?:è|sono) (?:un['’]?\s?)?(?:ipote|scenari ipote)|n['’]est pas (?:une? )?hypoth|ne sont pas (?:des )?(?:scénarios )?hypoth|не гипоте/iu;
 const claimsRealCase = (line: string) => {
-  // In a contrast with existing rules, "hypothetical" modifies the easing
-  // of a rule. Keep checking the rest of the line for a claim about a case.
+  // Only exclude a possible easing of rules. A fine or a sentence can
+  // describe an individual outcome. Keep explicit claims of reality too.
   const text = line.replace(
-    /(?<!\p{L})а не гипотетическ\p{L}+ смягчени\p{L}*/giu,
+    /(?<!\p{L})(?<!реальн\p{L}*,?\s+)а не гипотетическ\p{L}+ смягчени\p{L}*(?= (?:правил|норм|требований|ограничений)(?!\p{L}))/giu,
     "",
   );
   return (
@@ -90,6 +90,10 @@ describe("no invented case is told as true", () => {
     "Ce n'est pas une hypothèse. Cela arrive chaque mois.",
     "Это не гипотетическая ситуация.",
     "Это не гипотетический пример смягчения правил.",
+    "Компания из Canggu получила реальное, а не гипотетическое смягчение штрафа: 40 миллионов рупий вместо 120.",
+    "Суд назначил реальное, а не гипотетическое смягчение приговора.",
+    "Компания получила реальное, а не гипотетическое смягчение правил.",
+    "Это не гипотетическое смягчение правил.",
     "Реальный случай: учли действующие нормы, а не гипотетическое смягчение правил.",
     "Boundary conflicts are not hypothetical scenarios. They happen regularly.",
     "**Case 1 (2024):** a surfer detained at departure.",
@@ -115,6 +119,7 @@ describe("no invented case is told as true", () => {
     "In un caso reale di emergenza chiama il 112.",
     "The enforcement risk is not hypothetical: deportation is a documented outcome.",
     "Il rischio non è ipotetico.",
+    "Расчёт учитывает действующие нормы, а не гипотетическое смягчение требований.",
     "Доходность рассчитана с учётом предельной высоты в 15 метров, а не гипотетического смягчения правил.",
     "## Example 1 (Hypothetical): The Tech Entrepreneur",
     "This is a hypothetical walk-through, not a record of a real case.",
