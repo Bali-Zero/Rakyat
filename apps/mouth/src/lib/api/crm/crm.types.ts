@@ -656,6 +656,17 @@ export interface AttentionStats {
   done: number;
 }
 
+export interface ClientStay {
+  state: "known" | "renewed" | "closed" | "entry" | "misfiled" | "unknown";
+  /** Set only when the state is "known". */
+  end: string | null;
+  label: string | null;
+  document_id: number | null;
+  old_date: string | null;
+  /** Added by the completed-renewal rule; absent on the base 5-field payload. */
+  case_id?: number | null;
+}
+
 export interface ClientProfile {
   client: Client;
   family_members: FamilyMember[];
@@ -693,6 +704,8 @@ export interface ClientProfile {
    *  (there is no `expiry_alerts` fallback). When the backend fails to build the
    *  list it returns `[]` with zeroed stats and `attention_error` set. */
   attention?: AttentionItem[];
+  /** The one end of stay the portal and Renewals tell. Absent on an older backend. */
+  stay?: ClientStay | null;
   attention_stats?: AttentionStats;
   /** `"attention_build_failed"` when the backend could not compute `attention`,
    *  `null` on success; absent on an older backend. */
@@ -1579,6 +1592,43 @@ export interface ClientMessage {
   mine: boolean;
   /** "sending": on its way, from here or elsewhere. "check": an earlier send may have left. */
   state: "ready" | "sending" | "check";
+}
+
+export type RenewalAction =
+  | "contact"
+  | "follow_case"
+  | "confirm"
+  | "file_stamp"
+  | "check_document"
+  | "find_date";
+
+/** One client or relative whose stay asks for something to be done. Dates are YYYY-MM-DD. */
+export interface Renewal {
+  client_id: number;
+  client_name: string;
+  /** The relative of the client whose stay it is; null when it is the client's own. */
+  relative_id: number | null;
+  relative_name: string | null;
+  owner: string | null;
+  owner_name: string | null;
+  action: RenewalAction;
+  /** The day the stay ends; null when no date is confirmed today. */
+  date: string | null;
+  days_left: number | null;
+  old_date: string | null;
+  permit: string | null;
+  document_id: number | null;
+  case: { id: number; status: string; name: string } | null;
+  /** Ready to be read and copied by a person; nothing is sent from the list. */
+  message: { subject: string; body: string } | null;
+  /** On find_date only: the day the paper's file name says, for a person to confirm. */
+  suggested_date: string | null;
+}
+
+export interface Renewals {
+  today: string;
+  window_days: number;
+  rows: Renewal[];
 }
 
 export interface ClientMessages {

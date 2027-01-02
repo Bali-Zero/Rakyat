@@ -54,6 +54,7 @@ Decision matrix (C4)
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -65,6 +66,7 @@ import asyncpg
 
 from backend.services.intake.enqueue import PIPELINE_VERSION
 from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
+from backend.services.intake.own_invoice import own_invoice
 
 logger = logging.getLogger("zantara.intake.routing")
 
@@ -196,6 +198,7 @@ def dedup_wall_enabled() -> bool:
 _ONE_TYPE = (
     ("itas", "kitas", "kitas_card"),
     ("itap", "kitap"),
+    ("merp", "imk"),
     ("e_visa", "evisa", "visa", "visa_kunjungan", "voa"),
     ("birth_cert", "birth_certificate"),
     ("marriage_cert", "marriage_certificate"),
@@ -320,7 +323,7 @@ CONF_FOLDER_MATCH = 0.85
 # aliases (paspor->passport, akta->akta_pendirian, ...).
 _PERSON_DOC_TYPES = frozenset(
     {
-        "passport", "npwp", "kitas", "itk", "itas", "itap", "ktp", "visa",
+        "passport", "npwp", "kitas", "itk", "itas", "itap", "merp", "ktp", "visa",
         "family_card", "birth_certificate", "marriage_certificate",
     }
 )
@@ -800,15 +803,17 @@ async def _match_fuzzy_name(
     """pg_trgm fuzzy match on a name column. Returns top-2 with similarity.
 
     Reuses the wa_copilot/identity_resolver trgm pattern (``%`` operator + LIMIT 2
-    so the caller can apply the ambiguity margin).
+    so the caller can apply the ambiguity margin). A deleted client is never a
+    candidate: two of them would take both places and hide the live card.
     """
     if not name or len(name.strip()) < 3:
         return []
+    live = "AND deleted_at IS NULL" if table == "clients" else ""
     rows = await conn.fetch(
         f"""
         SELECT id, {name_col} AS name, similarity({name_col}, $1) AS sim
         FROM {table}
-        WHERE {name_col} %% $1
+        WHERE {name_col} %% $1 {live}
         ORDER BY sim DESC
         LIMIT 2
         """.replace("%%", "%"),
@@ -993,11 +998,13 @@ def _classify_decision(
     }
 
 
-async def _corroborate_kitas_holder(conn, name, number, strong, decision, candidates, reason):
+async def _corroborate_kitas_holder(
+    conn, name, number, strong, decision, candidates, reason, born=None
+):
     from backend.services.intake import crm_push, kitas_holder
     from backend.services.intake.worker import TransientStageError
 
-    canonical = await crm_push.lookup_kitas_holder(name, number)
+    canonical, name = await crm_push.find_kitas_holder(conn, name, number, born)
     state = canonical["state"]
     if state == "unavailable":
         raise TransientStageError("canonical KITAS lookup unavailable")
@@ -1019,7 +1026,7 @@ async def _corroborate_kitas_holder(conn, name, number, strong, decision, candid
     rows = await conn.fetch(
         r"""SELECT id, full_name, uuid, passport_number,
             coalesce((custom_fields #>> '{identity_backfill,passport_number,verified}')::boolean,true) AS id_verified
-            FROM clients WHERE deleted_at IS NULL AND (uuid=$2::uuid OR
+            FROM clients WHERE deleted_at IS NULL AND (uuid::text=$2 OR
               upper(regexp_replace(passport_number,'[\s./-]','','g'))=$1) LIMIT 2""",
         number,
         canonical["uuid"],
@@ -1298,6 +1305,7 @@ async def resolve_entity(
                 decision,
                 candidates,
                 reason,
+                _field_value(extracted_fields, "dob"),
             )
             if reason["kita_holder"]["state"] == "exact":
                 subject_kind = "person"
@@ -1363,7 +1371,7 @@ async def _resolve_routing_target(
             SELECT id, practice_type_code, status
             FROM practices
             WHERE client_id = $1
-              AND status NOT IN ('completed')
+              AND status NOT IN ('completed', 'cancelled')
             ORDER BY created_at DESC
             LIMIT 1
             """,
@@ -1534,6 +1542,9 @@ async def _try_auto_attach_after_route(
     """
     if proposal_id is None or effective_status != "review_pending":
         return None
+    if (proposal.get("commit_gate") or {}).get("own_invoice"):
+        # In review all the same: an edited copy, the parking is off, or an older one came back.
+        return {"skipped": "own_invoice"}
 
     # Per-batch suppression (drive contact auto-create, design gate R3-6): a
     # reroute tagged with a suppressed pipeline_version must NEVER evaluate the
@@ -1559,12 +1570,15 @@ async def _try_auto_attach_after_route(
         return {"skipped": "suppressed_pipeline_version", "pipeline_version": _pv}
 
     decision = proposal["entity_resolution"]["decision"]
-    from backend.services.intake import company_attach
+    from backend.services.intake import company_attach, family_attach
     from backend.services.intake.auto_attach import (
         try_auto_attach,
         try_direct_phone_auto_attach,
         try_nameid_auto_attach,
     )
+
+    if await family_attach.a_person_decided(pool, proposal_id):
+        return {"skipped": "a_person_decided", "proposal_id": proposal_id}
 
     payload = {
         "id": proposal_id,
@@ -1577,6 +1591,7 @@ async def _try_auto_attach_after_route(
         company_verdict = await company_attach.try_company_auto_attach(payload, pool)
         if company_verdict.get("committed") or company_verdict.get("not_for_a_person"):
             return company_verdict
+    verdict = None
     if decision == DECISION_AUTO_ATTACH:
         verdict = await try_auto_attach(payload, pool, sender_phone=sender_phone)
         if isinstance(verdict, dict) and verdict.get("skipped") == "not_concordant":
@@ -1587,15 +1602,21 @@ async def _try_auto_attach_after_route(
             nameid_verdict = await try_nameid_auto_attach(payload, pool)
             if nameid_verdict.get("committed"):
                 return nameid_verdict
-        return verdict
-    if decision == DECISION_LINK_CANDIDATE:
-        return await try_direct_phone_auto_attach(
+    elif decision == DECISION_LINK_CANDIDATE:
+        verdict = await try_direct_phone_auto_attach(
             payload,
             pool,
             sender_phone=sender_phone,
             source_context=source_context,
         )
-    return None
+    if (
+        proposal["routing"].get("doc_type") in family_attach.CARD_TYPES
+        and not (verdict or {}).get("committed")
+    ):
+        family_verdict = await family_attach.try_family_auto_attach(payload, pool)
+        if family_verdict.get("committed"):
+            return family_verdict
+    return verdict
 
 
 async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noqa: ARG001 — StageHandler contract
@@ -1635,7 +1656,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # ON CONFLICT silently drops the fresh proposal.
         qrow = await conn.fetchrow(
             "SELECT sender_phone, source_path, pipeline_version, source_context,"
-            " client_id_hint"
+            " client_id_hint, blob_path"
             " FROM intake_queue WHERE id = $1",
             queue_id,
         )
@@ -1675,6 +1696,17 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # commit_gate either way so the reason is auditable.
         noise = is_noise_proposal(doc_type, classify_out)
         proposal["commit_gate"]["noise"] = noise
+        # An invoice of ours is parked in the same place: there is nothing to file. An edited copy
+        # waits for a person, and no gate gets it either.
+        invoice_number, as_we_made_it = await asyncio.to_thread(
+            own_invoice, classify_out, qrow["blob_path"] if qrow else None
+        )
+        proposal["commit_gate"]["own_invoice"] = invoice_number
+        if invoice_number:
+            proposal["commit_gate"] |= {
+                "auto_attach_eligible": False,
+                "company_attach_eligible": False,
+            }
 
         # LEVA 3 — dedup wall (Zero 2026-06-21). The same file, already filed on the resolved
         # client, must NOT re-enter /review for a human to re-catalog: born 'duplicate' (parked,
@@ -1695,7 +1727,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
             conn, resolved_client_id, doc_type
         )
 
-        if noise and quarantine_enabled():
+        if (noise or as_we_made_it) and quarantine_enabled():
             initial_status = "quarantine"
         elif is_dup and dedup_wall_enabled():
             initial_status = "duplicate"

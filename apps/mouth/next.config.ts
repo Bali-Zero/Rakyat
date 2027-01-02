@@ -125,6 +125,10 @@ const nextConfig: NextConfig = {
 
   // 🚀 Experimental optimizations
   experimental: {
+    // Server, edge and browser code are compiled one after the other. In one
+    // process the memory of each stays until the end: 8 GB, exit 137 on Vercel.
+    // Next leaves the separate processes off when a config has its own webpack().
+    webpackBuildWorker: true,
     // Optimize package imports for faster dev and smaller bundles
     optimizePackageImports: [
       "lucide-react",

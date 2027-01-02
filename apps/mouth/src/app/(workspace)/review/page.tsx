@@ -245,7 +245,7 @@ function fieldToString(v: unknown): string {
 
 /** Permits whose holder Kita confirms; the same list as PERMIT_DOC_TYPES in the backend. */
 function isStayPermit(docType: string): boolean {
-  return ["kitas", "itas", "kitas_card", "itap", "itk"].includes(
+  return ["kitas", "itas", "kitas_card", "itap", "itk", "merp"].includes(
     docType?.toLowerCase(),
   );
 }
@@ -1297,6 +1297,9 @@ export default function ReviewPage() {
   // ownership the rows deny is the same defect as copper-from-status, one
   // typographic level up.
   //
+  // With none of them the viewer's, it only counts: the quick screen under it
+  // offers this viewer documents to settle, from anybody's chats.
+  //
   // With rows still unloaded, the whole total is claimed as "yours" only for a
   // non-admin (the server scopes that queue to their own chats).
   const total = items.length + notLoaded;
@@ -1306,9 +1309,7 @@ export default function ReviewPage() {
     : total === 0
       ? "Nothing is waiting for you."
       : yoursCount === 0
-        ? notLoaded > 0
-          ? `Nothing in the ${items.length} shown is yours to decide — ${total} in the queue.`
-          : `Nothing here is yours to decide — ${total} in the queue.`
+        ? `${total} document${total === 1 ? "" : "s"} in the queue.`
         : allYours && (notLoaded === 0 || !viewerIsAdmin)
           ? `${total} document${total === 1 ? "" : "s"} ${total === 1 ? "is" : "are"} waiting for your decision.`
           : notLoaded > 0

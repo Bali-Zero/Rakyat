@@ -112,7 +112,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "A member of our team follows it. Your login already tells us who is asking.",
       unsure:
-        "We cannot tell if your request arrived. If you do not see it in your list, please send it again, or write to us at",
+        "We cannot tell if your request arrived. If you do not find it further down this page, please send it again, or write to us at",
       mine: "Your requests",
       status: {
         received: "Received",
@@ -182,7 +182,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "Seorang anggota tim kami menanganinya. Login Anda sudah memberi tahu kami siapa yang meminta.",
       unsure:
-        "Kami tidak tahu apakah permintaan Anda sudah sampai. Jika tidak ada di daftar Anda, silakan kirim lagi, atau tulis kepada kami di",
+        "Kami tidak tahu apakah permintaan Anda sudah sampai. Jika tidak Anda temukan di bagian bawah halaman ini, silakan kirim lagi, atau tulis kepada kami di",
       mine: "Permintaan Anda",
       status: {
         received: "Diterima",
@@ -247,7 +247,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "La segue una persona del nostro team. Il tuo accesso ci dice già chi la chiede.",
       unsure:
-        "Non sappiamo se la tua richiesta è arrivata. Se non la vedi nel tuo elenco, inviala di nuovo, oppure scrivici a",
+        "Non sappiamo se la tua richiesta è arrivata. Se non la trovi più in basso in questa pagina, inviala di nuovo, oppure scrivici a",
       mine: "Le tue richieste",
       status: {
         received: "Ricevuta",
@@ -314,7 +314,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "Запросом занимается сотрудник нашей команды. Ваш вход в кабинет уже говорит нам, кто обращается.",
       unsure:
-        "Мы не знаем, дошёл ли ваш запрос. Если его нет в вашем списке, отправьте его ещё раз или напишите нам на",
+        "Мы не знаем, дошёл ли ваш запрос. Если вы не найдёте его ниже на этой странице, отправьте его ещё раз или напишите нам на",
       mine: "Ваши запросы",
       status: {
         received: "Получен",
@@ -353,7 +353,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Votre demande",
     detailsHint:
-      "Écrivez-la avec vos mots. Si les données concernent une autre personne, indiquez aussi son nom. N'indiquez ni mot de passe ni numéro de carte. 4 000 caractères au maximum.",
+      "Écrivez-la avec vos mots. Si les données concernent une autre personne, indiquez aussi son nom. N'indiquez ni mot de passe ni numéro de carte. 4\u00a0000 caractères au maximum.",
     send: "Envoyer la demande",
     sending: "Envoi en cours…",
     sentTitle: "Nous avons reçu votre demande",
@@ -382,7 +382,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "Une personne de notre équipe la suit. Votre connexion nous dit déjà qui la fait.",
       unsure:
-        "Nous ne savons pas si votre demande est arrivée. Si vous ne la voyez pas dans votre liste, envoyez-la à nouveau, ou écrivez-nous à",
+        "Nous ne savons pas si votre demande est arrivée. Si vous ne la trouvez pas plus bas sur cette page, envoyez-la à nouveau, ou écrivez-nous à",
       mine: "Vos demandes",
       status: {
         received: "Reçue",

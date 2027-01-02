@@ -62,6 +62,20 @@ describe("walkAppRoutes", () => {
     expect(walkAppRoutes("/app", io)).toEqual(["analytics/funnel"]);
   });
 
+  it("skips private subtrees at any depth and keeps public siblings", () => {
+    const io = fakeIo({
+      "/app": ["_draft", "(group)", "public_notes"],
+      "/app/_draft": ["page.tsx", "@local"],
+      "/app/_draft/@local": ["page.tsx"],
+      "/app/(group)": ["account"],
+      "/app/(group)/account": ["page.tsx", "_notes"],
+      "/app/(group)/account/_notes": ["detail"],
+      "/app/(group)/account/_notes/detail": ["page.tsx"],
+      "/app/public_notes": ["page.tsx"],
+    });
+    expect(walkAppRoutes("/app", io)).toEqual(["account", "public_notes"]);
+  });
+
   it("refuses conventions it does not model rather than inventing a route", () => {
     for (const odd of ["@modal", "(..)photos", "(...)photos"]) {
       const io = fakeIo({ "/app": [odd], [`/app/${odd}`]: ["page.tsx"] });

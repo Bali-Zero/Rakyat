@@ -256,11 +256,6 @@ async function seedSyntheticProcessBoard(page: Page): Promise<void> {
       ),
     });
   });
-  await page.route("**/api/crm/practices/renewals/review", (route) =>
-    route.fulfill({
-      json: { today: "2026-11-18", through: "2026-12-17", rows: [] },
-    }),
-  );
 }
 
 function visualReportPath(view: string) {
@@ -732,8 +727,8 @@ test.describe("Bali Zero product-family noqata page Page", () => {
     await expect(board).toBeVisible({ timeout: 30000 });
     await expect(card).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Renewal review/ }),
-    ).toContainText("Nothing due in the next 30 days");
+      page.getByRole("button", { name: /Renewal review/i }),
+    ).toHaveCount(0);
     await card.focus();
     await expect(card).toBeFocused();
     await expectNoHorizontalOverflow(page);

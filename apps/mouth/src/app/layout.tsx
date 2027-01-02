@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { GoogleAnalytics } from "@next/third-parties/google";
 import Script from "next/script";
 import {
   OrganizationJsonLd,
@@ -7,6 +6,7 @@ import {
   WebsiteJsonLd,
   DynamicJsonLd,
 } from "@/components/seo";
+import { GoogleTag } from "@/components/analytics/GoogleTag";
 import { RouteChangeTracker } from "@/components/analytics/RouteChangeTracker";
 import { consentModeScript } from "@/lib/analytics-consent";
 import { analyticsUrlRedactScript } from "@/lib/analytics-url";
@@ -191,8 +191,8 @@ export default function RootLayout({
         {/* Pre-paint theme init — prevents FOUC before React hydrates (design §5). */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
 
-        {/* Google Consent Mode v2 default — MUST be in <head> BEFORE gtag.js preload
-            (which @next/third-parties injects ~byte 2132 of HTML). Without this,
+        {/* Google Consent Mode v2 default — MUST be in <head> BEFORE gtag.js loads
+            (GoogleTag adds it after hydration, never on the portal or Kita). Without this,
             Google Tag defaults analytics_storage="denied" → /g/collect hits arrive
             with gcs=G100 and GA4 drops them from reports/Realtime. Empirically
             verified 2026-05-21 (subhi-activity-log.md): Next.js App Router IGNORES
@@ -299,7 +299,7 @@ export default function RootLayout({
         />
         {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
           <>
-            <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
+            <GoogleTag gaId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
             <RouteChangeTracker />
           </>
         )}

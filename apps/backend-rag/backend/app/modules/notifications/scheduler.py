@@ -23,6 +23,7 @@ from backend.app.modules.notifications.checker import AlertDeduplicator, ExpiryC
 from backend.app.modules.notifications.router import get_clients_from_db
 from backend.app.modules.notifications.service import NotificationService
 from backend.app.utils.log_safety import describe_error, error_location
+from backend.services.crm.client_attention import today_wita
 
 logger = logging.getLogger(__name__)
 
@@ -136,15 +137,16 @@ class NotificationScheduler:
                     logger.error("Database pool not available for scheduler")
                     return
 
-                # Get all active clients
-                clients = await get_clients_from_db(pool)
+                # Get all active clients and check using one Bali day (WITA)
+                today = today_wita()
+                clients = await get_clients_from_db(pool, today=today)
 
                 if not clients:
                     logger.info("No clients to check")
                     return
 
                 # Run expiry check
-                checker = ExpiryChecker()
+                checker = ExpiryChecker(today=today)
                 alerts = checker.check_all_clients(clients)
 
                 # Filter duplicates

@@ -54,16 +54,66 @@ async def test_deadlines_are_the_clients_own_sorted_and_no_matters() -> None:
     future_practice = datetime.now(timezone.utc) + timedelta(days=5)
 
     mock_conn.fetchrow.return_value = {
+        "full_name": "Person One",
         "visa_expiry_date": future_visa,
         "passport_expiry": future_passport,
     }
     practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
-    mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
+    mock_conn.fetch.side_effect = lambda sql, *_: (
+        [practice] if "practice_types" in sql and "AS closes" not in sql else []
+    )
     not_read: set[str] = set()
     deadlines = await _fetch_deadlines(mock_conn, 42, not_read)
     assert not_read == set()
     # by date, not by urgency as kita does; the matter ends sooner (5 days) and is not told
     assert [d["kind"] for d in deadlines] == ["visa", "passport"]
+
+
+@pytest.mark.asyncio
+async def test_an_end_of_stay_without_a_date_is_last_and_not_the_next_deadline(
+    monkeypatch,
+) -> None:
+    from backend.app.routers import portal_dashboard
+
+    due = (today_wita() + timedelta(days=20)).isoformat()
+    items = [
+        {"kind": "permit", "date": None, "days": None},
+        {"kind": "passport", "date": due, "days": 20},
+    ]
+    monkeypatch.setattr(portal_dashboard, "fetch_client_dates", AsyncMock(return_value=items))
+    recap = AsyncMock(return_value=None)
+    monkeypatch.setattr(portal_dashboard, "build_recap", recap)
+    for name in ("_fetch_open_actions", "_fetch_open_practices"):
+        monkeypatch.setattr(portal_dashboard, name, AsyncMock(return_value=[]))
+    monkeypatch.setattr(portal_dashboard, "fetch_client_case_officer", AsyncMock(return_value=None))
+    monkeypatch.setattr(portal_dashboard, "_fetch_unread_count", AsyncMock(return_value=0))
+    conn = AsyncMock()
+    pool = AsyncMock()
+    pool.acquire = lambda: conn
+    conn.__aenter__.return_value = conn
+
+    body = await portal_dashboard.summary(client={"client_id": 42}, pool=pool)
+
+    assert [d["due_date"] for d in body["upcoming_deadlines"]] == [due, None]
+    assert body["not_read"] == []
+    assert recap.await_args.kwargs["upcoming_deadlines"] == body["upcoming_deadlines"][:1]
+
+
+@pytest.mark.asyncio
+async def test_a_date_that_passed_is_told_without_a_day_or_a_number(monkeypatch) -> None:
+    from backend.app.routers import portal_dashboard
+
+    item = {"kind": "permit", "date": None, "days": None, "note": "date_passed"}
+    monkeypatch.setattr(portal_dashboard, "fetch_client_dates", AsyncMock(return_value=[item]))
+
+    assert await _fetch_deadlines(AsyncMock(), 42, set()) == [
+        {
+            "id": "visa-42",
+            "label": "End of stay: the date on our records has passed",
+            "due_date": None,
+            "kind": "visa",
+        }
+    ]
 
 
 @pytest.mark.asyncio

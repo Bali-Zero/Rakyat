@@ -1023,3 +1023,121 @@ describe("proxy catch-all route — manual redirect origin guard (RT-06)", () =>
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("invoice candidate read diagnostics", () => {
+  const header = "X-Kita-Match-Read";
+  const path = "/api/crm/accounting/match-candidates/987654321";
+  const read = () =>
+    GET(
+      new MockNextRequest(`https://example.invalid${path}?q=private-query`, {
+        headers: {
+          "x-correlation-id": "private-correlation",
+          "user-agent": "private-agent",
+        },
+      }) as never,
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(global.fetch).mockReset();
+  });
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("distinguishes no response, interrupted body and a returned 500 in parallel", async () => {
+    const broken = new Response("private-body");
+    vi.spyOn(broken, "arrayBuffer").mockRejectedValue(
+      new Error("private-stream"),
+    );
+    vi.mocked(global.fetch)
+      .mockRejectedValueOnce(new Error("private-connection"))
+      .mockResolvedValueOnce(broken)
+      .mockResolvedValueOnce(
+        new Response("private-return", {
+          status: 500,
+          headers: { [header]: "private-marker" },
+        }),
+      );
+
+    const responses = await Promise.all([read(), read(), read()]);
+    expect(responses.map((r) => r.status)).toEqual([500, 500, 500]);
+    expect(responses.map((r) => r.headers.get(header))).toEqual([
+      "fetch",
+      "body",
+      "complete",
+    ]);
+    for (const response of responses.slice(0, 2)) {
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(await response.json()).toEqual({
+        error: "Proxy error",
+        message: "Service temporarily unavailable",
+      });
+    }
+    expect(await responses[2].text()).toBe("private-return");
+    expect(logger.error).toHaveBeenCalledTimes(3);
+    for (const reason of ["fetch", "body", "complete"]) {
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining(reason),
+        {
+          component: "Accounting",
+          action: "match_candidates",
+          reason,
+          code: 500,
+        },
+      );
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(vi.mocked(logger.debug).mock.calls)).not.toMatch(
+      /private-|987654321/,
+    );
+  });
+
+  it("tracks a failed redirect fetch and keeps the response on a successful read", async () => {
+    vi.mocked(global.fetch)
+      .mockResolvedValueOnce(
+        new Response(null, { status: 307, headers: { location: path } }),
+      )
+      .mockRejectedValueOnce(new Error("private-redirect"))
+      .mockResolvedValueOnce(
+        new Response("unchanged", { headers: { [header]: "body" } }),
+      );
+    expect((await read()).headers.get(header)).toBe("fetch");
+    const ok = await read();
+    expect(ok.headers.get(header)).toBe("complete");
+    expect(await ok.text()).toBe("unchanged");
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves denial without logging identifying request context", async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(
+      new Response(null, { status: 401 }),
+    );
+    const denied = await read();
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get(header)).toBe("complete");
+    expect(JSON.stringify(vi.mocked(logger.warn).mock.calls)).not.toMatch(
+      /private-|987654321/,
+    );
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("leaves other paths and writes alone", async () => {
+    vi.mocked(global.fetch)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
+    const other = await GET(
+      new MockNextRequest(`https://example.invalid${path}/other`) as never,
+    );
+    const post = await POST(
+      new MockNextRequest(`https://example.invalid${path}`, {
+        method: "POST",
+      }) as never,
+    );
+    for (const response of [other, post]) {
+      expect(response.status).toBe(500);
+      expect(response.headers.has(header)).toBe(false);
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+});

@@ -128,6 +128,13 @@ describe("the cookie page", () => {
     });
   });
 
+  it("says what a sign-in and an unfinished interview leave in the browser", () => {
+    const { container } = render(<CookiePage />);
+    expect(container).toHaveTextContent(
+      "the answers you give to our visa tools, and those of a job interview you have not finished. If you sign in, your browser also holds your sign-in and the name and email of your account, until you sign out or the sign-in expires.",
+    );
+  });
+
   it("knows every file that writes a cookie", () => {
     expect([...writers(SRC), ...writers(join(CORE, "auth"))].sort()).toEqual(
       WRITERS,
