@@ -77,6 +77,10 @@ Tanggal, Bulan & Tahun Lahir : 10/06/1970
 Nomor Paspor : YA0000001
 Tanggal Berakhir Paspor : 29/06/2025"""
 
+NOTE = "2. This stay permit can be extended or converted it into permanent stay permit.\n"
+VISIT = "2. This stay permit can be extended or converted it into limited stay permit.\n"
+PERMANENT = "2. This electronic permanent stay permit is not a proof of citizenship.\n"
+
 
 def expected(kind, number, index, passport, birth, issue, **last):
     return {
@@ -141,18 +145,15 @@ def test_an_arrival_visa_and_an_index_without_letter():
     assert parse_page(text) == {**READ[VISA], "visa_index": "211A"}
 
 
-NOTE = "2. This stay permit can be extended or converted it into permanent stay permit.\n"
-VISIT = "2. This stay permit can be extended or converted it into limited stay permit.\n"
-PERMANENT = "2. This electronic permanent stay permit is not a proof of citizenship.\n"
-
-
 @pytest.mark.parametrize(
     ("note", "index", "kind"),
     [
         *((NOTE, "E33F2C22", "itas"), (NOTE, "2CXX", "itas"), ("", "E33F2C22", "itas")),
         *((VISIT, "C8A2B14", "itk"), (VISIT, "B12E21", "itk"), ("", "C8A2B14", "itk")),
         *((PERMANENT, "2C2C2D41", "itap"), ("", "2C2C2D41", "itap"), ("", "E33F", None)),
+        *((VISIT, "211A 2B14", "itk"), ("", "E28A 2D41", "itap"), ("", "E28A 2M11", "imk")),
         # The words and the index do not agree.
+        *((NOTE, "E28A 2D41", None), (NOTE, "C314 2E21", None)),
         *((VISIT, "E33F2C22", None), (NOTE, "B12E21", None), (PERMANENT, "E33F2C22", None)),
         ("A Visit Stay Permit originating from a Visit Visa.\n" + NOTE, "2CXX", None),
         ("PERMANENT STAY PERMIT\n" + NOTE, "2CXX", None),
@@ -173,11 +174,19 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
     assert read_archive_pdf(printed(RE_ENTRY)) == page
     by_index = CARD.replace(NOTE, VISIT).replace("INDEX\nE33F2C22", "INDEX\nE33F2M11")
     assert parse_page(by_index)["permit_kind"] == "imk"
+    for title in ("RE-ENTRY PERMIT", "Izin Masuk Kembali"):
+        assert parse_page(f"{title}\n{CARD}")["permit_kind"] == "imk"
     # Filed with its stay, the stay speaks, also when the re-entry is newer.
     newer = RE_ENTRY.replace("12 January 2026", "13 January 2026")
     for other in (RE_ENTRY, newer):
         for pages in ((CARD, other), (other, CARD)):
             assert read_archive_pdf(sheets(*map(printed, pages))) == READ[CARD]
+    # A stay that ends later than the one in the file: there is a newer stay, and it is not here.
+    visa = VISA.replace("770000001", "45000001")
+    for other in (OLDER, visa):
+        for pages in ((other, RE_ENTRY), (RE_ENTRY, other)):
+            with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
+                read_archive_pdf(sheets(*map(printed, pages)))
 
 
 @pytest.mark.parametrize("kind", ["itk", "imk"])
@@ -195,6 +204,7 @@ def test_a_re_entry_permit_is_not_a_stay(kind):
         (OFFICE, " I C", "", ""),
         (CARD, "INDEX\nE33F2C22\n", "INDEX\n", ""),
         (CARD, "INDEX\nE33F2C22\n", "INDEX\nE28A 2C11\n", "E28A 2C11"),
+        (CARD, "INDEX\nE33F2C22\n", "INDEX\nC314 2C11\n", "C314 2C11"),
         # The number of the house is not an index.
         (LETTER, "SAMPLE VILLAS 8", "SAMPLE VILLAS B12", "C314"),
         (LETTER, "Yth, C314\nADA MARIA EXAMPLE", "Yth,\nADA MARIA EXAMPLE\nJL. SAMPLE\n123", ""),
@@ -223,6 +233,9 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         # A name that can be longer than what is read.
         (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
         (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nNama Lengkap\nEXAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA\nNAMA LENGKAP\nEXAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "FULL NAME\nADA MARIA\nNAMA LENGKAP\nEXAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nNAMA LENGKAP"),
         (CARD, "ADA MARIA EXAMPLE", "SAMPLE SYNTHETIC\nHOLDER\nCANCELLED"),
         (CARD, "ADA MARIA EXAMPLE", "SAMPLE\nSYNTHETIC HOLDER NAMED\nCANCELLED"),
         (LETTER, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
@@ -231,6 +244,10 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         # A stray row near the name, or another name on the page.
         (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLE\nCANCELLED"),
         (OFFICE, "NIORA :", "Full Name : ADA EXAMPLE\nNIORA :"),
+        (OFFICE, "NIORA :", "Nama Lengkap : JOHN SAMPLE\nNIORA :"),
+        # A note can name the re-entry permit: the page is not one.
+        (CARD, NOTE, NOTE + "3. Pemegang wajib memiliki Izin Masuk Kembali.\n"),
+        (CARD, NOTE, NOTE + "3. Pemegang wajib memiliki\nIzin Masuk Kembali\n"),
         (VISA, "Name : ADA MARIA", "Name : JOHN"),
         (VISA, "ADA MARIA EXAMPLE\nE33F", "ADA MARIA EXAMPLE\nCANCELLED\nE33F"),
         (VISA, "Name : ADA MARIA Reference No.", "Reference No."),
@@ -284,7 +301,8 @@ def test_two_engines_must_give_the_same_page(monkeypatch):
 
 
 def test_a_caption_above_the_name_is_not_the_name():
-    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA", "FULL NAME / NAMA LENGKAP"):
+    both = "FULL NAME / NAMA LENGKAP"
+    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA", both, "FULL NAME\nNAMA LENGKAP"):
         assert parse_page(f"{caption}\n{CARD}") == READ[CARD]
 
 

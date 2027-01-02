@@ -17,6 +17,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date, timedelta
 from io import BytesIO
+from itertools import takewhile
 
 from backend.core.pdfium import RENDER_LOCK
 from backend.services.crm.issued_visa_fields import business_today
@@ -41,7 +42,7 @@ _END = r"(?![A-Z0-9/.-])"
 _INDEX = r"(?<![A-Z0-9])(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])(?![A-Z0-9])"
 # The index of a stay: E33F2C22, 2C12, or the older "III B".
 _STAY_INDEX = re.compile(
-    r"PERMIT INDEX ?:? ?([IVX]{1,4} [A-E]|[A-F][0-9]{1,2}[A-Z]? [0-9][BC][0-9]{2}|"
+    r"PERMIT INDEX ?:? ?([IVX]{1,4} [A-E]|(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z]) [0-9][BCDEM][0-9]{2}|"
     r"(?=[A-Z]*[0-9])[A-Z0-9]{3,12})(?![A-Z0-9])"
 )
 
@@ -94,6 +95,7 @@ _TITLE = re.compile(
 # E33F2M11EB000111, and its title is artwork.
 _LETTERS = {"B": "itk", "C": "itas", "D": "itap", "E": "itk", "M": "imk"}
 _RE_ENTRY = re.compile(r"(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])?[0-9]M[0-9]{2}")
+_RE_ENTRY_TITLE = re.compile(r"RE-?ENTRY PERMIT|IZIN MASUK KEMBALI")
 # The captions that only a permit has.
 _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
@@ -140,18 +142,22 @@ def _name(rows: Iterable[str]) -> str | None:
 
 def _card_name(rows: list[str]) -> str | None:
     """The name by its caption, or above the number of the permit. None when it can be longer."""
-    captions = [i for i, row in enumerate(rows) if re.match(r"(?:FULL )?NAME ?:", row)]
+    captions = [
+        i for i, row in enumerate(rows) if re.match(r"(?:(?:FULL )?NAME|NAMA(?: LENGKAP)?) ?:", row)
+    ]
     if captions:
         row, below = (*rows, ":")[captions[0] : captions[0] + 2]
         whole = len(captions) == 1 and (":" in below or _HEADING.search(below))
         return _name([row.partition(":")[2].strip()]) if whole else None
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
     above: list[str] = []
-    while at and len(above) < 3:
+    while at and len(above) < 5 and not _HEADING.search(rows[at - 1]):
         at -= 1
-        if _HEADING.search(rows[at]) or _CAPTION.fullmatch(rows[at]):
-            break
         above.insert(0, rows[at])
+    while above and _CAPTION.fullmatch(above[0]):
+        above.pop(0)
+    if any(map(_CAPTION.fullmatch, above)):
+        return None  # Words on both sides of a caption: which are the name?
     # A name goes on in a second row only when the first one is full: none seen is under 19.
     return _name(above) if len(above) < 2 or (len(above) == 2 and len(above[0]) > 18) else None
 
@@ -219,9 +225,17 @@ def parse_page(text: str) -> dict[str, str] | None:
             _ISSUED.findall(flat),
         )
         # The index says the kind too, and has to agree with the words.
-        if end := re.search(r"[0-9]([BCDEM])[0-9]{2}$", page["visa_index"] or ""):
+        end = re.search(r"[0-9]([BCDEM])[0-9]{2}$", page["visa_index"] or "")
+        if end:
             kinds.add(_LETTERS[end[1]])
-        if "imk" in kinds or _RE_ENTRY.match(page["visa_number"] or ""):
+        # Only a re-entry permit has the notes of another kind. Its title, index or number tells; its
+        # name inside a note does not.
+        above_notes = takewhile(lambda row: not row.startswith("DISCLAIMER"), rows)
+        if (
+            any(map(_RE_ENTRY_TITLE.fullmatch, above_notes))
+            or (end and end[1] == "M")
+            or _RE_ENTRY.match(page["visa_number"] or "")
+        ):
             kinds = {"imk"}
         kind = kinds.pop() if len(kinds) == 1 else None
     else:
@@ -262,7 +276,8 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     """The permit that a file shows: of more permits of one passport, the last one issued.
 
     On the same day the stay comes after its visa; two stays, or two visas, are a doubt. A re-entry
-    permit goes with a stay, and speaks only when it is alone.
+    permit goes with a stay, and speaks only when it is alone. It prints the end of its stay: a later
+    one than the stay beside it is the end of a stay that the file does not have.
     """
     if not pages or len({page["passport_number"] for page in pages}) > 1:
         raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
@@ -270,11 +285,14 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     def when(page: dict[str, str]) -> tuple[str, bool]:
         return page["issue_date"], "expiry_date" in page
 
+    re_entries = [page["expiry_date"] for page in pages if page["permit_kind"] == "imk"]
     pages = [page for page in pages if page["permit_kind"] != "imk"] or pages
     last = max(map(when, pages))
     found = [page for page in pages if when(page) == last]
     if any(page != found[0] for page in found):
         raise NotAPermit("two_permits_of_one_day")
+    if any(end > found[0].get("expiry_date", "") for end in re_entries):
+        raise NotAPermit("re_entry_of_another_stay")
     return found[0]
 
 
