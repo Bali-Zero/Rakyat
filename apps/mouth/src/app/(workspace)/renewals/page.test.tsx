@@ -279,11 +279,21 @@ describe("Renewals", () => {
       row({ action: "confirm", date: null }),
       row({ action: "other" as Renewal["action"] }),
       row({ date: "soon" }),
+      row({ date: "2027-02-31" }),
+      row({ date: "2027-13-01" }),
+      row({ date: "2027-00-10" }),
+      row({ old_date: "2027-02-29" }),
     ]) {
       expect(isRenewals({ today: "2027-01-02", window_days: 90, rows: [bad] })).toBe(
         false,
       );
     }
+    expect(
+      isRenewals({ today: "2027-02-29", window_days: 90, rows: [] }),
+    ).toBe(false);
+    expect(
+      isRenewals({ today: "2028-02-29", window_days: 90, rows: [] }),
+    ).toBe(true);
 
     crm.getRenewals.mockRejectedValueOnce(new Error("bad shape"));
     const view = mount();

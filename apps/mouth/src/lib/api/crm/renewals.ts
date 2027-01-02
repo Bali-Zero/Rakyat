@@ -5,8 +5,18 @@ type Shape<T> = { [K in keyof Required<T>]: Check };
 
 const text: Check = (value) => typeof value === "string";
 const number: Check = (value) => Number.isInteger(value);
-const day: Check = (value) =>
-  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+const day: Check = (value) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [year, month, date] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === date
+  );
+};
 const orNull =
   (check: Check): Check =>
   (value) =>
