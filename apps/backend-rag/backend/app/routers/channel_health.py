@@ -11,6 +11,8 @@ Status thresholds (mirror of ChannelSensor):
 - ok:        queue_depth <= 20
 - degraded:  21 <= queue_depth <= 100
 - fail:      queue_depth > 100
+
+WhatsApp also requires a fresh broker heartbeat and a working reply path.
 """
 
 from __future__ import annotations
@@ -28,6 +30,33 @@ KNOWN_CHANNELS: frozenset[str] = frozenset({"whatsapp", "telegram", "instagram",
 
 _OK_CEILING = 20
 _DEGRADED_CEILING = 100
+
+# A stopped broker leaves the breaker closed. Check its independent poll time
+# even on quiet days. Keep the public response free of per-thread details.
+_WHATSAPP_REPLIES_OK = """
+    SELECT EXISTS (
+        SELECT 1 FROM wa_broker_gauge
+        WHERE id = 1 AND breaker_state = 'closed' AND consecutive_failures < 3
+          AND broker_last_seen_at BETWEEN NOW() - INTERVAL '90 seconds' AND NOW()
+    ) AND NOT EXISTS (
+        SELECT 1 FROM wa_outbox
+        WHERE needs_generation AND status IN ('pending', 'claimed', 'generating')
+          AND created_at <= NOW() - INTERVAL '3 minutes'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM wa_outbox o
+        JOIN meta_inbox_messages m ON m.id = o.message_id
+        WHERE o.needs_generation AND o.created_at >= NOW() - INTERVAL '15 minutes'
+          AND (o.status = 'failed' OR m.status = 'failed')
+          AND COALESCE(o.generation_fall_off_reason, '') NOT IN (
+              'aborted_human_takeover', 'aborted_human_takeover_pre_send',
+              'stand_down_drift', 'superseded_by_coalescing'
+          )
+          AND COALESCE(m.error, '') NOT IN (
+              'aborted_human_takeover', 'aborted_human_takeover_pre_send',
+              'aborted_human_takeover_codex_drift', 'superseded_by_coalescing'
+          )
+    )
+"""
 
 
 def _classify(queue_depth: int) -> str:
@@ -59,6 +88,7 @@ async def channel_health(
 
     queue_depth = 0
     last_event_seen_at: float | None = None
+    replies_ok = name != "whatsapp"
 
     if db_pool is not None:
         async with db_pool.acquire() as conn:
@@ -75,9 +105,14 @@ async def channel_health(
             if row is not None:
                 queue_depth = int(row["pending"] or 0)
                 last_event_seen_at = float(row["last_ts"]) if row["last_ts"] is not None else None
+                if name == "whatsapp":
+                    try:
+                        replies_ok = await conn.fetchval(_WHATSAPP_REPLIES_OK, timeout=2) is True
+                    except (TimeoutError, OSError):
+                        replies_ok = False
 
     return {
-        "status": _classify(queue_depth),
+        "status": _classify(queue_depth) if replies_ok else "fail",
         "ts": time.time(),
         "channel": name,
         "queue_depth": queue_depth,

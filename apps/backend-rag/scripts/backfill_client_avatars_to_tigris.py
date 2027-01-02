@@ -2,8 +2,8 @@
 """One-shot backfill: migrate inline base64 data:URI avatars to Tigris storage.
 
 For every client whose avatar_url is a `data:` URI, decode the image, upload it
-to the Tigris bucket (content-addressed key), and replace avatar_url with the
-public https URL. Idempotent: rows already on https are skipped; re-running only
+to the Tigris bucket (content-addressed key, private object), and replace avatar_url
+with its https URL. Idempotent: rows already on https are skipped; re-running only
 processes remaining data: rows.
 
 Usage (on Pro, from apps/backend-rag with venv active):
@@ -95,7 +95,7 @@ async def main():
             continue
         try:
             s3.put_object(Bucket=_tigris.BUCKET, Key=key, Body=raw,
-                          ContentType=content_type, ACL="public-read")
+                          ContentType=content_type, ACL="private")
             await con.execute(
                 "UPDATE clients SET avatar_url=$1, updated_at=NOW() WHERE id=$2",
                 public_url, cid,

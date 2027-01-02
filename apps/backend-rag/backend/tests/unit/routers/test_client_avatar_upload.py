@@ -229,9 +229,9 @@ class TestUploadEndpoint:
         args = conn.execute.await_args.args
         assert args[1].startswith("https://")
         assert args[2] == 7
-        # object stored public-read
+        # The address alone must not show the photo.
         kwargs = self._fake_s3.put_object.call_args.kwargs
-        assert kwargs["ACL"] == "public-read"
+        assert kwargs["ACL"] == "private"
 
     @pytest.mark.asyncio
     async def test_unsupported_type_rejected(self):

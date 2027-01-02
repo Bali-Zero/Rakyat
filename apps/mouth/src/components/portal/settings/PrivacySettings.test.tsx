@@ -9,8 +9,8 @@ const { get, post, portal } = vi.hoisted(() => ({
   post: vi.fn(),
   portal: { language: "en", viewedAs: null as number | null },
 }));
-vi.mock("@/hooks/usePortal", () => ({
-  usePortalPreferences: () => ({ data: { language: portal.language } }),
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: portal.language }),
 }));
 vi.mock("@/lib/api", () => ({
   api: {
@@ -40,7 +40,7 @@ describe("PrivacySettings", () => {
     portal.viewedAs = null;
   });
 
-  it("speaks the language the client chose for the portal", async () => {
+  it("speaks the language of the portal", async () => {
     portal.language = "it";
     get.mockResolvedValue({ items: [] });
     show();
@@ -112,10 +112,21 @@ describe("PrivacySettings", () => {
           due_at: "2027-01-19T04:30:00+00:00",
           closed_at: null,
         },
+        {
+          reference: "DR-CLOSED22",
+          kind: "correct",
+          status: "done",
+          received_at: "2027-01-16T04:30:00+00:00",
+          due_at: "2027-01-19T04:30:00+00:00",
+          closed_at: "2027-01-17T02:00:00+00:00",
+        },
       ],
     });
     show();
     expect(await screen.findByText("Your requests")).toBeInTheDocument();
+    expect(
+      screen.getByText(/DR-CLOSED22 · Answered · 17 January 2027 at 10:00/),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         /DR-7K3M9QXA · In progress · we answer by 19 January 2027/,

@@ -123,6 +123,15 @@ async def test_expiry_remote_past_fails():
     assert any("remote past" in f for f in out["rule_failures"])
 
 
+async def test_a_birth_date_is_not_an_expiry():
+    out = await vr.validate_fields("passport", _fields(dob="1960-01-31", expiry="2030-01-01"))
+    assert out["valid"] is True
+    out = await vr.validate_fields("passport", _fields(dob="2099-01-31"))
+    assert out["rule_failures"] == ["dob in the future (2099-01-31)"]
+    out = await vr.validate_fields("passport", _fields(dob="31 foo"))
+    assert out["valid"] is False
+
+
 async def test_expiry_unparseable_fails():
     out = await vr.validate_fields("passport", _fields(expiry="not a date"))
     assert out["valid"] is False
