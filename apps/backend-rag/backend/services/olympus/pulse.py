@@ -50,6 +50,10 @@ _SAFE_VACUUM_TABLES: set[str] = {
     "conversation_messages",
 }
 
+# One pulse removes at most this many rows of the access log. The days of a stopped cleaning leave
+# in slices, each a short statement, instead of in one that holds the table.
+_AUDIT_ROWS_PER_PULSE = 50_000
+
 
 class Pulse:
     def __init__(self, db_pool: asyncpg.Pool, rules: RulesEngine) -> None:
@@ -169,8 +173,14 @@ class Pulse:
                         rule_applied="audit_retention_days",
                     )
                 else:
-                    sql = f"DELETE FROM api_audit_trail WHERE created_at < NOW() - INTERVAL '{retention} days'"
-                    result = await conn.execute(sql)
+                    result = await conn.execute(
+                        "DELETE FROM api_audit_trail WHERE ctid = ANY(ARRAY("
+                        "SELECT ctid FROM api_audit_trail "
+                        "WHERE created_at < NOW() - make_interval(days => $1) "
+                        "ORDER BY created_at LIMIT $2))",
+                        retention,
+                        _AUDIT_ROWS_PER_PULSE,
+                    )
                     duration_ms = int((time.monotonic() - t0) * 1000)
                     deleted = int(result.split()[-1]) if result else 0
                     return PulseAction(
@@ -630,12 +640,14 @@ class Pulse:
 
         actions: list[PulseAction] = []
         groups = (
-            self.vacuum_bloated_tables,
+            # First: personal data past its limit leaves whatever the rest does. From November 2026
+            # the vacuum spent the whole budget on tables it may not touch, and nothing was deleted.
             self.cleanup_audit_trail,
+            self.cleanup_expired_sessions,
+            self.vacuum_bloated_tables,
             self.repair_sequences,
             self.rebuild_invalid_indexes,
             self.refresh_materialized_views,
-            self.cleanup_expired_sessions,
             self.ensure_next_partition,
             self.cleanup_olympus_self,
             self.autovacuum_advisor,
