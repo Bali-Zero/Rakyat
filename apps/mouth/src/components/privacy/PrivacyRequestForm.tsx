@@ -14,7 +14,7 @@ interface Receipt {
 const PRIVACY_EMAIL = "privacy@balizero.com";
 
 // Read on the paper of the site and on the portal, whose tokens differ: text and lines follow the
-// colour of the surface, the accent is the copper of either.
+// colour of the surface. Copper only draws lines: as small text on the paper it is too pale to read.
 const ACCENT = "var(--bz-copper-text, var(--r19-copper))";
 const LINE = "1px solid color-mix(in srgb, currentColor 45%, transparent)";
 const FIELD: CSSProperties = {
@@ -119,7 +119,6 @@ export function PrivacyRequestForm({
           type="button"
           onClick={() => setReceipt(null)}
           className={`min-h-11 text-sm underline ${FOCUS}`}
-          style={{ color: ACCENT }}
         >
           {copy.another}
         </button>
@@ -266,7 +265,6 @@ export function PrivacyRequestForm({
               <a
                 href={`mailto:${PRIVACY_EMAIL}`}
                 className="underline"
-                style={{ color: ACCENT }}
               >
                 {PRIVACY_EMAIL}
               </a>
@@ -279,7 +277,7 @@ export function PrivacyRequestForm({
         type="submit"
         disabled={sending}
         className={`min-h-11 rounded px-5 py-2 text-sm font-semibold disabled:opacity-60 ${FOCUS}`}
-        style={{ border: `1px solid ${ACCENT}`, color: ACCENT }}
+        style={{ border: `2px solid ${ACCENT}`, color: "inherit" }}
       >
         {sending ? copy.sending : copy.send}
       </button>
