@@ -67,6 +67,7 @@ from backend.services.intake.client_enricher import (
 from backend.services.intake.closed_taxonomy import COMPLETE_DOCUMENT_CATEGORY_MAP
 from backend.services.intake.enqueue import PIPELINE_VERSION
 from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
+from backend.services.intake.own_invoice import prints_our_invoice
 
 logger = logging.getLogger("zantara.intake.writer")
 
@@ -608,7 +609,9 @@ async def plan_commit(
     # Every gate that files by itself comes through here. A person may still file it, and is
     # "system:hitl" when the session has no address.
     by_itself = str(committed_by).startswith("system:") and committed_by != "system:hitl"
-    if by_itself and _as_dict(dict(proposal).get("commit_gate")).get("own_invoice"):
+    # Asked of the text that was read and not of the mark on the proposal, which can be older than
+    # the rule.
+    if by_itself and prints_our_invoice(_as_dict(stage_output.get("classify"))):
         reasons.append("an invoice of ours is nobody's document")
 
     # --- P0#3 in-TX validation against CURRENT db state ---------------------- #
