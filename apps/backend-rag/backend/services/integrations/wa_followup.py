@@ -246,6 +246,9 @@ def overview(rows: list[Any], owner: bool) -> dict[str, Any]:
                 "latest_at": row["created_at"],
                 **preview(row["question"] or "", row["reason"]),
             }
+        # An earlier staff reply can still be in flight when a new
+        # message arrives. Do not invite a second send on that thread.
+        queue[key]["staff_pending"] |= row["staff_pending"]
         if row["reason"] == "human":
             queue[key]["reason"] = "human"
         queue[key]["questions"] += 1

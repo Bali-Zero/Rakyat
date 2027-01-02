@@ -150,3 +150,9 @@ def test_authority_is_the_verified_auth_channel():
 
     assert client.get(PATH).status_code == 403
     db.fetch.assert_not_awaited()
+
+
+def test_new_question_does_not_hide_an_earlier_unconfirmed_staff_reply():
+    view = desk.overview([turn(reason="manual"), turn(staff_pending=True)], False)
+    assert len(view["followups"]) == 1
+    assert view["followups"][0]["staff_pending"] is True
