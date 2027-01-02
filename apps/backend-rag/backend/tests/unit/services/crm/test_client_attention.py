@@ -207,6 +207,19 @@ def test_an_exit_closes_the_stay_before_it_and_not_the_one_after() -> None:
     undated = doc(2, "epo", d(5), created_at=datetime(2026, 11, 15, tzinfo=timezone.utc))
     assert permit([kitas, undated]) is None
     assert permit([doc(3, "kitas", d(60), issue_date=d(0)), undated]) == told("KITAS", 60)
+    assert permit([doc(3, "kitas", d(60), issue_date=d(-25)), undated]) == told("KITAS", 60)
+    assert permit([doc(3, "kitas", d(60), issue_date=d(-26)), undated]) is None
+    # An exit can be given for one day. One given after its own last day was misread.
+    new = doc(3, "kitas", d(60), issue_date=d(-3))
+    assert permit([kitas, doc(2, "epo", d(-10), issue_date=d(-10)), new]) == told("KITAS", 60)
+    misread = doc(
+        2, "epo", d(-10), issue_date=d(20), created_at=datetime(2026, 11, 3, tzinfo=timezone.utc)
+    )
+    assert permit([kitas, misread, new]) == told("KITAS", 60)
+    assert permit([kitas, misread]) is None
+    filed = {"issue_date": d(-10), "file_name": "EPO - CLIENT A.pdf"}
+    assert permit([kitas, doc(2, "immigration_document", d(-3), **filed)]) is None
+    assert permit([kitas, doc(2, "misc_document", d(-3), **filed)]) == told("KITAS", 80)
     innocent = doc(
         2, "visa", d(70), file_name="EPOXY TRADING - visa.pdf", ocr_extracted_data=ocr("VOA")
     )
@@ -224,6 +237,7 @@ def test_the_kind_that_the_reader_of_documents_declares_wins() -> None:
     assert permit([read("evisa", 30, -5)]) is None
     assert permit([read("itas", 30, -5)]) == told("KITAS", 30)
     assert permit([read("itas", 30, -60)]) == told("KITAS", 30)
+    assert permit([read("itap", 30, -5)]) == told("KITAP", 30)
     visit = doc(1, "visit visa", d(10), issue_date=d(-20))
     assert permit([visit, read("itk", 40, -5)]) == told("Visit visa", 40)
 

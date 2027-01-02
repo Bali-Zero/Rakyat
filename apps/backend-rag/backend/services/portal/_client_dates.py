@@ -141,12 +141,15 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
 
     kita keeps silent on a permit that is far from its end: asked on the last day there is, the
     same rule gives the date of every permit. It says nothing when an exit permit (EPO) is the
-    latest paper: the stay is closed.
+    latest paper: the stay is closed, unless an e-visa to enter with runs longer than the exit.
     """
     documents, items = await _read(conn, client_id, CLIENT_DOCUMENT_DATE_MAX)
     item = next((i for i in items if i["kind"] == "permit"), None)
     if item is None:
-        return Stay(None, any(_says(d)[0] == EPO for d in documents), None)
+        said = [_says(d) for d in documents]
+        leave = max((day for kind, day in said if kind == EPO), default=None)
+        enter = max((day for kind, day in said if kind == ENTRY), default=date.min)
+        return Stay(None, leave is not None and leave >= enter, None)
     end = date.fromisoformat(item["date"])
     if item["document_id"] is None:
         # The client card. One that was left behind says nothing about today.

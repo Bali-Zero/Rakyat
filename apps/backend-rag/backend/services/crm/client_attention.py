@@ -103,6 +103,8 @@ _CLOSING_FILE_RE = re.compile(r"^[\d_\s-]*(?:epo|tsp)(?![a-z])", re.IGNORECASE)
 _ENTRY_DEADLINE_DAYS = frozenset({89, 90})
 # An exit is given for some days. With no issue date it was given at most this long before its day.
 _DAYS_TO_LEAVE = timedelta(days=30)
+# What the reader of documents declares (``permit_kind``). "imk" and "evisa" have their own branch.
+_DECLARED = {"itk": (ITK, "ITK"), "itas": (STAY, "KITAS"), "itap": (STAY, "KITAP")}
 _LIMITED_STAY_RE = re.compile(r"limited stay|\bvtt\b", re.IGNORECASE)
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
@@ -214,16 +216,16 @@ def classify_document(
     if kind == "imk":  # the reader of documents says so: a re-entry permit, whatever index it has
         return None
     cls = classify_immigration(doc.get("document_type"), text, catalogue)
-    filed_as_visa = str(doc.get("document_type") or "").lower() == "visa"
-    if (cls or filed_as_visa) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
+    if kind in _DECLARED:
+        return (*_DECLARED[kind], cls[2] if cls else None)
+    filed = str(doc.get("document_type") or "").lower() in ("visa", "immigration_document")
+    if (cls or filed) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
         return EPO, "EPO", None
     if cls is None:
         return None
     bucket, label, code = cls
     if bucket == VISIT and _LIMITED_STAY_RE.search(text or ""):
         bucket, label = STAY, "KITAS"  # filed as an e-visa, read as a limited stay
-    if kind == "itk":
-        return ITK, "ITK", code
     if bucket == STAY:
         issue, expiry = _as_date(doc.get("issue_date")), _as_date(doc.get("expiry_date"))
         days = (expiry - issue).days if issue and expiry else None
@@ -241,7 +243,7 @@ def read_immigration(
     if expiry is None or cls is None:
         return None
     issue = _as_date(doc.get("issue_date"))
-    if issue and issue >= expiry and cls[0] != EPO:
+    if issue and (issue > expiry or (issue == expiry and cls[0] != EPO)):
         issue = None  # misread: no stay lasts zero days, only the days given to leave can
     return _Imm(*cls, expiry, issue, _ts(doc.get("created_at")), doc.get("id"))
 

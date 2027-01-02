@@ -168,6 +168,19 @@ def refused(monkeypatch) -> list[Any]:
             ("none", None, None),
         ),
         (None, None, [("visa", None, EXIT_BY_NAME)], ("none", None, None)),
+        # after an exit, somebody with an e-visa to come back with has a matter that goes on
+        (
+            "completed",
+            None,
+            [("epo", -33, {"issue_date": -40}), ("visa", 30, E_VISA)],
+            ("active", MATTER, None),
+        ),
+        (
+            "completed",
+            None,
+            [("visa", 30, E_VISA), ("epo", 31, {"issue_date": -1})],
+            ("none", None, None),
+        ),
         (None, None, [("visa", None, DECLARED_RE_ENTRY)], ("none", None, None)),
         # a paper of a relative, or one the client may not see, says nothing
         ("completed", None, [("kitas", 40, RELATIVE)], ("active", MATTER, None)),
