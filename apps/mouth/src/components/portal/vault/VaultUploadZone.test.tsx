@@ -245,4 +245,36 @@ describe("VaultUploadZone", () => {
     expect(mockUpload).not.toHaveBeenCalled();
     expect(screen.queryByText("Optimizing photo…")).not.toBeInTheDocument();
   });
+
+  it("hides Retry upload while a replacement photo is optimizing", async () => {
+    mockState = { status: "error", message: "Network error" };
+    mockCanRetry = true;
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+
+    render(<VaultUploadZone practiceId={19} />);
+    expect(
+      screen.getByRole("button", { name: "Retry upload" }),
+    ).toBeInTheDocument();
+
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    Object.defineProperty(cameraInput, "files", {
+      value: [sized("next.webp", 200 * 1024, "image/webp")],
+    });
+    fireEvent.change(cameraInput);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+    expect(
+      screen.queryByRole("button", { name: "Retry upload" }),
+    ).not.toBeInTheDocument();
+
+    resolveShrink(sized("next.jpg", 100 * 1024, "image/jpeg"));
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+  });
 });

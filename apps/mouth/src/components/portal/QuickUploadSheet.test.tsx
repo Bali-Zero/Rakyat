@@ -62,9 +62,13 @@ describe("QuickUploadSheet", () => {
     mockCanRetry = false;
   });
 
-  it("renders accessible dialog with camera + file buttons and vault fallback", () => {
-    renderSheet();
+  it("renders accessible dialog portaled to document.body above bottom nav", () => {
+    const { container } = renderSheet();
     const dialog = screen.getByRole("dialog", { name: "Passport copy" });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(dialog.parentElement?.parentElement).toBe(document.body);
+    expect(dialog.parentElement?.className).toContain("bz-product-my");
+    expect(dialog.parentElement?.className).toContain("z-[75]");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByRole("button", { name: "Take photo" }).className).toContain(
       "min-h-12",
@@ -172,5 +176,54 @@ describe("QuickUploadSheet", () => {
     unmount();
     expect(trigger).toHaveFocus();
     trigger.remove();
+  });
+
+  it("traps Tab focus on the dialog container while busy", () => {
+    mockState = { status: "uploading", progress: 45 };
+    renderSheet();
+    const dialog = screen.getByRole("dialog", { name: "Passport copy" });
+    expect(dialog).toHaveFocus();
+
+    const tabEvent = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(true);
+    expect(dialog).toHaveFocus();
+  });
+
+  it("hides Retry upload while a replacement photo is optimizing", async () => {
+    mockState = { status: "error", message: "Network error" };
+    mockCanRetry = true;
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+
+    renderSheet();
+    expect(
+      screen.getByRole("button", { name: "Retry upload" }),
+    ).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Take photo") as HTMLInputElement;
+    const raw = new File([new Uint8Array(128)], "retry.webp", {
+      type: "image/webp",
+    });
+    Object.defineProperty(input, "files", { value: [raw] });
+    fireEvent.change(input);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+    expect(
+      screen.queryByRole("button", { name: "Retry upload" }),
+    ).not.toBeInTheDocument();
+
+    resolveShrink(
+      new File([new Uint8Array(64)], "retry.jpg", { type: "image/jpeg" }),
+    );
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
   });
 });

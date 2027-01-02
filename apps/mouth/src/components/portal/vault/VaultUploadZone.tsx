@@ -243,7 +243,7 @@ export function VaultUploadZone({
             Uploading… {Math.round(state.progress)}%
           </p>
         )}
-        {state.status === "error" && (
+        {!isOptimizing && state.status === "error" && (
           <div role="alert" className="mt-3 space-y-2">
             <p className="text-xs text-[var(--state-danger)]">
               {state.message}

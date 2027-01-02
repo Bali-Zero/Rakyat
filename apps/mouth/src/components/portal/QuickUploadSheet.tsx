@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera, CheckCircle2, FolderOpen, Loader2, X } from "lucide-react";
@@ -89,6 +90,11 @@ export function QuickUploadSheet({
   }, [open]);
 
   useEffect(() => {
+    if (!open || !isBusy) return;
+    dialogRef.current?.focus();
+  }, [open, isBusy]);
+
+  useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -104,7 +110,11 @@ export function QuickUploadSheet({
           'a[href]:not([aria-disabled="true"]), button:not([disabled]), input:not([disabled]):not(.sr-only), [tabindex]:not([tabindex="-1"])',
         ),
       );
-      if (focusables.length === 0) return;
+      if (focusables.length === 0) {
+        e.preventDefault();
+        root.focus();
+        return;
+      }
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const active = document.activeElement as HTMLElement | null;
@@ -157,13 +167,13 @@ export function QuickUploadSheet({
     upload(file, options);
   };
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const vaultHref = `/portal/vault?practice=${encodeURIComponent(String(practiceId))}&type=${encodeURIComponent(documentType)}`;
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      className="bz-product-my fixed inset-0 z-[75] flex items-end justify-center sm:items-center sm:p-4"
       role="presentation"
     >
       <div
@@ -173,10 +183,11 @@ export function QuickUploadSheet({
       />
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 w-full max-w-md rounded-t-2xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+        className="relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[var(--bz-border)] bg-[var(--bz-card)] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl outline-none sm:rounded-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -301,7 +312,7 @@ export function QuickUploadSheet({
             </div>
           )}
 
-          {state.status === "error" && (
+          {!isOptimizing && state.status === "error" && (
             <div
               role="alert"
               className="space-y-2 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-base)] px-3 py-2.5 text-sm text-[var(--state-danger)]"
@@ -368,6 +379,7 @@ export function QuickUploadSheet({
           </Link>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
