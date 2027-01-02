@@ -172,7 +172,7 @@ export const it: Policy = {
               ["Documenti fiscali", "10 anni (legge fiscale indonesiana)"],
               [
                 "Risposte al quiz sui visti, chat del sito e registro della visita",
-                "Al massimo 90 giorni. Se ci scrivi, la prima pagina di quella visita e la sua data restano nella tua scheda",
+                "Al massimo 90 giorni. Se ci scrivi, la sezione del sito da cui è iniziata quella visita (per esempio visti o tasse) e la sua data restano nella tua scheda",
               ],
               [
                 "Risposte e risultati di Visa Oracle, lo strumento che dice quale visto puoi chiedere",

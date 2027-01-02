@@ -31,7 +31,7 @@ describe("privacy pages", () => {
   it.each([
     [
       "Visa quiz answers, website chat session and our record of your visit",
-      "At most 90 days.",
+      "At most 90 days. If you write to us, the section of the site where that visit began (for example visas or taxes) and its date stay in your file",
     ],
     [
       "Visa clock, our countdown to the end of a visa, and its reminders",

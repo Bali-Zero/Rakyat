@@ -168,7 +168,7 @@ export const id: Policy = {
               ["Catatan pajak", "10 tahun (hukum pajak Indonesia)"],
               [
                 "Jawaban kuis visa, sesi chat di situs web, dan catatan kunjungan Anda",
-                "Paling lama 90 hari. Jika Anda menulis kepada kami, halaman pertama dari kunjungan itu beserta tanggalnya tetap tersimpan di berkas Anda",
+                "Paling lama 90 hari. Jika Anda menulis kepada kami, bagian situs tempat kunjungan itu dimulai (misalnya visa atau pajak) beserta tanggalnya tetap tersimpan di berkas Anda",
               ],
               [
                 "Jawaban dan hasil Visa Oracle, alat kami yang menunjukkan visa apa yang dapat Anda ajukan",
