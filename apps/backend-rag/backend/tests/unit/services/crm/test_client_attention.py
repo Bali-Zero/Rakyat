@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import pytest
+
 from backend.services.crm.client_attention import (
     ENTRY,
     build_client_attention,
@@ -512,6 +514,16 @@ def test_a_visa_titled_vtt_hides_no_permit_when_it_can_not_be_a_last_day_to_ente
         vtt = doc(2, "visa", d(60), issue_date=issued, ocr_extracted_data=ocr("VTT-314"))
         assert [i["date"] for i in of_kind(run([kitas, vtt]), "permit")] == [d(20).isoformat()]
         assert of_kind(run([vtt]), "permit") == []
+
+
+@pytest.mark.parametrize("text", ["VTT", "VTT-314"])
+def test_an_older_reading_titled_vtt_says_a_last_day_to_enter(text: str) -> None:
+    def read(days: int) -> Any:  # no kind was declared: the days from issue to expiry tell
+        paper = doc(1, "visa", d(30), issue_date=d(30 - days), ocr_extracted_data=ocr(text))
+        return read_immigration(paper)
+
+    assert [(read(days).bucket, read(days).expiry) for days in (89, 90)] == [(ENTRY, d(30))] * 2
+    assert read(88) is read(91) is None
 
 
 def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay() -> None:

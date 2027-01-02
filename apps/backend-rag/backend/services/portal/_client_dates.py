@@ -19,7 +19,6 @@ from backend.services.crm.client_attention import (
     classify_document,
     today_wita,
 )
-from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 from backend.services.crm.stay_dates import (
     StayDate,
@@ -27,6 +26,7 @@ from backend.services.crm.stay_dates import (
     decide_stay,
     exit_papers,
     fetch_completed_cases,
+    of_another,
     says_a_stay,
     with_a_permit,
 )
@@ -103,7 +103,7 @@ async def _read(
     cases = (await fetch_completed_cases(conn, [client_id])).get(client_id, [])
     stay = decide_stay(card, documents, cases, today=today)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
-    own = [d for d in documents if not (says_a_stay(d) and names_another(d, card))]
+    own = [d for d in documents if not of_another(d, card)]
     return own, card, stay, exit_papers(cases, [d for d in own if says_a_stay(d)])
 
 

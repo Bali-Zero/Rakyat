@@ -141,15 +141,20 @@ def _is_a_new_visit(stamp: _Imm, live: _Imm | None) -> bool:
     return live.bucket == STAY and given_on(stamp) > live.expiry
 
 
+def _is_re_entry(document: Mapping[str, Any]) -> bool:
+    """A re-entry permit says how long one may come back, and nothing of the stay."""
+    text = f"{document.get('document_type') or ''} {_visa_text(document) or ''}"
+    return classify_document(document) is None and (
+        _read(document).get("permit_kind") == "imk" or FAMILY_MERP in permit_families(text)
+    )
+
+
 def _is_unread_visa(document: Mapping[str, Any]) -> bool:
-    """Filed as a visa, with a text that kita cannot place. A re-entry permit is not one: it says
-    nothing of the stay."""
-    kind = str(document.get("document_type") or "").lower()
+    """Filed as a visa, with a text that kita cannot place."""
     return (
-        kind == "visa"
+        str(document.get("document_type") or "").lower() == "visa"
         and classify_document(document) is None
-        and _read(document).get("permit_kind") != "imk"
-        and FAMILY_MERP not in permit_families(f"{kind} {_visa_text(document) or ''}")
+        and not _is_re_entry(document)
     )
 
 
@@ -188,6 +193,11 @@ def _dated(document: Mapping[str, Any]) -> dict[str, Any]:
 def says_a_stay(document: Mapping[str, Any]) -> bool:
     """A permit, a stamp, an exit, an e-visa to enter with, or a visa that kita cannot place."""
     return bool(classify_document(document)) or _is_unread_visa(document)
+
+
+def of_another(document: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
+    """A paper of a stay or a re-entry, on which the name of another person was read."""
+    return (says_a_stay(document) or _is_re_entry(document)) and names_another(document, client)
 
 
 def _given(rows: Iterable[Mapping[str, Any]]) -> list[_Imm]:
@@ -247,11 +257,9 @@ def decide_stay(
     company, ``client_type``; the documents and the cases are the client's own, not of a relative."""
     today = today or today_wita()
     card = _as_date(client["visa_expiry_date"])
-    dated = [
-        d for d in map(_dated, documents) if _usable(d) and d["expiry_date"] and says_a_stay(d)
-    ]
-    papers = [d for d in dated if not names_another(d, client)]
-    misfiled = [d for d in dated if d not in papers]
+    dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
+    misfiled = [d for d in dated if of_another(d, client)]
+    papers = [d for d in dated if says_a_stay(d) and d not in misfiled]
     rows = with_a_permit(papers)
     live, entry = _speaks(rows)
     if live is None and card:
