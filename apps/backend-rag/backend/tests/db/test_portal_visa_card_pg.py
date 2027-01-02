@@ -417,6 +417,7 @@ async def test_a_completed_case_another_name_and_an_old_card(
         ("kitas", -2, False, None),  # the client may not see it, and the older one is not told
         # a visa matter completed that day or later is not of the stay before
         ("visa", -40, True, MATTER),
+        ("visa", -30, True, MATTER),
         ("visa", -41, True, "ext_x - Zz extension"),
     ],
     ids=str,
