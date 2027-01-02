@@ -413,7 +413,7 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
     confirmed = plan.payload.get("kita_holder")
     if not confirmed and (plan.doc_type or "").strip().lower() not in PERMIT_DOC_TYPES:
         return None
-    from backend.services.intake.crm_push import lookup_kitas_holder
+    from backend.services.intake.crm_push import find_kitas_holder, lookup_kitas_holder
 
     original = _holder_fields(plan.original_fields)
     reviewed = _holder_fields(plan.payload["extracted_fields"])
@@ -428,7 +428,8 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
     relative = plan.payload.get("family_member_id") is not None
     if not all(reviewed):
         return KITAS_EVIDENCE_CONFLICT if confirmed or relative else None
-    current = await lookup_kitas_holder(*reviewed)
+    born = _unwrap(plan.payload["extracted_fields"].get("dob"))
+    current, _ = await find_kitas_holder(conn, *reviewed, born)
     if current["state"] == "unavailable":
         return KITAS_LOOKUP_UNAVAILABLE
     if confirmed and current != confirmed:
