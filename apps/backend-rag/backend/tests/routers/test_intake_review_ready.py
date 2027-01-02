@@ -72,7 +72,7 @@ PT_BETA = {"table": "companies", "id": 2, "name": "PT Beta Sample"}
             [ADA, ADA_TWIN],
             {"name": ["Ada"]},
             "Read on it: name Ada. Ada Example (card 1): same passport number. "
-            "Ada Example (card 2): it was in this client's folder.",
+            "Ada Example (card 2): similar folder or file name.",
         ),
         # A company card says what it has in common too: its number, or only a likeness.
         (
@@ -101,9 +101,15 @@ def test_the_doubt_says_what_was_read_and_what_each_card_shares(found, clients, 
 @pytest.mark.parametrize(
     ("state", "said"),
     [
-        ("name_conflict", "Kita has this passport number with the name written differently."),
+        (
+            "name_conflict",
+            "The card with this passport number in Kita does not have exactly this name.",
+        ),
         ("ambiguous", "More than one card in Kita has this passport number."),
-        ("unverified", "Nobody has confirmed this passport number in Kita yet."),
+        (
+            "unverified",
+            "This passport number is on a card in Kita, but it is not confirmed there.",
+        ),
         ("invalid", "Kita could not check the passport number."),
         ("not_found", None),
         ("exact", None),
@@ -180,6 +186,8 @@ def test_a_family_card_read_by_the_real_extractor_shows_its_members():
         ({"name": {"value": "['Cy Other', 'Dee Other']"}}, {"name": ["Cy Other", "Dee Other"]}),
         ({"payer_name": {"value": "[{'value': 'Cy', 'source_page': 1}]"}}, {"payer": ["Cy"]}),
         ({"name": "[unclear] Cy"}, {"name": ["[unclear] Cy"]}),
+        ({"name": "[{[]: 1}]"}, {"name": ["[{[]: 1}]"]}),
+        ({"name": "[" * 9999}, {"name": ["[" * 9999]}),
     ],
 )
 def test_every_name_that_was_read_is_said_with_its_role(fields, names):

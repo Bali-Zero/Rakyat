@@ -21,7 +21,7 @@ _MATCHED = {
     # True whoever wrote: in a direct chat the number is the client's also when we sent the file.
     "sender_phone": "the WhatsApp number is this client's",
     "client_id_hint": "the WhatsApp number is this client's",
-    "folder_name": "it was in this client's folder",
+    "folder_name": "similar folder or file name",
     "fuzzy_full_name": "similar name",
     "nib": "same NIB",
     "npwp_company": "same tax number",
@@ -32,9 +32,9 @@ _MATCHED = {
 _CLIENT_NUMBERS = {"passport_number", "kitas_number", "npwp"}
 # What Kita answered about the passport number of a stay permit (``kitas_holder``).
 _KITA = {
-    "name_conflict": "Kita has this passport number with the name written differently.",
+    "name_conflict": "The card with this passport number in Kita does not have exactly this name.",
     "ambiguous": "More than one card in Kita has this passport number.",
-    "unverified": "Nobody has confirmed this passport number in Kita yet.",
+    "unverified": "This passport number is on a card in Kita, but it is not confirmed there.",
     "invalid": "Kita could not check the passport number.",
 }
 # Every field of ``extract.DOC_TYPE_FIELDS`` that names a person or a company, and its role.
@@ -65,7 +65,7 @@ def _texts(value: Any) -> list[Any]:
         # A model that gives a list for a single name leaves "['Ada', 'Bo']" behind.
         try:
             value = ast.literal_eval(value)
-        except (ValueError, SyntaxError):
+        except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
             return [value]
     if isinstance(value, list):
         return [one.get("value") if isinstance(one, dict) else one for one in value]
