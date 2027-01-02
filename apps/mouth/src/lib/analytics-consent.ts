@@ -25,6 +25,9 @@ export const PRIVATE_HOSTS = [
   "my.balizero.com",
   "www.my.balizero.com",
   "kita.balizero.com",
+  "www.kita.balizero.com",
+  // Kita's older address: src/proxy.ts serves the same pages there.
+  "zantara.balizero.com",
 ] as const;
 const PORTAL_SUBDOMAIN = /\.my\.balizero\.com$/;
 const PORTAL_PATH_PREFIX = "/portal";

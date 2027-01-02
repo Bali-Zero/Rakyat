@@ -47,6 +47,8 @@ describe("consentModeScript (COM-253)", () => {
     ["www.balizero.com", "/portalx"],
     ["kita.balizero.com", "/clients"],
     ["KITA.balizero.com.", "/"],
+    ["www.kita.balizero.com", "/clients"],
+    ["zantara.balizero.com", "/clients/1"],
   ])("private area %s%s: default denied, no automatic grant", (host, path) => {
     const calls = run(host, path);
     expect(calls).toEqual([DEFAULT_DENIED]);
