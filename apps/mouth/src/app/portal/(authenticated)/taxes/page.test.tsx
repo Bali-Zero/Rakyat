@@ -27,8 +27,9 @@ vi.mock("@/hooks/useLanguage", () => ({
   useLanguage: () => ({ language: mockLang }),
 }));
 
+const trackTax = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/analytics", () => ({
-  trackTaxDashboardViewed: vi.fn(),
+  trackTaxDashboardViewed: trackTax,
 }));
 
 import TaxesPage from "./page";
@@ -84,6 +85,12 @@ async function renderLoaded() {
 }
 
 describe("TaxesPage", () => {
+  it("sends no usage event about the client's taxes", async () => {
+    await renderLoaded();
+
+    expect(trackTax).not.toHaveBeenCalled();
+  });
+
   it("renders the day masthead and token-driven surfaces (WS3 slice 5)", async () => {
     const { container } = await renderLoaded();
 

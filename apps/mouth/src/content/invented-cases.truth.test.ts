@@ -49,8 +49,17 @@ const saysItIsNot =
   /hypothetical|hipotetis|ipotetic|hypothétique|гипотетич|composite|komposit|composit|собирательн|\bnot real\b|(?:data|dati) OSS/iu;
 const denied =
   /(?:is(?:n['’]t| not)|are(?:n['’]t| not)) (?:an? )?hypothetical|bukan(?:lah| sekadar)? (?:hal |skenario |sebuah )?hipote[st]|non (?:è|sono) (?:un['’]?\s?)?(?:ipote|scenari ipote)|n['’]est pas (?:une? )?hypoth|ne sont pas (?:des )?(?:scénarios )?hypoth|не гипоте/iu;
-const claimsRealCase = (line: string) =>
-  toldAsReal.test(line) && (denied.test(line) || !saysItIsNot.test(line));
+const claimsRealCase = (line: string) => {
+  // In a contrast with existing rules, "hypothetical" modifies the easing
+  // of a rule. Keep checking the rest of the line for a claim about a case.
+  const text = line.replace(
+    /(?<!\p{L})а не гипотетическ\p{L}+ смягчени\p{L}*/giu,
+    "",
+  );
+  return (
+    toldAsReal.test(text) && (denied.test(text) || !saysItIsNot.test(text))
+  );
+};
 // The site counted clients nobody can check, and sent readers to firms by name.
 const countsClients =
   /(?:helped|guided|assisted|served|manage[sd]?) (?:over |more than )?(?:hundreds|thousands|dozens|\d+\+?) (?:of )?(?:expats?|clients?|investors?|foreigners|families|KITAS)|(?:membantu|menangani|memandu) (?:ratusan|ribuan|puluhan|lebih dari \d+|\d+\+?) (?:ekspatriat|klien|investor|orang asing|perpanjangan)|(?:aiutato|assistito|guidato|gestiamo) (?:centinaia|migliaia|decine|oltre \d+|più di \d+|\d+\+?) (?:di )?(?:espatriati|clienti|investitori|stranieri|estensioni|rinnovi)|(?:aidé|accompagné|guidé|gérons) (?:des centaines|des milliers|des dizaines|plus de \d+|\d+\+?) (?:de |d['’])?(?:expatri|clients|investisseurs|étrangers|prolongations)|(?:помогли|провели|сопровождаем|оформляем) (?:сотн|тысяч|десятк|более \d+|\d+\+?)\p{L}* (?:экспат|клиент|инвестор|иностран|продлени)/iu;
@@ -80,6 +89,8 @@ describe("no invented case is told as true", () => {
     "Non è un'ipotesi. Succede ogni mese a decine di imprese.",
     "Ce n'est pas une hypothèse. Cela arrive chaque mois.",
     "Это не гипотетическая ситуация.",
+    "Это не гипотетический пример смягчения правил.",
+    "Реальный случай: учли действующие нормы, а не гипотетическое смягчение правил.",
     "Boundary conflicts are not hypothetical scenarios. They happen regularly.",
     "**Case 1 (2024):** a surfer detained at departure.",
     "**Example 1: a restaurant closed in Canggu (2022)**",
@@ -104,6 +115,7 @@ describe("no invented case is told as true", () => {
     "In un caso reale di emergenza chiama il 112.",
     "The enforcement risk is not hypothetical: deportation is a documented outcome.",
     "Il rischio non è ipotetico.",
+    "Доходность рассчитана с учётом предельной высоты в 15 метров, а не гипотетического смягчения правил.",
     "## Example 1 (Hypothetical): The Tech Entrepreneur",
     "This is a hypothetical walk-through, not a record of a real case.",
     "**Example 2:** an annual income of IDR 300,000,000",

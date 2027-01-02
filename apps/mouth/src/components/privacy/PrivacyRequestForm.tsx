@@ -105,7 +105,14 @@ export function PrivacyRequestForm({
     if (sending) return;
     const form = new FormData(event.currentTarget);
     const text = (key: string) => String(form.get(key) ?? "").trim();
-    if (!portal && !text("email") && !text("phone")) {
+    // As copied from a page or a contact: direction marks nobody sees, other spaces, hyphens
+    // and minus signs. The server takes only the plain ones.
+    const phone = text("phone")
+      .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+      .replace(/\s/g, " ")
+      .replace(/[\p{Pd}\u2212]/gu, "-")
+      .trim();
+    if (!portal && !text("email") && !phone) {
       setProblem("contactMissing");
       return;
     }
@@ -125,11 +132,7 @@ export function PrivacyRequestForm({
           : {
               name: text("name"),
               email: text("email") || null,
-              // As copied from a page or a contact: other spaces, other hyphens.
-              phone:
-                text("phone")
-                  .replace(/\s/g, " ")
-                  .replace(/\p{Pd}/gu, "-") || null,
+              phone: phone || null,
               on_behalf_of: text("behalf"),
             }),
       });
@@ -250,7 +253,7 @@ export function PrivacyRequestForm({
                 name="phone"
                 type="tel"
                 maxLength={32}
-                pattern="[0-9+\(\)\s.\p{Pd}]{6,32}"
+                pattern="[0-9+\(\)\s.\p{Pd}\u2212\u200E\u200F\u202A-\u202E\u2066-\u2069]{6,32}"
                 autoComplete="tel"
                 aria-describedby={`${id}-contact`}
                 className={FOCUS}

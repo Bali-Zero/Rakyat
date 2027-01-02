@@ -360,7 +360,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         title: "Annual SPT preparation & audit trail",
         detail:
-          "We prepare and file Annual Personal SPT (deadline 31 March) and Annual Corporate SPT (deadline 30 April) with reconciled financial statements and tax receipts.",
+          "We prepare and file Annual Personal SPT (within 3 months after tax year or partial tax year end — 31 March for calendar years) and Annual Corporate SPT (within 4 months after fiscal year or partial tax year end — 30 April for calendar years, PER-3/PJ/2026 Art. 3-4) electronically via CoreTax, with reconciled financial statements and tax receipts.",
       },
     ],
     comparison: {
@@ -379,7 +379,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
           "Resident Individual (SPDN)",
           "> 183 days in 12 months, domicile, or intent to reside (PER-23/PJ/2025; subject to DTA tie-breaker)",
           "16-digit NPWP + Annual Personal SPT (worldwide income & asset disclosure)",
-          "31 March",
+          "3 months after tax/partial year end (31 March for calendar year)",
           "coretaxdjp.pajak.go.id",
         ],
         [
@@ -393,7 +393,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
           "PT PMA (Operational or Dormant)",
           "Indonesian corporate tax resident upon incorporation",
           "Monthly PPh 21/23/4(2)/25/26, PPN (if PKP), Annual Corporate SPT (even if Nil), Quarterly LKPM, BPJS",
-          "30 April (Corporate SPT)",
+          "4 months after fiscal/partial year end (30 April for calendar year)",
           "coretaxdjp.pajak.go.id + oss.go.id",
         ],
       ],
@@ -422,6 +422,20 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         url: "https://jdih.kemenkeu.go.id/api/download/8830a44a-12f5-4717-84c0-fed0e6239bdf/2025pmkeuangan112.pdf",
         regulation:
           "PMK 112/2025 (Form DGT for WPLN & SKD SPDN / SKD WPDN for SPDN Residents), PMK 131/2024 (PPN/VAT) & PP 20/2026 (0.5% MSME Final Tax)",
+        verifiedDate: "January 2027",
+      },
+      {
+        label: "Ministry of Finance JDIH — SPT Filing & Processing (PER-3/PJ/2026)",
+        url: "https://jdih.kemenkeu.go.id/dok/per-3pj2026",
+        regulation:
+          "PER-3/PJ/2026 (Annual & Partial-Year SPT Deadlines Art. 3-4, 2-Month Electronic Extension Art. 5-6, Mandatory CoreTax E-Filing Art. 7-8)",
+        verifiedDate: "January 2027",
+      },
+      {
+        label: "State Secretariat JDIH — National Health Insurance (Perpres 117/2026)",
+        url: "https://jdih.setneg.go.id/detailperaturan?jns=PERPRES&no=117&thn=2026",
+        regulation:
+          "Perpres 117/2026 (BPJS Kesehatan — Foreign Workers >= 6 Months Art. 1(2), Employer Duty & Day-10 Payment Art. 10 & 125, Revoking Perpres 82/2018-59/2024)",
         verifiedDate: "January 2027",
       },
     ],
