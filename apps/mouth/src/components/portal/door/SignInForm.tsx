@@ -73,7 +73,8 @@ async function requestSignInLink(email: string): Promise<void> {
   if (!response.ok) throw new LinkRequestError(response.status);
 }
 
-type FieldError = { field: "email" | "pin"; message: string };
+// The sentence is picked when shown, so it follows a change of language.
+type FieldError = { field: "email" | "pin"; say: (copy: DoorCopy) => string };
 
 export interface SignInFormProps {
   title?: string;
@@ -123,8 +124,8 @@ export function SignInForm({
     setFocusOn(null);
   }, [focusOn, isHydrated, isBusy, method, sentTo]);
 
-  const fail = (field: FieldError["field"], message: string) => {
-    setError({ field, message });
+  const fail = (field: FieldError["field"], say: FieldError["say"]) => {
+    setError({ field, say });
     setFocusOn(field);
   };
 
@@ -143,9 +144,8 @@ export function SignInForm({
       setSentTo(address);
     } catch (cause) {
       const status = cause instanceof LinkRequestError ? cause.status : 0;
-      fail(
-        "email",
-        status === 429 ? copy.signIn.tooMany : copy.signIn.linkFailed,
+      fail("email", ({ signIn }) =>
+        status === 429 ? signIn.tooMany : signIn.linkFailed,
       );
     }
   };
@@ -199,19 +199,17 @@ export function SignInForm({
         logger.error("Login failed", telemetryContext);
       }
 
-      let message = copy.errors[errorKeyFor(status)];
-      if (status === 429) {
-        const retryAfter = (
-          cause as {
-            response?: { headers?: { get?: (k: string) => string | null } };
-          }
-        )?.response?.headers?.get?.("retry-after");
-        const seconds = retryAfter ? parseInt(retryAfter, 10) : 60;
-        message = fill(copy.errors.rate_limited, {
+      const retryAfter = (
+        cause as {
+          response?: { headers?: { get?: (k: string) => string | null } };
+        }
+      )?.response?.headers?.get?.("retry-after");
+      const seconds = retryAfter ? parseInt(retryAfter, 10) : 60;
+      fail("pin", ({ errors }) =>
+        fill(errors[errorKeyFor(status)], {
           seconds: Number.isFinite(seconds) ? seconds : 60,
-        });
-      }
-      fail("pin", message);
+        }),
+      );
       return false;
     }
   };
@@ -221,11 +219,11 @@ export function SignInForm({
     if (inFlightRef.current) return;
     const address = email.trim();
     if (!/^[^\s@]+@[^\s@]+$/.test(address)) {
-      fail("email", copy.signIn.emailInvalid);
+      fail("email", ({ signIn }) => signIn.emailInvalid);
       return;
     }
     if (method === "pin" && (pin.length < 4 || pin.length > 8)) {
-      fail("pin", copy.signIn.pinInvalid);
+      fail("pin", ({ signIn }) => signIn.pinInvalid);
       return;
     }
     inFlightRef.current = true;
@@ -260,7 +258,7 @@ export function SignInForm({
   const errorFor = (field: FieldError["field"]) =>
     error?.field === field ? (
       <p id={`portal-${field}-error`} className="r19-error" role="alert">
-        {error.message}
+        {error.say(copy)}
       </p>
     ) : null;
   const describedBy = (field: FieldError["field"]) =>

@@ -91,4 +91,30 @@ describe("the door speaks the client's language", () => {
     openDoor();
     expect(screen.getByRole("heading", russian)).toBeInTheDocument();
   });
+
+  it("translates an error that is already on the screen", () => {
+    openDoor();
+    fireEvent.submit(screen.getByRole("textbox").closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      DOOR_COPY.en.signIn.emailInvalid,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), {
+      target: { value: "it" },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      DOOR_COPY.it.signIn.emailInvalid,
+    );
+  });
+
+  it.each(["%", "%E0%A4%A", "xx"])(
+    "opens with a broken cookie: %s",
+    (value) => {
+      document.cookie = `bz_lang=${value}; Path=/`;
+      browserSpeaks("it-IT");
+      openDoor();
+      expect(
+        screen.getByRole("heading", { name: DOOR_COPY.it.signIn.title }),
+      ).toBeInTheDocument();
+    },
+  );
 });

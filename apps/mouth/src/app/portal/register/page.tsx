@@ -19,12 +19,8 @@ import { logger } from "@/lib/logger";
 import { CheckInbox } from "@/components/portal/door/CheckInbox";
 import { DoorTitle, PortalDoor } from "@/components/portal/door/PortalDoor";
 import { SignInForm } from "@/components/portal/door/SignInForm";
-import type { DoorCopy } from "@/components/portal/door/door-copy";
-import {
-  fill,
-  useDoorCopy,
-  useDoorLanguage,
-} from "@/components/portal/door/door-language";
+import { DOOR_COPY, type DoorCopy } from "@/components/portal/door/door-copy";
+import { fill, useDoorCopy } from "@/components/portal/door/door-language";
 import { rememberDoorMethod } from "@/components/portal/door/remember-method";
 import { useStillHere } from "@/components/portal/door/use-still-here";
 
@@ -79,7 +75,6 @@ function Busy() {
 
 function RegisterContent() {
   const copy = useDoorCopy();
-  const language = useDoorLanguage();
   const token = useSearchParams()?.get("token") ?? "";
   const [screen, setScreen] = useState<Screen>(
     token ? { name: "checking" } : { name: "email" },
@@ -90,7 +85,8 @@ function RegisterContent() {
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<{
     field: "enter" | "pin" | "confirm" | "renew";
-    message: string;
+    // Picked when shown, so it follows a change of language.
+    say: (copy: DoorCopy) => string;
   } | null>(null);
   const inFlightRef = useRef(false);
   const stillHere = useStillHere();
@@ -158,7 +154,7 @@ function RegisterContent() {
         }
         setError({
           field: "enter",
-          message: copy.welcome.failed,
+          say: ({ welcome }) => welcome.failed,
         });
       }
     });
@@ -171,7 +167,7 @@ function RegisterContent() {
       } catch {
         setError({
           field: "renew",
-          message: copy.signIn.linkFailed,
+          say: ({ signIn }) => signIn.linkFailed,
         });
       }
     });
@@ -179,19 +175,19 @@ function RegisterContent() {
   const submitPin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!/^\d{4,6}$/.test(pin)) {
-      setError({ field: "pin", message: copy.setPin.invalid });
+      setError({ field: "pin", say: ({ setPin }) => setPin.invalid });
       pinRef.current?.focus();
       return;
     }
     if (pin !== confirmPin) {
-      setError({ field: "confirm", message: copy.setPin.mismatch });
+      setError({ field: "confirm", say: ({ setPin }) => setPin.mismatch });
       confirmRef.current?.focus();
       return;
     }
 
     // The server writes its reasons in English only.
-    const refusal = (reason: string | null | undefined) =>
-      (language === "en" && reason) || copy.setPin.failed;
+    const refusal = (reason: string | null | undefined) => (words: DoorCopy) =>
+      (words === DOOR_COPY.en && reason) || words.setPin.failed;
 
     void run(async () => {
       try {
@@ -199,7 +195,7 @@ function RegisterContent() {
         if (!result.success) {
           setError({
             field: "confirm",
-            message: refusal(result.message),
+            say: refusal(result.message),
           });
           return;
         }
@@ -210,7 +206,7 @@ function RegisterContent() {
         });
         setError({
           field: "confirm",
-          message: refusal(registrationRefusal(err)),
+          say: refusal(registrationRefusal(err)),
         });
         return;
       }
@@ -230,7 +226,7 @@ function RegisterContent() {
   const inlineError = (field: NonNullable<typeof error>["field"]) =>
     error?.field === field ? (
       <p id={`invite-${field}-error`} className="r19-error" role="alert">
-        {error.message}
+        {error.say(copy)}
       </p>
     ) : null;
 

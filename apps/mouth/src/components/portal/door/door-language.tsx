@@ -66,12 +66,8 @@ export function DoorLanguageProvider({
   );
 }
 
-export function useDoorLanguage(): Language {
-  return useContext(DoorLanguageContext).language;
-}
-
 export function useDoorCopy(): DoorCopy {
-  return DOOR_COPY[useDoorLanguage()];
+  return DOOR_COPY[useContext(DoorLanguageContext).language];
 }
 
 export function DoorLanguagePicker() {

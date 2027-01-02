@@ -126,7 +126,7 @@ const it: DoorCopy = {
   },
   badLink: {
     title: "Ti facciamo entrare.",
-    hint: "Questo link di invito non è valido. Scrivi l’email che hai dato al tuo referente Bali Zero.",
+    hint: "Questo link di invito non è valido. Inserisci l’email che hai dato al tuo referente Bali Zero.",
   },
   dead: {
     expired: "Questo invito è scaduto.",
@@ -165,8 +165,8 @@ const it: DoorCopy = {
     signingIn: "Accesso in corso…",
     useLink: "Mandami invece un link per email",
     note: "È la prima volta? L’invito te lo manda il tuo referente Bali Zero: non devi registrarti.",
-    emailInvalid: "Scrivi il tuo indirizzo email.",
-    pinInvalid: "Scrivi il tuo PIN (da 4 a 8 cifre).",
+    emailInvalid: "Inserisci il tuo indirizzo email.",
+    pinInvalid: "Inserisci il tuo PIN (da 4 a 8 cifre).",
     linkFailed: "Non siamo riusciti a mandare il link. Riprova.",
     tooMany: "Troppe richieste. Aspetta un minuto e riprova.",
   },
@@ -188,8 +188,8 @@ const it: DoorCopy = {
     hintOnFile:
       "Cerca il nostro link di accesso nell’email che hai dato al tuo referente Bali Zero.",
     once: "Funziona una volta sola e scade dopo 15 minuti.",
-    again: "Manda di nuovo",
-    againIn: "Manda di nuovo tra {seconds} s",
+    again: "Invia di nuovo",
+    againIn: "Invia di nuovo tra {seconds} s",
     asked:
       "Richiesta inviata di nuovo. Anche un link precedente non ancora usato funziona.",
     failed: "Non siamo riusciti a mandarlo. Riprova.",
@@ -240,7 +240,7 @@ const fr: DoorCopy = {
   welcome: {
     title: "Bienvenue.",
     titleName: "Bienvenue, {name}.",
-    hint: "Votre portail est prêt. Un seul appui suffit pour entrer.",
+    hint: "Votre portail est prêt. Un seul clic suffit pour entrer.",
     open: "Ouvrir mon portail",
     failed: "Impossible d’ouvrir votre portail. Veuillez réessayer.",
     preferPin: "Je préfère choisir un PIN",
@@ -252,7 +252,7 @@ const fr: DoorCopy = {
     save: "Enregistrer le PIN et ouvrir mon portail",
     skip: "Entrer sans PIN",
     invalid: "Choisissez un PIN de 4 à 6 chiffres.",
-    mismatch: "Les deux PIN ne correspondent pas.",
+    mismatch: "Les deux codes PIN ne correspondent pas.",
     failed: "Impossible d’enregistrer votre PIN. Réessayez ou écrivez-nous.",
     readyTitle: "Votre PIN est enregistré.",
   },
@@ -288,7 +288,7 @@ const fr: DoorCopy = {
     hintEmail:
       "Si {email} est associé à un portail client, un lien de connexion est en route.",
     hintOnFile:
-      "Cherchez notre lien de connexion dans l’e-mail que vous avez donné à votre contact Bali Zero.",
+      "Cherchez notre lien de connexion dans la messagerie dont vous avez donné l’adresse à votre contact Bali Zero.",
     once: "Il fonctionne une seule fois et expire après 15 minutes.",
     again: "Renvoyer le lien",
     againIn: "Renvoyer dans {seconds} s",
@@ -378,7 +378,7 @@ const ru: DoorCopy = {
     invalid_credentials:
       "Неверный адрес почты или PIN-код. Попробуйте ещё раз.",
     portal_unavailable:
-      "Доступ к порталу для этого аккаунта закрыт. Напишите на team@balizero.com.",
+      "Доступ к порталу для этого аккаунта недоступен. Напишите на team@balizero.com.",
     rate_limited: "Слишком много попыток. Повторите через {seconds} с.",
     invalid_2fa: "Неверный код 2FA.",
     network_error: "Соединение потеряно. Проверьте сеть и попробуйте снова.",
@@ -431,7 +431,7 @@ const id: DoorCopy = {
     hint: "Tautan Anda mungkin masih berlaku. Periksa koneksi, lalu coba lagi.",
   },
   badLink: {
-    title: "Mari kita masuk.",
+    title: "Kami bantu Anda masuk.",
     hint: "Tautan undangan ini tidak valid. Masukkan email yang Anda berikan kepada kontak Bali Zero Anda.",
   },
   dead: {

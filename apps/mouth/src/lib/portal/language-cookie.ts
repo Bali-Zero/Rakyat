@@ -22,7 +22,8 @@ export function readLanguageCookie(): Language | null {
   if (typeof document === "undefined") return null;
   const match = document.cookie.match(/(?:^|; )bz_lang=([^;]+)/);
   if (!match) return null;
-  const parsed = Language.safeParse(decodeURIComponent(match[1]));
+  // No decoding: a language is two letters, and a broken escape would throw.
+  const parsed = Language.safeParse(match[1]);
   return parsed.success ? parsed.data : null;
 }
 
