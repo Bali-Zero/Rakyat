@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
@@ -20,6 +21,7 @@ _POOL_MAX_SIZE = 5
 _COMMAND_TIMEOUT = 60  # seconds — query execution timeout
 _MAX_INACTIVE_CONN_LIFETIME = 300  # seconds — idle connections recycled after 5 min
 _ACQUIRE_TIMEOUT = 10  # seconds — max wait for a free connection
+_CANCEL_WAIT_S = 5  # seconds — how long a close waits for a cancelled query to end
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +46,28 @@ def normalize_database_dsn(dsn: str) -> tuple[str, bool | None]:
     ssl_context: bool | None = False if sslmode == "disable" else None
     clean_query = urlencode(params, doseq=True)
     return urlunparse(parsed._replace(query=clean_query)), ssl_context
+
+
+class _PoolConnection(asyncpg.Connection):
+    """A connection whose close() does not wait without a limit for a query that was cancelled.
+
+    asyncpg's close() waits for the server's answer to the cancellation, and looks at its own
+    timeout only after. On a network gone silent the answer never comes: whoever gives the
+    connection back waits with it, and its place in the pool is lost. The pool closes a connection
+    this way at its max_queries, after expire_connections(), and when its initialisation is cut."""
+
+    async def close(self, *, timeout: float | None = None) -> None:
+        if not self.is_closed() and self._protocol._is_cancelling():  # as asyncpg's pool asks it
+            try:
+                async with asyncio.timeout(_CANCEL_WAIT_S):
+                    await self._protocol._wait_for_cancellation()
+            except TimeoutError:
+                self.terminate()
+                return
+            except BaseException:
+                self.terminate()
+                raise
+        await super().close(timeout=timeout)
 
 
 def _connection_initializer(policy: DatabasePoolPolicy):
@@ -79,6 +103,7 @@ async def create_database_pool(
         "command_timeout": policy.command_timeout,
         "max_inactive_connection_lifetime": policy.max_inactive_connection_lifetime,
         "init": _connection_initializer(policy),
+        "connection_class": _PoolConnection,
         "statement_cache_size": 0,
     }
     if ssl_context is not None:
