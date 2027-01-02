@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from backend.services.integrations import wa_money_text
 from backend.services.integrations.wa_finalize import (
     _CURRENCY_AMOUNT_RE,
     _Amount,
@@ -53,35 +54,16 @@ _LABEL = (
     r"|(?P<tax>turnover|tax threshold|tax base|revenue|omzet|fatturato|soglia fiscale|imponibile))\b"
 )
 _BEFORE = re.compile(
-    _LABEL + r"(?:[ \t]+(?:of|is|are|value|minimum|required|disetor|for overstaying|sebesar|"
+    _LABEL
+    + r"(?:[ \t]+(?:of|is|are|value|minimum|required|disetor|for overstaying|sebesar|must be|must exceed|for [a-z]\d{1,3}[a-z]?|"
     r"adalah|minimal|di|versato|minimo|pari a|è|fino a)){0,5}"
     r"[, :]?[ \t]*(?:at least|more than|up to|above|oltre|almeno|hingga|lebih dari)?[ \t]*[(\[]?[ \t]*$",
     re.I,
 )
 _AFTER = re.compile(r"^[)\]]?(?:/[ \t]*month)?[ \t]+(?:bank )?" + _LABEL, re.I)
 _BRACKET = re.compile(r"\d+(?:[.,]\d+)?%[ \t]+(?:up to|above|fino a|hingga)\s*$", re.I)
-_CHARGE = re.compile(
-    r"\b(?:prices?|fees?|charges?|costs?|pay us|our rate|our total|service rate|quote|tariff[ae]?|"
-    r"(?<!listino )prezz[oi]|cost[aoie]|compenso|biaya|(?<!daftar )harga|jasa|tarif jasa|pnbp)\b",
-    re.I,
-)
 _BREAK = re.compile(
     r"[;\n!?]|\.(?!\d)|\b(?:alternatively|oppure|alternatif|instead|separately)\b", re.I
-)
-_REFERENCE = re.compile(
-    r"\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
-    r"(?:\s*(?:,\s*(?:and|dan|e)?|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
-    r"|\b(?:postal code|postcode|zip(?: code)?|kode pos|cap)\s*[:#-]?\s*\d{5}\b"
-    r"|\b(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d\b"
-    r"|\b(?:19|20)\d{2}-\d{2}-\d{2}\b|\b\d{1,3}/(?:19|20)\d{2}\b"
-    r"|(?<!\w)\+(?:\d{10,15}|\d{1,3}(?:[ -]\d{2,4}){2,4})\b"
-    r"|(?<![\w.,])(?P<year>(?:19|20)\d{2})\b(?![.,]\d)",
-    re.I,
-)
-_QUOTED = re.compile(
-    rf"(?:{_CHARGE.pattern}|\b(?:total[ei]?|pay|pagare|bayar))"
-    r"(?:\s+(?:a|is|of|are|only|around|about|approximately|è|di|circa|adalah|sekitar|sebesar)){0,3}[ :\t]*$",
-    re.I,
 )
 # ONE_PRICE permits a nonnumeric exclusion for compliance retainers.
 # Remove just that disclosure, never a government amount or its label.
@@ -94,64 +76,6 @@ _EXCLUSION = re.compile(
     r"(?=[ \t]*(?:[).;!\n]|,\s*per\b|$))",
     re.I,
 )
-_CURRENCY = r"(?:USD|EUR|IDR|GBP|SGD|AUD|RP\.?|[$€£])"
-_SHORT = re.compile(rf"(?<![\d.,])(\d+(?:[.,]\d{{1,2}})?)([ \t]*)([mM])(?=\b|{_CURRENCY}\b)", re.I)
-
-
-def _normalize(text: str) -> tuple[str, set[int]]:
-    """Return matching text and offsets of short magnitudes in that text."""
-    text = text.translate(str.maketrans("", "", "*_~`"))
-    symbols = {"US": "USD", "S": "SGD", "SG": "SGD", "A": "AUD", "AU": "AUD"}
-    text = re.sub(
-        r"(?<![a-z])(US|SG?|AU?)\$", lambda m: " " + symbols[m[1].upper()] + " ", text, flags=re.I
-    )
-    text = re.sub(
-        r"\b(?:di )?(?:US )?(?:dollars?|dollari|dolar(?: AS)?)\b", "USD", text, flags=re.I
-    )
-    text = re.sub(r"\b(?:di )?euros?\b", "EUR", text, flags=re.I)
-    text = re.sub(r"\b(?:di )?rupiah\b", "IDR", text, flags=re.I)
-    text = re.sub(rf"(?<=\d)(?={_CURRENCY}\b)", " ", text, flags=re.I)
-    short: set[int] = set()
-    shift = 0
-
-    def expand(m: re.Match[str]) -> str:
-        nonlocal shift
-        left, right = text[max(0, m.start() - 60) : m.start()], text[m.end() : m.end() + 48]
-        money = (
-            _QUOTED.search(left)
-            or re.search(rf"{_CURRENCY}\s*$", left, re.I)
-            or re.match(rf"\s*{_CURRENCY}", right, re.I)
-        )
-        if not money and (
-            (m[2] and m[3] == "m")
-            or re.search(r"\b(?:valid for|validity|duration|selama|valido per)\s*$", left, re.I)
-            or re.match(r"\s*(?:from|away|long|wide|high|tall|dari|da)\b", right, re.I)
-        ):
-            return m[0]
-        short.add(m.start() + shift)
-        expanded = m[1] + " million" + (" " if right[:1].isalpha() else "")
-        shift += len(expanded) - len(m[0])
-        return expanded
-
-    return _SHORT.sub(expand, text), short
-
-
-def _references(text: str) -> set[int]:
-    """Only unmarked spans can be references. A bare quoted year is money."""
-    refs: set[int] = set()
-    for m in _REFERENCE.finditer(text):
-        left, right = text[max(0, m.start() - 60) : m.start()], text[m.end() : m.end() + 40]
-        if m["year"] and (
-            _QUOTED.search(left)
-            or _CHARGE.match(right.lstrip())
-            or re.search(r"(?:[+=×]|\b(?:plus|x|più|tambah))\s*$", left, re.I)
-            or re.match(r"\s*(?:[+=×]|(?:plus|x|più|tambah)\b)", right, re.I)
-            or text.strip(" .") == m[0]
-        ):
-            if not re.match(r"\s*(?:official )?price list\b", right, re.I):
-                continue
-        refs.update(range(*m.span()))
-    return refs
 
 
 def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
@@ -169,8 +93,8 @@ def _role(text: str, locations: list[tuple[int, int]], i: int) -> str | None:
     # attached to it. A reference number or a parenthetical addend cannot
     # take ownership of the label and turn this price into a requirement.
     if following is not None and right == gap:
-        right = _QUOTED.sub("", right)
-    if _CHARGE.search(left) or _CHARGE.search(right):
+        right = wa_money_text.QUOTED.sub("", right)
+    if wa_money_text.CHARGE.search(left) or wa_money_text.CHARGE.search(right):
         return None
     if before and after and before.lastgroup != after.lastgroup:
         return "ambiguous"
@@ -187,7 +111,7 @@ def _readings(amount: _Money, abbreviated: bool) -> frozenset[_Money]:
 
 
 def _facts(source: str) -> Iterator[_Fact]:
-    text, short = _normalize(source)
+    text, short = wa_money_text.normalize(source)
     matches = list(_CURRENCY_AMOUNT_RE.finditer(text))
     locations = [m.span() for m in matches]
     for i, m in enumerate(matches):
@@ -199,7 +123,7 @@ def _facts(source: str) -> Iterator[_Fact]:
 
 
 def _occurrences(text: str, short: set[int], compliance: set[_Money]) -> Iterator[_Occurrence]:
-    refs = _references(text)
+    refs = wa_money_text.references(text)
     # A disclosure has no amount of its own. Suppress only its words
     # for the state-fee classifier and retain every position.
     visible = list(text)
@@ -294,7 +218,7 @@ def accepts_amounts(text: str, wire: dict[str, Any], current: Any) -> bool:
         if isinstance(notes, str) and notes == frozen.get("notes"):
             note_sources.extend((r, notes) for r in row_prices)
 
-    normalized, short = _normalize(text)
+    normalized, short = wa_money_text.normalize(text)
     tokens = list(_occurrences(normalized, short, compliance))
     if any(token.state_fee for token in tokens):
         return False
@@ -338,11 +262,14 @@ def check_answer(text: str, question: str, wire: dict[str, Any]) -> bool:
 @lru_cache(maxsize=1)
 def quote_self_check() -> bool:
     """Fixed, process-local controls. No caller data, broker, delivery or writes."""
-    question = "quanto chiedete per il kitas"
-    live = get_pricing_service().search_service("kitas")
+    question = "How much is a C1 visa?"
+    live = get_pricing_service().search_service(question)
     for (category, key), row in _rows(live).items():
         price = row.get("price")
-        if not isinstance(price, str) or not _currency_amounts(price):
+        if not key.startswith("C1 ") or not isinstance(price, str) or not _currency_amounts(price):
+            continue
+        currency, value = _currency_amounts(price)[0]
+        if currency != "IDR" or not isinstance(value, int):
             continue
         fact = "Required deposit: USD 123,456."
         stale = "Rp 123.456.789"
@@ -351,8 +278,8 @@ def quote_self_check() -> bool:
             "chunks": [{"text": fact}, {"text": "Old offer: " + stale}],
         }
         return (
-            check_answer(f"{fact} Price: {price}", question, wire)
+            check_answer(f"{fact} C1 Rp {value}", question, wire)
             and not check_answer("Our fee is USD 123,456.", question, wire)
-            and not check_answer(f"KITAS (income proof required): {stale}", question, wire)
+            and not check_answer(f"C1 (income proof required): {stale}", question, wire)
         )
     return False

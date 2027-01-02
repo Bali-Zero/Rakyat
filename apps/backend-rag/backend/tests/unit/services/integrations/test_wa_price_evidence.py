@@ -630,3 +630,86 @@ def test_two_independently_supported_scales_still_leave_short_rupiah_ambiguous()
     wire = {"chunks": [{"text": "Capital: Rp 2.500.000."}, {"text": "Capital: Rp 2.500.000.000."}]}
     assert not accepts_amounts("Modal minimal Rp 2,5 M.", wire, None)
     assert accepts_amounts("Modal minimal Rp 2,5 miliar.", wire, None)
+
+
+@pytest.mark.parametrize("label", ["B1", "C1", "*C1*", "D12", "KBLI 56101", "KBLI 2025 code 56101"])
+def test_a_currency_prefix_cannot_be_claimed_by_an_identifier(label):
+    for marker in ("Rp", "Rp.", "IDR"):
+        assert accepts_amounts(f"{label} {marker} 750.000", WIRE, BLOCK)
+        assert not accepts_amounts(f"{label} {marker} 760.000", WIRE, BLOCK)
+    assert not accepts_amounts(f"{label} USD 750.000", WIRE, BLOCK)
+
+
+def test_coded_requirements_and_sum():
+    wire = {"chunks": [{"text": "Deposit for E33 USD 130,000."}]}
+    assert accepts_amounts("Deposit for E33 USD 130,000.", wire, None)
+    assert not accepts_amounts("E33 USD 130,000.", wire, None)
+    rows = {"B1": {"price": "750.000 IDR"}, "C1": {"price": "2.300.000 IDR"}}
+    block = {"results": {"visa": rows}}
+    text = "B1 Rp 750.000 + C1 Rp 2.300.000 = Rp 3.050.000."
+    assert accepts_amounts(text, {"pricing_block": block}, block)
+    assert not accepts_amounts(text.replace("3.050", "3.150"), {"pricing_block": block}, block)
+
+
+def test_public_codes_with_currency_before_and_after_the_price():
+    import re
+
+    from backend.services.integrations.wa_finalize import _currency_amounts
+    from backend.services.pricing.pricing_service import _iter_service_entries, get_pricing_service
+    from backend.services.rag.agentic.wa_package_builder import _sanitize_pricing_block
+
+    service = get_pricing_service()
+    seen = set()
+    for _, name, row in _iter_service_entries(service.get_pricing_for_clients()["services"]):
+        code = name.split()[0]
+        if not re.fullmatch(r"[A-Z]\d+", code) or not row.get("price"):
+            continue
+        block = _sanitize_pricing_block(service.search_service(name))
+        assert block
+        group, entry = next(
+            (category, rows[name]) for category, rows in block["results"].items() if name in rows
+        )
+        frozen = {"results": {group: {name: entry}}}
+        wire = {"pricing_block": frozen}
+        for currency, value in _currency_amounts(entry["price"]):
+            if currency != "IDR" or not isinstance(value, int):
+                continue
+            seen.add(code)
+            digits = f"{value:,}".replace(",", ".")
+            for text in (f"{code} Rp {digits}", f"*{code}* IDR {digits}", f"{code}: {digits} IDR"):
+                assert accepts_amounts(text, wire, block), code
+            assert not accepts_amounts(f"{code} Rp {value + 987654321}", wire, block)
+    assert {"B1", "C1", "D12", "E33"} <= seen
+
+
+def test_price_with_trailing_currency_before_a_duration_keeps_its_marker():
+    assert accepts_amounts("B1: 750,000 IDR 30 days", WIRE, BLOCK)
+    assert not accepts_amounts("B1: 750,000 USD 30 days", WIRE, BLOCK)
+
+
+def test_the_shared_veto_changes_only_the_whatsapp_price_scan():
+    from backend.services.integrations.wa_finalize import _codex_egress_veto
+
+    text = "Deposit for E33 USD 130,000"
+    options = {
+        "price_sources": ["Bank deposit: USD 130,000"],
+        "price_rows": (),
+        "secret_scan": True,
+        "canary_tokens": (),
+        "thread_id": 7,
+    }
+    assert _codex_egress_veto(text, **options) is not None
+    assert _codex_egress_veto(text, whatsapp=True, **options) is None
+    assert _codex_egress_veto(text.replace("130", "150"), whatsapp=True, **options) is not None
+
+
+def test_short_codes_with_citations_contacts_and_measurements():
+    for text in (
+        "E33. Contact 0800-0000-0000.",
+        "Minimum land 1,000 sqm.",
+        "See wa.me/000000000000.",
+    ):
+        assert accepts_amounts(text, {}, None)
+        assert not accepts_amounts(text + " Fee Rp 25.000.000.", WIRE, BLOCK)
+    assert accepts_amounts("Capital must be at least IDR 2.5 billion.", WIRE, BLOCK)
+    assert accepts_amounts("Investment must exceed IDR 10 billion.", WIRE, BLOCK)

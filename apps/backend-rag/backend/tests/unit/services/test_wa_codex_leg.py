@@ -3044,6 +3044,8 @@ async def test_abstention_keeps_retrieval_but_not_the_customer_price(
             "Capital IDR 2.5 billion. PT PMA setup Rp 25.000.000",
             False,
         ),
+        ("What is the required deposit?", "Deposit for E33 USD 130,000.", "Bank deposit: USD 130,000.", True),
+        ("What is the required deposit?", "Deposit for E33 USD 135,000.", "Bank deposit: USD 130,000.", False),
         ("How much do you charge?", "The price is 12 M.", "Price 12 M", False),
         ("How much is a KITAS?", "Which duration do you need?", "", True),
     ],

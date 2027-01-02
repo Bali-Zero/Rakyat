@@ -838,10 +838,17 @@ def _codex_egress_veto(
     secret_scan: bool,
     canary_tokens: Sequence[str],
     thread_id: Any,
+    whatsapp: bool = False,
 ) -> tuple[str, str] | None:
     """(defect_reason, defect_message) if codex-leg text must not leave, else None."""
     if price_sources is not None:
-        offenders = price_tokens_outside_sources(text, price_sources, price_rows)
+        scan = text
+        if whatsapp:
+            from backend.services.integrations.wa_money_text import bind_prefixes
+
+            scan = bind_prefixes(text)
+            price_sources = [bind_prefixes(source) for source in price_sources]
+        offenders = price_tokens_outside_sources(scan, price_sources, price_rows)
         if offenders:
             logger.warning(
                 "wa-finalize: pricing veto for thread %s — %d currency-marked "
@@ -1022,6 +1029,7 @@ async def finalize_wa_answer(
                     secret_scan=secret_scan,
                     canary_tokens=canary_tokens,
                     thread_id=thread_id,
+                    whatsapp=True,
                 )
                 if veto is not None:
                     return FinalizeResult(
@@ -1231,6 +1239,7 @@ async def finalize_wa_answer(
             secret_scan=secret_scan,
             canary_tokens=canary_tokens,
             thread_id=thread_id,
+            whatsapp=True,
         )
         if veto is not None:
             return FinalizeResult(
