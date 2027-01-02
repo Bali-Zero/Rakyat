@@ -9,7 +9,12 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from backend.services.crm.client_attention import build_client_attention, classify_immigration
+from backend.services.crm.client_attention import (
+    ENTRY,
+    build_client_attention,
+    classify_immigration,
+    read_immigration,
+)
 
 TODAY = date(2026, 11, 3)
 
@@ -499,6 +504,32 @@ def test_family_visit_permit_ignores_an_itk_that_ends_before_it() -> None:
     old_itk = doc(9, "itk", d(-40), family_member_id=5)
     item = run([old_itk], family=fam)["attention"][0]
     assert (item["state"], item["note"]) == ("expired", "itk_missing")
+
+
+def test_a_visa_titled_vtt_hides_no_permit_when_it_can_not_be_a_last_day_to_enter() -> None:
+    kitas = doc(1, "kitas", d(20), issue_date=d(-345))
+    for issued in (None, d(-30), d(70)):
+        vtt = doc(2, "visa", d(60), issue_date=issued, ocr_extracted_data=ocr("VTT-314"))
+        assert [i["date"] for i in of_kind(run([kitas, vtt]), "permit")] == [d(20).isoformat()]
+        assert of_kind(run([vtt]), "permit") == []
+
+
+def test_the_last_day_to_enter_in_its_own_field_is_read_only_for_a_limited_stay() -> None:
+    def read(kind: str | None, text: str) -> Any:
+        reading = {"visa_type": text, "permit_kind": kind, "entry_deadline": d(40).isoformat()}
+        raw = {"raw_response": reading}
+        return read_immigration(doc(1, "visa", None, issue_date=d(-50), ocr_extracted_data=raw))
+
+    for text in ("E31B", "VTT"):
+        assert (read("evisa", text).bucket, read("evisa", text).expiry) == (ENTRY, d(40))
+    assert read("evisa", "D12") is read(None, "D12") is read("itas", "E31B") is None
+
+
+def test_a_stamp_uploaded_with_its_visa_extends_the_visit_when_it_ends_later() -> None:
+    visa, stamp = doc(1, "visit visa", d(20)), doc(2, "itk", d(60))  # one upload, no issue dates
+    assert [i["date"] for i in of_kind(run([visa, stamp]), "permit")] == [d(60).isoformat()]
+    shorter = {**stamp, "expiry_date": d(10)}
+    assert [i["date"] for i in of_kind(run([visa, shorter]), "permit")] == [d(20).isoformat()]
 
 
 def test_a_family_field_copied_from_a_paper_does_not_outlive_it() -> None:

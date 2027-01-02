@@ -222,18 +222,17 @@ def classify_document(
     filed = str(doc.get("document_type") or "").lower() in ("visa", "immigration_document")
     if not kind and (cls or filed) and _CLOSING_FILE_RE.match(str(doc.get("file_name") or "")):
         return EPO, "EPO", None
+    issue, expiry = _as_date(doc.get("issue_date")), _as_date(doc.get("expiry_date"))
+    days = (expiry - issue).days if issue and expiry else None
+    to_enter = kind == "evisa" or (not kind and days in _ENTRY_DEADLINE_DAYS)
     limited = bool(_LIMITED_STAY_RE.search(text or ""))
-    if cls is None and not (filed and limited):
-        return None
-    bucket, label, code = cls or (STAY, "KITAS", None)
+    if cls is None:
+        # "VTT" alone is no title of a permit: it can say a last day to enter, never a stay.
+        return (ENTRY, "KITAS", None) if filed and limited and to_enter else None
+    bucket, label, code = cls
     if bucket == VISIT and limited:
         bucket, label = STAY, "KITAS"  # filed as an e-visa, read as a limited stay
-    if bucket == STAY:
-        issue, expiry = _as_date(doc.get("issue_date")), _as_date(doc.get("expiry_date"))
-        days = (expiry - issue).days if issue and expiry else None
-        if kind == "evisa" or (not kind and days in _ENTRY_DEADLINE_DAYS):
-            return ENTRY, label, code
-    return bucket, label, code
+    return (ENTRY if bucket == STAY and to_enter else bucket), label, code
 
 
 def read_immigration(
