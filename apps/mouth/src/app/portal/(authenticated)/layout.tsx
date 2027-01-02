@@ -8,6 +8,7 @@ import { PortalUsageTracker } from "@/components/analytics/PortalUsageTracker";
 import { PortalMessageNotice } from "@/components/portal/PortalMessageNotice";
 import { PortalHeader } from "@/components/portal/PortalHeader";
 import { PortalErrorBoundary } from "@/components/portal/PortalErrorBoundary";
+import { PrivacyChangeNotice } from "@/components/privacy/PrivacyChangeNotice";
 import { ToastProvider } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 // From its own module, not the barrel: layout.test.tsx replaces "@/lib/api"
@@ -21,6 +22,7 @@ import {
   PortalLanguageProvider,
   detectBrowserLanguage,
   readLanguageCookie,
+  useLanguage,
 } from "@/hooks/useLanguage";
 import {
   getPortalCopy,
@@ -310,6 +312,7 @@ function PortalAuthenticatedShell({
   onLogout: () => void;
 }) {
   const copy = usePortalCopy();
+  const { language } = useLanguage();
   const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuToggleRef = useRef<HTMLButtonElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -458,7 +461,12 @@ function PortalAuthenticatedShell({
             tabIndex={-1}
             className="flex-1 p-[var(--bz-product-page-gap)] pb-28 md:pb-[var(--bz-product-page-gap)]"
           >
-            {!isPartnerPortal && <PortalMessageNotice />}
+            {!isPartnerPortal && (
+              <>
+                <PrivacyChangeNotice locale={language} portal />
+                <PortalMessageNotice />
+              </>
+            )}
             <PortalErrorBoundary section="Portal">
               {children}
             </PortalErrorBoundary>
