@@ -316,12 +316,16 @@ function PortalAuthenticatedShell({
 
   // Handle mobile menu toggle
   const handleMobileMenuToggle = () => {
-    setIsMobileMenuOpen(!isMobileMenuOpen);
+    setIsMobileMenuOpen((prev) => !prev);
   };
 
-  // Close mobile menu on route change
+  // Close mobile menu on route change (never clobber an immediate tap on mount).
+  const prevPathnameRef = useRef(pathname);
   useEffect(() => {
-    setIsMobileMenuOpen(false);
+    if (prevPathnameRef.current !== pathname) {
+      prevPathnameRef.current = pathname;
+      setIsMobileMenuOpen(false);
+    }
   }, [pathname]);
 
   // Mobile sidebar dialog: Esc to close + focus trap + return focus to toggle.

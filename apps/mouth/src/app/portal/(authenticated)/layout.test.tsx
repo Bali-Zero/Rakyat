@@ -2,7 +2,7 @@ vi.mock("@/components/portal/PortalMessageNotice", () => ({
   PortalMessageNotice: () => null,
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import PortalLayout from "./layout";
@@ -448,7 +448,7 @@ describe("PortalLayout", () => {
     );
 
     const menuButton = await screen.findByRole("button", { name: "Open menu" });
-    menuButton.click();
+    fireEvent.click(menuButton);
 
     const dialog = await screen.findByRole("dialog", {
       name: "Client portal navigation",
