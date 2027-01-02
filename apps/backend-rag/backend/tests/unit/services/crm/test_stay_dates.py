@@ -243,7 +243,7 @@ def test_an_e_visa_to_enter_with_does_not_stop_the_reading_of_a_visit() -> None:
         paper(2, "kitas", -1, 89),
     )
     assert stay(visit, stamp, evisa) == StayDate("known", day(1), "Visit visa", 3)
-    assert stay(visit, evisa) == StayDate("entry", None, "KITAS", 2, day(89))
+    assert stay(visit, evisa) == StayDate("entry", None, "Visit visa", 1, day(1))
     # the e-visa of a KITAS can be for an early renewal: only a visit visa says that somebody left
     assert stay(paper(1, "kitas", -65, 300), evisa).end == day(300)
 
@@ -339,14 +339,19 @@ def test_the_kind_that_the_reader_of_documents_says_wins_over_the_index() -> Non
             [paper(1, "kitas", -400, -35), paper(2, "kitas", -20, 70)],
             (-10, 50),
             ("known", 50, 10),
-            ("entry", None, 2),
+            ("entry", None, 9),
         ),
         (
             [paper(1, "kitas", -400, -35), paper(2, "kitas", -20, 70)],
             (-30, -5),
             ("entry", None, 2),
-            ("entry", None, 2),
+            ("entry", None, 9),
         ),
+        # Over, and nobody can enter with the visa any more: somebody came in with it.
+        ([paper(1, "kitas", -360, -10)], (-95, -5), ("known", -5, 10), ("entry", None, 9)),
+        ([paper(1, "itk", -150, -61)], (-91, -1), ("known", -1, 10), ("entry", None, 9)),
+        # a visa of before the stay, of which no stamp was ever filed, asks for nothing now
+        ([paper(1, "kitas", -360, -10)], (-450, -365), ("known", -10, 1), ("known", -10, 1)),
         ([paper(1, "kitas", -30, 335)], (-60, 400), ("known", 335, 1), ("known", 335, 1)),
     ],
 )
@@ -374,6 +379,34 @@ def test_a_visit_visa_without_its_stamp_gives_no_date(ends, issued, card) -> Non
         assert stay(visa, paper(2, "itk", -500, -400), card=card) == told
     # with the stamp, its day is the end, also when the visa is good for years
     assert stay(visa, paper(3, "itk", -10, 50), card=card).end == day(50)
+
+
+def test_the_e_visa_of_the_next_kitas_does_not_hide_the_visit_that_waits_for_its_stamp() -> None:
+    left, visit, evisa = (
+        paper(1, "kitas", -65, 300),
+        paper(2, "visit visa", -20, 70),
+        paper(3, "kitas", -1, 89),
+    )
+    waits = StayDate("entry", None, "Visit visa", 2, day(70))
+    assert stay(left, visit) == stay(left, visit, evisa) == stay(visit, evisa) == waits
+    assert stay(visit, evisa, card=75) == waits
+    # of two visas, only the first was given before the last 90 days: it says that the person had left
+    kitas, first, second = (
+        paper(1, "kitas", -285, 80),
+        paper(4, "visit visa", -40, 50),
+        paper(5, "visit visa", -5, 85),
+    )
+    assert stay(kitas, first, second).document_id == 4
+    assert stay(kitas, second).end == day(80)
+
+
+def test_the_stamp_of_one_copy_is_the_stamp_of_the_other() -> None:
+    visa, stamp = paper(1, "visit visa", -60, 30), paper(2, "itk", -50, -5)
+    copy = paper(3, "visit visa", None, 30, created_at=at(-2))
+    assert (
+        stay(visa, stamp, copy) == stay(visa, stamp) == StayDate("known", day(-5), "Visit visa", 2)
+    )
+    assert stay(stamp, copy).state == "entry"
 
 
 @pytest.mark.parametrize("placed", [True, False])
