@@ -57,6 +57,41 @@ async def test_dispatch_visa():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("filename", "document_type", "read"),
+    [
+        ("itk-wa-mirror-0001", "itk", True),
+        ("scan_001.pdf", "ITK 60 days", True),
+        ("itk-wa-mirror-0001", "misc", False),
+        ("nib-wa-mirror-0001", "nib", False),
+        ("nib-scan.pdf", "kitas", False),
+        ("npwp.pdf", "itk", False),
+    ],
+)
+async def test_the_declared_type_starts_a_permit_reading(filename, document_type, read):
+    from backend.services.documents.ocr_dispatcher_service import dispatch_ocr_by_folder
+
+    done = AsyncMock(return_value={"success": True})
+    unknown = AsyncMock(return_value={"document_type": "unknown", "confidence": 0.0})
+    with (
+        patch("backend.app.routers.crm_enhanced._auto_ocr_visa", done),
+        patch("backend.app.routers.crm_enhanced._auto_ocr_nib", AsyncMock(return_value={})),
+        patch("backend.app.routers.crm_enhanced._auto_ocr_npwp", AsyncMock(return_value={})),
+        patch("backend.app.routers.crm_enhanced._auto_classify_content", unknown),
+    ):
+        await dispatch_ocr_by_folder(
+            db_pool=AsyncMock(),
+            client_id=1,
+            file_id="f1",
+            folder_name="01_Immigration",
+            filename=filename,
+            doc_id=7,
+            document_type=document_type,
+        )
+    assert bool(done.await_count) is read
+
+
+@pytest.mark.asyncio
 async def test_dispatch_nib():
     from backend.services.documents.ocr_dispatcher_service import dispatch_ocr_by_folder
 

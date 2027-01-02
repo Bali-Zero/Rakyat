@@ -65,7 +65,7 @@ from backend.db.repositories.client_repository import (
 from backend.phone_lock import lock_phone_cores, phone_core
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.background import spawn
-from backend.services.crm import client_search
+from backend.services.crm import client_photos, client_search
 from backend.services.crm.client_service import ClientService
 from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
@@ -1173,7 +1173,9 @@ async def get_client_avatar(
     ~10MB). Cards lazy-load the image here when `has_avatar` is true.
 
     - Stored as a `data:` URI  -> decoded and streamed as image bytes.
-    - Stored as an http(s) URL  -> 302 redirect to that URL.
+    - In our own storage        -> read with our key and streamed: a client's photo must not
+      need an address that opens without a login.
+    - Any other http(s) URL     -> 302 redirect to that URL.
 
     Access Control: admin sees any client; a team member only their assigned
     ones (same rule as `GET /{client_id}`).
@@ -1188,6 +1190,23 @@ async def get_client_avatar(
 
         if not avatar_url:
             raise HTTPException(status_code=404, detail="No avatar for this client")
+
+        if key := client_photos.own_key(avatar_url):
+            try:
+                photo = await client_photos.read(key)
+            except Exception as e:
+                logger.error(
+                    "Avatar read from Tigris failed for client %s: %s", client_id, type(e).__name__
+                )
+                # Not "from e": the address of the photo is in that error, and would go to the error tracker.
+                raise HTTPException(status_code=502, detail="Avatar storage failed") from None
+            if photo is None:
+                raise HTTPException(status_code=404, detail="No avatar for this client")
+            return Response(
+                content=photo[0],
+                media_type=photo[1],
+                headers={"Cache-Control": "private, max-age=86400"},
+            )
 
         if avatar_url.startswith("http://") or avatar_url.startswith("https://"):
             return RedirectResponse(url=avatar_url, status_code=302)
@@ -1218,12 +1237,6 @@ async def get_client_avatar(
 
 
 _AVATAR_MAX_BYTES = 5 * 1024 * 1024  # 5MB — generous for a 400px crop, rejects abuse
-_AVATAR_CONTENT_TYPES = {
-    "image/jpeg": "jpg",
-    "image/jpg": "jpg",
-    "image/png": "png",
-    "image/webp": "webp",
-}
 
 
 def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
@@ -1236,7 +1249,7 @@ def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
         Key=key,
         Body=data,
         ContentType=content_type,
-        ACL="public-read",
+        ACL="private",
     )
 
 
@@ -1247,11 +1260,12 @@ async def upload_client_avatar(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Upload a client avatar to Tigris S3 and store the public URL.
+    """Upload a client avatar to Tigris S3 and store its address.
 
     Replaces the legacy path where the frontend inlined a base64 data: URI into
     avatar_url (which bloated the clients list to ~10MB). The image bytes are
-    stored object-side and avatar_url becomes a plain public https URL.
+    stored object-side and avatar_url becomes a plain https URL. The object is private:
+    the address alone shows nothing, `GET /{client_id}/avatar` reads it with our key.
 
     Access Control: admin any client; team member only their assigned ones.
     """
@@ -1260,7 +1274,7 @@ async def upload_client_avatar(
     from backend.services.canva_renderer_v2 import _tigris
 
     content_type = (file.content_type or "").lower()
-    ext = _AVATAR_CONTENT_TYPES.get(content_type)
+    ext = client_photos.CONTENT_TYPES.get(content_type)
     if ext is None:
         raise HTTPException(
             status_code=400,
@@ -1290,7 +1304,8 @@ async def upload_client_avatar(
         logger.error(
             "Avatar upload to Tigris failed for client %s: %s", client_id, type(e).__name__
         )
-        raise HTTPException(status_code=502, detail="Avatar storage failed") from e
+        # "from None", as in get_client_avatar.
+        raise HTTPException(status_code=502, detail="Avatar storage failed") from None
 
     public_url = f"https://{_tigris.PUBLIC_HOST}/{key}"
 
@@ -2177,9 +2192,7 @@ class ClientInternalNoteAppend(BaseModel):
     @model_validator(mode="after")
     def _ensure_marker_in_line(self) -> "ClientInternalNoteAppend":
         if not _APPENDED_NOTE_MARKER_RE.fullmatch(self.dedup_marker):
-            raise ValueError(
-                "dedup_marker must match [<namespace>:dedup:<key>] format"
-            )
+            raise ValueError("dedup_marker must match [<namespace>:dedup:<key>] format")
         if self.dedup_marker not in self.line:
             raise ValueError("dedup_marker must appear verbatim inside line")
         return self

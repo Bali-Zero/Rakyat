@@ -110,7 +110,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
           "E28A Investor KITAS",
           "PT PMA shareholders with qualifying IDR 10 billion shareholding",
           "Sponsoring PT PMA",
-          "Exempt if qualifying director/commissioner (PP 34/2021 Art. 19)",
+          "Investor stay only; operational work / RPTKA checked case by case under UU 27/2026",
           "2 years (extendable)",
         ],
         [
@@ -160,8 +160,8 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
         label: "JDIH / Peraturan Pemerintah — Foreign Manpower",
         url: "https://peraturan.go.id/",
         regulation:
-          "PP 34/2021 Art. 19 (RPTKA & Director/Commissioner Exemption)",
-        verifiedDate: "December 2026",
+          "UU 27/2026 (Manpower Protection & RPTKA) & PP 34/2021 (transitional)",
+        verifiedDate: "January 2027",
       },
     ],
     responsibleLeads: [
@@ -199,7 +199,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
     whoItIsFor: [
       "Foreign founders launching a hospitality, F&B, consulting, tech, or services venture in Bali or across Indonesia.",
       "Investors acquiring Hak Guna Bangunan (HGB) commercial property rights through a compliant PT PMA structure.",
-      "Existing PT PMA companies adding KBLI 2025 codes, updating deeds/shareholders, or obtaining SLHS hygiene and alcohol (NPBBKC) permits.",
+      "Existing PT PMA companies adding KBLI 2025 codes, updating deeds/shareholders, or obtaining SLHS hygiene and alcohol (SKPL/NPPBKC) permits.",
     ],
     steps: [
       {
@@ -225,7 +225,7 @@ export const SERVICE_DOSSIERS: Record<string, ServiceDossier> = {
       {
         title: "Operational permits, bank account & LKPM onboarding",
         detail:
-          "We assist with corporate bank introduction, sector licenses (SLHS, SLS, NPBBKC), BPJS employer registration, and quarterly LKPM investment reporting setup.",
+          "We assist with corporate bank introduction, sector licenses (SLHS, SLS, SKPL/NPPBKC), BPJS employer registration, and quarterly LKPM investment reporting setup.",
       },
     ],
     comparison: {

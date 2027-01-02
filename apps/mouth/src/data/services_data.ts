@@ -150,12 +150,12 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "Do I need a work permit (RPTKA approval) for all KITAS?",
         answer:
-          "No. The RPTKA approval is asked of the company that employs you, so the Working KITAS (E23) needs it; the IMTA is no longer a separate permit. Digital Nomad (E33G), Retirement (E33E/F), and Family visas (E31) use different legal frameworks. With an Investor KITAS (E28), a director or commissioner can be exempt when they hold the shareholding that the law requires (Government Regulation 34/2021, art. 19): we check your case first.",
+          "No. The RPTKA approval is asked of the company that employs you, so the Working KITAS (E23) needs it; the IMTA is no longer a separate permit. Digital Nomad (E33G), Retirement (E33E/F), and Family visas (E31) use different legal frameworks. With an Investor KITAS (E28A), residency as an investor is separate from operational employment authorization: following Law No. 27/2026 (UU 27/2026) and pending its implementing regulations on RPTKA exemptions previously governed by PP 34/2021, we verify every director or commissioner case with Kemnaker before advising.",
       },
       {
         question: "What is the Digital Nomad KITAS (E33G)?",
         answer:
-          "E33G is for remote workers earning foreign income while living in Indonesia. No RPTKA approval needed, 1-year validity, 7-10 days processing. You cannot work for Indonesian companies - only foreign employers/clients.",
+          "E33G is for remote employees under a formal employment contract with a company incorporated outside Indonesia (minimum USD 60,000 annual income; freelance client invoices alone do not qualify). No RPTKA approval needed, 1-year validity, 7-10 days processing. You cannot work for Indonesian companies or sell goods/services locally.",
       },
       {
         question: "What is the path to permanent residency (KITAP)?",
@@ -212,7 +212,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
         popular: false,
       },
       {
-        name: "Alcohol License (NPBBKC)",
+        name: "Alcohol License (SKPL / NPPBKC)",
         description: "Golongan A+B+C for alcohol sales",
         price: "Check live pricing",
         livePriceKey: "Alcohol License — Golongan A + B + C",
@@ -220,7 +220,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
         features: [
           "Restaurant/bar alcohol permit",
           "Golongan A (≤5%), B (5-20%), C (>20%)",
-          "Bea Cukai registration",
+          "OSS SKPL licensing & Bea Cukai NPPBKC excise registration",
           "Bea Cukai decision within 3 working days after the business-process presentation; total confirmed in the quote",
           "Renewal guidance",
         ],
@@ -288,7 +288,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "Do I need a physical office for my company?",
         answer:
-          "Yes, Indonesian law requires a registered business address. We can help with virtual office solutions that meet legal requirements.",
+          "Indonesian law requires a registered business address. For a PT PMA in Bali, whether a virtual office is accepted is not settled under current regulations and depends on your business activity (KBLI), commercial zoning, and live OSS / DPMPTSP verification — we check your specific activity and address before you sign a lease.",
       },
     ],
   },
@@ -539,7 +539,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
           "Contract drafting in English/Indonesian",
           "Terms negotiation support",
           "Notarization & legalization",
-          "Registration at land office",
+          "Underlying BPN title check (Hak Sewa is a notarial contract, not BPN-registered)",
           "Up to 25+25+25 year terms",
         ],
         popular: true,

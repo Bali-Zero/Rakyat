@@ -167,6 +167,7 @@ def create_app() -> FastAPI:
     # router/writer so the writer reads it off — explicit, not relying on a default.
     os.environ.setdefault("INTAKE_WRITER_ENABLED", "0")
 
+    from backend.app import intake_arrivals
     from backend.app.intake_review_session import require_review_session
     from backend.app.routers import intake_review
 
@@ -187,6 +188,7 @@ def create_app() -> FastAPI:
         secret=os.getenv("INTAKE_REVIEW_BRIDGE_SECRET") or None,
     )
     app.add_middleware(NoStorePIIMiddleware)
+    app.include_router(intake_arrivals.router, dependencies=[Depends(require_review_session)])
     app.include_router(intake_review.router, dependencies=[Depends(require_review_session)])
 
     @app.get("/healthz", include_in_schema=False)

@@ -229,7 +229,7 @@ const GROUPS = [
     id: "tax",
     eyebrow: "Tax",
     title: "Licensed konsultan pajak",
-    description: "Corporate and personal tax compliance under CoreTax 2026.",
+    description: "Corporate and personal tax compliance under CoreTax 2027.",
     people: TAX_TEAM,
   },
   {

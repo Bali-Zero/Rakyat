@@ -87,6 +87,10 @@ export interface KBLIRawCode {
   pma_source_vintage?: string | null;
   /** Compiler-owned honesty partition: only `located` may be rendered as fact. */
   pma_verification_status?: "located" | "declared_gap";
+  /** ISO date when the PMA verdict was last verified against primary sources. */
+  pma_verified_at?: string | null;
+  /** ISO date when licensing rows were last verified against official sources. */
+  licensing_verified_at?: string | null;
   // PMA cap provenance (synced from the native app dataset, 2026-06-27)
   pma_cap_special?: boolean; // true => special-distribution condition, render "special conditions" not "Closed 0%"
   pma_cap_verified?: boolean; // false => withhold numeric/special cap claims
@@ -137,6 +141,7 @@ export interface KBLIRawCode {
     needs_review?: boolean;
     blocked?: boolean;
     from_2020?: string | null;
+    verified_at?: string | null;
     moratorium?: {
       rule?: string;
       effective?: string;
@@ -203,6 +208,8 @@ export interface KBLIPmaInfo {
   verificationStatus: KBLIPmaVerificationStatus;
   officialBasis: string | null;
   sourceVintage: string | null;
+  /** ISO date (YYYY-MM-DD) when the PMA verdict was last checked against primary sources. */
+  verifiedAt?: string | null;
   // Synced from native app (2026-06-27): provenance flags that change the label.
   capSpecial: boolean; // special-distribution (47221) → "special conditions", not "Closed 0%"
   capVerified: boolean; // false → withhold numeric/special cap claims
@@ -426,6 +433,8 @@ export interface KBLICode {
   perpresSlice?: KBLIPerpresSliceRow[];
   /** L4 — Bali sovereign-local status (moratorium 2026-05-13). National PMA openness != Bali registrability. */
   baliL4?: KBLIBaliL4;
+  /** ISO date (YYYY-MM-DD) when licensing rows were last verified against official sources. */
+  licensingVerifiedAt?: string | null;
   /** Per-fact provenance + verification state (TRACK-P). Derived from structured markers only. */
   provenance?: KBLIProvenance;
   /**
@@ -461,6 +470,8 @@ export interface KBLIBaliL4 {
   needsReview: boolean;
   blocked: boolean;
   from2020?: string | null;
+  /** ISO date (YYYY-MM-DD) when the Bali posture was last verified against primary sources. */
+  verifiedAt?: string | null;
   moratorium?: {
     rule?: string;
     effective?: string;

@@ -40,7 +40,7 @@ aiOptimization:
   primaryQuestion: Come chiudo una società PT PMA in Indonesia?
   answerSnippet: >-
     Per chiudere una PT PMA, serve una risoluzione di scioglimento RUPS da parte degli azionisti, nominare un
-    liquidatore, pubblicare notifica ai creditori su giornale nazionale (periodo di reclamo 30 giorni), ottenere
+    liquidatore, pubblicare notifica ai creditori su giornale nazionale (periodo di reclamo 60 giorni), ottenere
     certificazione fiscale dalla DJP, chiudere gli account BPJS, cancellare la registrazione con AHU/Kemenkumham e
     annullare NIB. Il processo richiede 6-12 mesi e costa IDR 15-50M.
   entityMentions:
@@ -54,9 +54,9 @@ faq:
   - question: Quanto tempo ci vuole per chiudere una PT PMA?
     answer: >-
       Uno scioglimento volontario semplice richiede 6-12 mesi. I colli di bottiglia principali sono il periodo di
-      reclamo creditori di 30 giorni, la certificazione fiscale dalla DJP (che può richiedere 2-6 mesi a seconda della
-      cronologia di audit) e l'elaborazione AHU (1-2 mesi). Casi complessi con controversie in sospeso o debiti fiscali
-      possono richiedere 12-24 mesi.
+      reclamo creditori di 60 giorni (UU 40/2007 Pasal 147(3)), la certificazione fiscale e cancellazione NPWP dalla DJP
+      (tipicamente 2-6 mesi; limite legale fino a 12 mesi ex UU KUP Pasal 2(7)) e l'elaborazione AHU (1-2 mesi). Casi
+      complessi con controversie in sospeso o debiti fiscali possono richiedere 12-24 mesi.
   - question: Posso chiudere una PT PMA se ha debiti in sospeso?
     answer: >-
       Sì, ma tutti i creditori devono essere notificati e le loro pretese regolate durante il processo di liquidazione.
@@ -104,7 +104,7 @@ La chiusura completa di una PT PMA coinvolge queste fasi principali:
 | ------------------------- | --------------- | ------------------------------------------ |
 | 1. Risoluzione RUPS       | 1-2 settimane   | Gli azionisti votano per lo scioglimento    |
 | 2. Nomina del liquidatore | 1 settimana     | Nomina del liquidatore (solitamente l'amministratore) |
-| 3. Notifica ai creditori  | 30+ giorni      | Avviso sul giornale + contatto diretto con i creditori |
+| 3. Notifica ai creditori  | 60+ giorni      | Avviso su giornale e Berita Negara + contatto diretto |
 | 4. Licenziamento dipendenti | 1-3 mesi       | Indennità, saldo finale, chiusura BPJS     |
 | 5. Liberatoria fiscale    | 2-6 mesi        | Regolare tutti gli obblighi fiscali con DJP |
 | 6. Liquidazione attività  | 1-3 mesi        | Vendita attività, saldo debiti              |
@@ -166,17 +166,17 @@ Pubblicare un avviso di scioglimento su almeno un giornale nazionale in lingua i
 - Nome della società e dettagli di registrazione
 - Data della risoluzione RUPS di scioglimento
 - Nome e contatti del liquidatore
-- Invito ai creditori a presentare le loro pretese entro 30 giorni
+- Invito ai creditori a presentare le loro pretese entro 60 giorni (UU 40/2007 Pasal 147(3))
 
 **Costo:** Pubblicazione sul giornale: IDR 3-8 milioni (varia in base al giornale)
 
 ### Notifica diretta ai creditori
 
-Inviare lettere raccomandate a tutti i creditori noti informandoli dello scioglimento. Includere il termine di 30 giorni per la presentazione delle pretese.
+Inviare lettere raccomandate a tutti i creditori noti informandoli dello scioglimento. Includere il termine di 60 giorni per la presentazione delle pretese.
 
-### Periodo di pretesa di 30 giorni
+### Periodo di pretesa di 60 giorni
 
-I creditori hanno 30 giorni dalla data di pubblicazione sul giornale per presentare le loro pretese. Il liquidatore deve:
+Ai sensi di UU 40/2007 Pasal 147(3), i creditori hanno 60 giorni dalla data di pubblicazione sul giornale per presentare le loro pretese. Il liquidatore deve:
 
 - Esaminare ogni pretesa
 - Accettare o respingere le pretese con motivazioni documentate
@@ -240,10 +240,10 @@ La liberatoria fiscale da parte del DJP è tipicamente la fase più lunga. La so
    - Presentare una SPT "finale" che copra il periodo di scioglimento
    - Segnare tutte le transazioni finali incluse le cessioni di attività
 
-4. **Richiedere disattivazione NPWP (stato NE)**
-   - Presentare modulo all'ufficio fiscale locale (KPP)
-   - Allegare i verbali RUPS di scioglimento e nomina del liquidatore
-   - Il DJP esaminerà il caso ed eventualmente condurrà un audit finale
+4. **Richiedere cancellazione NPWP societario (*Penghapusan NPWP* su CoreTax)**
+   - Presentare il Formulir H (e Formulir K se PKP) tramite CoreTax DJP (`PMK 81/2024` e `PER-7/PJ/2025`; lo stato reversibile *WP Nonaktif* Formulir F — ex stato NE — si usa solo per inattività temporanea senza scioglimento)
+   - Allegare l'atto notarile RUPS di scioglimento, la nomina del liquidatore e la SPT finale
+   - Il DJP svolge la verifica fiscale obbligatoria (*pemeriksaan*); il termine legale massimo di decisione per la cancellazione NPWP societario è fino a 12 mesi (`UU KUP Pasal 2(7)`)
 
 ### Rischio di audit fiscale
 
@@ -416,7 +416,7 @@ Prima di impegnarsi nello scioglimento, considerare:
 
 ### Quanto tempo ci vuole per chiudere una PT PMA?
 
-Uno scioglimento volontario diretto richiede 6-12 mesi. I principali colli di bottiglia sono il periodo di 30 giorni per le pretese dei creditori, la liberatoria fiscale dal DJP (che può richiedere 2-6 mesi a seconda della storia degli audit) e l'elaborazione AHU (1-2 mesi). Casi complessi con controversie pendenti o debiti fiscali possono richiedere 12-24 mesi.
+Uno scioglimento volontario diretto richiede 6-12 mesi. I principali colli di bottiglia sono il periodo di 60 giorni per le pretese dei creditori (UU 40/2007 Pasal 147(3)), la liberatoria fiscale e cancellazione NPWP dal DJP (tipicamente 2-6 mesi; limite legale fino a 12 mesi ex UU KUP Pasal 2(7)) e l'elaborazione AHU (1-2 mesi). Casi complessi con controversie pendenti o debiti fiscali possono richiedere 12-24 mesi.
 
 ### Posso chiudere una PT PMA se ha debiti pendenti?
 

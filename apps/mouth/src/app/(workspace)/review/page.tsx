@@ -68,6 +68,7 @@ import {
   inferDestinationFromDocType,
   type DocumentCategory,
 } from "./destination";
+import { QuickReview } from "./quick-review";
 
 interface EntityCandidate {
   client_id: number;
@@ -327,6 +328,7 @@ function prefillFromExtractedFields(
  * review_claimed | routed | rejected | dead). `routed` is the SUCCESS terminal.
  */
 const TERMINAL_STATUSES = new Set(["routed", "rejected", "dead"]);
+const STILL_SENDING = "One moment: the decision above is still being sent.";
 
 /** Human-facing label for a terminal status used in the read-only notice. */
 function terminalLabel(status: string): string {
@@ -450,6 +452,7 @@ export default function ReviewPage() {
   // The open document already has a created client (shows the plain note).
   const [createdForDoc, setCreatedForDoc] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
+  const quickBusy = useRef(false);
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [claimToken, setClaimToken] = useState<string | null>(null);
   // Read-only reason when a proposal is opened WITHOUT a live claim (terminal
@@ -590,6 +593,12 @@ export default function ReviewPage() {
     void loadCategories();
   }, [loadCategories]);
 
+  const dropRow = useCallback(
+    (id: number) =>
+      setItems((prev) => prev.filter((p) => p.proposal_id !== id)),
+    [],
+  );
+
   // ── Open: detail FIRST, claim only when claimable, seed the panel ────────
   //
   // Viewing is decoupled from claiming. We ALWAYS fetch the read-only detail
@@ -601,6 +610,12 @@ export default function ReviewPage() {
   // failed claim is NEVER an error toast — the document still opens.
   const openDetail = useCallback(
     async (proposalId: number) => {
+      // A second claim would take the document away from the decision being sent.
+      if (quickBusy.current) {
+        setNoticeWarn(false);
+        setNotice(STILL_SENDING);
+        return;
+      }
       setBusy(proposalId);
       setError(null);
       setNotice(null);
@@ -1340,6 +1355,17 @@ export default function ReviewPage() {
             {notice}
           </Notice>
         ))}
+
+      <QuickReview
+        inEditor={detail?.proposal_id ?? busy}
+        onOpen={(id) => void openDetail(id)}
+        onDecided={dropRow}
+        onBusy={(sending) => {
+          quickBusy.current = sending;
+          if (!sending)
+            setNotice((now) => (now === STILL_SENDING ? null : now));
+        }}
+      />
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>
