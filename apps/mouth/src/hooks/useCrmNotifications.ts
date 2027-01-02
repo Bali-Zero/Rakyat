@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
-import { readWhatsApp } from "@/lib/crm/whatsapp";
+import { readWhatsAppCount } from "@/lib/crm/whatsapp";
 import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   ExpiryAlert,
@@ -128,12 +128,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
     retry: false,
     gcTime: 0,
     refetchInterval: autoRefresh ? 60000 : false,
-    queryFn: async () => {
-      const data = await readWhatsApp<{ pending: number }>(identity, true);
-      if (!Number.isSafeInteger(data.pending) || data.pending < 0)
-        throw new Error("Invalid WhatsApp summary");
-      return data.pending;
-    },
+    queryFn: () => readWhatsAppCount(identity),
   });
 
   const queryClient = useQueryClient();

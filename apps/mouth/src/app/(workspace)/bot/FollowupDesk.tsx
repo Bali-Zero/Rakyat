@@ -2,63 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { z } from "zod";
 import {
   useSessionIdentity,
   type SessionIdentity,
   isSameIdentity,
   readSessionIdentity,
 } from "@/lib/auth/session-identity";
-import { readWhatsApp } from "@/lib/crm/whatsapp";
+import { readWhatsAppDesk, type Desk, type Ticket } from "@/lib/crm/whatsapp";
 import BotStatus from "./BotStatus";
 
-const count = z.number().int().nonnegative();
-const instant = z.iso.datetime({ offset: true });
-const item = z.object({
-  thread_id: count.positive(),
-  client_id: count.positive().nullable(),
-  assignee: z.string().min(1),
-  questions: count.positive(),
-  latest_at: instant,
-  since: instant,
-  staff_pending: z.boolean(),
-  window_open: z.boolean(),
-  draft: z.string().min(1),
-  language: z.string(),
-  delivery: z.string().nullable(),
-  reason: z.enum([
-    "human",
-    "manual",
-    "uncertain",
-    "failed",
-    "delayed",
-    "unconfirmed",
-  ]),
-  topic: z.enum([
-    "price",
-    "timing",
-    "quote_time",
-    "visa",
-    "status",
-    "documents",
-    "media",
-    "human",
-    "other",
-  ]),
-});
-const response = z.object({
-  scope: z.enum(["mine", "all"]),
-  latest_confirmed_send_at: instant.nullable(),
-  delivery: z.object({
-    confirmed: count,
-    sent: count,
-    waiting: count,
-    failed: count,
-  }),
-  followups: z.array(item),
-});
-type Ticket = z.infer<typeof item>;
-type Desk = z.infer<typeof response>;
 const reasons = {
   human: "Asked for a person",
   manual: "Waiting for staff",
@@ -261,9 +213,9 @@ function StaffDesk({ identity }: { identity: SessionIdentity }) {
     }, 10000);
     async function check() {
       try {
-        const data = await readWhatsApp<unknown>(identity);
+        const data = await readWhatsAppDesk(identity);
         if (active) {
-          setDesk(response.parse(data));
+          setDesk(data);
           setLoaded(revision);
           setFailed(false);
         }

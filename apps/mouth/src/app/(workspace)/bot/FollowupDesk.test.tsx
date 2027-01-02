@@ -237,6 +237,17 @@ it("does not infer a language or offer a copy action for a voice note", async ()
   ).not.toBeInTheDocument();
 });
 
+it("does not display or offer two drafts for the same thread", async () => {
+  request.mockResolvedValue({
+    ...good,
+    followups: [ticket, { ...ticket, draft: "A conflicting draft" }],
+  });
+  render(<FollowupDesk />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("staff access");
+  expect(screen.queryByText(ticket.draft)).not.toBeInTheDocument();
+  expect(screen.queryByText("A conflicting draft")).not.toBeInTheDocument();
+});
+
 it("rejects malformed delivery data", async () => {
   request.mockResolvedValue({
     ...good,

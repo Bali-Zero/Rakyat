@@ -192,7 +192,9 @@ describe("the header notification bell", () => {
   it("says there is nothing when the fetch succeeded empty", async () => {
     mockedExpiry.mockResolvedValue([] as never);
     mockedRequest.mockImplementation(async (path) =>
-      path.endsWith("whatsapp?summary=true") ? { pending: 0 } : [],
+      path.endsWith("whatsapp?summary=true")
+        ? { pending: 0, latest_at: null }
+        : [],
     );
     openBell();
     expect(await screen.findByText("No notifications")).toBeInTheDocument();
@@ -208,7 +210,9 @@ describe("WhatsApp pending work", () => {
 
   it("clears the summary on logout and makes no cookie-only request", async () => {
     mockedRequest.mockImplementation(async (path) =>
-      path.endsWith("whatsapp?summary=true") ? { pending: 4 } : [],
+      path.endsWith("whatsapp?summary=true")
+        ? { pending: 4, latest_at: "2026-12-15T02:00:00Z" }
+        : [],
     );
     openBell();
     await screen.findByText(/4 conversations need a reply/);
@@ -227,7 +231,9 @@ describe("WhatsApp pending work", () => {
   it("hides a count returned for a different login", async () => {
     sentSub.mockReturnValue("other");
     mockedRequest.mockImplementation(async (path) =>
-      path.endsWith("whatsapp?summary=true") ? { pending: 4 } : [],
+      path.endsWith("whatsapp?summary=true")
+        ? { pending: 4, latest_at: "2026-12-15T02:00:00Z" }
+        : [],
     );
     openBell();
     await screen.findByText(/WhatsApp count unavailable/);
@@ -270,6 +276,27 @@ describe("WhatsApp pending work", () => {
     expect(
       screen.getByLabelText("WhatsApp follow-up pending"),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    { pending: 1, latest_at: null },
+    { pending: 0, latest_at: "2026-12-15T02:00:00Z" },
+    { pending: -1, latest_at: null },
+    { pending: 1, latest_at: "not a timestamp" },
+  ])("isolates inconsistent summary data (case %s)", async (payload) => {
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true")
+        ? payload
+        : [bellRow(2, "portal_document_upload", "Visible alert")],
+    );
+    openBell();
+    expect(
+      await screen.findByText(/WhatsApp count unavailable/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Visible alert")).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("WhatsApp follow-up pending"),
+    ).not.toBeInTheDocument();
   });
 
   it("an unavailable WhatsApp count does not report other alerts as lost", async () => {
