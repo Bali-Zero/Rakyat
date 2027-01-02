@@ -3,13 +3,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Masthead, Notice } from "@/components/workspace/r19";
-
-type Reading = {
-  status: "ok" | "degraded" | "fail";
-  ts: number;
-  queue_depth: number;
-  last_event_seen_at: number | null;
-};
+import { readWhatsAppHealth, type Reading } from "@/lib/whatsapp-health";
 
 const clock = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Makassar",
@@ -17,24 +11,6 @@ const clock = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   second: "2-digit",
 });
-
-function parseReading(body: Reading & { channel: string }): Reading {
-  if (
-    body?.channel !== "whatsapp" ||
-    !["ok", "degraded", "fail"].includes(body.status) ||
-    !Number.isFinite(body.ts) ||
-    Math.abs(Date.now() - body.ts * 1000) > 90_000 ||
-    !Number.isSafeInteger(body.queue_depth) ||
-    body.queue_depth < 0 ||
-    (body.last_event_seen_at !== null &&
-      (!Number.isFinite(body.last_event_seen_at) ||
-        body.last_event_seen_at < body.ts - 3660 ||
-        body.last_event_seen_at > body.ts + 5))
-  ) {
-    throw new Error("Invalid channel reading");
-  }
-  return body;
-}
 
 export default function BotStatus({
   children,
@@ -57,12 +33,7 @@ export default function BotStatus({
     const timeout = setTimeout(() => controller.abort(), 8000);
     async function load() {
       try {
-        const response = await fetch("/api/channels/whatsapp/health", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("Channel check unavailable");
-        const next = parseReading(await response.json());
+        const next = await readWhatsAppHealth(controller.signal);
         if (active) {
           setReading(next);
           setFailed(false);

@@ -40,6 +40,19 @@ async function seedSyntheticPortalSession(
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
 
+    if (pathname === "/api/channels/whatsapp/health") {
+      await route.fulfill({
+        json: {
+          channel: "whatsapp",
+          status: "ok",
+          queue_depth: 0,
+          last_event_seen_at: null,
+          ts: Date.now() / 1000,
+        },
+      });
+      return;
+    }
+
     if (pathname === "/api/dashboard/summary") {
       await route.fulfill({
         contentType: "application/json",
@@ -834,4 +847,132 @@ test.describe("Bali Zero product-family noqata page Page", () => {
     await expectNoHorizontalOverflow(page);
     await expectNoBlockingA11y(page);
   });
+});
+
+test("@offline WhatsApp outage is visible on the Kita dashboard with the bell closed", async ({
+  page,
+}) => {
+  await seedSyntheticPortalSession(page, tokenFor("ui-test-client"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  let status = "fail";
+  await page.route("**/api/channels/whatsapp/health", (route) =>
+    route.fulfill({
+      json: {
+        channel: "whatsapp",
+        status,
+        queue_depth: 0,
+        last_event_seen_at: null,
+        ts: Date.now() / 1000,
+      },
+    }),
+  );
+  await page.goto(`${KITA_ORIGIN}/dashboard`, {
+    waitUntil: "domcontentloaded",
+  });
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "WhatsApp replies may have stopped" });
+  await expect(alert).toBeVisible({ timeout: 30000 });
+  await expect(alert.getByRole("link")).toHaveAttribute("href", "/bot");
+  await expectNoHorizontalOverflow(page);
+  status = "ok";
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(alert).toHaveCount(0);
+});
+
+test("@offline WhatsApp warning and filters remain visible on a scrolled review queue", async ({
+  page,
+}, testInfo) => {
+  await seedSyntheticPortalSession(page, tokenFor("ui-test-client"));
+  const items = Array.from({ length: 45 }, (_, i) => ({
+    proposal_id: i + 1,
+    doc_type: "passport",
+    why: "Manual check",
+    clients: [],
+    decision: "NO_MATCH",
+    source: "drive",
+    status: "review_pending",
+    received_by: null,
+    entity_candidates: [],
+    extracted_fields: {},
+  }));
+  await page.route("**/api/intake/review/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const rows = path.endsWith("/queue") ? items : [];
+    return route.fulfill({ json: { items: rows, total: rows.length } });
+  });
+  let status = "ok";
+  await page.route("**/api/channels/whatsapp/health", (route) =>
+    route.fulfill({
+      json: {
+        channel: "whatsapp",
+        status,
+        queue_depth: 0,
+        last_event_seen_at: null,
+        ts: Date.now() / 1000,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${KITA_ORIGIN}/review`, { waitUntil: "domcontentloaded" });
+  const search = page.getByRole("searchbox", { name: "Search review queue" });
+  await expect(search).toBeVisible({ timeout: 30000 });
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(200);
+  status = "fail";
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  const warning = page
+    .getByRole("alert")
+    .filter({ hasText: "WhatsApp replies may have stopped" });
+  await expect(warning).toBeVisible();
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => window.scrollTo(0, 1200));
+    await expect
+      .poll(() =>
+        warning.locator("strong").evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          return node.contains(
+            document.elementFromPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+            ),
+          );
+        }),
+      )
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const box = await warning.boundingBox();
+        return (
+          !!box && (await search.boundingBox())!.y >= box.y + box.height - 1
+        );
+      })
+      .toBe(true);
+    await expect(search).toBeInViewport();
+    await testInfo.attach(`warning-${width}`, {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+  }
+  status = "ok";
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(warning).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page
+        .locator("#main-content")
+        .evaluate((el) =>
+          (el as HTMLElement).style.getPropertyValue("--bz-header-height"),
+        ),
+    )
+    .toBe("");
 });
