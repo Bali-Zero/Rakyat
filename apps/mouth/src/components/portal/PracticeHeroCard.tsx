@@ -18,6 +18,7 @@ import {
   stillUpcoming,
 } from "@/app/portal/(authenticated)/_lib/overdue";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { QuickUploadSheet } from "./QuickUploadSheet";
 
 const SERIF: React.CSSProperties = {
   fontFamily: "var(--font-serif)",
@@ -268,6 +269,11 @@ export function PracticeHeroCard({
   onOpenMatter: (id: number | string) => void;
 }) {
   const { formatDate } = usePortalDateFormat();
+  const [activeUpload, setActiveUpload] = useState<{
+    practiceId: number | string;
+    documentType: string;
+    documentLabel: string;
+  } | null>(null);
   if (!summary) return null;
 
   const notRead = summary.not_read ?? ALL_READINGS;
@@ -487,8 +493,15 @@ export function PracticeHeroCard({
                     <span className="min-w-0 text-sm font-medium text-[var(--bz-copper-text)]">
                       {doc.document_label}
                     </span>
-                    <a
-                      href={`/portal/vault?practice=${encodeURIComponent(String(lead.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveUpload({
+                          practiceId: lead.id,
+                          documentType: doc.document_type,
+                          documentLabel: doc.document_label,
+                        })
+                      }
                       className={cn(
                         "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--bz-copper)] px-3.5 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)]",
                         FOCUS,
@@ -496,7 +509,7 @@ export function PracticeHeroCard({
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                       Upload
-                    </a>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -517,8 +530,15 @@ export function PracticeHeroCard({
                     <span className="min-w-0 text-sm text-[var(--tx-secondary)]">
                       {doc.document_label}
                     </span>
-                    <a
-                      href={`/portal/vault?practice=${encodeURIComponent(String(lead.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveUpload({
+                          practiceId: lead.id,
+                          documentType: doc.document_type,
+                          documentLabel: doc.document_label,
+                        })
+                      }
                       className={cn(
                         "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--bz-border-hover)] px-3.5 text-xs font-semibold text-[var(--tx-primary)] transition-colors hover:bg-[var(--bz-base)]",
                         FOCUS,
@@ -526,7 +546,7 @@ export function PracticeHeroCard({
                     >
                       <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                       Upload
-                    </a>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -668,6 +688,15 @@ export function PracticeHeroCard({
           </span>
           <ChevronRight className="h-4 w-4" />
         </button>
+      )}
+      {activeUpload && (
+        <QuickUploadSheet
+          open={true}
+          practiceId={activeUpload.practiceId}
+          documentType={activeUpload.documentType}
+          documentLabel={activeUpload.documentLabel}
+          onClose={() => setActiveUpload(null)}
+        />
       )}
     </section>
   );

@@ -41,6 +41,7 @@ export {
   HandlerAvatar,
   HandlerStrip,
 } from "./PracticeHeroCard";
+export { QuickUploadSheet } from "./QuickUploadSheet";
 
 export { PortalNewsRail, relevantCategories } from "./PortalNewsRail";
 
