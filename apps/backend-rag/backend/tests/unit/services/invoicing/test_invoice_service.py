@@ -703,7 +703,7 @@ class TestTriggerOnSendingInvoice:
         assert result["email_sent"] is False
 
     @pytest.mark.asyncio
-    async def test_email_failure_continues(self, service, mock_db_pool):
+    async def test_email_failure_continues(self, service, mock_db_pool, caplog):
         conn = mock_db_pool._mock_conn
         conn.fetchrow = AsyncMock(
             side_effect=[
@@ -724,7 +724,8 @@ class TestTriggerOnSendingInvoice:
             # First call (client email) fails, second (accounting) succeeds
             mock_resp_ok = MagicMock()
             mock_resp_ok.raise_for_status = MagicMock()
-            mock_client.post = AsyncMock(side_effect=[Exception("SMTP failed"), mock_resp_ok])
+            diagnostic = "SMTP rejected recipient@example.test"
+            mock_client.post = AsyncMock(side_effect=[RuntimeError(diagnostic), mock_resp_ok])
             mock_client.__aenter__ = AsyncMock(return_value=mock_client)
             mock_client.__aexit__ = AsyncMock(return_value=False)
             mock_client_cls.return_value = mock_client
@@ -733,6 +734,9 @@ class TestTriggerOnSendingInvoice:
 
         assert result["success"] is True
         assert result["email_sent"] is False
+        assert "Failed to send invoice email to client 100: RuntimeError" in caplog.text
+        assert diagnostic not in caplog.text
+        assert "recipient@example.test" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_drive_failure_continues(self, service, mock_db_pool):

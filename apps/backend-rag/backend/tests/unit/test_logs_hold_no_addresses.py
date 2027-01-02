@@ -1,4 +1,7 @@
-"""Keep direct personal identifiers out of application log arguments."""
+"""Keep direct personal identifiers out of application log arguments.
+
+Whole rows/dicts and identifiers assigned to neutral variable names are outside this guard.
+"""
 
 import ast
 from collections import defaultdict
@@ -120,7 +123,17 @@ def _find_logs(source: str) -> list[tuple[ast.Call, list[ast.AST]]]:
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in LEVELS
-            and _call_name(node.func.value) in {"logger", "log", "logging"}
+            and (
+                _call_name(node.func.value).lower().endswith("logger")
+                or _call_name(node.func.value).lower() in {"log", "logging"}
+                or (
+                    isinstance(node.func.value, ast.Call)
+                    and isinstance(node.func.value.func, ast.Attribute)
+                    and isinstance(node.func.value.func.value, ast.Name)
+                    and node.func.value.func.value.id == "logging"
+                    and node.func.value.func.attr == "getLogger"
+                )
+            )
         ):
             values = [
                 value
@@ -133,7 +146,21 @@ def _find_logs(source: str) -> list[tuple[ast.Call, list[ast.AST]]]:
 
 
 @pytest.mark.parametrize("level", sorted(LEVELS))
-@pytest.mark.parametrize("receiver", ["logger", "log", "logging", "self.logger"])
+@pytest.mark.parametrize(
+    "receiver",
+    [
+        "logger",
+        "log",
+        "logging",
+        "self.logger",
+        "_logger",
+        "std_logger",
+        "_DROPPED_FIELDS_LOGGER",
+        "self.AuditLogger",
+        "mixedLoGgEr",
+        "logging.getLogger(__name__)",
+    ],
+)
 @pytest.mark.parametrize(
     "argument",
     [

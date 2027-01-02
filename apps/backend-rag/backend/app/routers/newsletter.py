@@ -141,7 +141,7 @@ async def send_confirmation_email(
     except Exception as e:
         logger.warning(
             "Newsletter confirmation email failed (swallowed): %s",
-            e,
+            type(e).__name__,
         )
 
 

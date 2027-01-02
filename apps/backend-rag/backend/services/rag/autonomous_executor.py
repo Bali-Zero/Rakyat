@@ -603,7 +603,7 @@ class AutonomousExecutor:
                     ],
                 )
             except Exception as e:
-                logger.error("Failed to send Telegram approval request: %s", e)
+                logger.error("Failed to send Telegram approval request: %s", type(e).__name__)
 
         logger.info("Approval requested for %s", approval_key)
 

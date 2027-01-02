@@ -347,10 +347,10 @@ async def send_whatsapp_message(
         )
         return {"success": True, "data": result}
     except ValueError as e:
-        logger.error("WhatsApp send failed: %s", e)
+        logger.error("WhatsApp send failed: %s", type(e).__name__)
         raise HTTPException(status_code=502, detail=str(e)) from e
     except Exception as e:
-        logger.error("WhatsApp send error: %s", e, exc_info=True)
+        logger.error("WhatsApp send error: %s", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to send WhatsApp message") from e
 
 
@@ -436,8 +436,8 @@ async def send_whatsapp_video(
         )
         return {"success": True, "video_id": clip["video_id"], "message_id": wamid, "data": result}
     except ValueError as e:
-        logger.error("WhatsApp video send failed: %s", e)
+        logger.error("WhatsApp video send failed: %s", type(e).__name__)
         raise HTTPException(status_code=502, detail=str(e)) from e
     except Exception as e:
-        logger.error("WhatsApp video send error: %s", e, exc_info=True)
+        logger.error("WhatsApp video send error: %s", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to send WhatsApp video") from e

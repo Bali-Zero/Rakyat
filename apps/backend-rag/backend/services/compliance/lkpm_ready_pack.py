@@ -563,7 +563,9 @@ class LkpmReadyPack:
                     )
             except Exception as exc:
                 logger.warning(
-                    "LkpmReadyPack: email send failed for client %d — %s", client_id, exc
+                    "LkpmReadyPack: email send failed for client %d — %s",
+                    client_id,
+                    type(exc).__name__,
                 )
                 email_sent_to = None
                 email_status = "failed"
@@ -665,13 +667,12 @@ class LkpmReadyPack:
             if resp.status_code in (200, 201, 202):
                 return True
             logger.error(
-                "LkpmReadyPack: Brevo API error %d: %s",
+                "LkpmReadyPack: Brevo API error %d",
                 resp.status_code,
-                resp.text[:300],
             )
             return False
         except httpx.HTTPError as exc:
-            logger.error("LkpmReadyPack: HTTP error sending email — %s", exc)
+            logger.error("LkpmReadyPack: HTTP error sending email — %s", type(exc).__name__)
             return False
 
 

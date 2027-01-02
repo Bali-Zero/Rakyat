@@ -643,7 +643,7 @@ class InvoiceAutomationService:
                 except Exception as email_error:
                     err_msg = format_send_error(email_error)
                     logger.warning(
-                        f"Failed to send invoice email to client {client_data['id']}: {err_msg}",
+                        f"Failed to send invoice email to client {client_data['id']}: {type(email_error).__name__}",
                     )
                     await record_email_result(
                         self.db_pool,
@@ -681,17 +681,20 @@ class InvoiceAutomationService:
             except httpx.HTTPStatusError as notify_error:
                 logger.warning(
                     f"Email API returned {notify_error.response.status_code} "
-                    f"sending accounting notification: {notify_error}",
+                    "sending accounting notification",
                 )
             except httpx.HTTPError as notify_error:
-                logger.warning("Failed to notify accounting: %s", notify_error)
+                logger.warning("Failed to notify accounting: %s", type(notify_error).__name__)
             except EmailNotDelivered as notify_error:
                 logger.warning(
                     "Accounting notification was not delivered: %s",
-                    format_send_error(notify_error),
+                    type(notify_error).__name__,
                 )
-            except Exception:
-                logger.exception("Unexpected error sending accounting notification")
+            except Exception as notify_error:
+                logger.error(
+                    "Unexpected error sending accounting notification: %s",
+                    type(notify_error).__name__,
+                )
 
             # Step 5: Upload backup PDF to Google Drive
             logger.info("Uploading invoice backup to Google Drive")

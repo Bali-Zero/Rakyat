@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.rag.autonomous_executor import (
     TASK_PRIORITY,
     TASK_TEMPLATES,
@@ -584,7 +585,7 @@ class TestExecuteStep:
         with patch("backend.services.rag.autonomous_executor.logger") as mock_logger:
             await executor._execute_step(step, "ux15@dxx1.com")
         mock_logger.info.assert_called_once_with(
-            "Verified client data for %s", "ux15@dxx1.com"
+            "Verified client data for %s", redact_identifier_for_log("ux15@dxx1.com")
         )
 
     @pytest.mark.asyncio
@@ -637,7 +638,7 @@ class TestExecuteStep:
         mock_logger.info.assert_called_once_with(
             "CRITICAL action executed (simulated): %s for %s",
             "submit_to_djp",
-            "ux15@dxx1.com",
+            redact_identifier_for_log("ux15@dxx1.com"),
         )
 
     @pytest.mark.asyncio
@@ -653,9 +654,7 @@ class TestExecuteStep:
         )
         with patch("backend.services.rag.autonomous_executor.logger") as mock_logger:
             await executor._execute_step(step, "ux15@dxx1.com")
-        mock_logger.info.assert_called_once_with(
-            "Tracking/finalizing: %s", "track_npwp_status"
-        )
+        mock_logger.info.assert_called_once_with("Tracking/finalizing: %s", "track_npwp_status")
 
     @pytest.mark.asyncio
     async def test_unknown_action(self, executor):
@@ -768,9 +767,7 @@ class TestApprovalFlow:
         plan = await executor_with_telegram.create_plan("NPWP registration", "ux15@dxx1.com")
         step = plan["steps"][0]
 
-        with patch(
-            "backend.services.rag.autonomous_executor.logger"
-        ) as mock_logger:
+        with patch("backend.services.rag.autonomous_executor.logger") as mock_logger:
             await executor_with_telegram._request_approval(plan, step)
 
         assert mock_logger.error.call_args.args[0] == (
@@ -785,9 +782,7 @@ class TestApprovalFlow:
         plan = await executor.create_plan("NPWP registration", "ux15@dxx1.com")
         step = plan["steps"][0]
 
-        with patch(
-            "backend.services.rag.autonomous_executor.logger"
-        ) as mock_logger:
+        with patch("backend.services.rag.autonomous_executor.logger") as mock_logger:
             await executor._request_approval(plan, step)
 
         mock_logger.info.assert_called_once_with(

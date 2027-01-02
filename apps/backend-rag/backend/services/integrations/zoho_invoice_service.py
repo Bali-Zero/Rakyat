@@ -304,7 +304,7 @@ Zantara — Bali Zero Team
             logger.info("Invoice %s email sent", invoice_id)
             return True
         except Exception as e:
-            logger.error("Failed to send invoice email: %s", e)
+            logger.error("Failed to send invoice email: %s", type(e).__name__)
             return False
 
     async def get_invoice_pdf(
@@ -382,7 +382,7 @@ Zantara — Bali Zero Team
             }
 
         except Exception as e:
-            logger.error("Failed to create/send Zoho Invoice: %s", e, exc_info=True)
+            logger.error("Failed to create/send Zoho Invoice: %s", type(e).__name__)
             return {
                 "success": False,
                 "error": str(e),
