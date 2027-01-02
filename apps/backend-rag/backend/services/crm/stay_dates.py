@@ -18,9 +18,11 @@ cases and the papers of somebody else. In this order, the first that holds:
    Many cases are completed by an e-visa, and the new stay comes later: on arrival for an offshore
    KITAS or a visit visa, days later and here for a change of stay (onshore). Until then the person
    is on the stay that they have. So such a case says nothing before the last day of that is over.
-4. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
-   permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
-   that day was the way back in, and a permit that is over gives way while the person can still enter.
+4. ``entry``: the papers give only the last day to enter with an e-visa or with a visit visa whose
+   stamp (ITK) is not on file, past or to come, and no permit followed it. That day is never an end:
+   the paper of the stay is missing. An exit given by that day was the way back in, and a permit that
+   is over gives way while the person can still enter. So does one that had more than 90 days to go
+   when a visit visa was given: nobody has two permits, and the person had left that stay.
 5. ``known``: the end of the permit that speaks, or of the stamp (ITK) that extends a visit. A stamp
    given after a KITAS or KITAP was over, or after an exit, is of a new visit, also when the visa of
    that visit is not on file.
@@ -28,15 +30,14 @@ cases and the papers of somebody else. In this order, the first that holds:
    permit was never filed.
 
 A file kept as a "visa" whose text kita cannot place may be of another country, or an e-visa to enter
-with. It is read, as a visit visa, only when no permit that kita can place speaks: only then can it be
-the permit of a case too.
+with. It is read, as a visit visa, only when no permit that kita can place speaks.
 
 A case that the client may not see counts like a paper that they may not see: it can silence a date
 that is no longer true, and nothing of it is told.
 
 The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats
-the last day to enter of an e-visa, or is over and the person can still enter with one. The cases do
-not touch it yet.
+the last day to enter of an e-visa, or is over and the person can still enter with one. It does not
+speak in the place of a missing stamp. The cases do not touch it yet.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -58,21 +59,23 @@ from backend.services.crm.client_attention import (
     ITK,
     STAY,
     VISIT,
+    VISIT_LABEL,
     _as_date,
     _Imm,
     _read,
     _usable,
     _visa_text,
-    build_client_attention,
     classify_document,
     given_after,
     given_on,
+    left_for,
     live_permit,
     read_immigration,
+    says_the_end,
     to_enter_with,
     today_wita,
+    visits_to_come,
 )
-from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX
 from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 
@@ -131,7 +134,7 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[M
 
 
 def _read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
-    return [i for i in map(read_immigration, documents) if i]
+    return visits_to_come([i for i in map(read_immigration, documents) if i])
 
 
 def _speaks(
@@ -184,19 +187,8 @@ def _last(cases: Iterable[Case]) -> Case | None:
 
 def _end_of(live: _Imm, rows: Sequence[Mapping[str, Any]]) -> tuple[date, int | None]:
     """The last day of this stay and the paper that says it; None for the client card."""
-    if live.bucket != VISIT:
-        return live.expiry, live.document_id
-    # Asked on the last day there is, the rule of kita gives the date of every stay.
-    items = build_client_attention(
-        client={},
-        family_members=[],
-        documents=rows,
-        company_links=[],
-        lkpm_reports=[],
-        today=CLIENT_DOCUMENT_DATE_MAX,
-    )["attention"]
-    item = next(i for i in items if i["kind"] == "permit")
-    return date.fromisoformat(item["date"]), item["document_id"]
+    says = says_the_end(live, _read_all(rows))
+    return says.expiry, says.document_id
 
 
 def _dated(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -246,8 +238,9 @@ def _still_to_file(
     given = [i for i in _given(rows) if i.issue <= today]
 
     def since(case: Case, paper: _Imm) -> date:
-        # The stamps of a visit can be given while the KITAS that replaces it is under way.
-        of_the_visit = case.to_reside and paper.bucket in (VISIT, ITK)
+        # The stamps of a visit can be given while the KITAS that replaces it is under way, or the
+        # visa to come back with.
+        of_the_visit = (case.to_reside or case.to_enter) and paper.bucket in (VISIT, ITK)
         return case.completed_on if of_the_visit else case.began_on
 
     return [c for c in cases if not c.closes and not any(i.issue >= since(c, i) for i in given)]
@@ -283,7 +276,8 @@ def decide_stay(
     if live is None and card:
         copied = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
         copied |= {d["expiry_date"] for d in misfiled}
-        if card not in copied and not (entry and card < today <= entry.expiry):
+        no_stamp = entry is not None and entry.label == VISIT_LABEL
+        if card not in copied and not no_stamp and not (entry and card < today <= entry.expiry):
             return StayDate("known", card)
     if live is None and entry is None:
         last = _last(cases)
@@ -317,7 +311,7 @@ def decide_stay(
 
     if live:
         end, document_id = _end_of(live, rows)
-    if entry and (live is None or end < today <= entry.expiry):
+    if entry and (live is None or end < today <= entry.expiry or left_for(entry, live, end)):
         live, end, document_id = entry, entry.expiry, entry.document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):

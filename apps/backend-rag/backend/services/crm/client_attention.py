@@ -20,10 +20,15 @@ member):
 * A limited-stay e-visa prints the last day to ENTER, 90 days after its issue.
   That day is never the end of a stay: it produces no item and hides none
   (2 January 2027).
+* A visit visa whose ITK stamp is not on file says the last day to enter too. Given
+  in the last 90 days of a stay, it is for after that stay, which goes on until its
+  end. Given earlier, it replaces that stay like any other permit.
 * When the reader of documents declares the kind of permit, that kind wins.
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
-* Visit visa: always an item; its date is the expiry of the ITK stamp that
-  extends it (else its own expiry with ``note: "itk_missing"``).
+* Visit visa: an item also when it is far; its date is the expiry of the ITK stamp that
+  extends it. Without that stamp the item has ``note: "itk_missing"`` and the last day to
+  enter: staff ask for the stamp, and the client is told no date (owner, 2 January 2027,
+  in the place of the rule of 3 November; ``stay_dates``).
 * Passport: only the latest per person; ``urgent`` at <= 240 days, its last valid day
   included, ``expired`` from the day after (2026-12-26, as the client portal says it).
 * LKPM windows and SPT deadlines for tax clients. ``overdue`` is time-boxed
@@ -45,7 +50,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -104,6 +109,7 @@ _CLOSING_FILE_RE = re.compile(r"^[\d_\s-]*(?:epo|tsp)(?![a-z])", re.IGNORECASE)
 _ENTRY_DEADLINE_DAYS = frozenset({89, 90})
 # An exit is given for some days. With no issue date it was given at most this long before its day.
 _DAYS_TO_LEAVE = timedelta(days=30)
+VISIT_LABEL = "Visit visa"
 # What the reader of documents declares (``permit_kind``). "imk" and "evisa" have their own branch.
 _DECLARED = {"itk": (ITK, "ITK"), "itas": (STAY, "KITAS"), "itap": (STAY, "KITAP")}
 _LIMITED_STAY_RE = re.compile(r"limited stay|tinggal\s+terbatas|\bvtt\b", re.IGNORECASE)
@@ -186,15 +192,15 @@ def classify_immigration(
     if family == FAMILY_KITAS:
         return STAY, "KITAS", code
     if _VISIT_RE.search(probe):
-        return VISIT, "Visit visa", code
+        return VISIT, VISIT_LABEL, code
     if permit is None:
         return None
     if code and code[0] == "E":
         return STAY, "KITAS", code
     if code:
-        return VISIT, "Visit visa", code
+        return VISIT, VISIT_LABEL, code
     if family == FAMILY_EVISA:
-        return VISIT, "Visit visa", None
+        return VISIT, VISIT_LABEL, None
     return None
 
 
@@ -295,11 +301,56 @@ def _replaces(new: _Imm, old: _Imm) -> bool:
 
 
 def to_enter_with(immigration: Sequence[_Imm]) -> _Imm | None:
-    """The limited-stay e-visa that no permit followed: the person can still be about to enter."""
-    entries = [i for i in immigration if i.bucket == ENTRY]
-    entry = max(entries, key=lambda i: (i.expiry, given_on(i), i.uploaded), default=None)
+    """The visa to enter with that no permit followed: the person can still be about to enter."""
     permits = [i for i in immigration if i.bucket in (STAY, VISIT)]
-    return None if entry is None or any(given_after(i, entry) for i in permits) else entry
+    entries = [
+        i for i in immigration if i.bucket == ENTRY and not any(given_after(p, i) for p in permits)
+    ]
+    return max(entries, key=lambda i: (i.expiry, given_on(i), i.uploaded), default=None)
+
+
+def stamp_of(visit: _Imm, immigration: Sequence[_Imm]) -> _Imm | None:
+    """The stamp (ITK) that sets the end of a visit. None when it is not on file."""
+    # The authorized stay of a visit visa ends with its ITK, not with the e-Visa's validity
+    # (Permenkumham 29/2021 art. 2), so an ITK issued (or, without issue dates, uploaded) after the
+    # permit sets the date even when it ends earlier: that stay is over.
+    candidates = []
+    for itk in (i for i in immigration if i.bucket == ITK):
+        if visit.issue is not None and itk.issue is not None:
+            ok = itk.issue >= visit.issue
+        elif visit.uploaded not in (float("-inf"), itk.uploaded):
+            # A stamp that ended before the issue of the permit is of an earlier stay.
+            ok = itk.uploaded > visit.uploaded and itk.expiry > (visit.issue or date.min)
+        else:
+            # A permit read from the family member's own fields has no issue or
+            # upload time, or those of the stamp it was copied from, so nothing
+            # orders the two: an ITK is taken as its extension only when it runs
+            # at least to the permit's end.
+            ok = itk.expiry >= visit.expiry
+        if ok:
+            candidates.append(itk)
+    return max(candidates, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded), default=None)
+
+
+def says_the_end(live: _Imm, immigration: Sequence[_Imm]) -> _Imm:
+    """The paper with the last day of this stay: the stamp of a visit, else the permit itself."""
+    return (stamp_of(live, immigration) if live.bucket == VISIT else None) or live
+
+
+def visits_to_come(immigration: Sequence[_Imm]) -> list[_Imm]:
+    """The same papers, where a visit visa whose stamp is not on file says the last day to enter, like
+    the e-visa of a KITAS: nobody knows when the person came in with it (owner, 2 January 2027)."""
+    return [
+        replace(i, bucket=ENTRY) if i.bucket == VISIT and stamp_of(i, immigration) is None else i
+        for i in immigration
+    ]
+
+
+def left_for(visa: _Imm, stay: _Imm, end: date) -> bool:
+    """Nobody has two permits: a visit visa given in the last 90 days of a stay is for after it, and
+    one given before those says that the person had left that stay."""
+    early = end - given_on(visa) > timedelta(days=STAY_URGENT_DAYS)
+    return visa.label == VISIT_LABEL and early and given_after(visa, stay)
 
 
 def _days(target: date, today: date) -> int:
@@ -367,6 +418,11 @@ def _person_permit_items(
     live = live_permit(immigration)
     if live is None or live.bucket == EPO:
         return []
+    here = live_permit(visits_to_come(immigration))
+    if here and here.bucket != EPO:
+        end = says_the_end(here, immigration).expiry
+        if end >= today and not left_for(live, here, end):
+            live = here  # the visit visa is for the next trip
 
     if live.bucket == STAY:
         days = _days(live.expiry, today)
@@ -391,27 +447,7 @@ def _person_permit_items(
             )
         ]
 
-    # VISIT: the ITK decides the date. The authorized stay of a visit visa ends
-    # with its ITK, not with the e-Visa's validity (Permenkumham 29/2021 art. 2),
-    # so an ITK issued (or, without issue dates, uploaded) after the permit sets
-    # the date even when it ends earlier: that stay is over.
-    candidates = []
-    for itk in (i for i in immigration if i.bucket == ITK):
-        if live.issue is not None and itk.issue is not None:
-            ok = itk.issue >= live.issue
-        elif live.uploaded not in (float("-inf"), itk.uploaded):
-            # A stamp that ended before the issue of the permit is of an earlier stay.
-            ok = itk.uploaded > live.uploaded and itk.expiry > (live.issue or date.min)
-        else:
-            # A permit read from the family member's own fields has no issue or
-            # upload time, or those of the stamp it was copied from, so nothing
-            # orders the two: an ITK is taken as its extension only when it runs
-            # at least to the permit's end.
-            ok = itk.expiry >= live.expiry
-        if ok:
-            candidates.append(itk)
-    if candidates:
-        itk = max(candidates, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
+    if itk := stamp_of(live, immigration):
         target, note, doc_id = itk.expiry, None, itk.document_id
     else:
         target, note, doc_id = live.expiry, "itk_missing", live.document_id

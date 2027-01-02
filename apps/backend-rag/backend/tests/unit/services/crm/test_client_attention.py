@@ -189,6 +189,24 @@ def test_the_permit_given_last_replaces_the_earlier_one_even_when_it_ends_first(
     assert permit([d12, doc(2, "kitas", d(200), issue_date=d(-30)), back]) == told("Visit visa", 50)
 
 
+def test_a_visit_visa_for_the_next_trip_does_not_hide_the_stay_that_is_running() -> None:
+    visa = doc(2, "visit visa", d(80), issue_date=d(-10))
+    near, far = (
+        doc(1, "kitas", d(5), issue_date=d(-360)),
+        doc(1, "kitas", d(300), issue_date=d(-65)),
+    )
+    assert permit([near, visa]) == told("KITAS", 5)
+    assert permit([doc(1, "kitas", d(0), issue_date=d(-360)), visa]) == told("KITAS", 0)
+    assert permit([far, visa]) == told("Visit visa", 80)  # they had left that KITAS
+    assert permit([doc(1, "kitas", d(-1), issue_date=d(-360)), visa]) == told("Visit visa", 80)
+    assert permit([near, visa, doc(3, "itk", d(50), issue_date=d(-3))]) == told("Visit visa", 50)
+    first = [doc(1, "visit visa", d(90), issue_date=d(-90)), doc(3, "itk", d(9), issue_date=d(-50))]
+    assert permit([*first, doc(2, "visit visa", d(120), issue_date=d(-10))]) == told(
+        "Visit visa", 9
+    )
+    assert permit([near, doc(3, "epo", d(6), issue_date=d(-12)), visa]) == told("Visit visa", 80)
+
+
 def test_a_permit_with_no_issue_date_was_given_by_the_day_it_was_uploaded() -> None:
     newer = doc(2, "kitas", d(40), issue_date=d(-10))
     assert permit([doc(1, "kitas", d(80)), newer]) == told("KITAS", 40)

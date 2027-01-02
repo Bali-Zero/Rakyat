@@ -43,7 +43,8 @@ def test_a_visa_that_kita_cannot_place_is_the_permit_of_a_case_only_when_it_spea
     for papers in ([old], [old, new]):
         told = stay(*papers, cases=[case])
         assert (told.state, told.document_id, told.case_id) == ("renewed", 1, 7)
-    assert stay(new, cases=[case]).end == day(60)
+    assert stay(new, paper(3, "itk", -20, 60), cases=[case]).end == day(60)
+    assert stay(new, cases=[case]) == StayDate("entry", None, "Visit visa", 2, day(60))
 
 
 @pytest.mark.parametrize("completed", [-40, -1, 0])
@@ -85,15 +86,16 @@ def test_an_e_visa_to_enter_with_is_not_the_permit_of_its_case() -> None:
 
 def test_a_visa_that_kita_cannot_place_can_be_given_after_an_exit_case() -> None:
     old, visa = paper(1, "kitas", -400, 200), paper(2, "visa", -25, 5, title="MULTIPLE ENTRY")
-    late_exit = done(-1, closes=True, began=-35)
-    assert stay(old, visa, cases=[late_exit]).document_id == 2
+    stamp, late_exit = paper(5, "itk", -25, 5), done(-1, closes=True, began=-35)
+    assert stay(old, visa, stamp, cases=[late_exit]).document_id == 5
     left, its_case = done(-35, closes=True, began=-40), done(-1, began=-30, number=8)
-    assert stay(old, visa, cases=[left, its_case]).end == day(5)
+    assert stay(old, visa, stamp, cases=[left, its_case]).end == day(5)
     # Given after the e-visa, it is the stay that the person entered for.
     ended, evisa = paper(1, "kitas", -400, -35), paper(2, "kitas", -20, 70)
     used = paper(3, "visa", -10, -5, title="MULTIPLE ENTRY")
-    told = stay(ended, evisa, used, cases=[done(-25, closes=True, began=-30)])
-    assert (told.state, told.document_id) == ("known", 3)
+    came_in = paper(4, "itk", -10, -5)
+    told = stay(ended, evisa, used, came_in, cases=[done(-25, closes=True, began=-30)])
+    assert (told.state, told.document_id) == ("known", 4)
 
 
 def test_the_stamps_of_a_visit_are_not_the_kitas_that_replaces_it() -> None:
@@ -142,8 +144,10 @@ def test_an_exit_is_an_exit_on_paper_or_as_a_case(exit_paper) -> None:
     assert (told.state, told.end, told.case_id) == ("renewed", None, 8)
     # A visa that Kita cannot place speaks when it was given after the exit, like any other permit.
     unplaced = {"title": "MULTIPLE ENTRY"}
-    assert after(-20, permit, paper(2, "visa", -5, 50, **unplaced)).end == day(50)
-    assert after(-20, permit, paper(2, "visa", -30, 50, **unplaced)).state == "closed"
+    for given, state in ((-5, "known"), (-30, "closed")):
+        papers = [permit, paper(2, "visa", given, 50, **unplaced)]
+        assert after(-20, *papers, paper(3, "itk", given, 50)).state == state
+        assert after(-20, *papers).state == "entry"  # it can be the way back in
 
 
 def test_an_exit_before_the_last_day_to_enter_can_be_the_way_back_in() -> None:
@@ -154,7 +158,7 @@ def test_an_exit_before_the_last_day_to_enter_can_be_the_way_back_in() -> None:
 
 
 def test_the_way_back_in_is_for_the_stay_that_the_exit_closed() -> None:
-    evisa, visit = paper(1, "kitas", -30, 60), paper(2, "visit visa", -50, 40)
+    evisa, visit = paper(1, "kitas", -30, 60), paper(2, "itk", -50, 40)
     assert stay(evisa, visit).end == day(40)
     for left in (
         stay(evisa, visit, cases=[done(-5, closes=True)]),
@@ -178,8 +182,15 @@ def test_a_stamp_keeps_the_day_of_somebody_who_has_an_e_visa_to_enter_with() -> 
     assert stay(evisa, visit, paper(3, "itk", -75, -3)).state == "entry"
 
 
+def test_a_stamp_given_while_the_next_visa_was_made_is_of_the_visit_before() -> None:
+    stamp, case = paper(1, "itk", -30, -1), done(-3, began=-60, to_enter=True)
+    assert stay(stamp, cases=[case]).state == "renewed"
+    # with the stamp of the new visit on file, that one says the day
+    assert stay(stamp, paper(2, "itk", -1, 58), cases=[case]).end == day(58)
+
+
 def test_a_permit_given_after_the_case_is_not_waited_for() -> None:
-    long, short = paper(1, "visit visa", -400, 30), paper(2, "visit visa", -89, 14)
+    long, short = paper(1, "itk", -400, 30), paper(2, "itk", -89, 14)
     assert stay(long, cases=[done(-90)]).state == "renewed"
     assert stay(long, short, cases=[done(-90)]).end == day(30)
 
@@ -218,7 +229,7 @@ def test_an_e_visa_to_enter_with_is_not_the_permit_of_a_renewal() -> None:
         ([("visit visa", -45, 15), ("itk", -45, 15)], 15),
         ([("itk", -45, 15)], 15),
         ([("kitas", -335, 30)], 30),
-        ([("visit visa", -20, 9)], 9),
+        ([("visit visa", -20, 300), ("itk", -20, 9)], 9),
         ([("itk", -60, 0)], 0),  # the last day is a day of the stay
     ],
 )
@@ -259,6 +270,7 @@ def test_what_a_case_gives_is_what_the_delivery_catalogue_says() -> None:
     assert {code for code in given if not PERMIT_IN_HAND.search(code)} == by_evisa
     for old, code in delivery_catalog._LEGACY_CODES.items():
         assert bool(PERMIT_IN_HAND.search(old)) == bool(PERMIT_IN_HAND.search(code)), old
+    assert PERMIT_IN_HAND.search("ext_d12")  # sold, and not in the catalogue yet
     # the types of before the catalogue: what does not say that it extends may be an e-visa
     assert all(
         map(PERMIT_IN_HAND.search, ("extension_visa", "extension_kitas", "kitap_application"))
@@ -273,9 +285,9 @@ def test_a_stamp_dated_after_today_is_not_the_permit_of_a_case() -> None:
 
 
 def test_a_renewal_is_completed_after_the_middle_and_in_the_last_90_days() -> None:
-    visit, kitas = paper(1, "visit visa", -30, 30), paper(1, "kitas", -275, 90)
+    visit, kitas = paper(1, "itk", -30, 30), paper(1, "kitas", -275, 90)
     assert stay(visit, cases=[done(0)]).end == day(30)
-    assert stay(paper(1, "visit visa", -31, 29), cases=[done(0)]).state == "renewed"
+    assert stay(paper(1, "itk", -31, 29), cases=[done(0)]).state == "renewed"
     assert stay(kitas, cases=[done(0)]).end == day(90)
     assert stay(paper(1, "kitas", -276, 89), cases=[done(0)]).state == "renewed"
 
