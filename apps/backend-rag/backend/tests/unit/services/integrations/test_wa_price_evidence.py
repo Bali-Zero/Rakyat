@@ -661,9 +661,10 @@ def test_public_codes_with_currency_before_and_after_the_price():
     service = get_pricing_service()
     seen = set()
     for _, name, row in _iter_service_entries(service.get_pricing_for_clients()["services"]):
-        code = name.split()[0]
-        if not re.fullmatch(r"[A-Z]\d+", code) or not row.get("price"):
+        found = re.search(r"\b[A-F]\d+[A-Z]?(?:[,&][A-Z])*\b", name)
+        if not found or not row.get("price"):
             continue
+        code = found[0]
         block = _sanitize_pricing_block(service.search_service(name))
         assert block
         group, entry = next(
@@ -679,7 +680,7 @@ def test_public_codes_with_currency_before_and_after_the_price():
             for text in (f"{code} Rp {digits}", f"*{code}* IDR {digits}", f"{code}: {digits} IDR"):
                 assert accepts_amounts(text, wire, block), code
             assert not accepts_amounts(f"{code} Rp {value + 987654321}", wire, block)
-    assert {"B1", "C1", "D12", "E33"} <= seen
+    assert {"B1", "C1", "D12", "E33", "E33G", "E23"} <= seen
 
 
 def test_price_with_trailing_currency_before_a_duration_keeps_its_marker():
@@ -713,3 +714,27 @@ def test_short_codes_with_citations_contacts_and_measurements():
         assert not accepts_amounts(text + " Fee Rp 25.000.000.", WIRE, BLOCK)
     assert accepts_amounts("Capital must be at least IDR 2.5 billion.", WIRE, BLOCK)
     assert accepts_amounts("Investment must exceed IDR 10 billion.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize("label", ["C1 =", "C1 total", "C1 total is", "C1 price ="])
+def test_an_assignment_list_does_not_make_a_third_service_the_sum(label):
+    rows = {str(v): {"price": f"Rp {v}"} for v in (750000, 850000, 2300000)}
+    block = {"results": {"examples": rows}}
+    wire = {"pricing_block": block}
+    text = f"B1 = Rp 750.000, extension = Rp 850.000, {label} Rp 2.300.000."
+    assert accepts_amounts(text, wire, block)
+    assert not accepts_amounts(text.replace("2.300", "1.600"), wire, block)
+
+
+def test_front_total_and_comparison_prefixes():
+    block = {"results": {"group": {"A": {"price": "750.000 IDR"}, "B": {"price": "850.000 IDR"}}}}
+    wire = {"pricing_block": block}
+    assert accepts_amounts(
+        "Total Rp 1.600.000 = B1 Rp 750.000 + extension Rp 850.000.", wire, block
+    )
+    assert accepts_amounts("Tier 0-50 Rp 750.000.", wire, block)
+    assert accepts_amounts("Price list 2026 Rp 750.000.", wire, block)
+    assert accepts_amounts("B1 Rp 750000 + extension Rp 850000, total = Rp 1600000.", wire, block)
+    assert not accepts_amounts("Tier 0-50 Rp 760.000.", wire, block)
+    assert accepts_amounts("Minimum land 1.000 m2.", {}, None)
+    assert accepts_amounts("Bank balance 2000 USD 3 months.", WIRE, BLOCK)

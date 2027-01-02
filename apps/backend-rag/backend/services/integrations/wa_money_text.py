@@ -16,11 +16,12 @@ CHARGE = re.compile(
 _REFERENCE = re.compile(
     r"\bKBLI(?:\s+20\d{2})?(?:\s+codes?)?\s*[:#-]?\s*\d{5}\b"
     r"(?:\s*(?:,\s*(?:and|dan|e)?|and|dan|e|/)\s*\d{5}\b)*|\b\d{5}\s*\(KBLI\)"
+    r"|\bTier\s+\d+-\d+\b"
     r"|\b(?:postal code|postcode|zip(?: code)?|kode pos|cap)\s*[:#-]?\s*\d{5}\b"
     r"|\b(?:0?[1-9]|[12]\d|3[01])[./-](?:0?[1-9]|1[0-2])[./-](?:19|20)\d\d\b"
     r"|\b(?:19|20)\d{2}-\d{2}-\d{2}\b|\b\d{1,3}/(?:19|20)\d{2}\b"
     r"|\b(?:wa\.me/|tel:)[+]?\d{8,15}\b|\b08\d{1,3}(?:[- ]\d{3,4}){2,3}\b"
-    r"|\b\d(?:[\d.,]*\d)?(?=[ \t]*(?:m²|sqm|sq m|hectares?|hektar|ettari)\b)"
+    r"|\b\d(?:[\d.,]*\d)?(?=[ \t]*(?:m²|m2|sqm|sq m|hectares?|hektar|ettari)\b)"
     r"|(?<!\w)\+(?:\d{10,15}|\d{1,3}(?:[ -]\d{2,4}){2,4})\b"
     r"|(?<![\w.,])(?P<year>(?:19|20)\d{2})\b(?![.,]\d)",
     re.I,
@@ -45,12 +46,21 @@ def bind_prefixes(text: str) -> str:
     """Bind a currency marker to its right-hand digits before either veto."""
     if not _PREFIX.search(text):
         return text
-    references = {ref.end() for ref in _REFERENCE.finditer(text)}
+    ref_ends = {
+        ref.end()
+        for ref in _REFERENCE.finditer(text)
+        if not ref["year"]
+        or re.search(
+            r"\b(?:year|tahun|anno|KBLI|price list|listino(?: prezzi)?|daftar harga)\s+$",
+            text[: ref.start()],
+            re.I,
+        )
+    }
 
     def separate(m: re.Match[str]) -> str:
         # Leave "750,000 IDR 30 days" alone. The price on the left is
         # neither a product code nor a non-monetary reference.
-        if m.start() in references or re.search(r"\b[a-z]+\d+$", text[: m.start()], re.I):
+        if m.start() in ref_ends or re.search(r"\b[a-z]+\d+$", text[: m.start()], re.I):
             return ": "
         return m[0]
 

@@ -149,7 +149,7 @@ def _occurrences(text: str, short: set[int], compliance: set[_Money]) -> Iterato
 # An equation belongs to adjacent prices within the same offer. The
 # heading "Total price for A ... and B ... is ..." names the last value.
 _SUM = re.compile(
-    r"(?:=|\b(?:total(?:e)?|in tutto|jumlah))\s*(?:price|cost|is|of|è|di|adalah)?[\s:]*$", re.I
+    r"(?:=|\b(?:total(?:e)?|in tutto|jumlah))\s*(?:price|cost|is|of|è|di|adalah)?[\s:]*=?$", re.I
 )
 _HEADING = re.compile(r"\btotal(?:e)?(?: price| cost)?\s+(?:for|per|untuk)\b", re.I)
 
@@ -167,10 +167,19 @@ def _total_positions(text: str, prices: list[_Occurrence]) -> dict[int, tuple[in
         if _BREAK.search(middle) or _BREAK.search(gap):
             start += 1
             continue
-        heading = _HEADING.search(prefix) and re.search(r"\b(?:is|è|adalah)\s*$", gap, re.I)
-        if _SUM.search(gap) or heading:
+        # The connector must fill the gap. "C1 =" labels a new service,
+        # unlike a bare "=" after the second addend.
+        connector = gap.strip(" ,:()–—-\t")
+        connector = re.sub(r"^(?:and|e|dan|so|quindi)\s+", "", connector, flags=re.I)
+        heading = _HEADING.search(prefix) and re.fullmatch(r"(?:is|è|adalah)", connector, re.I)
+        if _SUM.fullmatch(connector) or heading:
             totals[start + 2] = (start, start + 1)
-        elif _SUM.search(prefix) and re.search(r"\+|\bplus\b", gap, re.I):
+        elif (
+            _SUM.search(prefix)
+            and not prefix.rstrip().endswith("=")
+            and re.match(r"\s*(?:=|\(|includes\b|comprende\b|termasuk\b)", middle, re.I)
+            and re.search(r"\+|\bplus\b", gap, re.I)
+        ):
             totals[start] = (start + 1, start + 2)
         else:
             start += 1
