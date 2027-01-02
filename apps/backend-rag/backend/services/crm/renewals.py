@@ -30,7 +30,7 @@ Action = Literal[
     "confirm",  # the day has passed and nothing on file says what happened
     "file_stamp",  # arrival stamp missing (e-visa entry deadline or visit visa without ITK)
     "check_document",  # the only dated paper names another person
-    "find_date",  # holds a stay permit, and no paper gives its date
+    "find_date",  # holds a stay permit, and no paper gives its date for certain
 ]
 
 #: How far ahead the list looks.
@@ -91,23 +91,34 @@ WHERE family_member_id IS NOT NULL AND deleted_at IS NULL
   AND client_id = ANY($1::int[])
 ORDER BY id
 """
+#: The arrival stamp of an old file is known only to the reader of the archive.
 _VISIT_DOCS_SQL = """
 SELECT id, document_type, file_name, status, expiry_date,
        issue_date, created_at, deleted_at, is_archived,
        jsonb_build_object('raw_response', jsonb_build_object(
            'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
-           'permit_kind', ocr_extracted_data->'raw_response'->>'permit_kind',
+           'permit_kind', coalesce(ocr_extracted_data->'raw_response'->>'permit_kind',
+                                   ocr_extracted_data->'archive_reading'->>'permit_kind'),
            'entry_deadline', ocr_extracted_data->'raw_response'->>'entry_deadline'
        )) AS ocr_extracted_data
 FROM documents
 WHERE id = ANY($1::int[])
 """
 
+#: A permit that the reader of the archive read (its fifth version, the first that reads the whole
+#: name) is a paper to open whatever it is filed as. The day it prints only puts the papers in order.
 _UNDATED_SQL = r"""
-SELECT d.client_id, d.family_member_id, d.id, d.file_name FROM documents d
+SELECT d.client_id, d.family_member_id, d.id, d.file_name, a.page IS NOT NULL AS was_read,
+       coalesce(a.page->>'expiry_date', a.page->>'entry_deadline') AS day_read
+FROM documents d
+LEFT JOIN LATERAL (
+    SELECT d.ocr_extracted_data->'archive_reading' AS page
+    WHERE d.ocr_extracted_data->'archive_reading' ? 'permit_kind'
+      AND (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
+) a ON TRUE
 WHERE d.client_id = ANY($1::int[]) AND d.deleted_at IS NULL
   AND d.is_archived IS NOT TRUE AND d.expiry_date IS NULL
-  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M')
+  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M' OR a.page IS NOT NULL)
 ORDER BY d.created_at DESC, d.id DESC
 """
 #: "2028-02-22 ITAS ..." and "... (22-02-2028)": the immigration office files and our own carry the
@@ -133,12 +144,25 @@ def day_in_name(file_name: str | None) -> date | None:
         return None
 
 
+def _day_read(paper: Mapping[str, Any]) -> date | None:
+    return date.fromisoformat(paper["day_read"]) if paper["day_read"] else None
+
+
+def proposed_day(paper: Mapping[str, Any]) -> date | None:
+    """The day that one press writes on the paper: none when the reader of the archive read it.
+
+    The rule of the stay takes the day of a permit that is surely the client's. One that is still
+    here may be of a relative or of a stranger: a person opens it, and types the day.
+    """
+    return None if paper["was_read"] else day_in_name(paper["file_name"])
+
+
 def paper_to_open(papers: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
     """The undated paper most likely to be the current permit; ``papers`` are newest first."""
     return min(
         papers,
         key=lambda p: (
-            -(day_in_name(p["file_name"]) or date.min).toordinal(),
+            -(_day_read(p) or day_in_name(p["file_name"]) or date.min).toordinal(),
             bool(_NOT_THE_PERMIT.search(p["file_name"] or "")),
         ),
         default=None,
@@ -332,7 +356,7 @@ async def fetch_renewals(
                     "old_date": old_date,
                     "permit": stay.label,
                     "document_id": paper["id"] if paper else stay.document_id,
-                    "suggested_date": day_in_name(paper["file_name"]) if paper else None,
+                    "suggested_date": proposed_day(paper) if paper else None,
                     "case": case and {k: case[k] for k in ("id", "status", "name")},
                 }
             )

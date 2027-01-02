@@ -107,12 +107,18 @@ def test_the_day_in_a_file_name(name: str | None, day: date | None) -> None:
 
 
 def test_the_paper_to_open_is_the_permit_with_the_latest_day() -> None:
-    def paper(number: int, name: str) -> dict[str, object]:
-        return {"id": number, "file_name": name}
+    def paper(number: int, name: str, read: str | None = None) -> dict[str, object]:
+        return {"id": number, "file_name": name, "day_read": read}
 
     form, scan = paper(1, "PERMOHONAN KITAS.jpg"), paper(2, "kitas I.jpg")
     old, new = paper(3, "2026-02-01 ITAS.pdf"), paper(4, "Permit (01-02-2027).pdf")
     assert mod.paper_to_open([form, scan, old, new]) is new
     assert mod.paper_to_open([form, scan]) is scan
     assert mod.paper_to_open([form]) is form
+    later, earlier = (
+        paper(5, "scan.pdf", "2027-02-02"),
+        paper(6, "2029-01-01 ITAS.pdf", "2025-01-01"),
+    )
+    assert mod.paper_to_open([old, new, later]) is later
+    assert mod.paper_to_open([earlier, new]) is new  # the day printed inside, not the name
     assert mod.paper_to_open([]) is None

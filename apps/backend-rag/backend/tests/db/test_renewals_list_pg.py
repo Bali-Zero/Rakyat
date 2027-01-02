@@ -12,7 +12,7 @@ import pytest
 import pytest_asyncio
 
 from backend.services.crm.client_attention import today_wita
-from backend.services.crm.renewals import fetch_renewals
+from backend.services.crm.renewals import _fetch_visit_docs_missing_stamp, fetch_renewals
 
 pytestmark = pytest.mark.asyncio
 LEAD = "synthetic-lead"
@@ -114,6 +114,59 @@ async def test_a_permit_without_a_date_is_looked_for(book) -> None:
     assert found == {1: ("find_date", 20, date(2028, 2, 22)), 2: ("find_date", None, None)}
 
 
+async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
+    """Whose permit it is was in doubt, or the client would have a date: no day is proposed."""
+    conn, client, read, _ = book
+    for number in range(1, 8):
+        await client(number)
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, document_type, file_name, ocr_extracted_data) VALUES
+            (30, 1, 'visa', 'scan.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "evisa", "entry_deadline": "2026-03-01"}}'),
+            (31, 1, 'misc_document', 'older.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "itk", "expiry_date": "2025-03-01"}}'),
+            (32, 2, 'kitas', '2028-02-22 ITAS sample.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "itas", "expiry_date": "2028-02-22"}}'),
+            (33, 3, 'visa', 'not a permit.pdf', '{"archive_reading": {"reader": 5}}'),
+            (34, 4, 'visa', 'first readers.pdf', '{"archive_reading":
+                {"reader": 4, "permit_kind": "evisa", "entry_deadline": "2026-03-01"}}'),
+            (35, 5, 'visa', 'never read.pdf', '{}'),
+            (36, 6, 'visa', 'open case.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "evisa", "entry_deadline": "2026-03-01"}}'),
+            (37, 7, 'kitas', '2026-01-01 ITAS sample.pdf', NULL),
+            (38, 7, 'other', 'later.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "itas", "expiry_date": "2026-03-01"}}')
+    """)
+    await conn.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status) VALUES (9, 6, 1, 'new')"
+    )
+    rows = await read()
+    found = {n: (r["action"], r["document_id"], r["suggested_date"]) for n, r in rows.items()}
+    assert found == {
+        1: ("find_date", 30, None),
+        2: ("find_date", 32, None),
+        7: ("find_date", 38, None),
+    }
+
+
+async def test_a_deleted_or_dated_paper_of_the_archive_is_not_opened(book) -> None:
+    conn, client, read, today = book
+    for number in (1, 2, 3):
+        await client(number)
+    await conn.execute(
+        """
+        INSERT INTO documents (id, client_id, document_type, file_name, expiry_date, deleted_at,
+                               is_archived, ocr_extracted_data)
+        SELECT id, id, 'other', 'a.pdf', day, gone, hidden, '{"archive_reading":
+            {"reader": 5, "permit_kind": "itk", "expiry_date": "2026-03-01"}}'::jsonb
+        FROM (VALUES (1, NULL::date, now(), false), (2, $1, NULL, false),
+                     (3, NULL, NULL, true)) AS v (id, day, gone, hidden)
+        """,
+        today + timedelta(days=20),
+    )
+    assert await read() == {}
+
+
 async def test_a_relative_has_their_own_row_papers_and_cases(book) -> None:
     conn, client, _, today = book
     await client(1, 400)
@@ -186,3 +239,16 @@ async def test_visit_visa_without_itk_asks_to_confirm_stamp_not_certain_expiry(b
     assert rows[2]["date"] == itk_end
     assert rows[2]["days_left"] == 18
     assert rows[2]["document_id"] == 62
+
+
+async def test_the_stamp_that_only_the_archive_reader_saw_is_a_stamp(book) -> None:
+    conn, *_ = book
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, document_type, file_name, ocr_extracted_data) VALUES
+            (70, 1, 'visa', 'a.pdf', '{"archive_reading": {"reader": 5, "permit_kind": "itk"}}'),
+            (71, 1, 'visa', 'b.pdf', '{"raw_response": {"permit_kind": "evisa"},
+                "archive_reading": {"reader": 5, "permit_kind": "itk"}}'),
+            (72, 1, 'visa', 'c.pdf', '{"archive_reading": {"reader": 5, "permit_kind": "evisa"}}'),
+            (73, 1, 'visa', 'd.pdf', '{"raw_response": {"permit_kind": "itk"}}')
+    """)
+    assert await _fetch_visit_docs_missing_stamp(conn, [70, 71, 72, 73]) == {71, 72}
