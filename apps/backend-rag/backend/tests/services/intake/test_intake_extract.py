@@ -904,6 +904,23 @@ async def test_itk_label_fields_skip_model_call():
     assert out["fields"]["sponsor"]["value"] == "PT BALI ZERO"
 
 
+@pytest.mark.asyncio
+async def test_a_re_entry_permit_says_whose_it_is_and_is_no_kitas():
+    page = (
+        "HOLDER EXAMPLE\nPERMIT NUMBER : 2D412M1XEB000000-C\nRE-ENTRY PERMIT EXPIRY : 05/12/2030\n"
+        "STAY PERMIT INDEX\n2D412M12\nPassport Number : X0000001\nGuarantor : OTHER EXAMPLE\n"
+        "1. According to Article 63 Act Number 6 Year 2011 concerning Immigration, every guarantor"
+    )
+
+    async def _gen(*_args, **_kwargs):
+        return json.dumps({"merp_no": "2D412M1XEB000000-C", "name": "Holder Example"})
+
+    out = await extract.extract_fields("merp", [page], generate_fn=_gen)
+    assert out["doc_type"] == "merp"
+    assert out["fields"]["passport_no"]["value"] == "X0000001"
+    assert set(out["fields"]) == {*extract._blank_fields("merp"), "passport_no", "passport_expiry"}
+
+
 async def test_ktp_label_fields_skip_model_call():
     """Clearly-labelled KTP OCR extracts NIK/name without the heavy model."""
     called = {"n": 0}

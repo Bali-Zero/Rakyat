@@ -277,11 +277,14 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         ("PERMANENT STAY PERMIT - INDONESIA\nPERMIT NUMBER: 2C222041EB000000-C", "itap"),
         ("STAY PERMIT\nExtended on 01/01/2027\nPERMANENT STAY PERMIT\nPERMIT NUMBER: X", "itap"),
         ("PERMANENT STAY PERMIT | 2D41EB000000-C\nApplication\nLIMITED STAY PERMIT", "itap"),
-        ("PERMANENT STAY PERMIT\nDependant " + _PERMIT.format("2C22"), "itap"),
+        ("PERMANENT STAY PERMIT\nDependant " + _PERMIT.format("2C2C2C22"), "itap"),
         # The index of the electronic permit, whose title is a drawing. The foot is on every kind.
         (_PERMIT.format("2C2C2D41") + _FOOT, "itap"),
         (_PERMIT.format("2D412D41") + _FOOT, "itap"),
-        (_PERMIT.format("D122B15") + "can be converted it into limited stay permit." + _FOOT, "itk"),
+        (
+            _PERMIT.format("D122B15") + "can be converted it into limited stay permit." + _FOOT,
+            "itk",
+        ),
         (_PERMIT.format("C12B14").replace("E0", "00EB0") + _FOOT, "itk"),
         (_PERMIT.format("B12E11") + _FOOT, "itk"),
         (_PERMIT.format("2A222C22") + "VISIT STAY PERMIT", "itas"),
@@ -290,6 +293,22 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         (_PERMIT.format("2D412M1X") + _FOOT, "itas"),
         (_PERMIT.format("2C2C2D41") + _PERMIT.format("2C2C2C22"), "itas"),
         ("PERMIT NUMBER : 2D41EB000000-C" + _FOOT, "itas"),
+        # The re-entry permit of a stay, and the sheet that prints both dates.
+        (_PERMIT.format("2D412D41").replace("STAY PERMIT E", "RE-ENTRY PERMIT E") + _FOOT, "merp"),
+        ("STAY PERMIT INDEX 2C22\nRE ENTRY PERMIT EXPIRY UNLIMITED" + _NOTE, "merp"),
+        (_PERMIT.format("2C2C2C22") + "RE-ENTRY PERMIT EXPIRY 1\nSTAY PERMIT EXPIRY 1", "itas"),
+        # A stay that allows to come back, in the ways that its end is printed.
+        ("STAY/MULTIPLE RE-ENTRY PERMIT EXPIRY : 1\nSTAY PERMIT INDEX\n2C22" + _FOOT, "itas"),
+        ("STAY PERMIT INDEX 2C22\nPERMIT EXPIRY 1\nMULTIPLE RE-ENTRY PERMIT EXPIRY 1", "itas"),
+        (
+            _PERMIT.format("2D412D41").replace("STAY PERMIT EXPIRY", "Date of Expiry")
+            + "RE-ENTRY PERMIT EXPIRY 1",
+            "itap",
+        ),
+        ("STAY/MULTIPLE ENTRIES PERMIT EXPIRY 1" + _FOOT + "\nRE-ENTRY PERMIT EXPIRY 1", "itas"),
+        ("STAY PERMIT INDEX 2C22\nSTAY PERMIT\nEXPIRY 1\nRE-ENTRY PERMIT EXPIRY 1", "itas"),
+        ("STAY PERMIT INDEX 2C22\nSTAY/MULTIPLE\nRE-ENTRY PERMIT\nEXPIRY 1" + _FOOT, "itas"),
+        ("STAY PERMIT INDEX 2C22\n| RE-ENTRY PERMIT\nEXPIRY : 1" + _NOTE, "merp"),
     ],
 )
 def test_the_conversion_note_is_not_the_kind_of_the_permit(text, kind):
@@ -700,6 +719,6 @@ def test_topology_ocr_vision_role_matches_invariant():
     agree with the S9 invariant -- guards a config-side regression that the
     hardcoded-default test above cannot see."""
     if not (model_roles._topology_path().exists()):
-        pytest.skip('MODEL_TOPOLOGY.json not in Rakyat')
+        pytest.skip("MODEL_TOPOLOGY.json not in Rakyat")
     topo = json.loads(model_roles._topology_path().read_text())
     assert topo["roles"]["ocr_vision"] == "qwen2.5vl:7b"

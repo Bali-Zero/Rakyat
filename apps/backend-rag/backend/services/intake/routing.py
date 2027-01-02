@@ -198,6 +198,7 @@ def dedup_wall_enabled() -> bool:
 _ONE_TYPE = (
     ("itas", "kitas", "kitas_card"),
     ("itap", "kitap"),
+    ("merp", "imk"),
     ("e_visa", "evisa", "visa", "visa_kunjungan", "voa"),
     ("birth_cert", "birth_certificate"),
     ("marriage_cert", "marriage_certificate"),
@@ -322,7 +323,7 @@ CONF_FOLDER_MATCH = 0.85
 # aliases (paspor->passport, akta->akta_pendirian, ...).
 _PERSON_DOC_TYPES = frozenset(
     {
-        "passport", "npwp", "kitas", "itk", "itas", "itap", "ktp", "visa",
+        "passport", "npwp", "kitas", "itk", "itas", "itap", "merp", "ktp", "visa",
         "family_card", "birth_certificate", "marriage_certificate",
     }
 )

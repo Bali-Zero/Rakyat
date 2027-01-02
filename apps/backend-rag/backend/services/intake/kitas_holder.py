@@ -10,7 +10,7 @@ import secrets
 
 # The permits whose holder is confirmed in Kita, by every name the pipeline gives them.
 PERMIT_DOC_TYPES = frozenset(
-    {"kitas", "itas", "kitas_card", "itap", "kitap", "itap_card", "itk", "itk_card"}
+    {"kitas", "itas", "kitas_card", "itap", "kitap", "itap_card", "itk", "itk_card", "merp"}
 )
 
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)
@@ -24,7 +24,9 @@ _PASSPORT_LABEL = re.compile(
     r"\b(?:(?:passport|paspor)\s*(?:number|no)\b|no(?:mor)?\b\.?\s*paspor\b)\.?\s*:?\s*(.*)", re.I
 )
 # What only the printed permit carries: its own validity label, and the note on the law.
-_PERMIT_FORM = re.compile(r"^(?:stay permit (?:index|expiry)|stay/multiple entries permit)\b", re.I)
+_PERMIT_FORM = re.compile(
+    r"^(?:(?:stay|re-?\s?entry) permit (?:index|expiry)|stay/multiple entries permit)\b", re.I
+)
 _LAW_NOTE = re.compile(
     r"\baccording\s+to\s+article\b.{0,60}\bconcerning\s+immigration\b", re.I | re.S
 )
