@@ -270,6 +270,26 @@ describe("A cash receipt dated outside the period shown", () => {
     expect(screen.queryByTestId("receipt-outside-period")).toBeNull();
   });
 
+  it.each(["2026-11", "2026-12"])("checks a saved receipt against the selected month %s", async (month) => {
+    vi.setSystemTime(new Date("2027-01-02T00:00:00Z"));
+    try {
+      render(<AccountingPage />);
+      await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+      fireEvent.change(screen.getByLabelText("Period"), { target: { value: `month-${month}` } });
+      await screen.findByRole("heading", { name: "CONTOH TRANSFER" });
+      fireEvent.click(screen.getByRole("button", { name: "Record cash received" }));
+      fireEvent.click(await screen.findByRole("button", { name: "save november day" }));
+      await screen.findByRole("heading", { name: "Cash book" });
+      if (month === "2026-11") {
+        expect(screen.queryByTestId("receipt-outside-period")).toBeNull();
+      } else {
+        expect(screen.getByTestId("receipt-outside-period")).toHaveTextContent("2026-11-20");
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("under All dates nothing is outside", async () => {
     render(<AccountingPage />);
     await screen.findByRole("heading", { name: "CONTOH TRANSFER" });

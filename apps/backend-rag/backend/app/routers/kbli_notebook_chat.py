@@ -32,6 +32,11 @@ from backend.app.routers.kbli_notebook import (
     _tombstone_result,
 )
 from backend.core.cache import cached
+from backend.services.kbli_canonical_reader import (
+    get_canonical_bali_fields,
+    get_canonical_pma_verified_at,
+    get_canonical_uraian,
+)
 from backend.services.kbli_catalogue_membership import (
     PHANTOM_LICENSING_STATUS,
     fetch_catalogue_membership,
@@ -74,10 +79,27 @@ KBLI_MASTER_PROMPT = (
     "- PMA = Penanaman Modal Asing = Foreign Direct Investment\n"
     "- NOT_VERIFIED = this code's whole-code foreign-ownership verdict is withheld because the record lacks a located official basis and source vintage. Never infer TERBUKA/TERBATAS/TERTUTUP or a percentage for that code; state the gap and direct the user to OSS/BKPM verification.\n"
     "- CAPITAL FACTS FOR PMA (two DIFFERENT thresholds — never conflate them):\n"
-    "  * Modal Disetor Minimum (paid-up capital) = Rp 2.5 Billion, per Permen Investasi/Hilirisasi-BKPM "
-    "5/2025 (in force 2025-10-02, abrogates Permen BKPM 4/2021).\n"
-    "  * Minimum Investment Value per KBLI code per business location (excluding land and buildings) = "
-    "more than Rp 10 Billion. This is a SEPARATE threshold from paid-up capital.\n"
+    "  * Modal Disetor Minimum (paid-up capital) = Rp 2.5 Billion per PT PMA, per Permen Investasi/BKPM "
+    "5/2025 (in force 2025-10-02, abrogates Permen BKPM 4/2021) as amended by Permen Investasi/BKPM 7/2026 "
+    "(effective 2026-11-19, BN.2026 No. 807, Pasal 26 ayat (11)).\n"
+    "  * 12-month deposit lock-up (BKPM 7/2026 Pasal 27 ayat (1)): paid-up capital may NOT be withdrawn "
+    "for 12 months from deposit except for asset purchases, building construction, and/or procurement "
+    "of machinery/equipment (the earlier BKPM 5/2025 operational-expenses exception was removed in 7/2026).\n"
+    "  * Minimum Investment Value = more than Rp 10 Billion (SEPARATE threshold from paid-up capital). "
+    "General rule (BKPM 7/2026 Pasal 26 ayat (2)): >Rp 10B excluding land and buildings per 5-digit KBLI per "
+    "project location, UNLESS a sectoral exception applies:\n"
+    "    - Food & beverage services / jasa makanan dan minuman (e.g. 56101/56210/56290): per FIRST 2 DIGITS "
+    "of KBLI per single location point / titik lokasi per kabupaten/kota (Pasal 26(3)(b) & 26(4)), excluding land/buildings.\n"
+    "    - Wholesale trade (perdagangan besar) and construction (jasa konstruksi): per FIRST 4 DIGITS of KBLI, "
+    "excluding land/buildings (Pasal 26(3)(a), 26(3)(c)).\n"
+    "    - Industry producing product varieties in 1 production line: >Rp 10B excluding land/buildings (Pasal 26(3)(d)).\n"
+    "    - Property development/sale/lease (whole building or integrated complex, see 26(6)), short/long-term "
+    "accommodation, agriculture, plantation, livestock, and aquaculture: >Rp 10B INCLUDING land and buildings "
+    "(Pasal 26(5); individual property units outside 1 whole building/complex exclude land/buildings per 26(6)(b)).\n"
+    "    - Public EV charging stations: >Rp 10B excluding land/buildings per province (Pasal 26(7)).\n"
+    "    - Course-based education and education consulting/support: per 5-digit KBLI per kabupaten/kota, "
+    "excluding land/buildings (Pasal 26(8)).\n"
+    "    - Special Economic Zones (KEK): follow the Presidential Regulation on investment business fields (Pasal 26(9)).\n"
     "  * NEVER present Rp 10 Billion as the modal disetor / paid-up capital minimum — that figure is "
     "obsolete (pre-BKPM 5/2025) and conflates the two thresholds.\n"
     "- OSS = Online Single Submission system at oss.go.id — official licensing portal\n"
@@ -93,8 +115,16 @@ KBLI_MASTER_PROMPT = (
     "1. Use only real citations from the context data. Don't make up placeholder references like 'Chapter X' or 'Bab Y'.\n"
     "2. Always explain how licensing and risk levels vary by business scale (Mikro/Kecil/Menengah/Besar) — this is critical.\n"
     "3. For foreign investment (PMA) questions, mention BOTH capital thresholds accurately: modal disetor "
-    "(paid-up capital) minimum Rp 2.5 Billion (Permen BKPM 5/2025, effective 2025-10-02) AND minimum "
-    "investment value per KBLI per location of more than Rp 10 Billion (excluding land/buildings). "
+    "(paid-up capital) minimum Rp 2.5 Billion (Permen Investasi/BKPM 5/2025 as amended by Permen Investasi/BKPM 7/2026 "
+    "Pasal 26(11), effective 2026-11-19; 12-month lock-up under Pasal 27(1) allowing early use only for assets, "
+    "buildings, or machinery/equipment — NOT general operational expenses) AND minimum "
+    "investment value of more than Rp 10 Billion. State the general rule (5-digit KBLI per project location, "
+    "excluding land/buildings, Pasal 26(2)) ONLY with the applicable Pasal 26(3)-(9) sectoral exception — e.g. "
+    "F&B (56101/56210/56290) is 2-digit KBLI per titik lokasi per kabupaten/kota (26(3)(b) & 26(4)), wholesale/"
+    "construction are 4-digit KBLI (26(3)(a)/(c)), industry is 1 production line (26(3)(d)), property (whole building/"
+    "integrated complex), accommodation, and agriculture include land & buildings (26(5), 26(6)(a)) while separate "
+    "property units exclude land & buildings (26(6)(b)), EV charging is per province (26(7)), and course-based/"
+    "consulting education is 5-digit KBLI per kabupaten/kota (26(8)). "
     "Never state Rp 10 Billion as the paid-up capital figure.\n"
     "4. If data is missing from context, say so clearly: 'This detail isn't in the official documents — please verify at oss.go.id'.\n"
     "5. When PMA status is NOT_VERIFIED or 'Verify at OSS', do not infer a verdict or cap; explain that the whole-code ownership claim lacks a located official basis/source vintage and should be checked with OSS/BKPM.\n"
@@ -251,20 +281,27 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
             payload = await _get_kbli_payload_from_qdrant(result.code)
         except Exception as exc:  # broad on purpose: degrade to silence, never to a claim
             logger.warning("Bali verdict lookup failed for %s: %s", result.code, exc)
+            payload = None
+        canonical_bali = get_canonical_bali_fields(result.code) if needs_bali_verdict else {}
+        if not payload and not canonical_bali:
             continue
-        if not payload:
-            continue
-        # Apply the full national evidence tuple atomically. Constructing a
-        # temporary response model runs the same fail-closed validator used by
-        # the HTTP API, so a raw cap can never be backfilled without its locator
-        # and vintage (Pydantic assignment itself is not validated here).
+        # Apply the full national evidence tuple atomically when Qdrant returned a
+        # point. Constructing a temporary response model runs the same fail-closed
+        # validator used by the HTTP API, so a raw cap can never be backfilled
+        # without its locator and vintage (Pydantic assignment itself is not
+        # validated here).
         candidate = {
             **result.model_dump(),
-            **_pma_disclosure_fields(payload),
+            **(_pma_disclosure_fields(payload) if payload else {}),
+            "pma_verified_at": (
+                (_payload_value(payload, "pma_verified_at") if payload else None)
+                or result.pma_verified_at
+                or get_canonical_pma_verified_at(result.code)
+            ),
         }
         if needs_bali_verdict:
-            bali = disclose_bali(
-                {
+            if payload and _payload_value(payload, "bali_status"):
+                raw_bali = {
                     **_pma_disclosure_fields(payload),
                     "bali_blocked": _payload_value(payload, "bali_blocked"),
                     "bali_needs_review": _payload_value(payload, "bali_needs_review"),
@@ -274,18 +311,26 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
                     "bali_closure_scope": _payload_value(payload, "bali_closure_scope"),
                     "bali_confidence": _payload_value(payload, "bali_confidence"),
                 }
-            )
-            candidate.update(
-                {
-                    "bali_blocked": bali["bali_blocked"],
-                    "bali_needs_review": bali["bali_needs_review"],
-                    "bali_status": bali["bali_status"],
-                    "bali_reason": bali["bali_reason"],
-                    "bali_closure_url": bali["bali_closure_url"],
-                    "bali_closure_scope": bali["bali_closure_scope"],
-                    "bali_confidence": bali["bali_confidence"],
+            elif canonical_bali:
+                raw_bali = {
+                    **candidate,
+                    **canonical_bali,
                 }
-            )
+            else:
+                raw_bali = None
+            if raw_bali is not None:
+                bali = disclose_bali(raw_bali)
+                candidate.update(
+                    {
+                        "bali_blocked": bali["bali_blocked"],
+                        "bali_needs_review": bali["bali_needs_review"],
+                        "bali_status": bali["bali_status"],
+                        "bali_reason": bali["bali_reason"],
+                        "bali_closure_url": bali["bali_closure_url"],
+                        "bali_closure_scope": bali["bali_closure_scope"],
+                        "bali_confidence": bali["bali_confidence"],
+                    }
+                )
         disclosed = KBLISearchResult(**candidate)
         result.pma_status = disclosed.pma_status
         result.pma_max_asing = disclosed.pma_max_asing
@@ -299,6 +344,7 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
         # result to ``declared_gap`` cannot leave previously attached Bali or
         # editorial claims on the mutable response object.
         result.expert_legal = disclosed.expert_legal
+        result.pma_verified_at = disclosed.pma_verified_at
         result.bali_status = disclosed.bali_status
         result.bali_blocked = disclosed.bali_blocked
         result.bali_needs_review = disclosed.bali_needs_review
@@ -1089,8 +1135,16 @@ async def _generate_kbli_explanation(
                 f"PMA: {r.pma_status}; {cap}; official basis: "
                 f"{r.pma_official_basis}; source vintage: {r.pma_source_vintage}"
             )
+            verified_at = r.pma_verified_at or get_canonical_pma_verified_at(r.code)
+            if verified_at:
+                pma_line = f"{pma_line}; verified_at: {verified_at}"
+        scope_text = r.description
+        if scope_text.startswith("Official BPS description unavailable"):
+            canonical_uraian = get_canonical_uraian(r.code)
+            if canonical_uraian:
+                scope_text = canonical_uraian[:300]
         context_parts.append(
-            f"- KBLI {r.code}: {r.title}\n  Scope: {r.description}\n  {pma_line}\n  Risk: {r.risk_category}{expert_info}",
+            f"- KBLI {r.code}: {r.title}\n  Scope: {scope_text}\n  {pma_line}\n  Risk: {r.risk_category}{expert_info}",
         )
     context = "\n".join(context_parts)
 
@@ -1105,9 +1159,16 @@ async def _generate_kbli_explanation(
         f"1. PRIMARY KBLI CODE(S): State the main code(s), full Indonesian name, and English translation\n"
         f"2. PMA STATUS: State a code-specific verdict/cap only when its context includes a located official basis and source vintage. For NOT_VERIFIED, state the evidence gap and do not infer a verdict.\n"
         f"3. CAPITAL REQUIREMENTS: If PMA relevant, state BOTH thresholds correctly — modal disetor "
-        f"(paid-up capital) minimum Rp 2.5 Billion per BKPM 5/2025 (effective 2025-10-02), and minimum "
-        f"investment value per KBLI per location of more than Rp 10 Billion (excluding land/buildings). "
-        f"Never call Rp 10 Billion the paid-up capital minimum\n"
+        f"(paid-up capital) minimum Rp 2.5 Billion per BKPM 5/2025 as amended by BKPM 7/2026 Pasal 26(11) "
+        f"(effective 2026-11-19; 12-month lock-up under Pasal 27(1), early use only for assets, buildings, or "
+        f"machinery/equipment), and minimum investment value of more than Rp 10 Billion — applying Pasal 26(2) "
+        f"(5-digit KBLI per project location, excluding land/buildings) UNLESS a Pasal 26(3)-(9) exception applies "
+        f"(for F&B such as 56101/56210/56290: 2-digit KBLI per titik lokasi per kabupaten/kota under Pasal 26(3)(b) "
+        f"& 26(4); wholesale/construction: 4-digit under 26(3)(a)/(c); industry: 1 production line under 26(3)(d); "
+        f"property (whole building/integrated complex)/accommodation/agro: including land & buildings under 26(5) & "
+        f"26(6)(a), separate property units excluding land & buildings under 26(6)(b); EV charging: per province under "
+        f"26(7); course-based/consulting education: 5-digit per kabupaten/kota under 26(8)). Never call Rp 10 Billion "
+        f"the paid-up capital minimum\n"
         f"4. LICENSING & RISK: Explain how requirements vary by business scale (Mikro/Kecil/Menengah/Besar)\n"
         f"5. PRACTICAL GUIDANCE: Include next steps, where to register (OSS), or any Bali-specific considerations\n\n"
         f"Be thorough and use only the eligible detailed information provided in the context data above. "

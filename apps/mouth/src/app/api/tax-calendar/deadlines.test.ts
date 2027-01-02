@@ -5,10 +5,30 @@ describe("getNextTaxDeadlines — guilt: no elapsed dates", () => {
   it("every returned date is >= the clock (2026-09-28), RED on the pre-fix hardcoded array", () => {
     const now = new Date("2026-09-28T00:00:00Z");
     const deadlines = getNextTaxDeadlines(now);
-    expect(deadlines).toHaveLength(7);
+    expect(deadlines).toHaveLength(8);
     for (const d of deadlines) {
       expect(new Date(d.date).getTime()).toBeGreaterThanOrEqual(now.getTime());
     }
+    expect(deadlines.some((d) => d.description.includes("JCSS"))).toBe(false);
+    expect(deadlines.map((d) => String(d.kind))).not.toContain("PB1");
+    expect(deadlines.map((d) => String(d.kind))).toContain("PBJT");
+    expect(deadlines.some((d) => d.id === "spt-masa-pph-monthly")).toBe(true);
+  });
+});
+
+describe("monthly SPT Masa PPh return (20th of the month, PMK 81/2024 art. 171(1))", () => {
+  it("returns the 20th of the month (rolling a weekend to Monday)", () => {
+    const [sptMasa] = getNextTaxDeadlines(
+      new Date("2027-01-02T00:00:00Z"),
+    ).filter((d) => d.id === "spt-masa-pph-monthly");
+    expect(sptMasa.date.slice(0, 10)).toBe("2027-01-20");
+    expect(sptMasa.description).toContain("PMK 81/2024");
+
+    // 2027-02-20 is a Saturday → rolls to Mon 22 Feb 2027
+    const [febSptMasa] = getNextTaxDeadlines(
+      new Date("2027-02-01T00:00:00Z"),
+    ).filter((d) => d.id === "spt-masa-pph-monthly");
+    expect(febSptMasa.date.slice(0, 10)).toBe("2027-02-22");
   });
 });
 
@@ -99,7 +119,7 @@ describe("annual rule rollover (SPT Tahunan)", () => {
   it("Individual: due 31 March (3 months after the tax year), not the corporate 30 April", () => {
     const now = new Date("2026-09-28T00:00:00Z");
     const [spt] = getNextTaxDeadlines(now).filter(
-      (d) => d.id === "spt-individual-2026",
+      (d) => d.id === "spt-individual",
     );
     expect(spt.date.slice(0, 10)).toBe("2027-03-31");
     expect(spt.title).toBe("SPT Tahunan — Individual 2026");
@@ -173,7 +193,7 @@ describe("F1 — month-end roll across a month boundary is not missed", () => {
   it("31 Mar 2029 is a Saturday: SPT Individual rolls to Mon 2 Apr", () => {
     const now = new Date("2029-04-01T00:00:00Z");
     const [spt] = getNextTaxDeadlines(now).filter(
-      (d) => d.id === "spt-individual-2026",
+      (d) => d.id === "spt-individual",
     );
     expect(spt.date.slice(0, 10)).toBe("2029-04-02");
   });
@@ -221,6 +241,7 @@ describe("property sweep — independent oracle, every day 2026-09-28..2030-12-3
   }
   const RULES: Record<string, RuleLike> = {
     "pph25-monthly": { months: "all", day: 15, rollWeekend: true },
+    "spt-masa-pph-monthly": { months: "all", day: 20, rollWeekend: true },
     "ppn-monthly": { months: "all", day: "last", rollWeekend: true },
     // Written out here on purpose, not read from OSS_ADJUSTED_LKPM_DUE.
     "lkpm-q1": {
@@ -229,9 +250,9 @@ describe("property sweep — independent oracle, every day 2026-09-28..2030-12-3
       rollWeekend: false,
       moved: [{ year: 2027, monthIndex: 0, day: 10 }],
     },
-    "pb1-badung": { months: "all", day: 10, rollWeekend: false },
-    "pb1-gianyar": { months: "all", day: 15, rollWeekend: false },
-    "spt-individual-2026": { months: [2], day: 31, rollWeekend: true },
+    "pbjt-badung": { months: "all", day: 10, rollWeekend: false },
+    "pbjt-gianyar": { months: "all", day: 15, rollWeekend: false },
+    "spt-individual": { months: [2], day: 31, rollWeekend: true },
     "spt-badan": { months: [3], day: 30, rollWeekend: true },
   };
 

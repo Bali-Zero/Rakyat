@@ -19,9 +19,14 @@ vi.mock("@/hooks/useVaultUpload", () => ({
 }));
 
 const mockShrink = vi.fn();
-vi.mock("@/lib/vault/shrinkImage", () => ({
-  shrinkImage: (...args: unknown[]) => mockShrink(...args),
-}));
+vi.mock("@/lib/vault/shrinkImage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/vault/shrinkImage")>();
+  return {
+    ...actual,
+    shrinkImage: (...args: unknown[]) => mockShrink(...args),
+  };
+});
 
 import { VaultUploadZone } from "./VaultUploadZone";
 
@@ -174,5 +179,102 @@ describe("VaultUploadZone", () => {
     };
     render(<VaultUploadZone />);
     expect(screen.getByRole("status")).toHaveTextContent(/Uploaded: ok\.pdf/i);
+  });
+
+  it("offers a 48px Take photo camera button and optimizes webp photos", async () => {
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+    render(<VaultUploadZone practiceId={19} />);
+    expect(screen.getByRole("button", { name: "Take photo" }).className).toContain(
+      "min-h-12",
+    );
+    expect(screen.getByRole("button", { name: "Choose file" }).className).toContain(
+      "min-h-12",
+    );
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    expect(cameraInput).toHaveAttribute("capture", "environment");
+    expect(cameraInput).toHaveAttribute("accept", "image/*");
+
+    const webp = sized("cam.webp", 250 * 1024, "image/webp");
+    Object.defineProperty(cameraInput, "files", { value: [webp] });
+    fireEvent.change(cameraInput);
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+
+    const jpg = sized("cam.jpg", 120 * 1024, "image/jpeg");
+    resolveShrink(jpg);
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
+    expect(mockUpload).toHaveBeenCalledWith(jpg, {
+      practiceId: 19,
+      purpose: "",
+      documentType: "other",
+    });
+  });
+
+  it("cancels stale photo optimization when practiceId changes mid-conversion", async () => {
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+    const { rerender } = render(<VaultUploadZone practiceId={19} />);
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    const webp = sized("cam.webp", 250 * 1024, "image/webp");
+    Object.defineProperty(cameraInput, "files", { value: [webp] });
+    fireEvent.change(cameraInput);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+    expect(screen.getByLabelText(/what is this document\?/i)).toBeDisabled();
+    expect(
+      screen.getByLabelText(/what is this document for/i),
+    ).toBeDisabled();
+
+    rerender(<VaultUploadZone practiceId={20} />);
+    resolveShrink(sized("cam.jpg", 120 * 1024, "image/jpeg"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(screen.queryByText("Optimizing photo…")).not.toBeInTheDocument();
+  });
+
+  it("hides Retry upload while a replacement photo is optimizing", async () => {
+    mockState = { status: "error", message: "Network error" };
+    mockCanRetry = true;
+    let resolveShrink!: (value: File | null) => void;
+    mockShrink.mockReturnValue(
+      new Promise<File | null>((resolve) => {
+        resolveShrink = resolve;
+      }),
+    );
+
+    render(<VaultUploadZone practiceId={19} />);
+    expect(
+      screen.getByRole("button", { name: "Retry upload" }),
+    ).toBeInTheDocument();
+
+    const cameraInput = screen.getByLabelText(
+      "Take photo to upload",
+    ) as HTMLInputElement;
+    Object.defineProperty(cameraInput, "files", {
+      value: [sized("next.webp", 200 * 1024, "image/webp")],
+    });
+    fireEvent.change(cameraInput);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Optimizing photo…");
+    expect(
+      screen.queryByRole("button", { name: "Retry upload" }),
+    ).not.toBeInTheDocument();
+
+    resolveShrink(sized("next.jpg", 100 * 1024, "image/jpeg"));
+    await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
   });
 });

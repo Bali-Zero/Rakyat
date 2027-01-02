@@ -12,11 +12,16 @@
  * No route, field, hook or fetch changed.
  */
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Archive, MessageSquare } from "lucide-react";
+import { AlertTriangle, Archive, MessageSquare, Upload } from "lucide-react";
 import { usePortalMatter } from "@/hooks";
-import { PortalBackButton } from "@/components/portal";
+import {
+  HandlerStrip,
+  PortalBackButton,
+  QuickUploadSheet,
+} from "@/components/portal";
 import {
   PortalLoadTimeout,
   usePortalLoadTimeout,
@@ -269,6 +274,10 @@ export default function PortalMatterDetailPage() {
   const { data, isLoading, isError, refetch } = usePortalMatter(matterId);
   const loadTimeout = usePortalLoadTimeout(isLoading);
   const { formatDay } = usePortalDateFormat();
+  const [activeUpload, setActiveUpload] = useState<{
+    documentType: string;
+    documentLabel: string;
+  } | null>(null);
 
   if (!matterId) {
     return (
@@ -308,10 +317,20 @@ export default function PortalMatterDetailPage() {
     );
   }
 
-  const needs = [
-    ...data.pending_docs,
-    ...data.approved_intelligence.missing_items,
-  ];
+  const missingDocs = data.missing_docs ?? [];
+  const requiredMissing = missingDocs.filter((doc) => doc.is_required);
+  const optionalMissing = missingDocs.filter((doc) => !doc.is_required);
+  const structuredKeys = new Set(
+    missingDocs.flatMap((doc) => [
+      doc.document_label.trim().toLowerCase(),
+      doc.document_type.trim().toLowerCase(),
+    ]),
+  );
+  const legacyOnlyPending = data.pending_docs.filter(
+    (item) => !structuredKeys.has(item.trim().toLowerCase()),
+  );
+  const extraMissing = data.approved_intelligence.missing_items;
+  const needs = [...legacyOnlyPending, ...extraMissing];
   const steps = [
     ...(data.next_step ? [data.next_step] : []),
     ...data.approved_intelligence.next_steps,
@@ -405,26 +424,99 @@ export default function PortalMatterDetailPage() {
             </div>
           )}
 
-          {needs.length > 0 && (
+          {data.handler && (
+            <div className="rounded-lg border p-4" style={{ borderColor: "var(--bz-border)", background: "var(--bz-card)" }}>
+              <HandlerStrip
+                handler={data.handler}
+                practiceId={data.id}
+                eyebrow="Your Bali Zero contact"
+              />
+            </div>
+          )}
+
+          {(requiredMissing.length > 0 ||
+            needs.length > 0 ||
+            optionalMissing.length > 0) && (
             <div>
-              <h2 className={EYEBROW}>We need from you</h2>
-              <ul className="mt-1.5">
-                {needs.map((item, index) => (
-                  <li
-                    key={`need-${index}-${item}`}
-                    className="flex items-start gap-2.5 border-t py-2.5 text-sm font-semibold leading-6 text-[var(--bz-copper-text)]"
-                    style={{ borderColor: "var(--bz-border)" }}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--bz-copper)]"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
+              {(requiredMissing.length > 0 || needs.length > 0) && (
+                <>
+                  <h2 className={EYEBROW}>We need from you</h2>
+                  <ul className="mt-1.5">
+                    {requiredMissing.map((doc) => (
+                      <li
+                        key={`slot-${doc.slot_id}`}
+                        className="flex items-center justify-between gap-2.5 border-t py-2.5 text-sm font-semibold leading-6 text-[var(--bz-copper-text)]"
+                        style={{ borderColor: "var(--bz-border)" }}
+                      >
+                        <span className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--bz-copper)]"
+                          />
+                          <span className="min-w-0">{doc.document_label}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveUpload({
+                              documentType: doc.document_type,
+                              documentLabel: doc.document_label,
+                            })
+                          }
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-copper)] px-3 text-xs font-semibold text-[var(--bz-copper-text)]"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Upload
+                        </button>
+                      </li>
+                    ))}
+                    {needs.map((item, index) => (
+                      <li
+                        key={`need-${index}-${item}`}
+                        className="flex items-start gap-2.5 border-t py-2.5 text-sm font-semibold leading-6 text-[var(--bz-copper-text)]"
+                        style={{ borderColor: "var(--bz-border)" }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--bz-copper)]"
+                        />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {optionalMissing.length > 0 && (
+                <div className={requiredMissing.length > 0 || needs.length > 0 ? "mt-5" : undefined}>
+                  <h2 className={EYEBROW}>Optional documents</h2>
+                  <ul className="mt-1.5">
+                    {optionalMissing.map((doc) => (
+                      <li
+                        key={`opt-${doc.slot_id}`}
+                        className="flex items-center justify-between gap-2.5 border-t py-2.5 text-sm leading-6 text-[var(--tx-secondary)]"
+                        style={{ borderColor: "var(--bz-border)" }}
+                      >
+                        <span className="min-w-0">{doc.document_label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveUpload({
+                              documentType: doc.document_type,
+                              documentLabel: doc.document_label,
+                            })
+                          }
+                          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-border-hover)] px-3 text-xs font-semibold text-[var(--tx-primary)]"
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          Upload
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <Link
-                href="/portal/vault"
+                href={`/portal/vault?practice=${encodeURIComponent(String(data.id))}`}
                 prefetch={false}
                 className="mt-3.5 flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--state-success)] text-[13px] font-semibold tracking-[0.02em] text-white"
               >
@@ -497,6 +589,15 @@ export default function PortalMatterDetailPage() {
           Message the team
         </Link>
       </section>
+      {activeUpload && (
+        <QuickUploadSheet
+          open={true}
+          practiceId={data.id}
+          documentType={activeUpload.documentType}
+          documentLabel={activeUpload.documentLabel}
+          onClose={() => setActiveUpload(null)}
+        />
+      )}
     </div>
   );
 }

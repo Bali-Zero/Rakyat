@@ -172,6 +172,35 @@ export function formatScalesEn(
 }
 
 /**
+ * Select the licensing row that applies to a PT PMA (Usaha Besar) without
+ * understating multi-tier codes when `licensing[0]` is Mikro/Kecil.
+ *
+ * Picks the highest `riskRank` row whose `scales` includes `"Besar"`
+ * (case-insensitive). Falls back to the highest `riskRank` row across all
+ * scales when no Besar row exists, and to `entries[0]` when all ranks are 0.
+ * Mirrors backend `inspect_kbli` and macOS `KBLIVerdict.swift`.
+ */
+export function primaryPmaRiskEntry<
+  T extends { scales?: readonly string[]; riskCategory?: string | null },
+>(entries: ReadonlyArray<T>): T | undefined {
+  if (entries.length === 0) return undefined;
+  const besar = entries.filter((e) =>
+    (e.scales ?? []).some((s) => s.trim().toLowerCase() === "besar"),
+  );
+  const pool = besar.length > 0 ? besar : entries;
+  let best = pool[0];
+  let bestRank = riskRank(best.riskCategory);
+  for (let i = 1; i < pool.length; i += 1) {
+    const r = riskRank(pool[i].riskCategory);
+    if (r > bestRank) {
+      best = pool[i];
+      bestRank = r;
+    }
+  }
+  return best;
+}
+
+/**
  * Summarize risk across all served licensing rows without understating multi-tier codes.
  *
  * 526 canonical codes carry multiple risk tiers across scales/scopes (and on 501 of them,

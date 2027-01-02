@@ -417,6 +417,8 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="portal_notifications", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notification_prefs", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_process_timeline", process_groups=_API, tags=("portal",)),
+    # ── Privacy requests (website form, portal, Kita list) ──
+    RouterEntry(name="privacy_requests", process_groups=_API, tags=("privacy",)),
     # ── Prime ──
     RouterEntry(name="prime", process_groups=_API, tags=("prime",)),
     RouterEntry(name="prime_v2", process_groups=_API, tags=("prime",)),
@@ -563,7 +565,7 @@ hr_impact
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
 portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
-portal_notifications portal_notification_prefs portal_process_timeline compliance_alerts
+portal_notifications portal_notification_prefs portal_process_timeline privacy_requests compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control legal_ingest naga
 oracle_universal kbli_notebook kbli_notebook_chat websocket twitter
@@ -597,7 +599,7 @@ hr_impact
 hr_editorial hr_people intake_gate
 notifications notifications_admin cron_notifiers portal portal_admin portal_billing
 portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
-portal_notifications portal_notification_prefs portal_process_timeline crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary compliance_alerts
+portal_notifications portal_notification_prefs portal_process_timeline privacy_requests crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control websocket twitter
 twitter:webhook_router whatsapp_chat whatsapp_conversations wa_mirror_messages

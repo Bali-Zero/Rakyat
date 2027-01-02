@@ -133,11 +133,11 @@ export function PortalHeader({
             )}
           </button>
 
-          {/* Page Title */}
+          {/* Page Title (not h1 — page masthead owns the single document h1) */}
           <div className="hidden sm:block">
-            <h1 className="text-[20px] font-medium leading-[1.1] text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
+            <p className="text-[20px] font-medium leading-[1.1] text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
               {getPageTitle()}
-            </h1>
+            </p>
             <p className="text-[12px] text-[var(--tx-secondary)] mt-[3px]">
               {formatDate()}
               <span
@@ -151,9 +151,9 @@ export function PortalHeader({
           </div>
 
           {/* Mobile Page Title */}
-          <h1 className="sm:hidden text-[18px] font-medium text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
+          <p className="sm:hidden truncate text-[18px] font-medium text-[var(--tx-pure)] tracking-[-0.01em] [font-family:var(--font-serif)]">
             {getPageTitle()}
-          </h1>
+          </p>
         </div>
 
         {/* Right Section */}

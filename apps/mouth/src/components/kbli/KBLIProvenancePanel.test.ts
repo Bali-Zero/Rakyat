@@ -381,8 +381,10 @@ describe("the Bali provenance row — CHIUSO_BALI closure citation (added 2026-0
 });
 
 describe("the Bali provenance row — an unlocated sourced closure discloses on its own evidence (added 2026-09-16, W-J B1 disclose)", () => {
-  it("INNOCENCE: 68111 (national PMA verdict still declared_gap) renders the Bali status row with the press-release link", () => {
-    const kbli = getCode("68111") as KBLICode;
+  it("INNOCENCE: 55909 (national PMA verdict still declared_gap) renders the Bali status row with the press-release link", () => {
+    // 68111 moved declared_gap→located in the 2027-01-02 Top-100 pass; 55909
+    // keeps declared_gap + CHIUSO_BALI (HIGH confidence, unscoped).
+    const kbli = getCode("55909") as KBLICode;
     expect(kbli.provenance?.pma.status).toBe("declared_gap");
     expect(kbli.baliL4?.status).toBe("CHIUSO_BALI");
     const row = buildRows(kbli, kbli.provenance as KBLIProvenance).find(
