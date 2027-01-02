@@ -225,6 +225,8 @@ function YesButton({
   );
 }
 
+const REPLACED = "The document that was here is no longer in this list.";
+
 export function QuickReview({
   inEditor,
   onOpen,
@@ -259,6 +261,8 @@ export function QuickReview({
   const moveFocus = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   const shown = useRef<number>(undefined);
+  // The document a person may be about to decide: none from a decision to the next document.
+  const front = useRef<number>(undefined);
   const newest = useRef<HTMLDivElement>(null);
   const noticesShown = useRef(0);
   const editorOpen = inEditor !== null;
@@ -281,6 +285,18 @@ export function QuickReview({
         ...page.items.filter((i) => !last(i)),
         ...page.items.filter(last),
       ];
+      // Somebody else settled the document on the screen: the one that takes its place can offer
+      // the same clients, so it is brought into view and nothing asked about the old one stays.
+      const here = front.current;
+      if (here !== undefined && !order.some((i) => i.proposal_id === here)) {
+        moveFocus.current = true;
+        setChosen(null);
+        setDone((prev) =>
+          prev?.endsWith(REPLACED)
+            ? prev
+            : [prev, REPLACED].filter(Boolean).join(" "),
+        );
+      }
       // The document being read stays in front while it still waits.
       setItems((prev) => {
         const now = order.find((i) => i.proposal_id === prev[0]?.proposal_id);
@@ -301,6 +317,8 @@ export function QuickReview({
   // A question left open when the editor came up is not asked again behind it.
   useEffect(() => {
     if (editorOpen) {
+      // A read that is still on its way does not know what the editor will decide.
+      reading.current++;
       setChosen(null);
       setDone(null);
       setStale(true);
@@ -333,15 +351,15 @@ export function QuickReview({
   // The buttons that were used are gone: a keyboard goes on from the new ones.
   useEffect(() => {
     const next = item?.proposal_id;
-    const moved = next !== undefined && next !== shown.current;
+    const moved = next !== shown.current;
     shown.current = next;
+    front.current = next;
     if (!moveFocus.current) return;
     moveFocus.current = false;
     (panel.current ?? section.current)?.focus({ preventScroll: true });
     // On a phone the buttons just used are far below the top of the next document, and two in a
     // row can offer the same clients: without this the screen looks as it was.
-    if (moved || next === undefined)
-      heading.current?.scrollIntoView?.({ block: "start" });
+    if (moved) heading.current?.scrollIntoView?.({ block: "start" });
   });
 
   // On a phone the notices are above the buttons just used, out of sight.
@@ -392,6 +410,7 @@ export function QuickReview({
     busy.current = false;
     onBusy(false);
     if (problem?.now === "here") return;
+    front.current = undefined;
     setItems((prev) => prev.filter((i) => i.proposal_id !== id));
     setTotal((t) => Math.max(0, t - 1));
     if (problem?.now !== "held") onDecided(id);
@@ -451,7 +470,7 @@ export function QuickReview({
         <div aria-live="polite">
           {done && (
             <p className="mb-3 text-[14px] font-semibold text-[var(--state-success)]">
-              {done} {item ? "This is the next one." : "Nothing else is ready."}
+              {done} {item && "This is the next one."}
             </p>
           )}
         </div>

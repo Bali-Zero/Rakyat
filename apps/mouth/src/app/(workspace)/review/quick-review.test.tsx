@@ -268,10 +268,56 @@ describe("QuickReview", () => {
         "2 documents to settlepassport",
         "Done: the passport is on Client Two's card. This is the next one.1 document to settlebank statement",
       ]);
-      // Not when the list changes by itself, or the editor closes.
+      // Not when the same document is read again, or the editor closes.
       shown.rerender(view(7));
       shown.rerender(view());
       expect(seen).toHaveLength(2);
+    });
+
+    it("the document that takes the place of one somebody else settled", async () => {
+      const THIRD = { ...SECOND, proposal_id: 3 };
+      list = { total: 3, items: [FIRST, SECOND, THIRD] };
+      await show();
+      let late = (_: unknown) => {};
+      apiMock.get.mockImplementation((url: string) =>
+        url.includes("/ready")
+          ? new Promise((resolve) => (late = resolve))
+          : new Promise(() => {}),
+      );
+      await file(/Client One/);
+      tap(/Client Two/);
+      wait();
+      expect(button("Yes, file it")).toBeInTheDocument();
+      expect(seen).toHaveLength(1);
+      await act(async () => late({ total: 1, items: [THIRD] }));
+      // The question about the other document is gone, and the screen says why.
+      expect(screen.queryByText("Yes, file it")).toBeNull();
+      expect(seen).toHaveLength(2);
+      expect(seen[1]).toContain(
+        "The document that was here is no longer in this list. This is the next one.",
+      );
+      expect(document.activeElement).toHaveAccessibleName(
+        `passport ${THIRD.why}`,
+      );
+      expect(sent().map(([url]) => url)).toEqual(["1/claim", "1/approve"]);
+    });
+
+    it("not the empty place below a notice that is still open", async () => {
+      answer = async () => ({
+        outcome: "committed",
+        status: "x",
+        dry_run: false,
+      });
+      await show();
+      list = { total: 1, items: [SECOND] };
+      await file(/Client One/);
+      list = { total: 0, items: [] };
+      await file(/Client Two/);
+      expect(screen.getAllByRole("alert")).toHaveLength(2);
+      const before = seen.length;
+      tap(screen.getAllByRole("button", { name: "Close" })[0]);
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(seen).toHaveLength(before);
     });
 
     it("a new notice, not an old one", async () => {
@@ -355,6 +401,20 @@ describe("QuickReview", () => {
     expect(button(/Client One/)).toBeInTheDocument();
   });
 
+  it("a read that ends while the editor is open brings nothing back when it closes", async () => {
+    let late = (_: unknown) => {};
+    apiMock.get.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    const shown = render(view());
+    shown.rerender(view(1));
+    await act(async () => late({ total: 2, items: [FIRST, SECOND] }));
+    apiMock.get.mockImplementationOnce(() => new Promise((r) => (late = r)));
+    shown.rerender(view());
+    await settle();
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+    await act(async () => late({ total: 1, items: [SECOND] }));
+    expect(screen.getByText(SECOND.why)).toBeInTheDocument();
+  });
+
   it("a list that cannot be read after the editor leaves the last one", async () => {
     const shown = await show();
     shown.rerender(view(2));
@@ -386,9 +446,7 @@ describe("QuickReview", () => {
     tap("Yes, remove it");
     await settle();
     expect(
-      screen.getByText(
-        "Done: the passport is out of the queue. Nothing else is ready.",
-      ),
+      screen.getByText("Done: the passport is out of the queue."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Whose document is it?")).toBeNull();
   });
