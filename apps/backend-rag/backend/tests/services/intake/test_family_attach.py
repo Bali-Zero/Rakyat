@@ -85,7 +85,7 @@ async def book(tmp_path, monkeypatch):
     schema = f"family_{uuid.uuid4().hex[:10]}"
     try:
         pool = await asyncpg.create_pool(
-            DSN, min_size=1, max_size=3, server_settings={"search_path": f"{schema},public"}
+            DSN, min_size=1, max_size=3, server_settings={"search_path": schema}
         )
     except (OSError, asyncpg.PostgresError):
         pytest.skip("no local Postgres")
