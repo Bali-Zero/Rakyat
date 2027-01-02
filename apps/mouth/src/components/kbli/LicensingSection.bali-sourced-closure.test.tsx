@@ -5,8 +5,9 @@
 // Bali" sentence, which would assert an unverified national permission.
 //
 // A real render, using a REAL code from the live artifact via kbli-data.ts
-// (68111, Residential Property Development — the business-problem example the mandate
-// names), the same discipline as LicensingSection.perpres-slice.test.tsx.
+// (55909, Other Accommodation — still declared_gap nationally with CHIUSO_BALI
+// after 68111 moved to located on 2027-01-02), the same discipline as
+// LicensingSection.perpres-slice.test.tsx.
 
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -14,9 +15,11 @@ import { getCode } from "@/lib/kbli-data";
 import { LicensingSection } from "./LicensingSection";
 
 describe("LicensingSection — unlocated sourced Bali closure frame", () => {
-  it("68111 (declared_gap nationally, CHIUSO_BALI in Bali) renders the Bali-only closure frame", () => {
-    const kbli = getCode("68111");
-    if (!kbli) throw new Error("68111 missing from kbli-data.ts");
+  it("55909 (declared_gap nationally, CHIUSO_BALI in Bali) renders the Bali-only closure frame", () => {
+    // 68111 moved declared_gap→located in the 2027-01-02 Top-100 pass; 55909
+    // keeps declared_gap + CHIUSO_BALI (HIGH confidence, unscoped).
+    const kbli = getCode("55909");
+    if (!kbli) throw new Error("55909 missing from kbli-data.ts");
     expect(kbli.provenance?.pma.status).toBe("declared_gap");
     expect(kbli.baliL4).toMatchObject({ status: "CHIUSO_BALI", blocked: true });
 

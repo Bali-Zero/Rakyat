@@ -99,10 +99,10 @@ async def test_unread_count_graceful_on_missing_table() -> None:
     ("fails", "not_read"),
     [
         (None, []),
-        ("missing_documents", ["open_actions"]),
+        ("missing_documents", ["open_actions", "open_practices"]),
         ("visa_expiry_date", ["upcoming_deadlines"]),
         ("portal_messages", ["unread_messages"]),
-        ("FROM ", ["open_actions", "unread_messages", "upcoming_deadlines"]),
+        ("FROM ", ["open_actions", "open_practices", "unread_messages", "upcoming_deadlines"]),
     ],
 )
 async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) -> None:
@@ -161,10 +161,28 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
     body = r.json()
     recap = body.pop("recap")
     assert (recap is None) == bool(not_read)
+    open_practice = {
+        "id": 7,
+        "title": "KITAS Extension",
+        "type": "kitas_ext",
+        "category": "other",
+        "status": "waiting_documents",
+        "baton": "your_turn",
+        "progress": 30,
+        "pending_from_client": ["passport_scan"],
+        "missing_docs": [],
+        "handler": None,
+        "next_step_code": "upload_documents",
+        "next_step": "Upload the requested documents",
+        "filing": None,
+        "updated_at": None,
+    }
     whole = {
         "open_actions": [
             {k: v for k, v in matter.items() if k != "updated_at"},
         ],
+        "open_practices": [open_practice],
+        "case_officer": None,
         "upcoming_deadlines": [
             {
                 "id": "passport-42",
@@ -175,7 +193,13 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
         ],
         "unread_messages": 2,
     }
-    empty = {"open_actions": [], "upcoming_deadlines": [], "unread_messages": 0}
+    empty = {
+        "open_actions": [],
+        "open_practices": [],
+        "case_officer": None,
+        "upcoming_deadlines": [],
+        "unread_messages": 0,
+    }
     assert body == {
         **{name: (empty if name in not_read else whole)[name] for name in whole},
         "not_read": not_read,

@@ -1,17 +1,21 @@
 "use client";
 import { useRef, useState, useEffect } from "react";
-import { Upload } from "lucide-react";
+import { Camera, Loader2, Upload } from "lucide-react";
 import { useVaultUpload } from "@/hooks/useVaultUpload";
 import {
   MAX_SIZE_BYTES,
   UPLOAD_ACCEPT,
   UPLOAD_FORMAT_LABEL,
 } from "@/lib/vault/uploadLimits";
-import { shrinkImage } from "@/lib/vault/shrinkImage";
+import {
+  needsClientImageConversion,
+  shrinkImage,
+} from "@/lib/vault/shrinkImage";
 import { DOCUMENT_TYPE_OPTIONS } from "@/lib/types/required-documents";
 
 interface Props {
   practiceId?: number | string | null;
+  initialDocumentType?: string;
   onDone?: () => void;
   /** Blocks choosing/dropping a file; `disabledReason` tells the client why. */
   disabled?: boolean;
@@ -20,17 +24,48 @@ interface Props {
 
 export function VaultUploadZone({
   practiceId,
+  initialDocumentType,
   onDone,
   disabled = false,
   disabledReason,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const optimizeRunRef = useRef(0);
+  const latestDisabledRef = useRef(disabled);
+  latestDisabledRef.current = disabled;
   const [dragOver, setDragOver] = useState(false);
+  const [isOptimizing, setIsOptimizing] = useState(false);
   const [purpose, setPurpose] = useState("");
   // Same values staff use for Required Documents slots, so a typed upload can
   // fill its slot. "other" is the old behaviour and fills nothing.
-  const [documentType, setDocumentType] = useState("other");
+  const [documentType, setDocumentType] = useState(
+    initialDocumentType &&
+      DOCUMENT_TYPE_OPTIONS.some((opt) => opt.value === initialDocumentType)
+      ? initialDocumentType
+      : "other",
+  );
   const { state, upload, reset, retry, canRetry } = useVaultUpload();
+
+  useEffect(() => {
+    if (
+      initialDocumentType &&
+      DOCUMENT_TYPE_OPTIONS.some((opt) => opt.value === initialDocumentType)
+    ) {
+      setDocumentType(initialDocumentType);
+    }
+  }, [initialDocumentType]);
+
+  useEffect(() => {
+    optimizeRunRef.current += 1;
+    setIsOptimizing(false);
+  }, [practiceId, disabled]);
+
+  useEffect(() => {
+    return () => {
+      optimizeRunRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     if (state.status === "done") {
@@ -45,19 +80,23 @@ export function VaultUploadZone({
   }, [state, onDone, reset]);
 
   const handleFiles = (files: FileList | null) => {
-    if (disabled || !files || files.length === 0) return;
+    if (disabled || isOptimizing || !files || files.length === 0) return;
     const file = files[0];
     const options = { practiceId, purpose, documentType };
-    if (
-      file.size > MAX_SIZE_BYTES &&
-      (file.type === "image/jpeg" || file.type === "image/png")
-    ) {
-      // A phone photo is often above the upload proxy's limit: re-encode it
-      // in the browser first. If that fails, upload() refuses it with the
-      // size message instead of the platform dropping the request.
-      void shrinkImage(file, MAX_SIZE_BYTES).then((smaller) =>
-        upload(smaller ?? file, options),
-      );
+    if (needsClientImageConversion(file, MAX_SIZE_BYTES)) {
+      // A phone photo is often above the upload proxy's limit (or WebP/HEIC):
+      // re-encode it in the browser first. If that fails, upload() refuses it
+      // cleanly instead of the platform dropping the request.
+      const run = optimizeRunRef.current + 1;
+      optimizeRunRef.current = run;
+      setIsOptimizing(true);
+      void shrinkImage(file, MAX_SIZE_BYTES)
+        .catch(() => null)
+        .then((smaller) => {
+          if (optimizeRunRef.current !== run || latestDisabledRef.current) return;
+          setIsOptimizing(false);
+          upload(smaller ?? file, options);
+        });
       return;
     }
     upload(file, options);
@@ -75,8 +114,9 @@ export function VaultUploadZone({
         <select
           id="vault-upload-document-type"
           value={documentType}
+          disabled={disabled || isOptimizing}
           onChange={(e) => setDocumentType(e.target.value)}
-          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] focus:border-[var(--bz-focus-ring)] focus:outline-none"
+          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] focus:border-[var(--bz-focus-ring)] focus:outline-none disabled:opacity-60"
         >
           {DOCUMENT_TYPE_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -97,9 +137,10 @@ export function VaultUploadZone({
           type="text"
           value={purpose}
           maxLength={500}
+          disabled={disabled || isOptimizing}
           onChange={(e) => setPurpose(e.target.value)}
           placeholder="e.g. Passport for KITAS renewal"
-          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-3)] focus:border-[var(--bz-focus-ring)] focus:outline-none"
+          className="w-full rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] px-3 py-2 text-sm text-[var(--bz-text-1)] placeholder:text-[var(--bz-text-3)] focus:border-[var(--bz-focus-ring)] focus:outline-none disabled:opacity-60"
         />
       </div>
       <div
@@ -137,21 +178,49 @@ export function VaultUploadZone({
         >
           {UPLOAD_FORMAT_LABEL}
         </p>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => inputRef.current?.click()}
-          className="text-xs uppercase tracking-[2px] text-[var(--bz-copper-text)] hover:underline"
-        >
-          Choose file
-        </button>
+        <div className="flex flex-col justify-center gap-2.5 sm:flex-row">
+          <button
+            type="button"
+            disabled={disabled || isOptimizing}
+            onClick={() => cameraInputRef.current?.click()}
+            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[var(--state-success)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--state-success)]/90 disabled:opacity-60"
+          >
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            Take photo
+          </button>
+          <button
+            type="button"
+            disabled={disabled || isOptimizing}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex min-h-12 items-center justify-center rounded-lg border border-[var(--bz-copper)] px-4 text-xs font-semibold uppercase tracking-[2px] text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)] disabled:opacity-60"
+          >
+            Choose file
+          </button>
+        </div>
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="sr-only"
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = "";
+          }}
+          disabled={disabled || isOptimizing}
+          aria-label="Take photo to upload"
+          aria-describedby="vault-upload-formats"
+        />
         <input
           ref={inputRef}
           type="file"
           accept={UPLOAD_ACCEPT}
           className="sr-only"
-          onChange={(e) => handleFiles(e.target.files)}
-          disabled={disabled}
+          onChange={(e) => {
+            handleFiles(e.target.files);
+            e.target.value = "";
+          }}
+          disabled={disabled || isOptimizing}
           aria-label="Choose file to upload"
           aria-describedby="vault-upload-formats"
         />
@@ -160,12 +229,21 @@ export function VaultUploadZone({
             {disabledReason}
           </p>
         )}
+        {isOptimizing && (
+          <p
+            role="status"
+            className="mt-3 flex items-center justify-center gap-2 text-xs text-[var(--bz-text-2)]"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Optimizing photo…
+          </p>
+        )}
         {state.status === "uploading" && (
           <p role="status" className="text-xs text-[var(--bz-text-2)] mt-3">
             Uploading… {Math.round(state.progress)}%
           </p>
         )}
-        {state.status === "error" && (
+        {!isOptimizing && state.status === "error" && (
           <div role="alert" className="mt-3 space-y-2">
             <p className="text-xs text-[var(--state-danger)]">
               {state.message}

@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "How do I close a PT PMA company in Indonesia?"
-  answerSnippet: "To close a PT PMA, you need a RUPS dissolution resolution by shareholders, appoint a liquidator, publish creditor notice in a national newspaper (30-day claim period), obtain tax clearance from DJP, close BPJS accounts, deregister with AHU/Kemenkumham, and cancel NIB. The process takes 6-12 months and costs IDR 15-50M."
+  answerSnippet: "To close a PT PMA, you need a RUPS dissolution resolution by shareholders, appoint a liquidator, publish creditor notice in a national newspaper (60-day claim period), obtain tax clearance from DJP, close BPJS accounts, deregister with AHU/Kemenkumham, and cancel NIB. The process takes 6-12 months and costs IDR 15-50M."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "AHU Kemenkumham"
@@ -42,7 +42,7 @@ aiOptimization:
       name: "UU 40/2007 Pasal 142-152 on Company Dissolution"
 faq:
   - question: "How long does it take to close a PT PMA?"
-    answer: "A straightforward voluntary dissolution takes 6-12 months. The main bottlenecks are the 30-day creditor claim period, tax clearance from DJP (which can take 2-6 months depending on audit history), and AHU processing (1-2 months). Complex cases with outstanding disputes or tax debts can take 12-24 months."
+    answer: "A straightforward voluntary dissolution takes 6-12 months. The main bottlenecks are the 60-day creditor claim period (UU 40/2007 Article 147(3)), tax clearance and NPWP deregistration from DJP (typically 2-6 months, statutory ceiling up to 12 months under UU KUP Article 2(7)), and AHU processing (1-2 months). Complex cases with outstanding disputes or tax debts can take 12-24 months."
   - question: "Can I close a PT PMA if it has outstanding debts?"
     answer: "Yes, but all creditors must be notified and their claims settled during the liquidation process. The liquidator is responsible for paying debts from company assets. If assets are insufficient, shareholders may be personally liable up to their unpaid capital commitments. The company cannot be fully dissolved until all claims are resolved."
   - question: "What happens to my KITAS when the PT PMA is closed?"
@@ -82,7 +82,7 @@ locale: "ru"
 | ------------------------------ | ----------------- | ------------------------------------------------------ |
 | 1. Решение RUPS                | 1-2 недели        | Акционеры голосуют за ликвидацию                       |
 | 2. Назначение ликвидатора      | 1 неделя          | Назначение ликвидатора (обычно директора)              |
-| 3. Уведомление кредиторов      | 30+ дней          | Уведомление в газете + прямой контакт                  |
+| 3. Уведомление кредиторов      | 60+ дней          | Уведомление в газете и Berita Negara + прямой контакт |
 | 4. Увольнение сотрудников      | 1-3 месяца        | Выходное пособие, окончательная выплата, закрытие BPJS |
 | 5. Налоговая очистка           | 2-6 месяцев       | Выполнение всех налоговых обязательств перед DJP       |
 | 6. Ликвидация активов          | 1-3 месяца        | Продажа активов, погашение долгов                      |
@@ -144,17 +144,17 @@ RUPS назначает ликвидатора, который несет юри
 - Название компании и регистрационные данные
 - Дату решения RUPS о ликвидации
 - Имя и контактную информацию ликвидатора
-- Приглашение кредиторам подать свои требования в течение 30 дней
+- Приглашение кредиторам подать свои требования в течение 60 дней (UU 40/2007 Pasal 147(3))
 
 **Стоимость:** Публикация в газете: 3-8 миллионов IDR (варьируется в зависимости от газеты)
 
 ### Прямое уведомление кредиторов
 
-Отправить заказные письма всем известным кредиторам, информируя их о ликвидации. Указать 30-дневный срок для подачи требований.
+Отправить заказные письма всем известным кредиторам, информируя их о ликвидации. Указать 60-дневный срок для подачи требований.
 
-### 30-дневный срок для подачи требований
+### 60-дневный срок для подачи требований
 
-Кредиторы имеют 30 дней с даты публикации в газете для подачи требований. Ликвидатор должен:
+Согласно UU 40/2007 Pasal 147(3), кредиторы имеют 60 дней с даты публикации в газете для подачи требований. Ликвидатор должен:
 
 - Рассмотреть каждое требование
 - Принять или отклонить требования с документальным обоснованием
@@ -218,10 +218,10 @@ RUPS назначает ликвидатора, который несет юри
    - Подать "окончательную" SPT, охватывающую период ликвидации
    - Сообщить обо всех окончательных операциях, включая выбытие активов
 
-4. **Запросить деактивацию NPWP (статус NE)**
-   - Подать форму в KPP (местное налоговое управление)
-   - Приложить протокол RUPS о ликвидации и назначение ликвидатора
-   - DJP рассмотрит и может провести окончательную проверку
+4. **Запросить аннулирование корпоративного NPWP (*Penghapusan NPWP* через CoreTax)**
+   - Подать Formulir H (и Formulir K при статусе PKP) через CoreTax DJP (`PMK 81/2024` и `PER-7/PJ/2025`; обратимый статус *WP Nonaktif* Formulir F — ранее статус NE — применяется только для временной приостановки без ликвидации)
+   - Приложить нотариальный акт RUPS о ликвидации, назначении ликвидатора и финальную SPT
+   - DJP проводит обязательную налоговую проверку (*pemeriksaan*); установленный законом предельный срок решения по аннулированию корпоративного NPWP составляет до 12 месяцев (`UU KUP Pasal 2(7)`)
 
 ### Риск налоговой проверки
 
@@ -394,7 +394,7 @@ DJP может провести заключительную проверку п
 
 ### Сколько времени занимает закрытие PT PMA?
 
-Простая добровольная ликвидация занимает 6-12 месяцев. Основными узкими местами являются 30-дневный период подачи требований кредиторов, налоговая очистка от DJP (которая может занять 2-6 месяцев в зависимости от истории аудитов) и обработка AHU (1-2 месяца). Сложные случаи с неразрешенными спорами или налоговыми задолженностями могут занять 12-24 месяца.
+Простая добровольная ликвидация занимает 6-12 месяцев. Основными узкими местами являются 60-дневный период подачи требований кредиторов (UU 40/2007 Pasal 147(3)), налоговая очистка и аннулирование NPWP в DJP (обычно 2-6 месяцев, предельный срок по закону — до 12 месяцев по UU KUP Pasal 2(7)) и обработка AHU (1-2 месяца). Сложные случаи с неразрешенными спорами или налоговыми задолженностями могут занять 12-24 месяца.
 
 ### Могу ли я закрыть PT PMA, если у нее есть непогашенные долги?
 

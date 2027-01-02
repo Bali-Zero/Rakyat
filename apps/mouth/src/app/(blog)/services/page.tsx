@@ -102,9 +102,9 @@ const SERVICES: Service[] = [
   {
     slug: "tax",
     name: "Tax & Accounting",
-    tagline: "CoreTax 2026, PPh, PPN, BPJS, LKPM",
+    tagline: "CoreTax 2027, PPh, PPN, BPJS, LKPM",
     description:
-      "Corporate and personal tax compliance under CoreTax 2026 — filed, not guessed.",
+      "Corporate and personal tax compliance under CoreTax 2027 — filed, not guessed.",
     accent: "var(--r19-slate, #38bdf8)",
     icon: TrendingUp,
     bullets: [

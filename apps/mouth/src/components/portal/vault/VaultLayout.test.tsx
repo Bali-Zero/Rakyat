@@ -257,5 +257,37 @@ describe("VaultLayout", () => {
       render(<VaultLayout />);
       expect(screen.queryByText(/no active cases/i)).toBeNull();
     });
+
+    it("reads ?practice and ?type from URL and ignores unknown practice IDs", () => {
+      const originalSearch = window.location.search;
+      try {
+        window.history.replaceState({}, "", "/portal/vault?practice=6&type=passport");
+        setMatters([
+          { id: 5, title: "PT PMA", status: "on_process" },
+          { id: 6, title: "KITAS", status: "inquiry" },
+        ]);
+        const { unmount } = render(<VaultLayout />);
+        const practiceSelect = screen.getByLabelText(
+          /Upload to practice/i,
+        ) as HTMLSelectElement;
+        const typeSelect = screen.getByLabelText(
+          /What is this document\?/i,
+        ) as HTMLSelectElement;
+        expect(practiceSelect.value).toBe("6");
+        expect(typeSelect.value).toBe("passport");
+        unmount();
+
+        window.history.replaceState({}, "", "/portal/vault?practice=9999&type=not_a_type");
+        render(<VaultLayout />);
+        expect(
+          (screen.getByLabelText(/Upload to practice/i) as HTMLSelectElement).value,
+        ).toBe("");
+        expect(
+          (screen.getByLabelText(/What is this document\?/i) as HTMLSelectElement).value,
+        ).toBe("other");
+      } finally {
+        window.history.replaceState({}, "", `/portal/vault${originalSearch}`);
+      }
+    });
   });
 });

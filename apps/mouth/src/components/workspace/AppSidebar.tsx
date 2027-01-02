@@ -59,6 +59,8 @@ interface AppSidebarProps {
   reviewCount?: number;
   /** Messages to clients that wait for this member. */
   messageCount?: number;
+  /** Open requests of people about their own data. */
+  privacyCount?: number;
   onLogout: () => void;
   navigationConfig?: NavSection[];
   isPortal?: boolean;
@@ -79,6 +81,7 @@ export function AppSidebar({
   user,
   reviewCount = 0,
   messageCount = 0,
+  privacyCount = 0,
   onLogout,
   navigationConfig,
   isPortal = false,
@@ -158,7 +161,9 @@ export function AppSidebar({
         ? reviewCount
         : item.href === "/messages"
           ? messageCount
-          : (item.badge ?? 0);
+          : item.href === "/privacy-requests"
+            ? privacyCount
+            : (item.badge ?? 0);
 
     // R19 kita rail v2 (K1c-bis): the workspace rail is now permanently ink
     // (globals.css --nav-rail-bg, invariant across light/dark — "the rail

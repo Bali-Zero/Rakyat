@@ -20,6 +20,7 @@ import { I18nProvider } from "@/i18n";
 import { routeTitles } from "@/types/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useClientMessageCount } from "@/hooks/useClientMessageCount";
+import { usePrivacyRequestCount } from "@/hooks/usePrivacyRequestCount";
 import { removeDashboardQueries } from "@/hooks/useDashboardData";
 import {
   clientIdFromPath,
@@ -69,6 +70,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const messageCount = useClientMessageCount();
+  const privacyCount = usePrivacyRequestCount();
   const pathname = usePathname();
   const pageTitle = getRouteTitle(pathname);
   const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
@@ -532,6 +534,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
               user={user}
               reviewCount={gateStatus?.sections?.documents?.count ?? 0}
               messageCount={messageCount}
+              privacyCount={privacyCount}
               onLogout={handleLogout}
               onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
               isZantaraOpen={isZantaraOpen}
@@ -561,6 +564,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   user={user}
                   reviewCount={gateStatus?.sections?.documents?.count ?? 0}
                   messageCount={messageCount}
+                  privacyCount={privacyCount}
                   onLogout={handleLogout}
                   onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
                   isZantaraOpen={isZantaraOpen}
