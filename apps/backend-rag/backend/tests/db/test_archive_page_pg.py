@@ -21,7 +21,7 @@ from backend.tests.db.test_portal_home_dates_pg import (
 def _page(days: int = 20, **said: Any) -> dict[str, Any]:
     page = {
         "file_id": "file-of-the-permit",
-        "reader": 3,
+        "reader": 4,
         "permit_kind": "itas",
         "holder_name": "PERSON ONE",
         "visa_number": "N1",
@@ -64,7 +64,7 @@ async def test_the_portal_tells_the_day_of_the_page(db_tx, columns, end) -> None
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("reader", "end"), [(None, None), (2, None), (3, 20), (4, 20)])
+@pytest.mark.parametrize(("reader", "end"), [(None, None), (3, None), (4, 20), (5, 20)])
 async def test_the_page_of_an_older_reader_says_nothing(db_tx, reader, end) -> None:
     client = await _client(db_tx)
     for table in ("practices", "practice_types"):

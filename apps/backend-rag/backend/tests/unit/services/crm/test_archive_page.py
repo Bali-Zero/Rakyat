@@ -118,7 +118,7 @@ def test_with_the_card_s_own_number_another_name_is_a_nickname():
         {"expiry_date": date(2026, 3, 1)},
         {"ocr_extracted_data": {"raw_response": {"permit_kind": "itk"}}},
         {"archive_page": None},
-        {"archive_page": {"file_id": "f", "reader": 3}},
+        {"archive_page": {"file_id": "f", "reader": 4}},
     ],
 )
 def test_what_the_document_says_by_itself_comes_first(columns):

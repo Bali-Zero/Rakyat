@@ -37,12 +37,11 @@ A case that the client may not see counts like a paper that they may not see: it
 that is no longer true, and nothing of it is told.
 
 The date on the client card does not say when it was written. It is asked when no permit, stamp or
-exit paper speaks, and when the KITAS or KITAP that speaks is over and the card is still to come: the
-new permit was never filed. It says nothing when it repeats the last day to enter of an e-visa or the
-date of a paper of somebody else, when it is over and the person can still enter with an e-visa, in
-the place of a missing stamp and, beside a permit that is over, when it repeats a date of any paper. A
-card date still to come is ``known`` whatever the cases say: nothing proves that it is older than they
-are. One that is over is ``renewed`` or ``closed`` when the last case was completed near it or later.
+exit paper speaks. It says nothing when it repeats the last day to enter of an e-visa or the date of
+a paper of somebody else, when it is over and the person can still enter with an e-visa, and in the
+place of a missing stamp. A card date still to come is ``known`` whatever the cases say: nothing
+proves that it is older than they are. One that is over is ``renewed`` or ``closed`` when the last
+case was completed near it or later.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -289,28 +288,15 @@ def _by_the_card(card: date, cases: Iterable[Case], today: date) -> StayDate:
     return StayDate("known", card)
 
 
-def _is_on_a_paper(day: date, documents: Iterable[Mapping[str, Any]]) -> bool:
-    """A paper says this day, also one that is hidden, archived, rejected or deleted."""
-    return any(
-        day in (_as_date(d.get("expiry_date")), _as_date(_read(d).get("entry_deadline")))
-        for d in documents
-    )
-
-
 def decide_stay(
     client: Mapping[str, Any],
     documents: Sequence[Mapping[str, Any]],
     cases: Sequence[Case] = (),
     *,
     today: date | None = None,
-    with_deleted: bool = False,
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
-    company, ``client_type``; the documents and the cases are the client's own, not of a relative.
-
-    ``with_deleted``: the deleted papers are among ``documents``. Only then can the card speak beside
-    a permit that is over, because its date can be the one of a paper that somebody deleted.
-    """
+    company, ``client_type``; the documents and the cases are the client's own, not of a relative."""
     today = today or today_wita()
     card = _as_date(client["visa_expiry_date"])
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
@@ -362,9 +348,6 @@ def decide_stay(
     if entries:
         live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
-    over = live.bucket == STAY and end < today
-    if with_deleted and card and over and card >= today and not _is_on_a_paper(card, documents):
-        return StayDate("known", card)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
     if entries:
@@ -410,8 +393,8 @@ async def fetch_stay_dates(
                    'full_name', ocr_extracted_data->'raw_response'->>'full_name',
                    'holder_name', ocr_extracted_data->'raw_response'->>'holder_name'
                )) AS ocr_extracted_data
-        FROM documents d
-        WHERE family_member_id IS NULL
+        FROM documents AS d
+        WHERE family_member_id IS NULL AND deleted_at IS NULL
           AND (expiry_date IS NOT NULL OR {HAS_ARCHIVE_PAGE}
                OR ocr_extracted_data->'raw_response'->>'permit_kind' = 'evisa')
           AND ($1::bigint[] IS NULL OR client_id = ANY($1::bigint[]))
@@ -422,9 +405,7 @@ async def fetch_stay_dates(
         documents[row["client_id"]].append(as_paper(row, by_id.get(row["client_id"])))
     cases = await fetch_completed_cases(conn, client_ids, today=today)
     return {
-        c["id"]: decide_stay(
-            c, documents[c["id"]], cases.get(c["id"], ()), today=today, with_deleted=True
-        )
+        c["id"]: decide_stay(c, documents[c["id"]], cases.get(c["id"], ()), today=today)
         for c in cards
     }
 

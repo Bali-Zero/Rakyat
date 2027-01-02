@@ -17,10 +17,9 @@ def stay(
     *papers: dict[str, Any],
     card: int | None = None,
     cases: list[Case] | None = None,
-    with_deleted: bool = True,
 ) -> StayDate:
     client = {"full_name": "Person One", "visa_expiry_date": None if card is None else day(card)}
-    return decide_stay(client, papers, cases or [], today=TODAY, with_deleted=with_deleted)
+    return decide_stay(client, papers, cases or [], today=TODAY)
 
 
 def done(
