@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PrivacyChangeNotice } from "@/components/privacy/PrivacyChangeNotice";
 import { PrivacyRequestForm } from "@/components/privacy/PrivacyRequestForm";
 import { REQUEST_COPY } from "@/components/privacy/request-copy";
 
@@ -46,6 +47,8 @@ export default function PrivacyPolicyPage() {
           Last updated: December 2026 · Effective: October 17, 2024
         </p>
       </header>
+
+      <PrivacyChangeNotice locale="en" />
 
       <div style={{ color: "var(--text-secondary)", maxWidth: "72ch" }}>
         <Section title="1. Who We Are" first>
