@@ -54,6 +54,7 @@ Decision matrix (C4)
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -65,6 +66,7 @@ import asyncpg
 
 from backend.services.intake.enqueue import PIPELINE_VERSION
 from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
+from backend.services.intake.own_invoice import own_invoice_number
 
 logger = logging.getLogger("zantara.intake.routing")
 
@@ -1536,6 +1538,9 @@ async def _try_auto_attach_after_route(
     """
     if proposal_id is None or effective_status != "review_pending":
         return None
+    if (proposal.get("commit_gate") or {}).get("own_invoice"):
+        # In review all the same: the parking is off, or an older proposal came back.
+        return {"skipped": "own_invoice"}
 
     # Per-batch suppression (drive contact auto-create, design gate R3-6): a
     # reroute tagged with a suppressed pipeline_version must NEVER evaluate the
@@ -1644,7 +1649,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # ON CONFLICT silently drops the fresh proposal.
         qrow = await conn.fetchrow(
             "SELECT sender_phone, source_path, pipeline_version, source_context,"
-            " client_id_hint"
+            " client_id_hint, blob_path"
             " FROM intake_queue WHERE id = $1",
             queue_id,
         )
@@ -1684,6 +1689,16 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         # commit_gate either way so the reason is auditable.
         noise = is_noise_proposal(doc_type, classify_out)
         proposal["commit_gate"]["noise"] = noise
+        # An invoice of ours is parked in the same place: there is nothing to file.
+        own_invoice = await asyncio.to_thread(
+            own_invoice_number, classify_out, qrow["blob_path"] if qrow else None
+        )
+        proposal["commit_gate"]["own_invoice"] = own_invoice
+        if own_invoice:
+            proposal["commit_gate"] |= {
+                "auto_attach_eligible": False,
+                "company_attach_eligible": False,
+            }
 
         # LEVA 3 — dedup wall (Zero 2026-06-21). The same file, already filed on the resolved
         # client, must NOT re-enter /review for a human to re-catalog: born 'duplicate' (parked,
@@ -1704,7 +1719,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
             conn, resolved_client_id, doc_type
         )
 
-        if noise and quarantine_enabled():
+        if (noise or own_invoice) and quarantine_enabled():
             initial_status = "quarantine"
         elif is_dup and dedup_wall_enabled():
             initial_status = "duplicate"
