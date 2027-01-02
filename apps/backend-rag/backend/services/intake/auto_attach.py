@@ -342,7 +342,7 @@ async def _same_type_on_profile(
     filed the other is a second document too. The lock is tried and never waited for, so it cannot
     deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
     """
-    if not doc_type:
+    if not (doc_type or "").strip():
         return True
     alone = await conn.fetchval(
         "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",

@@ -191,13 +191,16 @@ def dedup_wall_enabled() -> bool:
 
 
 # The reader and the CRM name these in different ways: a "kitas" a person files becomes "itas".
+# The last two are different papers that the CRM keeps under one code, so a card cannot tell them.
 _ONE_TYPE = (
-    ("itas", "kitas"),
+    ("itas", "kitas", "kitas_card"),
+    ("itap", "kitap"),
     ("e_visa", "visa", "visa_kunjungan", "voa"),
     ("birth_cert", "birth_certificate"),
     ("marriage_cert", "marriage_certificate"),
     ("payment_receipt", "receipt"),
-    ("oss", "oss_certificate"),
+    ("nib", "oss", "oss_certificate"),
+    ("npwp", "npwp_company"),
     ("health_cert", "medical_insurance"),
     ("akta_pendirian", "profil_perseroan"),
 )
@@ -205,6 +208,7 @@ _ONE_TYPE = (
 
 def names_of_type(doc_type: str) -> list[str]:
     """Every name under which a document of this type can be on a card."""
+    doc_type = doc_type.strip().lower()
     return list(next((names for names in _ONE_TYPE if doc_type in names), (doc_type,)))
 
 

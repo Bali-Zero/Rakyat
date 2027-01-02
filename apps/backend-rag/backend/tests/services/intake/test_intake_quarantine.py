@@ -11,7 +11,7 @@ noise it exists to catch). The 2026-06-12 backlog poisoning (782 empty-OCR
 
 from __future__ import annotations
 
-from backend.services.intake import closed_taxonomy
+from backend.services.intake import closed_taxonomy, extract
 from backend.services.intake.routing import (
     QUARANTINE_MIN_OCR_CHARS,
     _ocr_char_count,
@@ -155,12 +155,17 @@ class _FakeConn:
 
 
 def test_one_type_has_every_name_the_reader_and_the_crm_give_it():
-    assert names_of_type("kitas") == names_of_type("itas") == ["itas", "kitas"]
+    assert names_of_type("kitas") == names_of_type(" ITAS ") == ["itas", "kitas", "kitas_card"]
     assert names_of_type("visa") == names_of_type("voa")
-    assert names_of_type("itap") == ["itap"], "another permit, another document"
+    assert names_of_type("nib") == names_of_type("oss_certificate")
+    assert names_of_type("itk") == ["itk"], "another permit, another document"
     # A code the two taxonomies know as one and the same is one type here as well.
     for reader, crm in closed_taxonomy.CODE_ALIASES.items():
         assert crm == "other" or crm in names_of_type(reader)
+    # And a name the reader turns into another one, when a card can have it.
+    for name, reader in extract._DOC_TYPE_ALIASES.items():
+        if name in {*closed_taxonomy.COMPLETE_DOCUMENT_CATEGORY_MAP, "kitap", "kitas_card", "oss"}:
+            assert name in names_of_type(reader)
 
 
 async def test_a_document_of_the_same_type_is_seen_whatever_it_says():

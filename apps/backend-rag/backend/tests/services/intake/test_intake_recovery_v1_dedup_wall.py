@@ -11,6 +11,7 @@ auto-attach reads) must stay out of every attach gate, switches armed.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import uuid
@@ -368,6 +369,18 @@ async def test_the_same_number_on_another_file_is_for_a_person(pool, client, mon
     _, status, gate = await _route(pool, client, "intake-v1", _pdf())
     assert status == "review_pending"
     assert (gate["dedup_already_on_profile"], gate["same_type_on_profile"]) == (False, True)
+
+
+@pytest.mark.asyncio
+async def test_the_same_file_is_known_under_the_other_name_of_its_type(pool, client):
+    content = _pdf()
+    proposal_id, _, _ = await _route(pool, client, "intake-v1", content)
+    await _file_on_profile(pool, client, proposal_id, "itas")
+    blob_hash = hashlib.sha256(content).hexdigest()
+    async with pool.acquire() as conn:
+        for doc_type, known in (("kitas", True), ("itap", False)):
+            found = await client_already_has_blob(conn, client["id"], doc_type, blob_hash)
+            assert found is known
 
 
 @pytest.mark.asyncio

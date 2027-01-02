@@ -970,7 +970,9 @@ async def test_apply_triage_plan_locks_both_p_and_q_and_never_rereads_unlocked_q
             "_strong_id_still_owned",
             new=AsyncMock(return_value=(True, "ok")),
         ),
-        patch.object(auto_attach, "_same_type_on_profile", new=AsyncMock(side_effect=[True, False])),
+        patch.object(
+            auto_attach, "_same_type_on_profile", new=AsyncMock(side_effect=[True, False])
+        ) as second,
         patch.object(writer, "execute_commit", side_effect=_fake_execute_commit),
         patch.object(crm_delivery, "deliver_committed_to_crm", deliver_mock),
     ):
@@ -990,6 +992,7 @@ async def test_apply_triage_plan_locks_both_p_and_q_and_never_rereads_unlocked_q
             confirm_plan_sha256=summary.plan_sha256,
         )
 
+    assert [call.args[1:] for call in second.await_args_list] == [(11, "passport")] * 2
     assert len(seen_lock_sql) == 1
     assert "JOIN intake_queue q ON q.id = p.queue_id" in seen_lock_sql[0]
     assert "LEFT JOIN" not in seen_lock_sql[0]
