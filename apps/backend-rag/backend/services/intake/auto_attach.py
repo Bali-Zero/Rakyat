@@ -49,7 +49,7 @@ from typing import Any
 
 import asyncpg
 
-from backend.services.intake import client_enricher
+from backend.services.intake import client_enricher, permit_pdf
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
 from backend.services.intake.routing import (
@@ -333,14 +333,90 @@ def _matched_value_is_valid(method: str, value: str) -> bool:
     return bool(norm) and norm == value
 
 
+# Each extension of a stay is a new paper of the same type, with another end.
+_STAY_PERMITS = frozenset({"itk", "itas", "kitas", "kitas_card", "itap", "kitap"})
+
+
+async def _certain_permit(conn: asyncpg.Connection, client_id: int, stage_output: Any) -> bool:
+    """An original permit PDF whose passport number is the card's, with no other birth date."""
+    extract = intake_writer._as_dict(intake_writer._as_dict(stage_output).get("extract"))
+    if extract.get("extraction_model") != permit_pdf.MODEL:
+        return False
+    read = _ID_NORM_RE.sub("", str(_extracted_field(stage_output, "passport_no") or "")).upper()
+    card = await conn.fetchval("SELECT passport_number FROM clients WHERE id = $1", client_id)
+    return (
+        bool(read)
+        and read == _ID_NORM_RE.sub("", card or "").upper()
+        and not await _born_on_another_day(conn, client_id, stage_output)
+    )
+
+
+def _another_senders_phone(matches: list[dict[str, Any]], name: object) -> bool:
+    """The phone of one client whose name is neither inside the document's nor around it.
+
+    The holder's own card never passes: the gate's name rule puts the two names one in the other.
+    """
+    if len(matches) != 1:
+        return False
+    sender, subject = _name_tokens(matches[0].get("name")), _name_tokens(name)
+    return not (sender <= subject or subject <= sender)
+
+
+async def _is_another_permit(
+    conn: asyncpg.Connection, client_id: int, doc_type: str, permit: Any
+) -> bool:
+    """Every permit of the type on the card ends on a known day, and none on this one's.
+
+    A row the intake filed has no date of its own: its proposal says it.
+    """
+    ends = client_enricher._to_date(_extracted_field(permit["stage_output"], "expiry"))
+    if doc_type.strip().lower() not in _STAY_PERMITS or ends is None:
+        return False
+    same_bytes = await conn.fetchval(
+        """
+        SELECT 1 FROM documents d
+        JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
+        JOIN intake_queue q ON q.id = p.queue_id
+        WHERE d.client_id = $1
+          AND q.blob_hash = (SELECT blob_hash FROM intake_queue WHERE id = $2)
+        LIMIT 1
+        """,
+        client_id,
+        permit["queue_id"],
+    )
+    if same_bytes:
+        return False
+    rows = await conn.fetch(
+        """
+        SELECT d.expiry_date, p.routing, q.stage_output
+        FROM documents d
+        LEFT JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
+        LEFT JOIN intake_queue q ON q.id = p.queue_id
+        WHERE d.client_id = $1 AND d.document_type = ANY($2::text[])
+        """,
+        client_id,
+        names_of_type(doc_type),
+    )
+    on_card = set()
+    for row in rows:
+        fields = intake_writer._as_dict(row["routing"]).get("fields")
+        page = {"extract": {"fields": fields}} if isinstance(fields, dict) else row["stage_output"]
+        on_card.add(
+            row["expiry_date"] or client_enricher._to_date(_extracted_field(page, "expiry"))
+        )
+    return not on_card & {None, ends}
+
+
 async def _same_type_on_profile(
-    conn: asyncpg.Connection, client_id: int, doc_type: str | None
+    conn: asyncpg.Connection, client_id: int, doc_type: str | None, permit: Any = None
 ) -> bool:
     """A second document of a type is for a person: it can be the same one again, or a child's.
 
     Asked inside the commit TX. Two copies can reach the gates side by side: while one is being
     filed the other is a second document too. The lock is tried and never waited for, so it cannot
     deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
+
+    ``permit`` is the locked row of a ``_certain_permit``: another permit is not a second one.
     """
     if not (doc_type or "").strip():
         return True
@@ -348,7 +424,10 @@ async def _same_type_on_profile(
         "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
         f"intake-file:{client_id}:{names_of_type(doc_type)[0]}",
     )
-    return not alone or await client_already_has_doc_type(conn, client_id, doc_type)
+    return not alone or (
+        await client_already_has_doc_type(conn, client_id, doc_type)
+        and not (permit and await _is_another_permit(conn, client_id, doc_type, permit))
+    )
 
 
 async def _strong_id_still_owned(
@@ -778,6 +857,7 @@ async def evaluate_nameid_concordance(
     client_id: int | None,
     sender_phone: str | None,
     extracted_name: str | None,
+    certain_permit: bool = False,
 ) -> dict[str, Any]:
     """LEVA-3 gate: strong-id + document-subject-name concordance, no-phone sources only.
 
@@ -790,7 +870,8 @@ async def evaluate_nameid_concordance(
 
     A sender phone that resolves to ANY client makes this gate abstain:
     every present-phone verdict (agree / disagree / shared) belongs to LEVA 2,
-    and name evidence must never overrule a phone signal. READ-ONLY.
+    and name evidence must never overrule a phone signal. The one exception is a
+    ``certain_permit`` sent by somebody else (``_another_senders_phone``). READ-ONLY.
     """
     if decision != "AUTO_ATTACH":
         return {"concordant": False, "reason": f"decision={decision} (not AUTO_ATTACH)"}
@@ -798,7 +879,9 @@ async def evaluate_nameid_concordance(
         return {"concordant": False, "reason": "AUTO_ATTACH but routing.client_id unresolved"}
 
     phone_matches = await _match_sender_phone(conn, sender_phone)
-    if phone_matches:
+    if phone_matches and not (
+        certain_permit and _another_senders_phone(phone_matches, extracted_name)
+    ):
         return {
             "concordant": False,
             "reason": (
@@ -818,7 +901,7 @@ async def evaluate_nameid_concordance(
     return {
         "concordant": True,
         "reason": (
-            "no phone signal exists for this source; strong-id resolves to a single "
+            "no phone signal counts against it; strong-id resolves to a single "
             "client and document subject name matches"
         ),
     }
@@ -1271,8 +1354,12 @@ async def _try_nameid_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
+            certain = locked_client_id is not None and await _certain_permit(
+                conn, locked_client_id, locked["stage_output"]
+            )
             verdict = await evaluate_nameid_concordance(
                 conn,
+                certain_permit=certain,
                 decision=locked_decision,
                 client_id=locked_client_id,
                 sender_phone=locked["sender_phone"],
@@ -1305,7 +1392,9 @@ async def _try_nameid_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
-            if await _same_type_on_profile(conn, locked_client_id, routing.get("doc_type")):
+            if await _same_type_on_profile(
+                conn, locked_client_id, routing.get("doc_type"), locked if certain else None
+            ):
                 return {
                     "committed": False,
                     "skipped": "same_type_on_profile",
