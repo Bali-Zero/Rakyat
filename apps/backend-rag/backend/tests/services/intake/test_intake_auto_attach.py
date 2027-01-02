@@ -489,6 +489,7 @@ async def test_the_phone_gate_wants_the_same_birth_date_when_both_are_known(
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
     agree = AsyncMock(return_value={"concordant": True})
     monkeypatch.setattr(auto_attach, "evaluate_direct_phone_concordance", agree)
+    monkeypatch.setattr(auto_attach, "_same_type_on_profile", AsyncMock(return_value=False))
     planned = AsyncMock(side_effect=RuntimeError("it goes on to the filing"))
     monkeypatch.setattr(auto_attach.intake_writer, "plan_commit", planned)
     gate = auto_attach.try_direct_phone_auto_attach(
