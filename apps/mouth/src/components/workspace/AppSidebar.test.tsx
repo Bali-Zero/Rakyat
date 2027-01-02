@@ -264,6 +264,22 @@ describe("AppSidebar", () => {
     expect(numbered.map((a) => a.getAttribute("href"))).toEqual(["/messages"]);
   });
 
+  it("shows how many data requests are open, beside Data requests only", () => {
+    const { container } = render(
+      <AppSidebar
+        user={{ name: "Rio", email: "rio@example.test" }}
+        privacyCount={3}
+        onLogout={() => undefined}
+      />,
+    );
+    const numbered = [...container.querySelectorAll("nav a[href]")].filter(
+      (a) => a.textContent?.includes("3"),
+    );
+    expect(numbered.map((a) => a.getAttribute("href"))).toEqual([
+      "/privacy-requests",
+    ]);
+  });
+
   it("shows no zero when no client message waits", () => {
     render(
       <AppSidebar

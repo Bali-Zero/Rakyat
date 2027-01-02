@@ -54,7 +54,7 @@ vi.mock("@/hooks/useClientMessageCount", () => ({
   useClientMessageCount: () => 4,
 }));
 vi.mock("@/hooks/usePrivacyRequestCount", () => ({
-  usePrivacyRequestCount: () => 0,
+  usePrivacyRequestCount: () => 7,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -85,8 +85,14 @@ vi.mock("@/lib/api", async () => {
 });
 
 vi.mock("@/components/workspace/AppSidebar", () => ({
-  AppSidebar: (props: { ariaLabel?: string; messageCount?: number }) => (
-    <aside aria-label={props.ariaLabel}>{props.messageCount} messages</aside>
+  AppSidebar: (props: {
+    ariaLabel?: string;
+    messageCount?: number;
+    privacyCount?: number;
+  }) => (
+    <aside aria-label={props.ariaLabel}>
+      {props.messageCount} messages, {props.privacyCount} data requests
+    </aside>
   ),
 }));
 
@@ -201,7 +207,7 @@ describe("WorkspaceLayout CELL decommission", () => {
     for (const name of ["Primary", "Primary (mobile)"])
       expect(
         await screen.findByRole("complementary", { name }),
-      ).toHaveTextContent("4 messages");
+      ).toHaveTextContent("4 messages, 7 data requests");
   });
 
   it("uses a full cross-origin navigation when a client lands on kita", async () => {

@@ -5,8 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 
-export const privacyRequestCountKey = (sub: string) =>
-  ["crm", "privacy-request-count", sub] as const;
+/** Every query about these requests starts like this, then says whose they are. */
+export const PRIVACY_REQUESTS = ["crm", "privacy-requests"] as const;
 
 /**
  * The number beside Data requests in the menu: the open ones the person answers for (an admin
@@ -15,7 +15,7 @@ export const privacyRequestCountKey = (sub: string) =>
 export function usePrivacyRequestCount(): number {
   const sub = useSessionIdentity()?.sub ?? "";
   const { data } = useQuery({
-    queryKey: privacyRequestCountKey(sub),
+    queryKey: [...PRIVACY_REQUESTS, sub, "count"],
     queryFn: async () =>
       (
         await api.get<{ open: number; late: number }>(
