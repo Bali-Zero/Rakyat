@@ -2077,10 +2077,15 @@ async def extract_fields(
         for p in (ocr_text_per_page or [])
     ]
     name, number = kitas_holder.labeled_holder(pages)
+    if not number and (holder := kitas_holder.permit_holder(pages)):
+        # The permit's own form, and only when the page labels the same name or the extraction
+        # read it by itself: a title alone could be a place.
+        read = {str(fields["name"].get("value") or ""), name[0] if name else ""}
+        if kitas_holder.letters(holder[0]) in map(kitas_holder.letters, read):
+            name, number = (holder[0], holder[2]), (holder[1], holder[2])
     empty = {"value": None, "confidence": 0.0, "source_page": None}
     fields["passport_no"] = empty.copy()
-    if permit == "kitas":
-        fields["passport_expiry"] = empty.copy()
+    fields["passport_expiry"] = empty.copy()
     if name:
         current_name = fields["name"].get("value")
         # A unique pair explicitly labels the holder on the same page.
@@ -2093,14 +2098,12 @@ async def extract_fields(
             _set_if_present(fields, "name", name, person_name=True)
             _set_if_present(fields, "passport_no", number)
             expiry = kitas_holder.passport_expiry(pages[name[1] - 1])
-            if expiry and permit == "kitas":
+            if expiry:
                 _set_if_present(fields, "passport_expiry", (expiry, name[1]), date=True)
     portal_pages = [
-        (page_no, page)
-        for page_no, page in enumerate(pages, 1)
-        if permit == "kitas" and kitas_holder.portal_page(page)
+        (page_no, page) for page_no, page in enumerate(pages, 1) if kitas_holder.portal_page(page)
     ]
-    if portal_pages:
+    if portal_pages and permit == "kitas":
         # Only explicit validity in the permit block can supply a portal's
         # permit expiry. In particular a blank validity defeats a model guess.
         explicit = [
@@ -2109,7 +2112,7 @@ async def extract_fields(
         fields["expiry"] = empty.copy()
         if len({date for date, _ in explicit}) == 1:
             _set_if_present(fields, "expiry", explicit[0], date=True)
-    # The optional passport fields do not change the existing stage metric.
+    # The two optional passport fields do not change the existing stage metric.
     result["any_low_confidence"] = any(
         fields[key]["confidence"] < _LOW_CONFIDENCE_THRESHOLD
         for key, _, _ in DOC_TYPE_FIELDS[permit]

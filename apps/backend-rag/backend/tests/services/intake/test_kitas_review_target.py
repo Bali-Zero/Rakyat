@@ -115,6 +115,27 @@ def test_approve_conflict_keeps_claim_and_returns_message_without_filing(monkeyp
     deliver.assert_not_awaited()
 
 
+@pytest.mark.parametrize("doc_type", ["itk", "itap"])
+@pytest.mark.parametrize(("selected_uuid", "blocked"), [(OTHER_UUID, True), (HOLDER_UUID, False)])
+async def test_every_stay_permit_is_filed_on_its_holder(
+    monkeypatch, doc_type, selected_uuid, blocked
+):
+    prop, queue, conn = review_case(selected_uuid)
+    prop["routing"]["doc_type"] = doc_type
+    prop["entity_resolution"]["reason"] = {}
+    monkeypatch.setattr(crm_push, "lookup_kitas_holder", AsyncMock(return_value=EXACT))
+    plan = await writer.plan_commit(
+        prop,
+        conn,
+        committed_by="reviewer",
+        override_client_id=12,
+        client_explicit=True,
+        locked_queue=queue,
+    )
+    assert plan.blocked is blocked
+    assert plan.payload.get("kita_holder") == (None if blocked else EXACT)
+
+
 async def test_clearing_fields_cannot_hide_a_newly_confirmed_holder(monkeypatch):
     prop, queue, conn = review_case(OTHER_UUID)
     prop["entity_resolution"]["reason"] = {}
