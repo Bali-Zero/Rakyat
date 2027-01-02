@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Bali Visa Agency 2026 | KITAS, PT PMA, Golden Visa Services",
+  title: "Bali Visa Agency 2027 | KITAS, PT PMA, Golden Visa Services",
   description:
     "Complete visa and business services in Bali. KITAS, PT PMA, Golden Visa, tax compliance.",
   alternates: {
