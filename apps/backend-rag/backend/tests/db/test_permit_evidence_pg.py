@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 from urllib.parse import urlparse
@@ -178,6 +178,67 @@ async def test_full_consumer_loop(pool, monkeypatch):
     assert await pool.fetchval("SELECT status FROM crm_visa_ocr_jobs") == "completed"
 
 
+async def test_permits_of_the_intake_are_queued_and_read_again_once(pool, monkeypatch):
+    now = datetime.now(UTC)
+    monkeypatch.setattr(jobs, "_READER_LEARNED", now - timedelta(hours=1))
+    await pool.execute("DELETE FROM crm_visa_ocr_jobs")
+    await pool.execute(
+        """INSERT INTO documents(id,client_id,document_type,file_id,ocr_status,intake_idempotency_key)
+        VALUES(10,42,'itk','file-never-10','pending','ik:10'),
+              (11,42,'kitas','file-refused-11','review','ik:11'),
+              (12,42,'kitas','file-recent-12','review','ik:12'),
+              (13,42,'passport','file-other-13','pending','ik:13'),
+              (14,42,'kitas','file-read-14','completed','ik:14'),
+              (15,42,'kitas','file-issued-15','review','issued-stay:15')"""
+    )
+    await pool.execute(
+        """INSERT INTO crm_visa_ocr_jobs(document_id,status,attempts,available_at)
+        SELECT id,CASE id WHEN 14 THEN 'completed' ELSE 'review' END,3,
+               now()-CASE id WHEN 12 THEN interval '1 minute' ELSE interval '1 day' END
+        FROM documents WHERE id IN (11,12,14,15)"""
+    )
+    # Before its moment comes, only what was never queued.
+    monkeypatch.setattr(jobs, "_READER_LEARNED", now + timedelta(hours=1))
+    assert await jobs.enroll_intake_permits(pool) == 1
+    monkeypatch.setattr(jobs, "_READER_LEARNED", now - timedelta(hours=1))
+    assert await jobs.enroll_intake_permits(pool) == 1
+    queued = "SELECT array_agg(document_id ORDER BY document_id) FROM crm_visa_ocr_jobs WHERE status='pending'"
+    assert await pool.fetchval(queued) == [10, 11]
+    assert await jobs.enroll_intake_permits(pool) == 0
+
+    # The refused one may be written, and a second refusal stays one.
+    job = await jobs.claim(pool, doc_id=11)
+    assert job["attempts"] == 0
+    assert await jobs.finish(pool, job, dict(STAY)) == ("completed", True)
+    assert await pool.fetchval("SELECT document_type FROM documents WHERE id=11") == "itk"
+    job = await jobs.claim(pool, doc_id=10)
+    assert await jobs.finish(pool, job, None) == ("review", False)
+    assert await jobs.enroll_intake_permits(pool) == 0
+
+
+async def test_the_loop_queues_the_permits_of_the_intake_when_idle(pool, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    stop = asyncio.Event()
+
+    @asynccontextmanager
+    async def enter(*args, **kwargs):
+        yield pool
+
+    async def read(job):
+        stop.set()
+        return STAY
+
+    await pool.execute("DELETE FROM crm_visa_ocr_jobs")
+    await pool.execute(
+        "UPDATE documents SET document_type='itk',intake_idempotency_key='ik:1' WHERE id=1"
+    )
+    monkeypatch.setattr(jobs.asyncpg, "create_pool", enter)
+    monkeypatch.setattr(jobs, "extract", read)
+    await asyncio.wait_for(jobs.run_visa_loop("local", stop), timeout=3)
+    assert await pool.fetchval("SELECT status FROM crm_visa_ocr_jobs") == "completed"
+
+
 @pytest.mark.parametrize(
     "conflict",
     [
@@ -229,6 +290,46 @@ async def test_conflicting_declared_type_never_saves_a_stay(pool, label, kind):
         )
     ) == ("review", None, None)
     assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
+
+
+@pytest.mark.parametrize(
+    ("key", "label", "kind", "index", "saved"),
+    [
+        ("ik:0001", "kitas", "itk", "D122B15", "itk"),
+        ("ik:0001", "itk", "itk", "D122B15", "itk"),
+        ("ik:0001", "itap", "itas", "E28A", "kitas"),
+        # No other writer guesses: a person, a case delivery, an issued permit.
+        (None, "kitas", "itk", "D122B15", None),
+        ("case-delivery:1", "kitas", "itk", "D122B15", None),
+        # Only between stay permits, and only when the page names its kind.
+        ("ik:0001", "visa", "itas", "E28A", "visa"),
+        ("ik:0001", "evisa", "itk", "D122B15", None),
+        ("ik:0001", "imk", "itas", "E28A", None),
+        ("ik:0001", "kitas", "imk", "E28A", None),
+        ("ik:0001", "kitas", None, "D122B15", None),
+        # The index has to say the same as the title.
+        ("ik:0001", "kitas", "itk", "E28A", None),
+        ("ik:0001", "itk", "itas", "D122B15", None),
+        ("ik:0001", "itk", "itas", "E28A", "kitas"),
+    ],
+)
+async def test_the_permit_corrects_the_type_the_intake_guessed(
+    pool, key, label, kind, index, saved
+):
+    await pool.execute(
+        "UPDATE documents SET document_type=$1,intake_idempotency_key=$2 WHERE id=1", label, key
+    )
+    job = await jobs.claim(pool)
+    fields = dict(STAY, permit_kind=kind, visa_type=index, visa_index=index)
+    result = await jobs.finish(pool, job, fields)
+    row = await pool.fetchrow("SELECT document_type,expiry_date FROM documents WHERE id=1")
+    if saved:
+        assert result == ("completed", True)
+        assert tuple(row) == (saved, date(2027, 5, 14))
+    else:
+        assert result == ("review", False)
+        assert tuple(row) == (label, None)
+        assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
 
 
 async def test_typed_upload_is_not_a_substitute_for_a_printed_stay(pool):

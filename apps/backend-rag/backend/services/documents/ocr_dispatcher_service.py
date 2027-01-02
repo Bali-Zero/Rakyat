@@ -19,6 +19,7 @@ import os
 from typing import Any
 
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.permit_label import declared_permit_kind
 
 logger = get_logger(__name__)
 
@@ -196,29 +197,25 @@ async def dispatch_ocr_by_folder(
         "telex",
         "evisa",
     ]
-    if any(kw in fn_lower for kw in visa_keywords):
-        if (
-            any(kw in fn_lower for kw in visa_keywords)
-            or "permit" in fn_lower
-            or "stay" in fn_lower
-        ):
-            logger.info("OCR dispatch: visa detected for client %s, file %s", client_id, filename)
-            ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id)
-            await _kg_link_after_ocr(
-                db_pool,
-                file_id=file_id,
-                client_id=client_id,
-                doc_type="visa",
-                handler_result=ocr_result,
-                doc_id=doc_id,
-                filename=filename,
-            )
-            return {
-                "dispatched": True,
-                "handler": "visa",
-                "tier": "filename",
-                "result": ocr_result,
-            }
+    # The intake names a file by its type and source: "itk-...". A name alone is no proof of an ITK.
+    if any(kw in fn_lower for kw in visa_keywords) or declared_permit_kind(document_type):
+        logger.info("OCR dispatch: visa detected for client %s, file %s", client_id, filename)
+        ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id)
+        await _kg_link_after_ocr(
+            db_pool,
+            file_id=file_id,
+            client_id=client_id,
+            doc_type="visa",
+            handler_result=ocr_result,
+            doc_id=doc_id,
+            filename=filename,
+        )
+        return {
+            "dispatched": True,
+            "handler": "visa",
+            "tier": "filename",
+            "result": ocr_result,
+        }
 
     # NIB detection
     if "nib" in fn_lower or "berusaha" in fn_lower or "oss" in fn_lower:
