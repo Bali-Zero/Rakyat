@@ -58,6 +58,7 @@ from typing import Any, Literal, NamedTuple
 import asyncpg
 
 from backend.app.utils.json_utils import from_jsonb
+from backend.services.crm.archive_page import ARCHIVE_PAGE, HAS_ARCHIVE_PAGE, with_its_page
 from backend.services.crm.client_attention import (
     ENTRY,
     EPO,
@@ -358,8 +359,12 @@ def decide_stay(
     return StayDate("known", end, live.label, document_id)
 
 
-def as_paper(row: Mapping[str, Any]) -> dict[str, Any]:
-    """A row of ``documents`` for the rule, with the last day to enter of an e-visa as its date."""
+def as_paper(row: Mapping[str, Any], client: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """A row of ``documents`` for the rule, with the last day to enter of an e-visa as its date.
+
+    With the ``client``, the page that the archive reader kept beside the document speaks too.
+    """
+    row = with_its_page(row, client) if client else row
     return _dated({**row, "ocr_extracted_data": from_jsonb(row["ocr_extracted_data"])})
 
 
@@ -373,15 +378,17 @@ async def fetch_stay_dates(
     today = today or today_wita()
     cards = await conn.fetch(
         """
-        SELECT id, full_name, client_type, visa_expiry_date FROM clients
+        SELECT id, full_name, client_type, visa_expiry_date, passport_number, date_of_birth
+        FROM clients
         WHERE deleted_at IS NULL AND ($1::bigint[] IS NULL OR id = ANY($1::bigint[]))
         """,
         client_ids,
     )
+    by_id = {c["id"]: c for c in cards}
     documents: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
     for row in await conn.fetch(
-        """
-        SELECT id, client_id, document_type, file_name, status, expiry_date,
+        f"""
+        SELECT id, client_id, document_type, file_name, status, expiry_date, {ARCHIVE_PAGE},
                issue_date, created_at, deleted_at, is_archived,
                jsonb_build_object('raw_response', jsonb_build_object(
                    'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
@@ -390,16 +397,16 @@ async def fetch_stay_dates(
                    'full_name', ocr_extracted_data->'raw_response'->>'full_name',
                    'holder_name', ocr_extracted_data->'raw_response'->>'holder_name'
                )) AS ocr_extracted_data
-        FROM documents
+        FROM documents d
         WHERE family_member_id IS NULL
-          AND (expiry_date IS NOT NULL
+          AND (expiry_date IS NOT NULL OR {HAS_ARCHIVE_PAGE}
                OR ocr_extracted_data->'raw_response'->>'permit_kind' = 'evisa')
           AND ($1::bigint[] IS NULL OR client_id = ANY($1::bigint[]))
         ORDER BY id
         """,
         client_ids,
     ):
-        documents[row["client_id"]].append(as_paper(row))
+        documents[row["client_id"]].append(as_paper(row, by_id.get(row["client_id"])))
     cases = await fetch_completed_cases(conn, client_ids, today=today)
     return {
         c["id"]: decide_stay(

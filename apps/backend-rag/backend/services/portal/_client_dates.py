@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 
 import asyncpg
 
+from backend.services.crm.archive_page import ARCHIVE_PAGE, HAS_ARCHIVE_PAGE
 from backend.services.crm.client_attention import (
     ENTRY,
     EPO,
@@ -73,15 +74,15 @@ async def _read(
     completed exit cases."""
     card = dict(
         await conn.fetchrow(
-            "SELECT full_name, client_type, visa_expiry_date, passport_expiry"
-            " FROM clients WHERE id = $1",
+            "SELECT full_name, client_type, visa_expiry_date, passport_expiry, passport_number,"
+            " date_of_birth FROM clients WHERE id = $1",
             client_id,
         )
     )
     rows = await conn.fetch(
         f"""
         SELECT d.id, d.document_type, d.file_name, d.status, d.expiry_date, d.issue_date,
-               d.created_at, d.deleted_at, d.is_archived,
+               d.created_at, d.deleted_at, d.is_archived, {ARCHIVE_PAGE},
                d.ocr_extracted_data->'raw_response'->>'permit_kind' AS permit_kind,
                d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                jsonb_build_object('raw_response', jsonb_build_object(
@@ -96,13 +97,13 @@ async def _read(
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
         FROM documents d
         WHERE d.client_id = $1 AND d.family_member_id IS NULL
-          AND (d.expiry_date IS NOT NULL
+          AND (d.expiry_date IS NOT NULL OR {HAS_ARCHIVE_PAGE}
                OR d.ocr_extracted_data->'raw_response'->>'permit_kind' = 'evisa')
         ORDER BY d.id
         """,
         client_id,
     )
-    papers = list(map(as_paper, rows))
+    papers = [as_paper(row, card) for row in rows]
     documents = [d for d in papers if _usable(d) and d["expiry_date"]]
     cases = (await fetch_completed_cases(conn, [client_id], today=today)).get(client_id, [])
     stay = decide_stay(card, papers, cases, today=today, with_deleted=True)
