@@ -1345,9 +1345,11 @@ export default function ReviewPage() {
           </Notice>
         ))}
 
-      <div hidden={detail !== null}>
-        <QuickReview onOpen={(id) => void openDetail(id)} onDecided={dropRow} />
-      </div>
+      <QuickReview
+        editorOpen={detail !== null}
+        onOpen={(id) => void openDetail(id)}
+        onDecided={dropRow}
+      />
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>

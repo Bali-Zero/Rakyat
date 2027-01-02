@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/error-handler";
 
-import { QuickReview, UNDO_MS } from "./quick-review";
+import { QuickReview } from "./quick-review";
 
 // Placeholder ids and names only (public repo).
 
@@ -35,7 +35,7 @@ const SECOND = {
 };
 
 let list: { total: number; items: unknown[] };
-let approve: () => Promise<unknown>;
+let answer: (url: string) => Promise<unknown>;
 const onOpen = vi.fn();
 const onDecided = vi.fn();
 
@@ -44,23 +44,29 @@ const sent = () =>
     String(c[0]).replace("/api/intake/review/", ""),
     c[1],
   ]);
-const settle = (ms = 0) =>
-  act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
-const tap = (name: string | RegExp) =>
-  fireEvent.click(screen.getByRole("button", { name }));
+const settle = () => act(async () => {});
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const tap = (name: string | RegExp) => fireEvent.click(button(name));
 
+const view = (editorOpen = false) => (
+  <QuickReview editorOpen={editorOpen} onOpen={onOpen} onDecided={onDecided} />
+);
 async function show() {
-  const view = render(<QuickReview onOpen={onOpen} onDecided={onDecided} />);
+  const shown = render(view());
   await settle();
-  return view;
+  return shown;
+}
+async function file(name: RegExp) {
+  tap(name);
+  tap("Yes, file it");
+  await settle();
 }
 
 describe("QuickReview", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     vi.clearAllMocks();
     list = { total: 2, items: [FIRST, SECOND] };
-    approve = async () => ({
+    answer = async () => ({
       outcome: "committed",
       status: "routed",
       dry_run: false,
@@ -78,14 +84,11 @@ describe("QuickReview", () => {
       url.endsWith("/claim")
         ? { claim_token: "t" }
         : url.endsWith("/approve")
-          ? approve()
+          ? answer(url)
           : {},
     );
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("shows one document, why it waits, and its text when it has no image", async () => {
     await show();
@@ -95,115 +98,157 @@ describe("QuickReview", () => {
     expect(screen.queryByText(SECOND.why)).toBeNull();
   });
 
-  it("files to the tapped client only after the undo time", async () => {
+  it("files to the tapped client after a confirmation, and moves on", async () => {
     await show();
     tap(/Client Two/);
-    expect(screen.getByText(SECOND.why)).toBeInTheDocument();
-    await settle(UNDO_MS - 1);
+    expect(
+      screen.getByText("File it on Client Two's card?"),
+    ).toBeInTheDocument();
     expect(sent()).toEqual([]);
-    await settle(1);
+    tap("Yes, file it");
+    expect(screen.getByText(SECOND.why)).toBeInTheDocument();
+    expect(screen.getByText(/filing to Client Two…/)).toBeInTheDocument();
+    await settle();
     expect(sent()).toEqual([
       ["1/claim", {}],
       ["1/approve", { claim_token: "t", client_id: 22, practice_id: null }],
     ]);
     expect(onDecided).toHaveBeenCalledWith(1);
+    expect(screen.queryByText(/filing to/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("undo sends nothing and brings the document back", async () => {
+  it("back sends nothing", async () => {
     await show();
     tap(/Client One/);
-    tap("Undo");
-    await settle(UNDO_MS * 2);
+    tap("Back");
+    expect(button(/Client One/)).toBeInTheDocument();
     expect(sent()).toEqual([]);
-    expect(screen.getByText(FIRST.why)).toBeInTheDocument();
-    expect(screen.getByText("2 documents to settle")).toBeInTheDocument();
   });
 
-  it("a second decision sends the first one at once", async () => {
+  it("a document that is not a client's is rejected after a confirmation", async () => {
     await show();
-    tap(/Client One/);
     tap("Not a client document");
+    expect(sent()).toEqual([]);
+    tap("Yes, remove it");
     await settle();
-    expect(sent().map(([url]) => url)).toEqual(["1/claim", "1/approve"]);
-    await settle(UNDO_MS);
-    expect(sent().slice(2)).toEqual([
-      ["2/claim", {}],
-      ["2/reject", { claim_token: "t", reason: "Not a client document" }],
+    expect(sent()).toEqual([
+      ["1/claim", {}],
+      ["1/reject", { claim_token: "t", reason: "Not a client document" }],
     ]);
   });
 
-  it("leaving the page sends the decision that was waiting", async () => {
-    const view = await show();
-    tap(/Client One/);
-    view.unmount();
-    await settle();
-    expect(sent().map(([url]) => url)).toEqual(["1/claim", "1/approve"]);
+  it("no button of one document is a button of the next one", async () => {
+    await show();
+    const before = button(/Client Two/);
+    await file(/Client One/);
+    expect(button(/Client Two/)).not.toBe(before);
   });
 
   it("someone else opens the full editor and decides nothing", async () => {
     await show();
     tap("Someone else");
-    await settle(UNDO_MS);
     expect(onOpen).toHaveBeenCalledWith(1);
     expect(sent()).toEqual([]);
   });
 
-  it("skip moves on and decides nothing", async () => {
+  it("skip puts the document last, and it comes back", async () => {
     await show();
     tap("Skip for now");
-    await settle(UNDO_MS);
     expect(screen.getByText(SECOND.why)).toBeInTheDocument();
+    tap("Skip for now");
+    expect(screen.getByText(FIRST.why)).toBeInTheDocument();
     expect(sent()).toEqual([]);
   });
 
+  it("while the editor is open only the notices stay, and the list is read again after", async () => {
+    answer = async () => ({ outcome: "blocked", status: "x", dry_run: false });
+    const shown = await show();
+    await file(/Client One/);
+    shown.rerender(view(true));
+    expect(screen.getByRole("alert")).toHaveTextContent("not filed");
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+    list = { total: 0, items: [] };
+    shown.rerender(view(false));
+    await settle();
+    expect(screen.queryByText("Whose document is it?")).toBeNull();
+  });
+
+  it("a document that was not filed is given back, and the notice opens it", async () => {
+    answer = async () => ({ outcome: "blocked", status: "x", dry_run: false });
+    await show();
+    await file(/Client One/);
+    expect(sent().map(([url]) => url)).toEqual([
+      "1/claim",
+      "1/approve",
+      "1/release?claim_token=t",
+    ]);
+    expect(onDecided).not.toHaveBeenCalled();
+    tap("Open it");
+    expect(onOpen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  const refuse = (status: number, body: object) => async () => {
+    throw new ApiError("refused", status, body);
+  };
+  const fail = (text: string) => async () => {
+    throw new Error(text);
+  };
   it.each([
     [
       async () => ({ outcome: "committed", status: "x", dry_run: false }),
       /NOT delivered to Kita/,
+      false,
+      false,
     ],
     [
       async () => ({ outcome: "committed", status: "x", dry_run: true }),
       /filing is switched off/,
+      true,
+      true,
     ],
     [
-      async () => ({ outcome: "blocked", status: "x", dry_run: false }),
-      /not filed/,
+      refuse(409, { code: "kitas_holder_conflict", detail: "Other holder." }),
+      /not filed\. Other holder\./,
+      true,
+      true,
     ],
+    [refuse(403, {}), /the server refused it/, true, true],
     [
-      async () => {
-        throw new Error("Proposal must be review_claimed (status=routed).");
-      },
-      /another person has already taken it/,
+      fail("Proposal must be review_claimed (status=routed)."),
+      /already decided, by you or someone else/,
+      false,
+      false,
     ],
-    [
-      async () => {
-        throw new Error("network");
-      },
-      /Check in Kita before you file it again/,
-    ],
-  ])("says what happened when it is not filed (%#)", async (answer, text) => {
-    approve = answer;
-    await show();
-    tap(/Client One/);
-    await settle(UNDO_MS);
-    expect(screen.getByRole("alert")).toHaveTextContent(text);
-    expect(onDecided).not.toHaveBeenCalled();
-  });
+    [fail("network"), /Check in Kita before you file it again/, true, false],
+    [refuse(502, {}), /Check in Kita before you file it again/, true, false],
+  ])(
+    "says what happened when it is not filed (%#)",
+    async (reply, text, canOpen, released) => {
+      answer = reply;
+      await show();
+      await file(/Client One/);
+      expect(screen.getByRole("alert")).toHaveTextContent(text);
+      expect(screen.queryByRole("button", { name: "Open it" }) !== null).toBe(
+        canOpen,
+      );
+      expect(sent().some(([url]) => String(url).includes("/release"))).toBe(
+        released,
+      );
+    },
+  );
 
-  it("shows the reason when Kita names another permit holder", async () => {
-    approve = async () => {
-      throw new ApiError("conflict", 409, {
-        code: "kitas_holder_conflict",
-        detail: "Kita has another holder.",
-      });
-    };
-    await show();
-    tap(/Client One/);
-    await settle(UNDO_MS);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Kita has another holder.",
+  it.each([
+    ["review_claimed", /another person has it open/],
+    ["routed", /already decided, by you or someone else/],
+  ])("says who has it when the claim is refused (%s)", async (status, text) => {
+    apiMock.post.mockRejectedValue(
+      new Error(`Proposal not claimable (status=${status}, lease_owner=x)`),
     );
+    await show();
+    await file(/Client One/);
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
   });
 
   it("shows nothing when the list is empty or does not answer", async () => {
