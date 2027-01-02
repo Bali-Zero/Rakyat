@@ -1,0 +1,175 @@
+import React from "react";
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { PracticeHeroCard, HandlerAvatar } from "./PracticeHeroCard";
+import type { DashboardSummary } from "@/lib/api/portal/portal.types";
+
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: "en" }),
+}));
+
+const READY_LKPM = {
+  status: "ready" as const,
+  history: [],
+  retry: vi.fn(),
+};
+
+describe("PracticeHeroCard", () => {
+  it("renders open practice status, next step, handler card, and direct upload links", () => {
+    const onOpenMatter = vi.fn();
+    const summary: DashboardSummary = {
+      open_actions: [],
+      open_practices: [
+        {
+          id: 1791,
+          title: "New Company (PT PMA)",
+          type: "company_pt_pma",
+          category: "company",
+          status: "waiting_documents",
+          baton: "your_turn",
+          progress: 30,
+          pending_from_client: ["Passport copy"],
+          missing_docs: [
+            {
+              slot_id: 11,
+              document_type: "passport",
+              document_label: "Passport copy",
+              status: "pending",
+              is_required: true,
+            },
+          ],
+          handler: {
+            name: "Sari Team",
+            role: "Team Leader",
+            avatar_url: "/static/team/sari.jpg",
+          },
+          next_step_code: "upload_documents",
+          next_step: "Upload the requested documents",
+          filing: null,
+          updated_at: "2027-01-02T00:00:00+00:00",
+        },
+        {
+          id: 1792,
+          title: "KITAS Renewal",
+          type: "kitas_renewal",
+          category: "visa",
+          status: "on_process",
+          baton: "our_turn",
+          progress: 60,
+          pending_from_client: [],
+          missing_docs: [],
+          handler: {
+            name: "Budi Consultant",
+            role: "Consultant",
+            avatar_url: null,
+          },
+          next_step_code: "team_working",
+          next_step: "Your Bali Zero team is working on this",
+          filing: null,
+          updated_at: "2027-01-01T00:00:00+00:00",
+        },
+      ],
+      case_officer: null,
+      upcoming_deadlines: [],
+      unread_messages: 0,
+      not_read: [],
+    };
+
+    render(
+      <PracticeHeroCard
+        summary={summary}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={onOpenMatter}
+      />,
+    );
+
+    expect(screen.getByText("New Company (PT PMA)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Upload the requested documents"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Sari Team")).toBeInTheDocument();
+    expect(screen.getByText("Team Leader")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Message Sari/i }),
+    ).toHaveAttribute("href", "/portal/messages?practice_id=1791");
+    expect(screen.getByRole("link", { name: /Upload/i })).toHaveAttribute(
+      "href",
+      "/portal/vault?practice=1791&type=passport",
+    );
+    const secondRow = screen.getByText("KITAS Renewal").closest("button");
+    expect(secondRow).not.toBeNull();
+    expect(within(secondRow as HTMLElement).getByText("02")).toBeInTheDocument();
+    expect(within(secondRow as HTMLElement).getByText(/Budi/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open matter" }));
+    expect(onOpenMatter).toHaveBeenCalledWith(1791);
+  });
+
+  it("falls back to initials when handler avatar fails to load", () => {
+    render(
+      <HandlerAvatar
+        handler={{
+          name: "Sari Example",
+          role: "Consultant",
+          avatar_url: "/static/team/missing.jpg",
+        }}
+      />,
+    );
+    const img = screen.getByRole("img", { name: "Sari Example" });
+    fireEvent.error(img);
+    expect(screen.getByText("SE")).toBeInTheDocument();
+  });
+
+  it("shows case officer inside All caught up when no open practices exist", () => {
+    const summary: DashboardSummary = {
+      open_actions: [],
+      open_practices: [],
+      case_officer: {
+        name: "Dewa Ayu",
+        role: "Supervisor",
+        avatar_url: null,
+      },
+      upcoming_deadlines: [],
+      unread_messages: 0,
+      not_read: [],
+    };
+    render(
+      <PracticeHeroCard
+        summary={summary}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("All caught up")).toBeInTheDocument();
+    expect(screen.getByText("Dewa Ayu")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Message Dewa/i }),
+    ).toHaveAttribute("href", "/portal/messages");
+  });
+
+  it("renders open_practices failure honestly when listed in not_read", () => {
+    render(
+      <PracticeHeroCard
+        summary={{
+          open_actions: [],
+          open_practices: [],
+          upcoming_deadlines: [],
+          unread_messages: 0,
+          not_read: ["open_practices"],
+        }}
+        lkpm={READY_LKPM}
+        retry={vi.fn()}
+        retrying={false}
+        onOpenMatter={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "We could not check your open practices.",
+    );
+    expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+  });
+});

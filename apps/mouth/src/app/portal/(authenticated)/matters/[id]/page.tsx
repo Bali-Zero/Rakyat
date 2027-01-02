@@ -14,9 +14,9 @@
 
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Archive, MessageSquare } from "lucide-react";
+import { AlertTriangle, Archive, MessageSquare, Upload } from "lucide-react";
 import { usePortalMatter } from "@/hooks";
-import { PortalBackButton } from "@/components/portal";
+import { HandlerStrip, PortalBackButton } from "@/components/portal";
 import {
   PortalLoadTimeout,
   usePortalLoadTimeout,
@@ -308,10 +308,12 @@ export default function PortalMatterDetailPage() {
     );
   }
 
-  const needs = [
-    ...data.pending_docs,
-    ...data.approved_intelligence.missing_items,
-  ];
+  const missingDocs = data.missing_docs ?? [];
+  const extraMissing = data.approved_intelligence.missing_items;
+  const needs =
+    missingDocs.length > 0
+      ? extraMissing
+      : [...data.pending_docs, ...extraMissing];
   const steps = [
     ...(data.next_step ? [data.next_step] : []),
     ...data.approved_intelligence.next_steps,
@@ -405,10 +407,43 @@ export default function PortalMatterDetailPage() {
             </div>
           )}
 
-          {needs.length > 0 && (
+          {data.handler && (
+            <div className="rounded-lg border p-4" style={{ borderColor: "var(--bz-border)", background: "var(--bz-card)" }}>
+              <HandlerStrip
+                handler={data.handler}
+                practiceId={data.id}
+                eyebrow="Your Bali Zero contact"
+              />
+            </div>
+          )}
+
+          {(missingDocs.length > 0 || needs.length > 0) && (
             <div>
               <h2 className={EYEBROW}>We need from you</h2>
               <ul className="mt-1.5">
+                {missingDocs.map((doc) => (
+                  <li
+                    key={`slot-${doc.slot_id}`}
+                    className="flex items-center justify-between gap-2.5 border-t py-2.5 text-sm font-semibold leading-6 text-[var(--bz-copper-text)]"
+                    style={{ borderColor: "var(--bz-border)" }}
+                  >
+                    <span className="flex min-w-0 items-start gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className="mt-2 h-2 w-2 shrink-0 rounded-full bg-[var(--bz-copper)]"
+                      />
+                      <span className="min-w-0">{doc.document_label}</span>
+                    </span>
+                    <Link
+                      href={`/portal/vault?practice=${encodeURIComponent(String(data.id))}&type=${encodeURIComponent(doc.document_type)}`}
+                      prefetch={false}
+                      className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-copper)] px-3 text-xs font-semibold text-[var(--bz-copper-text)]"
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      Upload
+                    </Link>
+                  </li>
+                ))}
                 {needs.map((item, index) => (
                   <li
                     key={`need-${index}-${item}`}
