@@ -392,7 +392,7 @@ async def test_only_the_client_own_cases_completed_by_today_in_bali_are_read(
     await _document(db_tx, client, "kitas", 5, issue_date=-360)
     for table in ("practices", "practice_types"):
         await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
-    for moment in ("completion_date", "created_at"):
+    for moment in ("completion_date", "created_at", "inquiry_date"):
         await db_tx.execute(f"ALTER TABLE practices ALTER {moment} TYPE timestamptz")
     await db_tx.execute(
         "INSERT INTO practice_types (id, code, name, category) VALUES (1, $1, 'Type', 'kitas')",
@@ -412,6 +412,29 @@ async def test_only_the_client_own_cases_completed_by_today_in_bali_are_read(
     assert await _told(db_tx, client) == told
     for case in (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]:
         assert (case.began_on, case.completed_on) == (today_wita(), today_wita())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["start_date", "inquiry_date", "created_at", "completion_date"])
+async def test_a_case_begins_on_the_first_day_that_it_has(db_tx, first) -> None:
+    """A permit given after that day came after an exit that was closed late."""
+    client = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category)"
+        " VALUES (1, 'other_epo', 'Type', 'other')"
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, start_date,"
+        " inquiry_date, created_at, completion_date)"
+        " VALUES (1, $1, 1, 'completed', now() - interval '3 days', now() - interval '3 days',"
+        " now() - interval '3 days', now() - interval '3 days')",
+        client,
+    )
+    await db_tx.execute(f"UPDATE practices SET {first} = now() - interval '60 days'")
+    cases = (await fetch_completed_cases(db_tx, [client], today=today_wita()))[client]
+    assert abs((today_wita() - cases[0].began_on).days - 60) <= 1  # the schema here has no zone
 
 
 @pytest.mark.asyncio
