@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -39,5 +39,37 @@ describe("CRMPanel practice price", () => {
     );
     expect(screen.getByText("Rp 1.500.000")).toBeInTheDocument();
     expect(screen.queryByText(/1,500,000/)).not.toBeInTheDocument();
+  });
+});
+
+describe("CRMPanel client photo", () => {
+  const panel = (file: string) => (
+    <CRMPanel
+      thread={thread}
+      context={{
+        ...context,
+        client: {
+          id: 7,
+          full_name: "Client A",
+          avatar_url: `https://files.example.test/client-avatar/7/${file}`,
+        } as unknown as CRMContext["client"],
+      }}
+      isLoading={false}
+      onAssign={vi.fn()}
+    />
+  );
+
+  it("GUILT: a photo that cannot be read gives way to the initial, until a new one arrives", () => {
+    const { container, rerender } = render(panel("old.jpg"));
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("C")).toBeInTheDocument();
+
+    rerender(panel("new.jpg"));
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/crm/clients/7/avatar?v=new.jpg",
+    );
+    expect(screen.queryByText("C")).not.toBeInTheDocument();
   });
 });

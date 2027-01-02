@@ -784,20 +784,19 @@ export function ClientDetailClient({
       <div className="flex items-start gap-4">
         <div className="relative w-16 h-16 shrink-0">
           <div className="w-16 h-16 rounded-full bg-[var(--bz-card)] border border-[var(--bz-border)] flex items-center justify-center overflow-hidden">
-            {photo ? (
-              <img
-                src={photo}
-                alt={client.full_name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <span
-                aria-hidden="true"
-                className="text-[24px] font-semibold tracking-[-0.02em] text-[var(--tx-pure)]"
-              >
-                {initials(client.full_name)}
-              </span>
-            )}
+            <AvatarWithFallback
+              src={photo}
+              alt={client.full_name}
+              className="w-full h-full object-cover"
+              fallback={
+                <span
+                  aria-hidden="true"
+                  className="text-[24px] font-semibold tracking-[-0.02em] text-[var(--tx-pure)]"
+                >
+                  {initials(client.full_name)}
+                </span>
+              }
+            />
           </div>
           {countryFlag && (
             <span

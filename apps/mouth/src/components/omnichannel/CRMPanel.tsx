@@ -1,6 +1,7 @@
 "use client";
 
 import { clientPhoto } from "@/lib/crm/client-photo";
+import { AvatarWithFallback } from "@/components/ui/avatar-with-fallback";
 import { formatIDR } from "@balizero/core/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,17 +63,16 @@ export function CRMPanel({
           {client ? (
             <div className="rounded-lg bg-[var(--background-secondary)] p-3 space-y-2">
               <div className="flex items-center gap-2">
-                {photo ? (
-                  <img
-                    src={photo}
-                    alt=""
-                    className="w-8 h-8 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-[var(--accent)]/20 flex items-center justify-center text-xs font-bold text-[var(--accent)]">
-                    {(client.full_name || "?")[0].toUpperCase()}
-                  </div>
-                )}
+                <AvatarWithFallback
+                  src={photo}
+                  alt=""
+                  className="w-8 h-8 rounded-full object-cover"
+                  fallback={
+                    <div className="w-8 h-8 rounded-full bg-[var(--accent)]/20 flex items-center justify-center text-xs font-bold text-[var(--accent)]">
+                      {(client.full_name || "?")[0].toUpperCase()}
+                    </div>
+                  }
+                />
                 <div>
                   <p className="font-medium text-sm text-[var(--foreground)]">
                     {client.full_name}
