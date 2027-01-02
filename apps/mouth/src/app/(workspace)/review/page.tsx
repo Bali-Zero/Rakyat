@@ -68,6 +68,7 @@ import {
   inferDestinationFromDocType,
   type DocumentCategory,
 } from "./destination";
+import { QuickReview } from "./quick-review";
 
 interface EntityCandidate {
   client_id: number;
@@ -242,8 +243,11 @@ function fieldToString(v: unknown): string {
   return String(v);
 }
 
-function isKitas(docType: string): boolean {
-  return ["kitas", "itas", "kitas_card"].includes(docType?.toLowerCase());
+/** Permits whose holder Kita confirms; the same list as PERMIT_DOC_TYPES in the backend. */
+function isStayPermit(docType: string): boolean {
+  return ["kitas", "itas", "kitas_card", "itap", "itk"].includes(
+    docType?.toLowerCase(),
+  );
 }
 
 function kitasRegistrationNotice(
@@ -254,10 +258,10 @@ function kitasRegistrationNotice(
   const state = proposal.entity_resolution?.reason?.kita_holder?.state;
   if (state === "exact") {
     return proposal.entity_candidates?.length
-      ? "The KITAS holder already exists in Kita. Select their matching local record."
-      : "The KITAS holder already exists in Kita. Reconcile the local client record before filing.";
+      ? "The permit holder already exists in Kita. Select their matching local record."
+      : "The permit holder already exists in Kita. Reconcile the local client record before filing.";
   }
-  if (!isKitas(proposal.doc_type)) return null;
+  if (!isStayPermit(proposal.doc_type)) return null;
   const fields = proposal.extracted_fields ?? {};
   // A passport entered in either editor cannot be used to create a duplicate
   // before approval has verified the selected client's canonical identity.
@@ -304,10 +308,10 @@ function prefillFromExtractedFields(
     // Prefer the person's name; fall back to the company name so the form is never blank.
     full_name: personName || companyName,
     nationality: pick("nationality"),
-    passport_number: isKitas(docType)
+    passport_number: isStayPermit(docType)
       ? pick("passport_no", "passport_number")
       : pick("passport_no", "passport_number", "kitas_no"),
-    passport_expiry: isKitas(docType)
+    passport_expiry: isStayPermit(docType)
       ? pick("passport_expiry")
       : pick("expiry", "passport_expiry"),
     date_of_birth: pick("dob", "date_of_birth"),
@@ -324,6 +328,7 @@ function prefillFromExtractedFields(
  * review_claimed | routed | rejected | dead). `routed` is the SUCCESS terminal.
  */
 const TERMINAL_STATUSES = new Set(["routed", "rejected", "dead"]);
+const STILL_SENDING = "One moment: the decision above is still being sent.";
 
 /** Human-facing label for a terminal status used in the read-only notice. */
 function terminalLabel(status: string): string {
@@ -447,6 +452,7 @@ export default function ReviewPage() {
   // The open document already has a created client (shows the plain note).
   const [createdForDoc, setCreatedForDoc] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
+  const quickBusy = useRef(false);
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [claimToken, setClaimToken] = useState<string | null>(null);
   // Read-only reason when a proposal is opened WITHOUT a live claim (terminal
@@ -587,6 +593,12 @@ export default function ReviewPage() {
     void loadCategories();
   }, [loadCategories]);
 
+  const dropRow = useCallback(
+    (id: number) =>
+      setItems((prev) => prev.filter((p) => p.proposal_id !== id)),
+    [],
+  );
+
   // ── Open: detail FIRST, claim only when claimable, seed the panel ────────
   //
   // Viewing is decoupled from claiming. We ALWAYS fetch the read-only detail
@@ -598,6 +610,12 @@ export default function ReviewPage() {
   // failed claim is NEVER an error toast — the document still opens.
   const openDetail = useCallback(
     async (proposalId: number) => {
+      // A second claim would take the document away from the decision being sent.
+      if (quickBusy.current) {
+        setNoticeWarn(false);
+        setNotice(STILL_SENDING);
+        return;
+      }
       setBusy(proposalId);
       setError(null);
       setNotice(null);
@@ -1337,6 +1355,17 @@ export default function ReviewPage() {
             {notice}
           </Notice>
         ))}
+
+      <QuickReview
+        inEditor={detail?.proposal_id ?? busy}
+        onOpen={(id) => void openDetail(id)}
+        onDecided={dropRow}
+        onBusy={(sending) => {
+          quickBusy.current = sending;
+          if (!sending)
+            setNotice((now) => (now === STILL_SENDING ? null : now));
+        }}
+      />
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>

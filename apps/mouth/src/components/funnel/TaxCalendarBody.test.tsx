@@ -23,20 +23,20 @@ const DEADLINES = [
     description: "SPT Masa PPN.",
   },
   {
-    id: "pb1-badung",
-    kind: "PB1" as const,
-    title: "PB1 Badung",
+    id: "pbjt-badung",
+    kind: "PBJT" as const,
+    title: "PBJT Badung (formerly PB1)",
     date: "2026-05-10T00:00:00Z",
     regency: "Badung",
-    description: "Pajak Hotel/Restoran 10%.",
+    description: "Pajak Hotel/Restoran (PBJT) 10%.",
   },
   {
-    id: "pb1-gianyar",
-    kind: "PB1" as const,
-    title: "PB1 Gianyar",
+    id: "pbjt-gianyar",
+    kind: "PBJT" as const,
+    title: "PBJT Gianyar (formerly PB1)",
     date: "2026-05-15T00:00:00Z",
     regency: "Gianyar",
-    description: "PB1 reggenza Gianyar.",
+    description: "PBJT reggenza Gianyar.",
   },
 ];
 
@@ -49,8 +49,8 @@ describe("TaxCalendarBody", () => {
     render(<TaxCalendarBody deadlines={DEADLINES} regencies={REGENCIES} />);
     expect(screen.getByText("PPh 25 mensile")).toBeInTheDocument();
     expect(screen.getByText("PPN SPT Masa")).toBeInTheDocument();
-    expect(screen.getByText("PB1 Badung")).toBeInTheDocument();
-    expect(screen.getByText("PB1 Gianyar")).toBeInTheDocument();
+    expect(screen.getByText("PBJT Badung (formerly PB1)")).toBeInTheDocument();
+    expect(screen.getByText("PBJT Gianyar (formerly PB1)")).toBeInTheDocument();
   });
 
   it("filters by PPh tab — only PPh deadline shown", () => {
@@ -58,25 +58,29 @@ describe("TaxCalendarBody", () => {
     fireEvent.click(screen.getByRole("button", { name: "PPh" }));
     expect(screen.getByText("PPh 25 mensile")).toBeInTheDocument();
     expect(screen.queryByText("PPN SPT Masa")).not.toBeInTheDocument();
-    expect(screen.queryByText("PB1 Badung")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("PBJT Badung (formerly PB1)"),
+    ).not.toBeInTheDocument();
   });
 
-  it("filters by PB1 tab — only PB1 deadlines shown", () => {
+  it("filters by PBJT tab — only PBJT deadlines shown", () => {
     render(<TaxCalendarBody deadlines={DEADLINES} regencies={REGENCIES} />);
-    fireEvent.click(screen.getByRole("button", { name: "PB1" }));
-    expect(screen.getByText("PB1 Badung")).toBeInTheDocument();
-    expect(screen.getByText("PB1 Gianyar")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "PBJT" }));
+    expect(screen.getByText("PBJT Badung (formerly PB1)")).toBeInTheDocument();
+    expect(screen.getByText("PBJT Gianyar (formerly PB1)")).toBeInTheDocument();
     expect(screen.queryByText("PPh 25 mensile")).not.toBeInTheDocument();
   });
 
-  it("filters by regency Badung — PB1 Gianyar hidden, non-regency deadlines visible", () => {
+  it("filters by regency Badung — PBJT Gianyar hidden, non-regency deadlines visible", () => {
     render(<TaxCalendarBody deadlines={DEADLINES} regencies={REGENCIES} />);
     const select = screen.getByRole("combobox");
     fireEvent.change(select, { target: { value: "Badung" } });
-    expect(screen.getByText("PB1 Badung")).toBeInTheDocument();
+    expect(screen.getByText("PBJT Badung (formerly PB1)")).toBeInTheDocument();
     // deadlines without regency are still shown (falls through filter)
     expect(screen.getByText("PPh 25 mensile")).toBeInTheDocument();
-    expect(screen.queryByText("PB1 Gianyar")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("PBJT Gianyar (formerly PB1)"),
+    ).not.toBeInTheDocument();
   });
 
   it("iCal export link points to API route + download filename", () => {

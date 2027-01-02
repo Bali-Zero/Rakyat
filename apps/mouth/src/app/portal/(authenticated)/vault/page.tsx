@@ -14,8 +14,10 @@
 
 import React from "react";
 import { VaultLayout } from "@/components/portal/vault/VaultLayout";
+import { usePortalCopy } from "@/lib/portal/i18n";
 
 export default function VaultPage() {
+  const copy = usePortalCopy();
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* Header — Day masthead (GARUDA Day Edition): copper rule + Cormorant
@@ -30,10 +32,10 @@ export default function VaultPage() {
           className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
           style={{ fontFamily: "var(--font-serif)" }}
         >
-          Document Vault
+          {copy.vault.title}
         </h1>
         <p className="text-sm text-[var(--tx-secondary)] mt-1">
-          Manage your important documents
+          {copy.vault.subtitle}
         </p>
       </section>
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { clientPhoto } from "@/lib/crm/client-photo";
 import { motion } from "framer-motion";
 import {
   MessageCircle,
@@ -71,14 +72,7 @@ export const ClientCard = React.memo(
     // Get country flag for fallback
     const countryFlag = getCountryFlag(client.nationality);
 
-    // Avatar source: inline URL when present (http), else lazy-load the
-    // (base64 data-URI) image the list endpoint omitted for payload size.
-    // Served same-origin via the /api proxy -> cookie-authenticated backend.
-    const avatarSrc = client.avatar_url
-      ? client.avatar_url
-      : client.has_avatar
-        ? `/api/crm/clients/${client.id}/avatar`
-        : null;
+    const avatarSrc = clientPhoto(client);
 
     // Passport expiry alert
     const passportDaysLeft = deadlineDays(client.passport_expiry);

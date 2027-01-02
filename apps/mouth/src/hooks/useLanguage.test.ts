@@ -1,6 +1,10 @@
+import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  PortalLanguageProvider,
+  detectBrowserLanguage,
   readLanguageCookie,
   useLanguage,
   writeLanguageCookie,
@@ -9,12 +13,14 @@ import {
 vi.mock("@/lib/api", () => ({
   api: {
     patch: vi.fn(),
+    portal: {
+      getPreferences: vi.fn(),
+    },
   },
 }));
 
 import { api } from "@/lib/api";
 
-// jsdom exposes a mutable document.cookie — clear it between tests.
 function clearAllCookies(): void {
   const all = document.cookie.split(";");
   for (const c of all) {
@@ -30,6 +36,10 @@ describe("useLanguage — cookie plumbing", () => {
   beforeEach(() => {
     clearAllCookies();
     vi.clearAllMocks();
+    Object.defineProperty(window.navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
   });
 
   afterEach(() => {
@@ -37,10 +47,13 @@ describe("useLanguage — cookie plumbing", () => {
     vi.restoreAllMocks();
   });
 
-  it("writeLanguageCookie writes a parseable bz_lang cookie", () => {
-    writeLanguageCookie("it");
-    expect(document.cookie).toMatch(/bz_lang=it/);
-    expect(readLanguageCookie()).toBe("it");
+  it("writeLanguageCookie writes parseable cookies for all 5 languages", () => {
+    for (const lang of ["en", "it", "id", "fr", "ru"] as const) {
+      writeLanguageCookie(lang);
+      expect(document.cookie).toMatch(new RegExp(`bz_lang=${lang}`));
+      expect(readLanguageCookie()).toBe(lang);
+      expect(document.documentElement.lang).toBe(lang);
+    }
   });
 
   it("readLanguageCookie returns null when cookie is absent", () => {
@@ -48,9 +61,28 @@ describe("useLanguage — cookie plumbing", () => {
   });
 
   it("readLanguageCookie returns null when cookie holds an unsupported locale", () => {
-    // Simulate a stale/foreign cookie from another app.
-    document.cookie = "bz_lang=fr; Path=/";
+    document.cookie = "bz_lang=de; Path=/";
     expect(readLanguageCookie()).toBeNull();
+  });
+
+  it("detectBrowserLanguage maps supported prefixes and falls back to en", () => {
+    Object.defineProperty(window.navigator, "language", {
+      value: "ru-RU",
+      configurable: true,
+    });
+    expect(detectBrowserLanguage()).toBe("ru");
+
+    Object.defineProperty(window.navigator, "language", {
+      value: "fr-CA",
+      configurable: true,
+    });
+    expect(detectBrowserLanguage()).toBe("fr");
+
+    Object.defineProperty(window.navigator, "language", {
+      value: "ja-JP",
+      configurable: true,
+    });
+    expect(detectBrowserLanguage()).toBe("en");
   });
 });
 
@@ -58,6 +90,10 @@ describe("useLanguage — hook", () => {
   beforeEach(() => {
     clearAllCookies();
     vi.clearAllMocks();
+    Object.defineProperty(window.navigator, "language", {
+      value: "en-US",
+      configurable: true,
+    });
   });
 
   afterEach(() => {
@@ -65,10 +101,19 @@ describe("useLanguage — hook", () => {
     vi.restoreAllMocks();
   });
 
-  it("defaults to 'en' when no cookie is present", async () => {
+  it("defaults to 'en' when no cookie is present and browser is en-US", () => {
     vi.mocked(api.patch).mockResolvedValue({} as never);
     const { result } = renderHook(() => useLanguage());
     expect(result.current.language).toBe("en");
+  });
+
+  it("falls back to navigator.language when no cookie is set", async () => {
+    Object.defineProperty(window.navigator, "language", {
+      value: "fr-FR",
+      configurable: true,
+    });
+    const { result } = renderHook(() => useLanguage());
+    await waitFor(() => expect(result.current.language).toBe("fr"));
   });
 
   it("hydrates from an existing cookie on mount", async () => {
@@ -82,16 +127,14 @@ describe("useLanguage — hook", () => {
     const { result } = renderHook(() => useLanguage());
 
     await act(async () => {
-      result.current.setLanguage("id");
+      result.current.setLanguage("ru");
     });
 
-    // Cookie update is synchronous.
-    expect(document.cookie).toMatch(/bz_lang=id/);
-    expect(result.current.language).toBe("id");
-    // Eventually: BE was called, sync flag flips back to false.
+    expect(document.cookie).toMatch(/bz_lang=ru/);
+    expect(result.current.language).toBe("ru");
     await waitFor(() => expect(vi.mocked(api.patch)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.patch)).toHaveBeenCalledWith("/api/portal/settings", {
-      language: "id",
+      language: "ru",
     });
     await waitFor(() => expect(result.current.isSyncing).toBe(false));
   });
@@ -104,10 +147,8 @@ describe("useLanguage — hook", () => {
       result.current.setLanguage("it");
     });
 
-    // Cookie stays set even though the BE blew up.
     expect(document.cookie).toMatch(/bz_lang=it/);
     expect(result.current.language).toBe("it");
-    // And isSyncing must still flip back to false (the finally branch).
     await waitFor(() => expect(result.current.isSyncing).toBe(false));
   });
 
@@ -115,12 +156,90 @@ describe("useLanguage — hook", () => {
     const { result } = renderHook(() => useLanguage());
 
     act(() => {
-      // Cast: callers sometimes pass dynamic values (e.g. from a URL).
-      (result.current.setLanguage as (l: string) => void)("fr");
+      (result.current.setLanguage as (l: string) => void)("de");
     });
 
-    // Cookie must NOT be set to a bogus value, language must not change.
-    expect(document.cookie).not.toMatch(/bz_lang=fr/);
+    expect(document.cookie).not.toMatch(/bz_lang=de/);
     expect(result.current.language).toBe("en");
+  });
+
+  it("syncs across consumers when writeLanguageCookie is called inside PortalLanguageProvider", async () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(PortalLanguageProvider, null, children);
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+
+    act(() => {
+      writeLanguageCookie("fr");
+    });
+
+    await waitFor(() => expect(result.current.language).toBe("fr"));
+  });
+
+  it("updates portal preferences cache after confirmed PATCH and keeps stale value on failure", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(["portal", "preferences"], {
+      language: "en",
+      timezone: "Asia/Jakarta",
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(PortalLanguageProvider, null, children),
+      );
+
+    vi.mocked(api.portal.getPreferences).mockResolvedValue({
+      language: "en",
+      timezone: "Asia/Jakarta",
+    } as never);
+    vi.mocked(api.patch).mockResolvedValueOnce({} as never);
+
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+    await act(async () => {
+      result.current.setLanguage("ru");
+    });
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<{ language: string }>(["portal", "preferences"])
+          ?.language,
+      ).toBe("ru"),
+    );
+
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("HTTP 500"));
+    await act(async () => {
+      result.current.setLanguage("it");
+    });
+    await waitFor(() => expect(result.current.isSyncing).toBe(false));
+    expect(
+      queryClient.getQueryData<{ language: string }>(["portal", "preferences"])
+        ?.language,
+    ).toBe("ru");
+  });
+
+  it("aligns missing-cookie fallback to backend preference instead of disagreeing with navigator.language", async () => {
+    Object.defineProperty(window.navigator, "language", {
+      value: "fr-FR",
+      configurable: true,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    vi.mocked(api.portal.getPreferences).mockResolvedValue({
+      language: "en",
+      timezone: "Asia/Jakarta",
+    } as never);
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(PortalLanguageProvider, null, children),
+      );
+
+    const { result } = renderHook(() => useLanguage(), { wrapper });
+    await waitFor(() => expect(result.current.language).toBe("en"));
+    expect(readLanguageCookie()).toBe("en");
   });
 });

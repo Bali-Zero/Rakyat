@@ -13,7 +13,7 @@ import {
   formatPmaOwnership,
   isSourcedBaliClosure,
 } from "@/lib/kbli-pma-disclosure";
-import { riskLabelEn } from "@/lib/kbli-derive";
+import { primaryPmaRiskEntry, riskLabelEn } from "@/lib/kbli-derive";
 import { pmaSourceNoteFaq } from "@/lib/kbli-pma-source";
 
 export interface KbliFaqEntry {
@@ -166,6 +166,10 @@ export function buildKbliFaq(code: KBLICode): KbliFaqEntry[] {
   // the Governor's January 2026 request letter, never enacted for this code.
   // `blocked` is false; this must still never read as an unqualified "yes".
   const baliAttentionFascia = code.baliL4?.status === "ATTENZIONE_FASCIA_BALI";
+  // Added 2027-01-02 (Opus C-1 cure on PR #3644): scope-dependent Bali posture
+  // (`BLOCCATO_DIPENDE_SCOPE` on 46100, 47901, 93114). Never emit an
+  // unqualified "Yes ... No local Indonesian partner required" FAQ/JSON-LD.
+  const baliDependsScope = code.baliL4?.status === "BLOCCATO_DIPENDE_SCOPE";
 
   // A NATIONAL closure recorded in the Bali-scoped `l4_bali` field. Without this
   // branch the answer below ends "Outside Bali it is open to a PT PMA with no
@@ -275,7 +279,9 @@ export function buildKbliFaq(code: KBLICode): KbliFaqEntry[] {
                   ? ` ${code.baliL4?.reason}`
                   : ""
               } ${outsideBali}`
-          : baliAttentionFascia
+          : baliDependsScope
+            ? `National status: TERBUKA (${openWording.short}) — conditional in Bali depending on declared scope. KBLI ${code.code} (${code.titleId}) depends on the declared activity scope for Bali PMA eligibility; verify the exact scope, risk tier, and zoning on OSS before filing in Bali.`
+            : baliAttentionFascia
             ? // Never "Yes"/"open"/"registrable": this code sits off Bali's
               // applied closure list, but that is a "verify", not a "cleared".
               `National status: TERBUKA (${openWording.short}) — not on Bali's PMA closure list, but verify before filing. KBLI ${code.code} (${code.titleId}) is not among the 18 business fields Bali closed to new PMA licensing in 2026; the low/medium-low risk tier was named only in the Governor's January 2026 request letter, never enacted for this code. Verify the applicable risk tier and zoning on OSS before filing in Bali.`
@@ -374,7 +380,10 @@ export function buildKbliFaq(code: KBLICode): KbliFaqEntry[] {
   const licenseAnswer = code.riskDispute
     ? `The licensing rows on this record list ${code.riskDispute.recordTiers.join(" / ")} across its scopes and business scales.${licenseQualifier}${riskDisputeQualifier}`
     : code.licensing.length > 0
-      ? `KBLI ${code.code} has a ${riskLabelEn(code.licensing[0].riskCategory) ?? code.licensing[0].riskCategory} risk classification. Required license: ${code.licensing[0].licenseType ?? "NIB (Nomor Induk Berusaha)"}. ${code.licensing[0].timeframe ? `Processing time: ${code.licensing[0].timeframe}.` : "Processed through OSS (Online Single Submission)."}${licenseQualifier}`
+      ? (() => {
+          const primary = primaryPmaRiskEntry(code.licensing) ?? code.licensing[0];
+          return `KBLI ${code.code} has a ${riskLabelEn(primary.riskCategory) ?? primary.riskCategory} risk classification. Required license: ${primary.licenseType ?? "NIB (Nomor Induk Berusaha)"}. ${primary.timeframe ? `Processing time: ${primary.timeframe}.` : "Processed through OSS (Online Single Submission)."}${licenseQualifier}`;
+        })()
       : // No OSS-RBA scale rows. Discriminated by the structured provenance
         // state (TRACK-P), never by prose:
         code.provenance?.state === "not_classifiable"

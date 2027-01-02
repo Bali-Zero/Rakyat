@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
 import { extractJsonLdBlocks } from "@/lib/seo/ssr-html-contract";
-import { metadata as enIndexMeta } from "@/app/kbli/foreign-ownership-index/page";
+import { generateMetadata as generateEnIndexMeta } from "@/app/kbli/foreign-ownership-index/page";
 import { buildKbliSitemapEntries } from "@/lib/seo/sitemap-data";
 import { getSections } from "@/lib/kbli-data";
 import IndonesianKbliHubPage, { metadata } from "./page";
@@ -14,7 +14,8 @@ describe("/id/kbli native Indonesian KBLI 2025 & PT PMA hub", () => {
     expect(isR19Route("/id/kbli")).toBe(true);
   });
 
-  it("exports canonical, reciprocal hreflang with /kbli/foreign-ownership-index, id_ID OG, and @balizero Twitter Card", () => {
+  it("exports canonical, reciprocal hreflang with /kbli/foreign-ownership-index, id_ID OG, and @balizero Twitter Card", async () => {
+    const enIndexMeta = await generateEnIndexMeta();
     expect(metadata.alternates?.canonical).toBe("https://balizero.com/id/kbli");
     expect(metadata.alternates?.languages).toEqual({
       en: "https://balizero.com/kbli/foreign-ownership-index",

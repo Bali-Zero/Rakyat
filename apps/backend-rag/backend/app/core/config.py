@@ -1057,6 +1057,14 @@ class Settings(BaseSettings):
         ),
     )
 
+    privacy_requests_email: str = Field(
+        default="zero@balizero.com",
+        description=(
+            "Who receives a person's request about their own data (PP 33/2026) when no active "
+            "person of the team follows that client. Set via PRIVACY_REQUESTS_EMAIL env var."
+        ),
+    )
+
     developer_emails: str | None = Field(
         default=None,
         description=(
