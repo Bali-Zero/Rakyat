@@ -80,7 +80,7 @@ function docName(item: ReadyItem): string {
 /** Two cards can have one name: then the card number tells them apart. */
 function cardName(client: ReadyClient, { clients }: ReadyItem): string {
   const label = (c: ReadyClient) =>
-    c.full_name?.trim() || "Client without a name";
+    c.full_name?.replace(/\s+/g, " ").trim() || "Client without a name";
   const name = label(client);
   const twin = clients.some(
     (c) => c.client_id !== client.client_id && label(c) === name,
@@ -177,7 +177,7 @@ async function send({ item, client }: Decision): Promise<Problem | null> {
       );
     if (status || classifyResolvedDecideError(message))
       return say(
-        "it no longer waits: you or someone else decided it, or a newer reading replaced it.",
+        "it no longer waits: you or someone else decided it, or a newer reading replaced it. If you filed it, check in Kita that it arrived.",
         "decided",
       );
     logger.error(
@@ -253,6 +253,8 @@ export function QuickReview({
   const section = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
+  const heading = useRef<HTMLDivElement>(null);
+  const shown = useRef<number>(undefined);
   const newest = useRef<HTMLDivElement>(null);
   const noticesShown = useRef(0);
   const editorOpen = inEditor !== null;
@@ -317,11 +319,19 @@ export function QuickReview({
     return () => window.removeEventListener("beforeunload", stay);
   }, [sending]);
 
+  const item = editorOpen ? undefined : items[0];
+
   // The buttons that were used are gone: a keyboard goes on from the new ones.
   useEffect(() => {
+    const next = item?.proposal_id;
+    const moved = next !== undefined && next !== shown.current;
+    shown.current = next;
     if (!moveFocus.current) return;
     moveFocus.current = false;
     (panel.current ?? section.current)?.focus({ preventScroll: true });
+    // On a phone the buttons just used are far below the top of the next document, and two in a
+    // row can offer the same clients: without this the screen looks as it was.
+    if (moved) heading.current?.scrollIntoView?.({ block: "nearest" });
   });
 
   // On a phone the notices are above the buttons just used, out of sight.
@@ -386,7 +396,6 @@ export function QuickReview({
     onOpen(id);
   };
 
-  const item = editorOpen ? undefined : items[0];
   if (!item && problems.length === 0) return null;
   const preview = item && previews[item.proposal_id];
 
@@ -422,12 +431,14 @@ export function QuickReview({
       ))}
       {item && (
         <div key={item.proposal_id}>
-          <p className="text-[12px] text-[var(--tx-secondary)]">
-            {total === 1 ? "1 document" : `${total} documents`} to settle
-          </p>
-          <h2 className="mt-1 text-[17px] font-semibold text-[var(--tx-pure)] first-letter:uppercase">
-            {docName(item)}
-          </h2>
+          <div ref={heading} className="scroll-mt-20">
+            <p className="text-[12px] text-[var(--tx-secondary)]">
+              {total === 1 ? "1 document" : `${total} documents`} to settle
+            </p>
+            <h2 className="mt-1 text-[17px] font-semibold text-[var(--tx-pure)] first-letter:uppercase">
+              {docName(item)}
+            </h2>
+          </div>
           <p className="mt-1 text-[14px] text-[var(--tx-pure)]">{item.why}</p>
           <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="min-h-40 min-w-0">
@@ -500,8 +511,8 @@ export function QuickReview({
                   className="mt-2 text-[14px] text-[var(--tx-pure)]"
                 >
                   {chosen.client
-                    ? `File it on ${cardName(chosen.client, chosen.item)}'s card?`
-                    : "Remove it from the queue? It is not filed anywhere."}
+                    ? `File this ${docName(chosen.item)} on ${cardName(chosen.client, chosen.item)}'s card?`
+                    : `Remove this ${docName(chosen.item)} from the queue? It is not filed anywhere.`}
                 </p>
                 <YesButton onClick={() => void confirm(chosen)}>
                   {chosen.client ? "Yes, file it" : "Yes, remove it"}
