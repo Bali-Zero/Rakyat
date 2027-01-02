@@ -52,7 +52,12 @@ import asyncpg
 from backend.services.intake import client_enricher
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
-from backend.services.intake.routing import _match_sender_phone, normalize_sender_phone
+from backend.services.intake.routing import (
+    _match_sender_phone,
+    client_already_has_doc_type,
+    names_of_type,
+    normalize_sender_phone,
+)
 
 logger = logging.getLogger("zantara.intake.auto_attach")
 
@@ -326,6 +331,24 @@ def _matched_value_is_valid(method: str, value: str) -> bool:
     # normalized form (idempotent), and non-empty.
     norm = _ID_NORM_RE.sub("", value).upper()
     return bool(norm) and norm == value
+
+
+async def _same_type_on_profile(
+    conn: asyncpg.Connection, client_id: int, doc_type: str | None
+) -> bool:
+    """A second document of a type is for a person: it can be the same one again, or a child's.
+
+    Asked inside the commit TX. Two copies can reach the gates side by side: while one is being
+    filed the other is a second document too. The lock is tried and never waited for, so it cannot
+    deadlock with the strong-id locks. Without a type nothing can be compared: for a person too.
+    """
+    if not doc_type:
+        return True
+    alone = await conn.fetchval(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+        f"intake-file:{client_id}:{names_of_type(doc_type)[0]}",
+    )
+    return not alone or await client_already_has_doc_type(conn, client_id, doc_type)
 
 
 async def _strong_id_still_owned(
@@ -920,6 +943,13 @@ async def _try_auto_attach_inner(
                     "proposal_id": proposal_id,
                 }
 
+            if await _same_type_on_profile(conn, client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
+                    "proposal_id": proposal_id,
+                }
+
             plan = await intake_writer.plan_commit(
                 locked, conn, committed_by=AUTO_ATTACH_ACTOR
             )
@@ -1043,6 +1073,13 @@ async def try_direct_phone_auto_attach(
                     "committed": False,
                     "skipped": "not_concordant",
                     "reason": verdict["reason"],
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, routing["client_id"], routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 
@@ -1224,6 +1261,13 @@ async def _try_nameid_auto_attach_inner(
                     "committed": False,
                     "skipped": "strong_id_stale",
                     "reason": own_reason,
+                    "proposal_id": proposal_id,
+                }
+
+            if await _same_type_on_profile(conn, locked_client_id, routing.get("doc_type")):
+                return {
+                    "committed": False,
+                    "skipped": "same_type_on_profile",
                     "proposal_id": proposal_id,
                 }
 

@@ -169,12 +169,12 @@ def is_noise_proposal(doc_type: str, classify_out: dict[str, Any]) -> bool:
 
 
 # --- LEVA 3: dedup wall — already-on-profile pre-filter ---------------------- #
-# A document whose subject is ALREADY matched to a CRM client AND that client
-# ALREADY carries a document of the same type on their kita profile is a
-# RE-ARRIVAL of something already filed. It must NOT re-enter the /review queue
-# for a human to catalog again — it is born 'duplicate' (out of the feed,
-# consultable for audit). This is the wall Zero asked for: "quando approviamo
-# non deve arrivare in pending se è già matchato col profilo e i docs su kita".
+# The very same file, already filed on the client it is matched to, is a RE-ARRIVAL: it
+# must NOT re-enter the /review queue for a human to catalog again. It is born 'duplicate'
+# (out of the feed, consultable for audit). This is the wall Zero asked for: "quando
+# approviamo non deve arrivare in pending se è già matchato col profilo e i docs su kita".
+# Another file of the same type may be a renewed passport, the next permit, the ticket of
+# another trip: it stays in the queue, where somebody can see it.
 #
 # Scoped to TYPED docs only (doc_type != 'unknown'): an unknown doc has no type
 # to dedup against, and noise is already handled by LEVA 1.
@@ -190,16 +190,34 @@ def dedup_wall_enabled() -> bool:
     }
 
 
+# The reader and the CRM name these in different ways: a "kitas" a person files becomes "itas".
+_ONE_TYPE = (
+    ("itas", "kitas"),
+    ("e_visa", "visa", "visa_kunjungan", "voa"),
+    ("birth_cert", "birth_certificate"),
+    ("marriage_cert", "marriage_certificate"),
+    ("payment_receipt", "receipt"),
+    ("oss", "oss_certificate"),
+    ("health_cert", "medical_insurance"),
+    ("akta_pendirian", "profil_perseroan"),
+)
+
+
+def names_of_type(doc_type: str) -> list[str]:
+    """Every name under which a document of this type can be on a card."""
+    return list(next((names for names in _ONE_TYPE if doc_type in names), (doc_type,)))
+
+
 async def client_already_has_doc_type(
     conn: asyncpg.Connection, client_id: int | None, doc_type: str
 ) -> bool:
     """True if ``client_id`` already carries a ``documents`` row of ``doc_type``
     (already filed on their kita profile).
 
-    The dedup key is (client_id, document_type) — the SAME logical document
-    re-arriving (a fresh photo, a different blob_hash) is caught here, where the
-    blob-level idempotency key (writer.compute_idempotency_key) would not.
-    Returns False for an unresolved client or an unknown type (nothing to dedup).
+    Another document of the same type may be the one on file (a fresh photo) or not
+    (a renewed passport, or the passport of the client's child). Only a person can tell, so
+    the auto-attach gates leave it alone.
+    Returns False for an unresolved client or an unknown type (nothing to compare).
 
     NB: the ``documents`` table has NO ``deleted_at`` column (hard-delete only,
     verified 2026-06-21) — do not add a soft-delete filter here.
@@ -211,38 +229,13 @@ async def client_already_has_doc_type(
         SELECT 1
         FROM documents
         WHERE client_id = $1
-          AND document_type = $2
+          AND document_type = ANY($2::text[])
         LIMIT 1
         """,
         client_id,
-        doc_type,
+        names_of_type(doc_type),
     )
     return row is not None
-
-
-# Pipeline tags whose dedup is by BYTES, not by type. The client-document-recovery
-# producer publishes the successive VERSIONS of one document type (an expired and a
-# renewed passport, a draft and its signed final); the type-level wall above would
-# park every version after the first as a 'duplicate', out of /review, and the
-# producer exists precisely to get those versions in front of a reviewer. For these
-# tags a row is parked only when the very same blob is already on the client's
-# profile - a strictly narrower predicate than the type-level one, so no row can
-# become a duplicate that was not one before. Every other tag keeps the type-level
-# wall untouched.
-VERSION_PRESERVING_PIPELINE_VERSIONS = frozenset({"recovery-v1"})
-
-
-def _pipeline_version_preserves_versions(pv: str | None) -> bool:
-    """True for a version-preserving tag, exact OR batch-qualified (``tag:batch``).
-
-    Same exact-or-separator rule as ``_pipeline_version_suppressed`` (guard family
-    #3): ``recovery-v10`` and ``recovery-v1-other`` are NOT version-preserving.
-    """
-    if not pv:
-        return False
-    return any(
-        pv == p or pv.startswith(p + ":") for p in VERSION_PRESERVING_PIPELINE_VERSIONS
-    )
 
 
 async def client_already_has_blob(
@@ -258,7 +251,7 @@ async def client_already_has_blob(
     -> intake_queue.blob_hash: a document the intake committed remembers which
     queue row, hence which bytes, it came from. A document filed any other way
     (staff upload, import, pre-intake) has no such link and is never a match:
-    identity cannot be proven, so a version-preserving row is kept for review.
+    identity cannot be proven, so the row is kept for review.
 
     NB: ``documents.content_hash`` is not used (the intake book on Pro has no such
     column) and neither is ``deleted_at`` (same book: none), like the type-level
@@ -274,12 +267,12 @@ async def client_already_has_blob(
         JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
         JOIN intake_queue q ON q.id = p.queue_id
         WHERE d.client_id = $1
-          AND d.document_type = $2
+          AND d.document_type = ANY($2::text[])
           AND q.blob_hash = $3
         LIMIT 1
         """,
         client_id,
-        doc_type,
+        names_of_type(doc_type),
         blob_hash,
     )
     return row is not None
@@ -1673,30 +1666,24 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         noise = is_noise_proposal(doc_type, classify_out)
         proposal["commit_gate"]["noise"] = noise
 
-        # LEVA 3 — dedup wall (Zero 2026-06-21). If the resolved client ALREADY
-        # carries a document of this type on their kita profile, this is a
-        # re-arrival of something already filed: it must NOT re-enter /review for
-        # a human to re-catalog. Born 'duplicate' (parked, consultable), never
-        # review_pending. Scoped to typed docs with a resolved client; armed by
-        # INTAKE_DEDUP_WALL_ENABLED (default OFF). Checked AFTER noise so genuine
-        # noise still wins the 'quarantine' label.
+        # LEVA 3 — dedup wall (Zero 2026-06-21). The same file, already filed on the resolved
+        # client, must NOT re-enter /review for a human to re-catalog: born 'duplicate' (parked,
+        # consultable), never review_pending. Only the same BYTES prove it. The same type hid
+        # renewed passports, and the same number hid e-visas, which print the passport's. Armed by
+        # INTAKE_DEDUP_WALL_ENABLED (default OFF). Noise still wins the 'quarantine' label.
         resolved_client_id = proposal["routing"]["client_id"]
-        is_dup = False
-        if not noise:
-            if _pipeline_version_preserves_versions(pipeline_version):
-                # recovery-v1: the wall compares BYTES, never the type alone
-                # (VERSION_PRESERVING_PIPELINE_VERSIONS). The basis is recorded
-                # so a reviewer can tell which rule parked, or kept, the row.
-                blob_hash = await conn.fetchval(
-                    "SELECT blob_hash FROM intake_queue WHERE id = $1", queue_id
-                )
-                is_dup = await client_already_has_blob(
-                    conn, resolved_client_id, doc_type, blob_hash
-                )
-                proposal["commit_gate"]["dedup_basis"] = "blob_hash"
-            else:
-                is_dup = await client_already_has_doc_type(conn, resolved_client_id, doc_type)
+        is_dup = not noise and await client_already_has_blob(
+            conn,
+            resolved_client_id,
+            doc_type,
+            await conn.fetchval("SELECT blob_hash FROM intake_queue WHERE id = $1", queue_id),
+        )
+        proposal["commit_gate"]["dedup_basis"] = "blob_hash"
         proposal["commit_gate"]["dedup_already_on_profile"] = is_dup
+        # Anything else of a type the card already has is for a person: the gates ask it again.
+        proposal["commit_gate"]["same_type_on_profile"] = await client_already_has_doc_type(
+            conn, resolved_client_id, doc_type
+        )
 
         if noise and quarantine_enabled():
             initial_status = "quarantine"
