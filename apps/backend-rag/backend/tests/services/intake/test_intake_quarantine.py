@@ -11,7 +11,6 @@ noise it exists to catch). The 2026-06-12 backlog poisoning (782 empty-OCR
 
 from __future__ import annotations
 
-
 from backend.services.intake import closed_taxonomy
 from backend.services.intake.routing import (
     QUARANTINE_MIN_OCR_CHARS,
