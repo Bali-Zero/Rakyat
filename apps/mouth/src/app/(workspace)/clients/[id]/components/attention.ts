@@ -1,8 +1,13 @@
-import type { AttentionItem, ClientDocument } from "@/lib/api/crm/crm.types";
+import type {
+  AttentionItem,
+  ClientDocument,
+  ClientStay,
+} from "@/lib/api/crm/crm.types";
 import { spanValue, witaDateKey } from "./overview-brief";
+import { stayEnd, stayWords } from "./stay";
 import { permitLine } from "./header-facts";
 import { permitDisplay } from "./permit-label";
-import { documentValidity } from "./documentValidity";
+import { dateValidity, documentValidity } from "./documentValidity";
 import { pickCurrentVisa } from "./pickCurrentVisa";
 
 /**
@@ -238,14 +243,36 @@ const rowOf = (
 function visaRowFromDocument(
   documents: ClientDocument[],
   now: number,
+  stay?: ClientStay | null,
 ): LedgerRow | null {
   const day = witaDateKey(now);
   const doc = pickCurrentVisa(documents, day);
-  const line = permitLine(documents, day);
-  if (!doc || !line) return null;
-  const validity = documentValidity(doc, day);
-  const days = validity.daysLeft;
-  const until = shortDate(validity.expiry, now);
+  const end = stay ? stayEnd(stay) : null;
+  // With the server's word there is a row even without a paper, unless it knows nothing.
+  const line =
+    permitLine(documents, day) ??
+    (stay && stay.state !== "unknown" ? stay.label || "Stay permit" : null);
+  if (!line || (!doc && !stay)) return null;
+  if (stay && !end) {
+    const { text, was } = stayWords(stay, fullDate);
+    return {
+      key: "visa-doc",
+      area: "Visa",
+      headline: true,
+      route: { card: "visa-card" },
+      title: `${line} — ${[text, was].filter(Boolean).join(" · ")}`,
+      word: stay.state === "closed" ? "Closed" : "To do",
+      tone: stay.state === "closed" ? "calm" : "info",
+    };
+  }
+  const validity = end
+    ? dateValidity(end, day)
+    : doc
+      ? documentValidity(doc, day)
+      : null;
+  const days = validity?.daysLeft ?? null;
+  const until = shortDate(validity?.expiry ?? null, now);
+  const state = validity?.state;
   if (days === null || !until) {
     return {
       key: "visa-doc",
@@ -257,13 +284,13 @@ function visaRowFromDocument(
       tone: "warning",
     };
   }
-  if (validity.state === "expired") {
+  if (state === "expired") {
     return {
       key: "visa-doc",
       area: "Visa",
       headline: true,
       route: { card: "visa-card" },
-      title: `${line} — expired ${plural(-days, "day")} ago`,
+      title: `${line} — expired ${plural(Math.abs(days), "day")} ago`,
       word: "Expired",
       tone: "strong",
     };
@@ -276,8 +303,8 @@ function visaRowFromDocument(
     headline: true,
     route: { card: "visa-card" },
     title: `${line} — valid until ${until} · ${left}`,
-    word: validity.state === "expiring" ? "Expiring" : "Valid",
-    tone: validity.state === "expiring" ? "warning" : "calm",
+    word: state === "expiring" ? "Expiring" : "Valid",
+    tone: state === "expiring" ? "warning" : "calm",
   };
 }
 
@@ -289,19 +316,32 @@ export function buildLedger(
   attention: AttentionItem[] | undefined,
   documents: ClientDocument[],
   now: number,
+  stay?: ClientStay | null,
 ): Ledger {
   const items = attention ? sortAttention(attention) : [];
   const used = new Set<AttentionItem>();
   const rows: LedgerRow[] = [];
 
-  const ownPermit = items.find(
+  const ownPermits = items.filter(
     (i) => i.kind === "permit" && i.subject === "client",
   );
-  if (ownPermit) {
-    used.add(ownPermit);
-    rows.push(rowOf(ownPermit, "Visa", "visa", now));
+  const matchingOwnPermit = stay
+    ? stay.state === "known" && stay.end
+      ? ownPermits.find(
+          (i) =>
+            i.date === stay.end &&
+            (i.document_id ?? null) === (stay.document_id ?? null),
+        )
+      : undefined
+    : ownPermits[0];
+  if (stay) {
+    for (const p of ownPermits) used.add(p);
+  }
+  if (matchingOwnPermit) {
+    used.add(matchingOwnPermit);
+    rows.push(rowOf(matchingOwnPermit, "Visa", "visa", now));
   } else {
-    const fromDoc = visaRowFromDocument(documents, now);
+    const fromDoc = visaRowFromDocument(documents, now, stay);
     if (fromDoc) rows.push(fromDoc);
   }
 

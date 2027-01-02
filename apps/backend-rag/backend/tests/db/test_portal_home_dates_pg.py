@@ -138,7 +138,11 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         (9, [("kitas", 20, {})], [("End of stay", 20)]),
         (90, [("kitas", 5, {})], [("End of stay", 5)]),
         (90, [("kitap", 5, {})], [("End of stay", 5)]),
-        (30, [("visit visa", 20, {})], [("Visa expiry", 20)]),
+        # a visit visa says the last day to enter: its stamp says when the stay ends
+        (30, [("visit visa", 20, {})], []),
+        (20, [("visit visa", 20, {})], []),
+        (None, [("visit visa", 20, {}), ("itk", 20, {})], [("End of stay", 20)]),
+        (9, [("kitas", 5, {"issue_date": -360}), ("visit visa", 20, ISSUED)], [("End of stay", 5)]),
         (9, [("epo", 5, {})], []),
         # but not one that is deleted, archived, rejected or of a family member
         (9, [("kitas", 200, {"status": "rejected"})], [("Visa expiry", 9)]),
@@ -147,21 +151,22 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         (9, [("kitas", 200, {"family_member_id": 1})], [("Visa expiry", 9)]),
         # the stamp of the stay sets the end of a visit, before the visa's own
         (9, [("visit visa", 300, {}), ("itk", 12, {})], [("End of stay", 12)]),
-        (30, [("visit visa", 20, ISSUED), ("itk", 12, ISSUED_BEFORE)], [("Visa expiry", 20)]),
+        # a stamp given before the visa is of the visit before it
+        (30, [("visit visa", 20, ISSUED), ("itk", -1, ISSUED_BEFORE)], []),
         # a stamp alone says when the stay ends, and one that is past leaves no later date
         (None, [("itk", 5, {})], [("End of stay", 5)]),
         (30, [("itk", 5, {})], [("End of stay", 5)]),
         (30, [("itk", -1, {})], []),
         # a "visa" that nobody has read is a visa, unless a permit that was read says otherwise
-        (None, [("visa", 5, {})], [("Visa expiry", 5)]),
+        (None, [("visa", 5, {})], []),
         (9, [("visa", 300, {})], []),
         (9, [("visa", 300, {}), ("document", 12, STAMP)], [("End of stay", 12)]),
         (9, [("kitas", 5, {}), ("visa", 300, {})], [("End of stay", 5)]),
         (9, [("kitas", 5, {"issue_date": -360}), ("visa", 80, ISSUED)], [("End of stay", 5)]),
-        (90, [("visa", 5, {})], [("Visa expiry", 5)]),
+        (90, [("visa", 5, {})], []),
         (9, [("visa", 300, RE_ENTRY)], [("Visa expiry", 9)]),
         # and so is one read with words that kita cannot place
-        (25, [("visa", 5, UNPLACED)], [("Visa expiry", 5)]),
+        (25, [("visa", 5, UNPLACED)], []),
         # the last day to enter is no end of stay, on the paper or repeated on the card
         (None, [("visa", 30, E_VISA)], []),
         (30, [("visa", 30, E_VISA)], []),
@@ -228,7 +233,7 @@ async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
         (None, [("kitas", 5, {}), ("epo", 3, OTHER_PERSON)], [("End of stay", 5)]),
         (None, [("visit visa", 20, OTHER_PERSON)], []),
         # a stamp extends nobody else's visit, and an exit closes nobody else's stay
-        (None, [("visit visa", 5, {}), ("itk", 20, OTHER_PERSON)], [("Visa expiry", 5)]),
+        (None, [("visit visa", 5, {}), ("itk", 20, OTHER_PERSON)], []),
         (20, [("itk", 20, OTHER_PERSON)], []),
         (9, [("epo", 20, OTHER_PERSON)], [("Visa expiry", 9)]),
         (20, [("epo", 20, OTHER_PERSON)], []),

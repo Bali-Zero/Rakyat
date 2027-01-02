@@ -87,6 +87,9 @@ export function Header({
   const {
     notifications,
     unreadCount,
+    whatsappPending,
+    whatsappFailed,
+    whatsappLoading,
     isLoading: notifLoading,
     isError: notifFailed,
     clientAlertsFailed,
@@ -95,6 +98,7 @@ export function Header({
     markAllAsRead,
   } = useCrmNotifications({
     autoRefresh: true,
+    withWhatsApp: true,
     refreshInterval: 3 * 60 * 1000,
   });
 
@@ -262,6 +266,12 @@ export function Header({
             aria-label="Notifications"
           >
             <Bell size={15} />
+            {!!whatsappPending && (
+              <span
+                aria-label="WhatsApp follow-up pending"
+                className="absolute bottom-0 left-0 size-2 rounded-full bg-[var(--bz-copper-text)]"
+              />
+            )}
             {unreadCount > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 text-[9px] font-[650] tabular-nums rounded-full flex items-center justify-center border border-[var(--bz-copper-text)] bg-[var(--bz-base)] text-[var(--bz-copper-text)]">
                 {unreadCount > 99 ? "99+" : unreadCount}
@@ -306,6 +316,18 @@ export function Header({
                   )}
                 </div>
 
+                {(whatsappFailed || !!whatsappPending) && (
+                  <button
+                    type="button"
+                    className="shrink-0 border-b border-[var(--bz-border)] p-3 text-left text-xs font-semibold text-[var(--bz-copper-text)]"
+                    onClick={() => handleNotificationClick("/bot")}
+                  >
+                    {whatsappFailed
+                      ? "WhatsApp count unavailable · Open desk"
+                      : `WhatsApp · ${whatsappPending} ${whatsappPending === 1 ? "conversation needs" : "conversations need"} a reply`}
+                  </button>
+                )}
+
                 {/* Notification list */}
                 <div className="flex-1 overflow-y-auto">
                   {(notifFailed || clientAlertsFailed) && (
@@ -343,7 +365,11 @@ export function Header({
                         className="p-6 text-[11px] text-center"
                         style={{ color: "var(--bz-text-3)" }}
                       >
-                        No notifications
+                        {whatsappLoading
+                          ? "Checking WhatsApp…"
+                          : whatsappPending || whatsappFailed
+                            ? "No other notifications"
+                            : "No notifications"}
                       </div>
                     )
                   ) : (
