@@ -7,7 +7,8 @@ export const COOKIES = [
   ["garuda_session", "essential"],
   ["garuda_result_session", "essential"],
   ["garuda_magic_pending", "essential"],
-  ["bz_assessment_session / bz_tax_iv", "essential"],
+  ["bz_assessment_session", "essential"],
+  ["bz_tax_iv", "essential"],
   ["vo_internal", "essential"],
   ["bz_lang", "preferences"],
   ["bz_voa_lang", "preferences"],
@@ -63,10 +64,11 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
         "10 minutes",
         "Finishes the sign-in when you open the link in our email",
       ],
-      "bz_assessment_session / bz_tax_iv": [
+      bz_assessment_session: [
         "12 hours",
-        "Keeps a job candidate signed in during our tests",
+        "Shows that a job test was opened on our own page",
       ],
+      bz_tax_iv: ["12 hours", "Lets a job candidate into our tax interview"],
       vo_internal: ["30 days", "Opens pages that only our team can see"],
       bz_lang: ["1 year", "The language of our client portal"],
       bz_voa_lang: [
@@ -122,9 +124,13 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
         "10 menit",
         "Menyelesaikan login saat Anda membuka tautan di email kami",
       ],
-      "bz_assessment_session / bz_tax_iv": [
+      bz_assessment_session: [
         "12 jam",
-        "Menjaga pelamar kerja tetap login selama tes kami",
+        "Menunjukkan bahwa tes kerja dibuka di halaman kami sendiri",
+      ],
+      bz_tax_iv: [
+        "12 jam",
+        "Memberi pelamar kerja akses ke wawancara pajak kami",
       ],
       vo_internal: [
         "30 hari",
@@ -184,9 +190,13 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
         "10 minuti",
         "Completa l'accesso quando apri il link nella nostra email",
       ],
-      "bz_assessment_session / bz_tax_iv": [
+      bz_assessment_session: [
         "12 ore",
-        "Tiene collegato chi si candida a un lavoro durante le nostre prove",
+        "Mostra che una prova di lavoro è stata aperta dalla nostra pagina",
+      ],
+      bz_tax_iv: [
+        "12 ore",
+        "Fa entrare chi si candida nel nostro colloquio fiscale",
       ],
       vo_internal: [
         "30 giorni",
@@ -246,9 +256,13 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
         "10 минут",
         "Завершает вход, когда вы открываете ссылку из нашего письма",
       ],
-      "bz_assessment_session / bz_tax_iv": [
+      bz_assessment_session: [
         "12 часов",
-        "Сохраняет вход кандидата на работу во время наших тестов",
+        "Показывает, что тест для кандидата открыт на нашей странице",
+      ],
+      bz_tax_iv: [
+        "12 часов",
+        "Открывает кандидату наше собеседование по налогам",
       ],
       vo_internal: [
         "30 дней",
@@ -308,10 +322,11 @@ export const COOKIE_TEXTS: Record<Locale, CookieText> = {
         "10 minutes",
         "Termine la connexion quand vous ouvrez le lien de notre e-mail",
       ],
-      "bz_assessment_session / bz_tax_iv": [
+      bz_assessment_session: [
         "12 heures",
-        "Garde connecté un candidat à un emploi pendant nos tests",
+        "Montre qu'un test d'embauche a été ouvert sur notre page",
       ],
+      bz_tax_iv: ["12 heures", "Ouvre à un candidat notre entretien fiscal"],
       vo_internal: [
         "30 jours",
         "Ouvre les pages que seule notre équipe peut voir",
