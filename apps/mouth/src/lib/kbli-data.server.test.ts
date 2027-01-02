@@ -95,7 +95,10 @@ describe("kbli-data.server — section derivation (Mandate 12 fix)", () => {
     // relabelled declared_gap→located. 1099→839 gaps.
     // 2026-09-23 (#7136 OSS refresh ADOPT carry): 93113/93193 carried into
     // lot 1/lot 2 by the compiler itself, same relabel. 839→837 gaps.
-    expect(gaps).toHaveLength(837);
+    // 2027-01-02 (agy-pro Top-100 primary-source pass): 14 codes promoted
+    // declared_gap->located (46333 body Pasal 6(3a)a, 4 Lampiran I priority,
+    // 9 clean residual-besar-observed). 837->823 gaps.
+    expect(gaps).toHaveLength(823);
     for (const code of gaps) {
       expect(code.intel, `${code.code} intel`).toBeUndefined();
     }
@@ -139,7 +142,9 @@ describe("kbli-data.server — section derivation (Mandate 12 fix)", () => {
     // 38 -> 37 on 2026-09-18 (naso lot): 55106 (CHIUSO_BALI, ex-Hotel Melati)
     // moved to located under Lampiran II, so it leaves this set the same way
     // 47249 did — the other five naso codes are ATTENZIONE_FASCIA_BALI.
-    expect(disclosedOnAGap).toHaveLength(37);
+    // 2027-01-02 (agy-pro Top-100 pass): 6 CHIUSO_BALI codes (55901, 56303,
+    // 56400, 68111, 77100, 93116) moved to located -> 37->31.
+    expect(disclosedOnAGap).toHaveLength(31);
     for (const code of gaps) {
       if (code.baliL4 !== undefined) {
         expect(code.baliL4.status, code.code).toBe("CHIUSO_BALI");

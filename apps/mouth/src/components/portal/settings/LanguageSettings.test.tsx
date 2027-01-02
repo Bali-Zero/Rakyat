@@ -31,13 +31,15 @@ describe("LanguageSettings", () => {
     document.cookie = "bz_lang=; Max-Age=0; Path=/";
   });
 
-  it("renders three language radio buttons", () => {
+  it("renders five language radio buttons", () => {
     render(<LanguageSettings />);
     const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(3);
+    expect(radios).toHaveLength(5);
     expect(screen.getByLabelText(/Italiano/)).toBeInTheDocument();
     expect(screen.getByLabelText(/English/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Bahasa Indonesia/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Français/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Русский/)).toBeInTheDocument();
   });
 
   it("reads the persisted portal preference rather than the auth profile", () => {
