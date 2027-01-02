@@ -4,7 +4,7 @@ Whole rows/dicts and identifiers assigned to neutral variable names are outside 
 """
 
 import ast
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import pytest
@@ -29,43 +29,47 @@ SAFE_CALLS = {
 }
 
 
-# Log lines that still name a colleague, per file. A number may only go down.
+# Log lines that still name a colleague: what each file prints and how often. Only ever fewer.
 STILL_NAME_STAFF = {
-    "app/deps/gate.py": 2,
-    "app/modules/notifications/admin_router.py": 2,
-    "app/modules/notifications/router.py": 1,
-    "app/routers/compliance_obligations.py": 2,
-    "app/routers/crm_clients_documents.py": 1,
-    "app/routers/experience.py": 3,
-    "app/routers/intake_gate.py": 1,
-    "app/routers/intake_review.py": 5,
-    "app/routers/intel.py": 1,
-    "app/routers/knowledge_activity.py": 1,
-    "app/routers/lkpm.py": 1,
-    "app/routers/skill.py": 3,
-    "app/routers/team_activity.py": 1,
-    "services/analytics/attendance_monitor.py": 10,
-    "services/communication/thread_manager.py": 1,
-    "services/compliance/lkpm_deadline_notifier.py": 1,
-    "services/compliance/visa_expiry_team_notifier.py": 2,
-    "services/crm/assignment.py": 2,
-    "services/crm/notifiers.py": 4,
-    "services/crm/stale_practice_notifier.py": 3,
-    "services/crm/waiting_documents_service.py": 1,
-    "services/intake/gate_evaluator.py": 3,
-    "services/integrations/drive/drive_auth.py": 1,
-    "services/mail_loop/cli.py": 1,
-    "services/monitoring/activity_logger.py": 4,
-    "services/notifications/email_branding.py": 1,
-    "services/oracle/oracle_database.py": 5,
-    "services/portal/_mixins/documents.py": 2,
-    "services/rag/agentic/tools.py": 1,
+    "app/deps/gate.py": {"email": 2},
+    "app/modules/notifications/admin_router.py": {"current_user.get('email')": 2},
+    "app/modules/notifications/router.py": {"current_user.get('email')": 1},
+    "app/routers/compliance_obligations.py": {"reviewer_email": 2},
+    "app/routers/crm_clients_documents.py": {"user_email": 1},
+    "app/routers/experience.py": {"current_user.get('email', '?')": 3},
+    "app/routers/intake_gate.py": {"user_email": 1},
+    "app/routers/intake_review.py": {"user_email": 5},
+    "app/routers/intel.py": {"user.get('email')": 1},
+    "app/routers/knowledge_activity.py": {"user_email": 1},
+    "app/routers/lkpm.py": {"current_user.get('email')": 1},
+    "app/routers/skill.py": {"current_user.get('email', '?')": 3},
+    "app/routers/team_activity.py": {"own_email, requested_email": 1},
+    "services/analytics/attendance_monitor.py": {"email": 6, "inc['email']": 4},
+    "services/communication/thread_manager.py": {"email": 1},
+    "services/compliance/lkpm_deadline_notifier.py": {"assignee_email": 1},
+    "services/compliance/visa_expiry_team_notifier.py": {"team_email": 2},
+    "services/crm/assignment.py": {"lead['email']": 2},
+    "services/crm/notifiers.py": {"email": 1, "leader_email": 3},
+    "services/crm/stale_practice_notifier.py": {
+        "settings.admin_notification_email": 1,
+        "email": 1,
+        "leader_email": 1,
+    },
+    "services/crm/waiting_documents_service.py": {"team_leader_email": 1},
+    "services/intake/gate_evaluator.py": {"email": 3},
+    "services/integrations/drive/drive_auth.py": {"user_email": 1},
+    "services/mail_loop/cli.py": {"args.email": 1},
+    "services/monitoring/activity_logger.py": {"user_email, user_email": 2, "user_email": 2},
+    "services/notifications/email_branding.py": {"email": 1},
+    "services/oracle/oracle_database.py": {"user_email": 5},
+    "services/portal/_mixins/documents.py": {"lead_email": 2},
+    "services/rag/agentic/tools.py": {"email": 1},
 }
-# The sender's own address, from the settings.
-ALLOWED = {"services/notifications/resend_http.py": 1}
 
 
 def _sensitive(name: str) -> bool:
+    if name in {"from_email", "sender_email"}:  # Our own sender address, from the settings.
+        return False
     return (
         name in {"email", "phone", "phone_number", "whatsapp", "wa_id", "full_name", "client_name"}
         or name.endswith(("_email", "_phone"))
@@ -204,6 +208,7 @@ def test_finds_raw_identifiers(level, receiver, argument):
         'logger.info("Contact %s", not email)',
         'logger.info("Contact %s", "present" if email else "missing")',
         'other.info("Contact %s", email)',
+        'logger.info("Sent from %s", settings.from_email)',
         "send_email(email)",
     ],
 )
@@ -211,22 +216,29 @@ def test_accepts_safe_arguments(source):
     assert _find_logs(source) == []
 
 
+def _new(found: dict[str, Counter], known: dict[str, dict[str, int]]) -> list[str]:
+    return [
+        f"{name}: {what}"
+        for name, lines in found.items()
+        for what in (lines - Counter(known.get(name, {})))
+    ]
+
+
+def test_a_known_line_does_not_cover_another():
+    known = {"a.py": {"user_email": 1}}
+    assert _new({"a.py": Counter(["user_email"])}, known) == []
+    assert _new({"a.py": Counter(["client_email"])}, known) == ["a.py: client_email"]
+    assert _new({"b.py": Counter(["user_email"])}, known) == ["b.py: user_email"]
+
+
 def test_application_logs_hold_no_addresses():
-    findings = defaultdict(list)
+    found = defaultdict(Counter)
     for folder in ("app", "core", "services"):
         for path in sorted((BACKEND / folder).rglob("*.py")):
             name = path.relative_to(BACKEND).as_posix()
             if "/tests/" in name:
                 continue
-            for call, values in _find_logs(path.read_text(encoding="utf-8")):
-                findings[name].append(
-                    f"{name}:{call.lineno}: {', '.join(map(ast.unparse, values))}"
-                )
-    known = STILL_NAME_STAFF | ALLOWED
-    new = [
-        line
-        for name, lines in findings.items()
-        if len(lines) > known.get(name, 0)
-        for line in lines
-    ]
+            for _, values in _find_logs(path.read_text(encoding="utf-8")):
+                found[name][", ".join(map(ast.unparse, values))] += 1
+    new = _new(found, STILL_NAME_STAFF)
     assert not new, "Use the row id or redact_identifier_for_log in:\n" + "\n".join(new)

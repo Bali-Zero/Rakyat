@@ -892,7 +892,7 @@ async def add_permission(
         return PermissionItem(**permission)
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error adding permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error adding permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -927,7 +927,7 @@ async def update_permission(
         return PermissionItem(**permission)
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error updating permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error updating permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
@@ -963,5 +963,5 @@ async def remove_permission(
         return {"success": True, "message": "Permesso rimosso"}
 
     except Exception as e:
-        logger.error("[TEAM_DRIVE] Error removing permission: %s", e)
+        logger.error("[TEAM_DRIVE] Error removing permission on %s: %s", file_id, type(e).__name__)
         raise HTTPException(status_code=500, detail=str(e)) from e

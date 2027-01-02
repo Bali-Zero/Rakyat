@@ -303,7 +303,9 @@ async def send_invitation(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Failed to create invitation: %s", e)
+        logger.error(
+            "Failed to create invitation for client %s: %s", request.client_id, type(e).__name__
+        )
         raise HTTPException(
             status_code=500,
             detail="Failed to create invitation",
@@ -413,7 +415,7 @@ async def resend_invitation(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Failed to resend invitation: %s", e)
+        logger.error("Failed to resend invitation to client %s: %s", client_id, type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Failed to resend invitation",
@@ -461,7 +463,7 @@ async def validate_token(
         )
 
     except Exception as e:
-        logger.error("Token validation failed: %s", e)
+        logger.error("Token validation failed: %s", type(e).__name__)
         return ValidateTokenResponse(
             valid=False,
             error="server_error",
@@ -505,7 +507,7 @@ async def complete_registration(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error("Registration failed: %s", e)
+        logger.error("Registration failed: %s", type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Registration failed. Please try again or contact support.",

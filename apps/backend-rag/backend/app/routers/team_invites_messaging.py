@@ -370,7 +370,7 @@ async def send_portal_invite(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Failed to send portal invite: %s", type(e).__name__)
+        logger.error("Failed to send portal invite to client %s: %s", client_id, type(e).__name__)
         raise HTTPException(
             status_code=500,
             detail="Failed to send invitation",

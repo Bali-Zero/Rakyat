@@ -28,6 +28,7 @@ from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
+from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = get_logger(__name__)
 
@@ -140,7 +141,8 @@ async def send_confirmation_email(
         )
     except Exception as e:
         logger.warning(
-            "Newsletter confirmation email failed (swallowed): %s",
+            "Newsletter confirmation email to %s failed (swallowed): %s",
+            redact_identifier_for_log(email),
             type(e).__name__,
         )
 

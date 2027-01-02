@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from backend.app.utils.logging_utils import get_logger
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
 
 logger = get_logger(__name__)
@@ -149,7 +150,11 @@ class ZohoInvoiceService:
                 logger.info(f"Found existing Zoho customer: {customer['contact_id']}")
                 return customer
         except Exception as e:
-            logger.warning("Error searching for customer: %s", e)
+            logger.warning(
+                "Error searching for customer %s: %s",
+                redact_identifier_for_log(email),
+                type(e).__name__,
+            )
 
         # Create new contact
         contact_data = {
@@ -304,7 +309,7 @@ Zantara — Bali Zero Team
             logger.info("Invoice %s email sent", invoice_id)
             return True
         except Exception as e:
-            logger.error("Failed to send invoice email: %s", type(e).__name__)
+            logger.error("Failed to send invoice %s by email: %s", invoice_id, type(e).__name__)
             return False
 
     async def get_invoice_pdf(
@@ -382,7 +387,11 @@ Zantara — Bali Zero Team
             }
 
         except Exception as e:
-            logger.error("Failed to create/send Zoho Invoice: %s", type(e).__name__)
+            logger.error(
+                "Failed to create/send Zoho Invoice for practice %s: %s",
+                practice_data.get("id"),
+                type(e).__name__,
+            )
             return {
                 "success": False,
                 "error": str(e),

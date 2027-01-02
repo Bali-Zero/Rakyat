@@ -681,18 +681,24 @@ class InvoiceAutomationService:
             except httpx.HTTPStatusError as notify_error:
                 logger.warning(
                     f"Email API returned {notify_error.response.status_code} "
-                    "sending accounting notification",
+                    f"sending accounting notification for practice {practice_id}",
                 )
             except httpx.HTTPError as notify_error:
-                logger.warning("Failed to notify accounting: %s", type(notify_error).__name__)
+                logger.warning(
+                    "Failed to notify accounting for practice %s: %s",
+                    practice_id,
+                    type(notify_error).__name__,
+                )
             except EmailNotDelivered as notify_error:
                 logger.warning(
-                    "Accounting notification was not delivered: %s",
+                    "Accounting notification for practice %s was not delivered: %s",
+                    practice_id,
                     type(notify_error).__name__,
                 )
             except Exception as notify_error:
                 logger.error(
-                    "Unexpected error sending accounting notification: %s",
+                    "Unexpected error sending accounting notification for practice %s: %s",
+                    practice_id,
                     type(notify_error).__name__,
                 )
 
