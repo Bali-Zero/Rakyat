@@ -1446,7 +1446,7 @@ async def build_routing_proposal(
             "auto_attach_eligible": decision == DECISION_AUTO_ATTACH
             and target["client_id"] is not None,
             # Consumed as a triage/review readiness signal (`batch_triage`);
-            # company auto-attach stays gated on HITL until a company concordance gate exists.
+            # only the company gate (``company_attach``) files a company document by itself.
             "company_attach_eligible": decision == DECISION_AUTO_ATTACH
             and target["company_id"] is not None,
             "fase": "4-routing",
@@ -1563,6 +1563,7 @@ async def _try_auto_attach_after_route(
         return {"skipped": "suppressed_pipeline_version", "pipeline_version": _pv}
 
     decision = proposal["entity_resolution"]["decision"]
+    from backend.services.intake import company_attach
     from backend.services.intake.auto_attach import (
         try_auto_attach,
         try_direct_phone_auto_attach,
@@ -1574,6 +1575,12 @@ async def _try_auto_attach_after_route(
         "routing": proposal["routing"],
         "entity_resolution": proposal["entity_resolution"],
     }
+    if proposal["routing"].get("doc_type") in company_attach.DOC_TYPES:
+        # A company's paper is filed on the company or waits for a person, whoever sent it. Only
+        # an NPWP that says nothing of a company goes on to the gates below.
+        company_verdict = await company_attach.try_company_auto_attach(payload, pool)
+        if company_verdict.get("committed") or company_verdict.get("not_for_a_person"):
+            return company_verdict
     if decision == DECISION_AUTO_ATTACH:
         verdict = await try_auto_attach(payload, pool, sender_phone=sender_phone)
         if isinstance(verdict, dict) and verdict.get("skipped") == "not_concordant":
