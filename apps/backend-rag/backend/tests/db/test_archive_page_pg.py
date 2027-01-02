@@ -21,7 +21,7 @@ from backend.tests.db.test_portal_home_dates_pg import (
 def _page(days: int = 20, **said: Any) -> dict[str, Any]:
     page = {
         "file_id": "file-of-the-permit",
-        "reader": 2,
+        "reader": 3,
         "permit_kind": "itas",
         "holder_name": "PERSON ONE",
         "visa_number": "N1",
@@ -61,6 +61,18 @@ async def test_the_portal_tells_the_day_of_the_page(db_tx, columns, end) -> None
     known = (await fetch_stay_dates(db_tx, [client]))[client]
     hidden = columns.get("client_visible") is False
     assert known.end == (_in(20) if hidden else _in(end))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reader", "end"), [(None, None), (2, None), (3, 20), (4, 20)])
+async def test_the_page_of_an_older_reader_says_nothing(db_tx, reader, end) -> None:
+    client = await _client(db_tx)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    file = {"file_id": "file-of-the-permit"}
+    await _document(db_tx, client, "kitas", None, **_page(reader=reader), **file)
+    assert (await fetch_stay_dates(db_tx, [client]))[client].end == _in(end)
+    assert (await fetch_stay(db_tx, client, _in(0))).end == _in(end)
 
 
 @pytest.mark.asyncio

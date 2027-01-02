@@ -19,8 +19,10 @@ from backend.services.crm.paper_holder import _words, names_another
 
 _IN_ADDRESS = "'(?:/d/|[?&]id=)([A-Za-z0-9_-]+)'"
 #: What a query of documents ``d`` selects, and the documents that it adds. The file is the one of
-#: ``crm_visa_ocr_file``, which the reader of the archive opened.
+#: ``crm_visa_ocr_file``, which the reader of the archive opened. Versions before the third did not
+#: compare the name with the rest of the page: their pages say nothing until they are read again.
 ARCHIVE_PAGE = f"""CASE WHEN d.expiry_date IS NULL
+    AND (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 3
     AND d.ocr_extracted_data->'archive_reading'->>'file_id' = coalesce(
         nullif(btrim(d.file_id), ''),
         substring(d.google_drive_file_url from {_IN_ADDRESS}),
