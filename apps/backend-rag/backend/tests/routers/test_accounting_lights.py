@@ -1633,6 +1633,7 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
     assert [(r["light"], r["suggestion"]["invoice_id"]) for r in rows] == [("green", 11)] * 2
     assert all(reason in r["suggestion"]["reasons"] for r in rows)
     history_query = conn.fetch.await_args_list[-1].args[0]
+    assert conn.fetch.await_args_list[-1].args == (history_query, True)
     assert "bt.matched_practice_id" in history_query
     assert conn.fetch.await_count == 4
 
@@ -1650,7 +1651,7 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
             12: False,
         }
         assert conn.fetch.await_count == len(reads)
-        assert conn.fetch.await_args_list[-1].args == (history_query,)
+        assert conn.fetch.await_args_list[-1].args == (history_query, False)
 
 
 def test_invoice_search_leaves_out_an_invoice_settled_net_of_its_recorded_pph(mock_db_pool):
@@ -1711,3 +1712,71 @@ def test_invoice_search_paginates_once_after_ranking_both_groups(mock_db_pool):
     result = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"}).json()
     assert [row["invoice_id"] for row in result["results"]] == [2, 1, 3, *range(23, 6, -1)]
     assert result["more"] == 3
+
+
+def test_inbox_counts_distinct_set_asides_and_clients_without_changing_the_light(mock_db_pool):
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    history = [
+        {"bank_txn_id": i, "description": memo, "client_id": cid}
+        for i, cid in [(3, None), (3, None), (4, None), (5, 10), (5, 11)]
+    ]
+    _, conn = mock_db_pool
+    conn.fetch = AsyncMock(side_effect=[[_tx(1, 4_000_000, memo)], [], [], history])
+    item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
+    assert item["review"] == {"reason": "sender", "clients": 2, "set_aside": 2}
+    assert (item["light"], item["suggestion"]) == ("red", None)
+    assert conn.fetch.await_count == 4
+    assert "set_aside" in conn.fetch.await_args_list[-1].args[0]
+    conn.execute.assert_not_called()
+
+
+def test_asides_never_train_the_matcher_and_one_alone_is_silent():
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    review = {}
+    one = (3, memo, None)
+    assert build_payer_memory([one, one, (5, memo, 10)], review=review) == {}
+    assert review == {}
+    evidence = [one, (4, memo, None), (5, memo, 10), (6, memo, 10)]
+    assert build_payer_memory(evidence, review=review) == {"pt example base": 10}
+    assert review == {"pt example base": {"reason": "sender", "clients": 1, "set_aside": 2}}
+
+
+def test_inbox_bank_lines_are_clues_only_and_require_the_full_description(mock_db_pool):
+    refund = "EMPN BILLING REFUND 820260101000001"
+    txns = [
+        _tx(1, 4_000_000, refund),
+        {**_tx(2, 4_000_000, "PENDAPATAN BUNGA"), "kind": "interest"},
+        _tx(3, 4_000_000, "PENDAPATAN BUNGA"),
+        _tx(4, 4_000_000, refund + " TRF"),
+        {**_tx(5, 4_000_000, refund), "applied_idr": 250_000},
+    ]
+    _inbox_conn(mock_db_pool, txns, [], [])
+    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert [r.get("review") for r in items] == [
+        {"reason": "refund"},
+        {"reason": "interest"},
+        None,
+        None,
+        None,
+    ]
+    assert all(r["suggestion"] is None and r["light"] == "red" for r in items)
+
+
+def test_inbox_lesser_amount_with_a_compact_reference_is_only_a_clue(mock_db_pool):
+    memo = "TRF INV 20260600077"
+    invoice = {**_inv(1, "Example One"), "invoice_number": "INV-202606-00077"}
+    txns = [
+        _tx(1, 2_500_000, memo),
+        _tx(2, 2_500_000, memo + " INV-202606-00022"),
+        _tx(3, 2_500_000, memo + "4"),
+        _tx(4, 2_500_000, memo, account=None),
+        _tx(5, 2_500_000, memo, day=date(2026, 6, 19)),
+        _tx(6, 2_500_000, "X" * 256 + memo),
+        _tx(7, 4_000_000, "TRF Example One"),
+    ]
+    _inbox_conn(mock_db_pool, txns, [invoice], [])
+    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert items[0]["review"] == {"reason": "less", "number": invoice["invoice_number"]}
+    assert (items[0]["light"], items[0]["suggestion"]) == ("red", None)
+    assert all("review" not in row for row in items[1:])
+    assert items[-1]["suggestion"]["invoice_id"] == 1
