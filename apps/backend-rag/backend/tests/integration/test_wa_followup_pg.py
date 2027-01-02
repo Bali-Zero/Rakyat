@@ -1,0 +1,58 @@
+"""Only synthetic CTEs, including the roster and client book."""
+
+import pytest
+
+from backend.app.utils.service_accounts import TEAM_ROLES
+from backend.services.integrations.wa_followup import BELL, DESK
+
+_FIXTURE = """WITH team_members(email,role,active,name) AS (VALUES
+ ('staff','consultant',true,'assigned'),('other','team',true,'peer'),('former','team',false,'off')),
+ clients(id,assigned_to,phone,whatsapp,deleted_at) AS (VALUES
+ (1,' STAFF ','081000001', '6281000001',NULL::timestamp),
+ (2,'other','081000002',NULL,NULL),(3,'staff','081000003',NULL,NULL),
+ (4,'other',NULL,'081000003',NULL),(5,'former',NULL,'081000005',NULL),
+ (6,'staff',NULL,'081000006',NOW())),
+ meta_inbox_threads(thread_id,counterpart_phone,last_customer_at) AS (
+ SELECT n, '628100000'||n::text, now() - (n * interval '5 hours') FROM generate_series(1,6) n
+ ),
+ meta_inbox_messages(id,thread_id,created_at,direction,sender_role,media_type,body,status,error,sent_at) AS (
+ SELECT n,n,now()-interval '1 hour','inbound','customer','text','How long?', 'received',NULL::text,NULL::timestamptz FROM generate_series(1,6) n
+ UNION ALL SELECT n+10,n,now()-interval '1 hour','outbound','bot',NULL,NULL,'delivered',NULL,now()-interval '59 minutes' FROM generate_series(1,6) n
+ UNION ALL SELECT 24,1,now()-interval '30 minutes','outbound','human',NULL,NULL,$5::text,NULL,now()-interval '29 minutes'
+ ),
+ wa_outbox(id,thread_id,message_id,inbound_message_id,status,served_by,needs_generation,abstained_at,generation_fall_off_reason,created_at) AS (
+ SELECT n,n,n+10,n,'done','support_abstain',true,NULL::timestamp,NULL::text,now()-interval '1 hour' FROM generate_series(1,6) n
+ )
+"""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("viewer", "owner", "reply", "threads"),
+    [
+        ("staff", False, "sent", [1]),
+        ("staff", False, "read", []),
+        ("staff", False, "delivered", []),
+        ("staff", False, "failed", [1]),
+        ("other", False, "sent", [2]),
+        ("stranger", False, "sent", []),
+        ("owner", True, "sent", [1, 2, 3, 4, 5, 6]),
+    ],
+)
+async def test_whatsapp_visibility_and_receipts(db_conn, viewer, owner, reply, threads):
+    args = viewer, owner, sorted(TEAM_ROLES), ["owner"], reply
+    rows = await db_conn.fetch(_FIXTURE + " SELECT * FROM (" + DESK + ") x", *args)
+    open_rows = [row for row in rows if row["reason"]]
+    assert sorted(row["thread_id"] for row in open_rows) == threads
+    assert all(
+        row["staff_pending"] == (row["thread_id"] == 1 and reply == "sent") for row in open_rows
+    )
+    if owner:
+        assert sorted(row["thread_id"] for row in rows if row["owner_label"] == "Owner") == [
+            3,
+            4,
+            5,
+            6,
+        ]
+    bell = await db_conn.fetchrow(_FIXTURE + " SELECT * FROM (" + BELL + ") x", *args)
+    assert bell["pending"] == len(threads)
