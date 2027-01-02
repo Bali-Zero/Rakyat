@@ -69,10 +69,22 @@ def stay(page=PAGE, card=CARD, **columns):
         ({"passport_number": None}, {"date_of_birth": None, "passport_number": None}, True),
         # Two numbers that are missing are not the same number.
         ({"holder_name": "BEN EXAMPLE", "passport_number": None}, {"passport_number": None}, False),
-        # A second name can be missing on either side; one word is no name.
-        ({"holder_name": "ADA MARIA JANE EXAMPLE"}, {"date_of_birth": None}, True),
-        ({"holder_name": "ADA EXAMPLE"}, {"date_of_birth": None}, True),
+        # A name inside a longer one can be a mother and a daughter, also with the passport number of
+        # the mother on the card of the daughter: it counts with the birth date alone.
+        *(
+            ({"holder_name": name, **page}, card, own)
+            for name in ("ADA MARIA JANE EXAMPLE", "ADA EXAMPLE")
+            for page, card, own in (
+                ({"passport_number": "Y000002"}, {}, True),
+                ({"passport_number": "Y000002"}, {"date_of_birth": None}, False),
+                ({}, {"date_of_birth": None}, False),
+                ({"birth_date": "2010-01-01"}, {}, False),
+            )
+        ),
+        # The order of the words does not matter; one word is no name.
+        ({"holder_name": "EXAMPLE ADA MARIA"}, {"date_of_birth": None}, True),
         ({"holder_name": "SAMUEL"}, {"full_name": "Samuel Example", "date_of_birth": None}, False),
+        ({"holder_name": "SAMUEL"}, {"full_name": "Samuel", "date_of_birth": None}, False),
         (
             {"holder_name": "SAMUEL J"},
             {"full_name": "Samuel Example", "date_of_birth": None},
@@ -99,6 +111,24 @@ def test_the_page_gives_the_date_and_the_kind():
         {**evisa, "permit_kind": "evisa", "visa_index": "E33F", "entry_deadline": "2027-02-01"}
     )
     assert (told.state, told.end, told.old_date) == ("entry", None, date(2027, 2, 1))
+
+
+@pytest.mark.parametrize(
+    ("card", "end"),
+    [(None, 1), (date(2026, 1, 1), 1), (date(2027, 6, 1), 1), (date(2027, 6, 2), 2)],
+)
+def test_an_old_permit_does_not_cover_a_later_day_on_the_card(card, end):
+    assert stay(card={**CARD, "visa_expiry_date": card}).end == date(2027, 6, end)
+    evisa = {k: v for k, v in PAGE.items() if k != "expiry_date"}
+    evisa |= {"permit_kind": "evisa", "visa_index": "E33F", "entry_deadline": "2027-06-01"}
+    told = stay(evisa, {**CARD, "visa_expiry_date": card})
+    assert told.state == ("entry" if end == 1 else "known")
+
+
+def test_a_visit_filed_as_a_kitas_is_not_called_one():
+    page = {**PAGE, "permit_kind": "itk", "visa_index": "C12B14"}
+    assert as_paper(row(page, document_type="kitas"), CARD)["document_type"] == "itk"
+    assert as_paper(row(document_type="kitas"), CARD)["document_type"] == "kitas"
 
 
 def test_a_doubt_gives_no_date_and_another_person_asks_to_check():

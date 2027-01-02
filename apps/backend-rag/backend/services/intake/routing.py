@@ -99,10 +99,8 @@ def _pipeline_version_suppressed(pv: str) -> bool:
     ``:`` separator is required — ``v2.3-drive-autocreate-other`` is NOT
     suppressed (guard family #3: exact-or-separator, never bare prefix).
     """
-    return any(
-        pv == p or pv.startswith(p + ":")
-        for p in AUTO_ATTACH_SUPPRESSED_PIPELINE_VERSIONS
-    )
+    return any(pv == p or pv.startswith(p + ":") for p in AUTO_ATTACH_SUPPRESSED_PIPELINE_VERSIONS)
+
 
 # --- Decision-matrix C4 outcomes ---
 DECISION_AUTO_ATTACH = "AUTO_ATTACH"
@@ -111,9 +109,9 @@ DECISION_AMBIGUOUS = "AMBIGUOUS"
 DECISION_NO_MATCH = "NO_MATCH"
 
 # --- Thresholds (mirror wa_copilot/identity_resolver) ---
-FUZZY_APPLY_THRESHOLD = 0.70       # sim >= this on a SINGLE name match → LINK_CANDIDATE
-FUZZY_REVIEW_LOW = 0.40            # below this → ignore the fuzzy candidate entirely
-AMBIGUITY_MARGIN = 0.15            # top1 - top2 < margin → AMBIGUOUS (homonyms)
+FUZZY_APPLY_THRESHOLD = 0.70  # sim >= this on a SINGLE name match → LINK_CANDIDATE
+FUZZY_REVIEW_LOW = 0.40  # below this → ignore the fuzzy candidate entirely
+AMBIGUITY_MARGIN = 0.15  # top1 - top2 < margin → AMBIGUOUS (homonyms)
 
 # Confidence assigned to a strong-identifier exact match.
 CONF_STRONG_EXACT = 0.99
@@ -132,6 +130,8 @@ CONF_STRONG_EXACT = 0.99
 # noise. 20 mirrors classify._normalize_ocr_text's own legibility floor (a page
 # transcript shorter than 20 chars is treated as empty there too).
 QUARANTINE_MIN_OCR_CHARS = 20
+
+
 # Kill-switch: quarantine is ON by default for empty-OCR unknown noise. Set
 # INTAKE_QUARANTINE_ENABLED=0/false/no/off (or empty) to disable parking and
 # send every proposal to review_pending exactly as before. Read at call time so
@@ -322,13 +322,20 @@ CONF_FOLDER_MATCH = 0.85
 # aliases (paspor->passport, akta->akta_pendirian, ...).
 _PERSON_DOC_TYPES = frozenset(
     {
-        "passport", "npwp", "kitas", "itk", "itas", "itap", "ktp", "visa",
-        "family_card", "birth_certificate", "marriage_certificate",
+        "passport",
+        "npwp",
+        "kitas",
+        "itk",
+        "itas",
+        "itap",
+        "ktp",
+        "visa",
+        "family_card",
+        "birth_certificate",
+        "marriage_certificate",
     }
 )
-_COMPANY_DOC_TYPES = frozenset(
-    {"nib", "akta_pendirian", "profil_perseroan", "sk_kemenkumham"}
-)
+_COMPANY_DOC_TYPES = frozenset({"nib", "akta_pendirian", "profil_perseroan", "sk_kemenkumham"})
 
 # NB: a bare "npwp" doc can be a PERSON npwp or a COMPANY npwp. We try the company
 # match first when the npwp resolves a company row, else fall back to person.
@@ -337,6 +344,7 @@ _COMPANY_DOC_TYPES = frozenset(
 # ---------------------------------------------------------------------------
 # Field-value extraction helpers (read the FASE-3 extract payload)
 # ---------------------------------------------------------------------------
+
 
 def _field_value(fields: dict[str, Any], name: str) -> Any:
     """Pull a scalar value out of the FASE-3 ``fields`` map.
@@ -440,6 +448,7 @@ def normalize_sender_phone(value: Any) -> str | None:
 # Entity resolution
 # ---------------------------------------------------------------------------
 
+
 async def _match_person_strong(
     conn: asyncpg.Connection, extracted: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -466,11 +475,17 @@ async def _match_person_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "clients", "id": r["id"], "name": r["full_name"],
-                    "method": "passport_number", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm, "id_verified": r["id_verified"],
-                })
+                candidates.append(
+                    {
+                        "table": "clients",
+                        "id": r["id"],
+                        "name": r["full_name"],
+                        "method": "passport_number",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                        "id_verified": r["id_verified"],
+                    }
+                )
 
     kitas = (
         _field_value(extracted, "kitas_no")
@@ -496,11 +511,17 @@ async def _match_person_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "clients", "id": r["id"], "name": r["full_name"],
-                    "method": "kitas_number", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm, "id_verified": r["id_verified"],
-                })
+                candidates.append(
+                    {
+                        "table": "clients",
+                        "id": r["id"],
+                        "name": r["full_name"],
+                        "method": "kitas_number",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                        "id_verified": r["id_verified"],
+                    }
+                )
 
     npwp = _field_value(extracted, "npwp_number") or _field_value(extracted, "npwp")
     if npwp:
@@ -522,11 +543,16 @@ async def _match_person_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "clients", "id": r["id"], "name": r["full_name"],
-                    "method": "npwp", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm,
-                })
+                candidates.append(
+                    {
+                        "table": "clients",
+                        "id": r["id"],
+                        "name": r["full_name"],
+                        "method": "npwp",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                    }
+                )
 
     return candidates
 
@@ -550,10 +576,16 @@ async def _match_company_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "companies", "id": r["id"], "name": r["company_name"],
-                    "method": "nib", "score": CONF_STRONG_EXACT, "matched_value": norm,
-                })
+                candidates.append(
+                    {
+                        "table": "companies",
+                        "id": r["id"],
+                        "name": r["company_name"],
+                        "method": "nib",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                    }
+                )
 
     npwp = _field_value(extracted, "npwp_number") or _field_value(extracted, "npwp")
     if npwp:
@@ -573,11 +605,16 @@ async def _match_company_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "companies", "id": r["id"], "name": r["company_name"],
-                    "method": "npwp_company", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm,
-                })
+                candidates.append(
+                    {
+                        "table": "companies",
+                        "id": r["id"],
+                        "name": r["company_name"],
+                        "method": "npwp_company",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                    }
+                )
 
     akta = _field_value(extracted, "akta_pendirian_no")
     if akta:
@@ -592,11 +629,16 @@ async def _match_company_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "companies", "id": r["id"], "name": r["company_name"],
-                    "method": "akta_pendirian_no", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm,
-                })
+                candidates.append(
+                    {
+                        "table": "companies",
+                        "id": r["id"],
+                        "name": r["company_name"],
+                        "method": "akta_pendirian_no",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                    }
+                )
 
     sk_number = (
         _field_value(extracted, "sk_number")
@@ -615,11 +657,16 @@ async def _match_company_strong(
                 norm,
             )
             for r in rows:
-                candidates.append({
-                    "table": "companies", "id": r["id"], "name": r["company_name"],
-                    "method": "sk_menhumkam_no", "score": CONF_STRONG_EXACT,
-                    "matched_value": norm,
-                })
+                candidates.append(
+                    {
+                        "table": "companies",
+                        "id": r["id"],
+                        "name": r["company_name"],
+                        "method": "sk_menhumkam_no",
+                        "score": CONF_STRONG_EXACT,
+                        "matched_value": norm,
+                    }
+                )
 
     return candidates
 
@@ -652,9 +699,13 @@ async def _match_sender_phone(
     )
     return [
         {
-            "table": "clients", "id": r["id"], "name": r["full_name"],
-            "method": "sender_phone", "score": CONF_PHONE_MATCH,
-            "matched_value": norm, "basis": "phone",
+            "table": "clients",
+            "id": r["id"],
+            "name": r["full_name"],
+            "method": "sender_phone",
+            "score": CONF_PHONE_MATCH,
+            "matched_value": norm,
+            "basis": "phone",
         }
         for r in rows
     ]
@@ -672,8 +723,8 @@ def _clean_one_segment(seg: str) -> str | None:
     JOHN DOE###``, ``@arsip Cetak (2027)`` — so drop non-name punctuation and
     parenthetical suffixes, collapse whitespace, reject <3 chars or alpha-less.
     """
-    seg = re.sub(r"\([^)]*\)", " ", seg)        # drop parenthetical suffixes
-    seg = re.sub(r"[#@_*\[\]{}!]+", " ", seg)   # drop decoration characters
+    seg = re.sub(r"\([^)]*\)", " ", seg)  # drop parenthetical suffixes
+    seg = re.sub(r"[#@_*\[\]{}!]+", " ", seg)  # drop decoration characters
     seg = re.sub(r"\s+", " ", seg).strip()
     # reject <3 chars or alpha-less — Unicode-aware so Cyrillic/Arabic/CJK client
     # names (Russian/Ukrainian clients) are NOT dropped as "alpha-less".
@@ -784,9 +835,13 @@ async def _match_folder_name(
 
     def _as_hint(c: dict[str, Any]) -> dict[str, Any]:
         return {
-            "table": c["table"], "id": c["id"], "name": c["name"],
-            "method": "folder_name", "score": CONF_FOLDER_MATCH,
-            "matched_value": c["matched_value"], "basis": "folder",
+            "table": c["table"],
+            "id": c["id"],
+            "name": c["name"],
+            "method": "folder_name",
+            "score": CONF_FOLDER_MATCH,
+            "matched_value": c["matched_value"],
+            "basis": "folder",
             "folder_sim": c["score"],
         }
 
@@ -820,11 +875,16 @@ async def _match_fuzzy_name(
     )
     out: list[dict[str, Any]] = []
     for r in rows:
-        out.append({
-            "table": table, "id": r["id"], "name": r["name"],
-            "method": f"fuzzy_{name_col}", "score": round(float(r["sim"]), 4),
-            "matched_value": name.strip(),
-        })
+        out.append(
+            {
+                "table": table,
+                "id": r["id"],
+                "name": r["name"],
+                "method": f"fuzzy_{name_col}",
+                "score": round(float(r["sim"]), 4),
+                "matched_value": name.strip(),
+            }
+        )
     return out
 
 
@@ -857,9 +917,7 @@ def _classify_decision(
     Returns ``(decision, candidates, reason)``.
     """
     phone = list(phone or [])
-    hint_label = (
-        "folder name" if phone and phone[0].get("basis") == "folder" else "sender phone"
-    )
+    hint_label = "folder name" if phone and phone[0].get("basis") == "folder" else "sender phone"
     hint_score_key = "folder_score" if hint_label == "folder name" else "phone_score"
     # How to phrase the sender != subject downgrade: a phone names a FORWARDER,
     # a folder names a CARRIER context — both are "who delivered it", not "whose".
@@ -888,22 +946,34 @@ def _classify_decision(
             # AUTO_ATTACH behavior; only an EXPLICIT False (backfilled,
             # unconfirmed) downgrades to human confirm.
             if only.get("id_verified", True) is False:
-                return DECISION_LINK_CANDIDATE, uniq_strong, {
-                    "reason": (
-                        "single strong-identifier match on a backfilled-unverified "
-                        "id — human confirm required (GATE-11)"
-                    ),
+                return (
+                    DECISION_LINK_CANDIDATE,
+                    uniq_strong,
+                    {
+                        "reason": (
+                            "single strong-identifier match on a backfilled-unverified "
+                            "id — human confirm required (GATE-11)"
+                        ),
+                        "method": only["method"],
+                        "backfilled_unverified": True,
+                    },
+                )
+            return (
+                DECISION_AUTO_ATTACH,
+                uniq_strong,
+                {
+                    "reason": "single strong-identifier match",
                     "method": only["method"],
-                    "backfilled_unverified": True,
-                }
-            return DECISION_AUTO_ATTACH, uniq_strong, {
-                "reason": "single strong-identifier match",
-                "method": only["method"],
-            }
+                },
+            )
         # >1 distinct row sharing the same strong identifier = data collision.
-        return DECISION_AMBIGUOUS, uniq_strong, {
-            "reason": f"{len(uniq_strong)} rows share a strong identifier (collision)",
-        }
+        return (
+            DECISION_AMBIGUOUS,
+            uniq_strong,
+            {
+                "reason": f"{len(uniq_strong)} rows share a strong identifier (collision)",
+            },
+        )
 
     usable = [c for c in fuzzy if c["score"] >= FUZZY_REVIEW_LOW]
     usable.sort(key=lambda c: c["score"], reverse=True)
@@ -911,9 +981,13 @@ def _classify_decision(
     # 2) Transport-hint signal — sender phone / folder name (no strong id).
     if phone:
         if len(phone) > 1:
-            return DECISION_AMBIGUOUS, phone, {
-                "reason": f"{len(phone)} clients share the {hint_label}",
-            }
+            return (
+                DECISION_AMBIGUOUS,
+                phone,
+                {
+                    "reason": f"{len(phone)} clients share the {hint_label}",
+                },
+            )
         pc = phone[0]
         # Did the document carry a real SUBJECT name to corroborate the hint?
         has_subject_name = bool(subject_name and subject_name.strip())
@@ -932,42 +1006,60 @@ def _classify_decision(
                     min(CONF_STRONG_EXACT - 0.01, pc["score"] + PHONE_NAME_AGREE_BOOST), 4
                 )
                 boosted["method"] = f"{pc['method']}+{top_f['method']}"
-                return DECISION_LINK_CANDIDATE, [boosted], {
-                    "reason": f"{hint_label} and fuzzy name agree on the same client",
-                    hint_score_key: pc["score"], "name_sim": top_f["score"],
-                }
+                return (
+                    DECISION_LINK_CANDIDATE,
+                    [boosted],
+                    {
+                        "reason": f"{hint_label} and fuzzy name agree on the same client",
+                        hint_score_key: pc["score"],
+                        "name_sim": top_f["score"],
+                    },
+                )
             # Hint and name point at DIFFERENT clients (the doc subject is a
             # different person than the sender) → sender ≠ subject. Downgrade to
             # AMBIGUOUS: the phone matched the FORWARDER, not the document holder.
-            return DECISION_AMBIGUOUS, [pc, top_f], {
-                "reason": (
-                    f"{hint_label} matched {hint_role}, not the document "
-                    f"subject — confirm this is {pc.get('name')}'s document"
-                ),
-                hint_score_key: pc["score"], "name_sim": top_f["score"],
-                "sender_subject_mismatch": True,
-                "subject_name": (subject_name or "").strip() or None,
-            }
+            return (
+                DECISION_AMBIGUOUS,
+                [pc, top_f],
+                {
+                    "reason": (
+                        f"{hint_label} matched {hint_role}, not the document "
+                        f"subject — confirm this is {pc.get('name')}'s document"
+                    ),
+                    hint_score_key: pc["score"],
+                    "name_sim": top_f["score"],
+                    "sender_subject_mismatch": True,
+                    "subject_name": (subject_name or "").strip() or None,
+                },
+            )
         if has_subject_name:
             # A subject name WAS extracted but resolved to NO client at all (not
             # even a weak fuzzy hit ≥ 0.40): the named subject is unknown to the
             # CRM while the phone matches the sender → sender ≠ subject again.
             # Flag for human confirmation rather than a confident one-click link.
-            return DECISION_AMBIGUOUS, [pc], {
-                "reason": (
-                    f"{hint_label} matched {hint_role}, not the document "
-                    f"subject — confirm this is {pc.get('name')}'s document"
-                ),
-                hint_score_key: pc["score"],
-                "sender_subject_mismatch": True,
-                "subject_name": subject_name.strip(),
-            }
+            return (
+                DECISION_AMBIGUOUS,
+                [pc],
+                {
+                    "reason": (
+                        f"{hint_label} matched {hint_role}, not the document "
+                        f"subject — confirm this is {pc.get('name')}'s document"
+                    ),
+                    hint_score_key: pc["score"],
+                    "sender_subject_mismatch": True,
+                    "subject_name": subject_name.strip(),
+                },
+            )
         # No subject name on the document at all → the phone is the only signal
         # and we cannot prove a mismatch. Keep the conservative LINK_CANDIDATE.
-        return DECISION_LINK_CANDIDATE, [pc], {
-            "reason": f"{hint_label} match (no strong identifier, no fuzzy name)",
-            hint_score_key: pc["score"],
-        }
+        return (
+            DECISION_LINK_CANDIDATE,
+            [pc],
+            {
+                "reason": f"{hint_label} match (no strong identifier, no fuzzy name)",
+                hint_score_key: pc["score"],
+            },
+        )
 
     # 3) No strong identifier, no transport hint → fuzzy name candidates only.
     if not usable:
@@ -979,22 +1071,36 @@ def _classify_decision(
     if len(usable) >= 2:
         second = usable[1]
         if top["score"] - second["score"] < AMBIGUITY_MARGIN:
-            return DECISION_AMBIGUOUS, usable[:2], {
-                "reason": "homonyms: top-2 fuzzy names within ambiguity margin",
-                "top_sim": top["score"], "second_sim": second["score"],
-            }
+            return (
+                DECISION_AMBIGUOUS,
+                usable[:2],
+                {
+                    "reason": "homonyms: top-2 fuzzy names within ambiguity margin",
+                    "top_sim": top["score"],
+                    "second_sim": second["score"],
+                },
+            )
 
     # Single clear fuzzy candidate.
     if top["score"] >= FUZZY_APPLY_THRESHOLD:
-        return DECISION_LINK_CANDIDATE, [top], {
-            "reason": "single fuzzy name match, no strong identifier",
-            "top_sim": top["score"],
-        }
+        return (
+            DECISION_LINK_CANDIDATE,
+            [top],
+            {
+                "reason": "single fuzzy name match, no strong identifier",
+                "top_sim": top["score"],
+            },
+        )
     # In review band (0.40-0.70) but below apply → still a (weak) candidate to confirm.
-    return DECISION_LINK_CANDIDATE, [top], {
-        "reason": "weak fuzzy name match in review band",
-        "top_sim": top["score"], "review_band": True,
-    }
+    return (
+        DECISION_LINK_CANDIDATE,
+        [top],
+        {
+            "reason": "weak fuzzy name match in review band",
+            "top_sim": top["score"],
+            "review_band": True,
+        },
+    )
 
 
 async def _corroborate_kitas_holder(conn, name, number, strong, decision, candidates, reason):
@@ -1164,17 +1270,14 @@ async def resolve_entity(
             # silently crown the company — surface the person hit too and let
             # the matrix degrade to AMBIGUOUS (>1 distinct strong row).
             company_npwp_vals = {
-                c.get("matched_value")
-                for c in strong
-                if c.get("method") == "npwp_company"
+                c.get("matched_value") for c in strong if c.get("method") == "npwp_company"
             }
             if company_npwp_vals:
                 person_hits = await _match_person_strong(conn, extracted_fields)
                 collisions = [
                     c
                     for c in person_hits
-                    if c.get("method") == "npwp"
-                    and c.get("matched_value") in company_npwp_vals
+                    if c.get("method") == "npwp" and c.get("matched_value") in company_npwp_vals
                 ]
                 if collisions:
                     strong += collisions
@@ -1208,23 +1311,20 @@ async def resolve_entity(
         # client_id_hint fallback (P0-3, 2026-07-18) — see docstring above.
         # Only consulted when the fresh sender_phone lookup found NOTHING and
         # the sender is not a team number.
-        if (
-            not strong
-            and not phone
-            and not sender_is_internal
-            and client_id_hint is not None
-        ):
+        if not strong and not phone and not sender_is_internal and client_id_hint is not None:
             hint_row = await conn.fetchrow(
-                "SELECT id, full_name FROM clients"
-                " WHERE id = $1 AND deleted_at IS NULL",
+                "SELECT id, full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
                 client_id_hint,
             )
             if hint_row is not None:
                 phone = [
                     {
-                        "table": "clients", "id": hint_row["id"],
-                        "name": hint_row["full_name"], "method": "client_id_hint",
-                        "score": CONF_PHONE_MATCH, "matched_value": str(client_id_hint),
+                        "table": "clients",
+                        "id": hint_row["id"],
+                        "name": hint_row["full_name"],
+                        "method": "client_id_hint",
+                        "score": CONF_PHONE_MATCH,
+                        "matched_value": str(client_id_hint),
                         "basis": "phone",
                     }
                 ]
@@ -1255,9 +1355,8 @@ async def resolve_entity(
                 and _looks_like_company_name(str(account_holder))
             ):
                 company_name = account_holder
-            person_name = (
-                _field_value(extracted_fields, "name")
-                or _field_value(extracted_fields, "full_name")
+            person_name = _field_value(extracted_fields, "name") or _field_value(
+                extracted_fields, "full_name"
             )
             if dt == "skt" and person_name and _looks_like_company_name(str(person_name)):
                 company_name = company_name or person_name
@@ -1277,11 +1376,12 @@ async def resolve_entity(
             ):
                 person_name = account_holder
             subject_name = (
-                str(company_name) if company_name
-                else (str(person_name) if person_name else None)
+                str(company_name) if company_name else (str(person_name) if person_name else None)
             )
             if company_name:
-                fuzzy += await _match_fuzzy_name(conn, "companies", "company_name", str(company_name))
+                fuzzy += await _match_fuzzy_name(
+                    conn, "companies", "company_name", str(company_name)
+                )
                 if fuzzy:
                     subject_kind = "company"
             if person_name:
@@ -1325,6 +1425,7 @@ async def resolve_entity(
 # Routing target (READ-ONLY lookup of owning client + open practice)
 # ---------------------------------------------------------------------------
 
+
 async def _resolve_routing_target(
     conn: asyncpg.Connection, entity: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1334,9 +1435,11 @@ async def _resolve_routing_target(
     * company doc → the company's PRIMARY linked client via client_company_links.
     Then look up the most recent open practice for that client as a routing hint.
     """
-    if not entity["candidates"] or entity["decision"] not in (DECISION_AUTO_ATTACH, DECISION_LINK_CANDIDATE):
-        return {"client_id": None, "company_id": None, "practice_id": None,
-                "practice_hint": None}
+    if not entity["candidates"] or entity["decision"] not in (
+        DECISION_AUTO_ATTACH,
+        DECISION_LINK_CANDIDATE,
+    ):
+        return {"client_id": None, "company_id": None, "practice_id": None, "practice_hint": None}
 
     cand = entity["candidates"][0]
     client_id: int | None = None
@@ -1392,6 +1495,7 @@ async def _resolve_routing_target(
 # Proposal builder
 # ---------------------------------------------------------------------------
 
+
 def _make_routing_key(queue_id: int, doc_index: int, pipeline_version: str) -> str:
     raw = f"{queue_id}|{doc_index}|{pipeline_version}"
     return "rk:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:48]
@@ -1414,10 +1518,14 @@ async def build_routing_proposal(
     Returns a dict with the four JSONB columns plus routing_key, ready to INSERT
     into ``document_routing_proposal``.
     """
+
     async def _run(conn: asyncpg.Connection) -> dict[str, Any]:
         entity = await resolve_entity(
-            extracted, doc_type, conn,
-            sender_phone=sender_phone, source_path=source_path,
+            extracted,
+            doc_type,
+            conn,
+            sender_phone=sender_phone,
+            source_path=source_path,
             client_id_hint=client_id_hint,
         )
         target = await _resolve_routing_target(conn, entity)
@@ -1470,10 +1578,9 @@ async def build_routing_proposal(
 # Stage handler (replaces FASE-3 _route_stage_stub)
 # ---------------------------------------------------------------------------
 
+
 async def _fetch_stage_output(conn: asyncpg.Connection, queue_id: int) -> dict[str, Any]:
-    row = await conn.fetchrow(
-        "SELECT stage_output FROM intake_queue WHERE id = $1", queue_id
-    )
+    row = await conn.fetchrow("SELECT stage_output FROM intake_queue WHERE id = $1", queue_id)
     if row is None or row["stage_output"] is None:
         return {}
     so = row["stage_output"]
@@ -1558,8 +1665,7 @@ async def _try_auto_attach_after_route(
     )
     if _pipeline_version_suppressed(_pv):
         logger.info(
-            "route(FASE4): auto-attach SUPPRESSED for proposal_id=%s "
-            "(pipeline_version=%s)",
+            "route(FASE4): auto-attach SUPPRESSED for proposal_id=%s (pipeline_version=%s)",
             proposal_id,
             _pv,
         )
@@ -1602,9 +1708,8 @@ async def _try_auto_attach_after_route(
             sender_phone=sender_phone,
             source_context=source_context,
         )
-    if (
-        proposal["routing"].get("doc_type") in family_attach.DOC_TYPES
-        and not (verdict or {}).get("committed")
+    if proposal["routing"].get("doc_type") in family_attach.DOC_TYPES and not (verdict or {}).get(
+        "committed"
     ):
         family_verdict = await family_attach.try_family_auto_attach(payload, pool)
         if family_verdict.get("committed"):
@@ -1635,11 +1740,7 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         classify_out = so.get("classify") or {}
         extract_out = so.get("extract") or {}
 
-        doc_type = (
-            extract_out.get("doc_type")
-            or classify_out.get("doc_type")
-            or "unknown"
-        )
+        doc_type = extract_out.get("doc_type") or classify_out.get("doc_type") or "unknown"
         fields = extract_out.get("fields") or {}
 
         # The worker's claim RETURNING carries neither sender_phone (m225) nor
@@ -1655,9 +1756,10 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         )
         sender_phone = job.get("sender_phone") or (qrow["sender_phone"] if qrow else None)
         source_path = job.get("source_path") or (qrow["source_path"] if qrow else None)
-        source_context = (
-            job.get("source_context")
-            or (dict(qrow["source_context"]) if qrow and isinstance(qrow["source_context"], dict) else None)
+        source_context = job.get("source_context") or (
+            dict(qrow["source_context"])
+            if qrow and isinstance(qrow["source_context"], dict)
+            else None
         )
         pipeline_version = (
             job.get("pipeline_version")
@@ -1675,7 +1777,10 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
         client_id_hint = job.get("client_id_hint") or (qrow["client_id_hint"] if qrow else None)
 
         proposal = await build_routing_proposal(
-            queue_id, fields, doc_type, conn,
+            queue_id,
+            fields,
+            doc_type,
+            conn,
             pipeline_version=pipeline_version,
             sender_phone=sender_phone,
             source_path=source_path,
@@ -1791,7 +1896,8 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
                 logger.warning(
                     "route(FASE4): revived superseded-orphan proposal_id=%s "
                     "queue=%s back to review_pending (anti-deadlock guard)",
-                    proposal_id, queue_id,
+                    proposal_id,
+                    queue_id,
                 )
         else:
             already = False
@@ -1820,13 +1926,16 @@ async def route_stage(job: dict, stage: str, pool: asyncpg.Pool) -> dict:  # noq
     logger.info(
         "route(FASE4): job=%s proposal_id=%s decision=%s requires_human=%s "
         "client_id=%s status=%s noise=%s dedup=%s auto_attach=%s",
-        queue_id, proposal_id, decision,
+        queue_id,
+        proposal_id,
+        decision,
         proposal["commit_gate"]["requires_human"],
         proposal["routing"]["client_id"],
-        return_status, noise, is_dup,
+        return_status,
+        noise,
+        is_dup,
         (
-            auto_attach_result.get("outcome")
-            or auto_attach_result.get("skipped")
+            auto_attach_result.get("outcome") or auto_attach_result.get("skipped")
             if auto_attach_result
             else "not_attempted"
         ),

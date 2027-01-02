@@ -19,7 +19,8 @@ from backend.services.crm.paper_holder import _words, names_another
 
 _IN_ADDRESS = "'(?:/d/|[?&]id=)([A-Za-z0-9_-]+)'"
 #: What a query of documents ``d`` selects, and the documents that it adds. The file is the one of
-#: ``crm_visa_ocr_file``, which the reader of the archive opened. Versions before the fourth
+#: ``crm_visa_ocr_file``, which the reader of the archive opened (an address with other blanks around
+#: it than spaces says nothing). Versions before the fourth
 #: could take half a name, or a re-entry permit for a stay: their pages say nothing until they are
 #: read again.
 ARCHIVE_PAGE = f"""CASE WHEN d.expiry_date IS NULL
@@ -41,13 +42,13 @@ def _key(number: Any) -> str:
     return re.sub(r"[^A-Z0-9]", "", str(number or "").upper())
 
 
-def _same_name(one: Any, other: Any) -> bool:
-    """At least two words each, and all the words of one are in the other."""
+def _names(one: Any, other: Any) -> tuple[bool, bool]:
+    """The same words in both names, and at least all the words of one in the other."""
     names = (str(one or ""), str(other or ""))
     if any(len(re.findall(r"[^\W\d_]{2,}", name)) < 2 for name in names):
-        return False
+        return False, False
     first, second = map(_words, names)
-    return bool(first and second) and (first <= second or second <= first)
+    return first == second, bool(first and second) and (first <= second or second <= first)
 
 
 def _visa_type(index: str) -> str | None:
@@ -61,13 +62,16 @@ def is_of(page: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
     whole name is enough when the card has no birth date: a passport number changes in time.
 
     One proof alone is a doubt. Cards have birth dates with day and month exchanged, and the
-    passport number of a parent on the card of a child.
+    passport number of a parent on the card of a child. A name inside a longer one can be a mother
+    and a daughter: it counts only with the birth date.
     """
     number, born = _key(client.get("passport_number")), client.get("date_of_birth")
     same_number = bool(number) and number == _key(page.get("passport_number"))
     same_birth = str(born) == page.get("birth_date")
-    same_name = _same_name(page.get("holder_name"), client["full_name"])
-    return same_number + same_birth + same_name >= 2 or (same_name and not born)
+    whole, part = _names(page.get("holder_name"), client["full_name"])
+    if same_birth:
+        return same_number or part
+    return whole and (same_number or not born)
 
 
 def with_its_page(row: Mapping[str, Any], client: Mapping[str, Any]) -> dict[str, Any]:
@@ -82,6 +86,9 @@ def with_its_page(row: Mapping[str, Any], client: Mapping[str, Any]) -> dict[str
     said = (read.get("raw_response") or {}).get("permit_kind")
     if not page or not page.get("permit_kind") or row["expiry_date"] or said:
         return row
+    last = page.get("expiry_date") or page.get("entry_deadline") or ""
+    if (card := client.get("visa_expiry_date")) and str(card) > last:
+        return row  # Somebody wrote a later day on the card: an old permit does not cover it.
     says = {
         "permit_kind": page["permit_kind"],
         "visa_type": _visa_type(page.get("visa_index") or ""),
@@ -89,8 +96,8 @@ def with_its_page(row: Mapping[str, Any], client: Mapping[str, Any]) -> dict[str
         "holder_name": page.get("holder_name"),
     }
     spoken = {**row, "ocr_extracted_data": {"raw_response": says}}
-    if says["permit_kind"] == "evisa":
-        spoken["document_type"] = "visa"  # Filed as a KITAS, it would be one.
+    if filed := {"evisa": "visa", "itk": "itk"}.get(says["permit_kind"]):
+        spoken["document_type"] = filed  # Filed as a KITAS, it would be one, or be called one.
     if is_of(page, client):
         says["holder_name"] = None  # With the passport of the card, another name is a nickname.
     elif not names_another(spoken, client):
