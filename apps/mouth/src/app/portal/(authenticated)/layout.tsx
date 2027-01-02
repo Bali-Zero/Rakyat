@@ -59,8 +59,6 @@ export default function PortalLayout({
   const pathname = usePathname();
   const isPartnerPortal =
     pathname === "/portal/partner" || pathname.startsWith("/portal/partner/");
-  // The message box of these two pages ends at the bottom bar of a phone.
-  const inMessages = ["/portal/chat", "/portal/messages"].includes(pathname);
   const [loadingLang, setLoadingLang] = useState<Language>("en");
   const [isLoading, setIsLoading] = useState(true);
   const [user, setUser] = useState({
@@ -318,6 +316,8 @@ function PortalAuthenticatedShell({
   const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
   const mobileMenuToggleRef = useRef<HTMLButtonElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  // The message box of these two pages ends at the bottom bar of a phone.
+  const inMessages = ["/portal/chat", "/portal/messages"].includes(pathname);
 
   // Handle mobile menu toggle
   const handleMobileMenuToggle = () => {
