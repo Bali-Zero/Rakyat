@@ -48,7 +48,7 @@ export const it: Policy = {
             "Le risposte che dai ai nostri strumenti, come il quiz sui visti. Possono riguardare nazionalità, date, lavoro, famiglia, denaro, visti precedenti o un terreno",
             "Dati di utilizzo (pagine visitate, tipo di dispositivo e browser, provenienza), tramite Google Analytics con IP anonimizzato. Su balizero.com i suoi cookie sono attivi per impostazione predefinita; nel portale clienti restano spenti (vedi la [Cookie Policy](/it/cookies))",
             "Il nostro registro della tua visita: le pagine, da dove arrivi e un codice ricavato dal tuo indirizzo IP",
-            "La tua email, se ci chiedi un promemoria o la nostra newsletter. Per la newsletter anche il nome, se ce lo dai, e gli argomenti che scegli",
+            "La tua email, se ci chiedi un promemoria o la nostra newsletter. Per la newsletter anche il nome, se ce lo dai, gli argomenti che scegli, ogni quanto la vuoi e in che lingua",
             "Registri tecnici delle richieste ai nostri sistemi, con il tuo indirizzo IP",
           ],
         },
@@ -97,7 +97,7 @@ export const it: Policy = {
       title: "4. Dove vanno i tuoi dati",
       blocks: [
         {
-          p: "Diamo i tuoi dati agli uffici indonesiani che servono alla tua pratica, come immigrazione, ufficio delle tasse e registro delle imprese, e al notaio, alla banca o al commercialista coinvolti.",
+          p: "Diamo i tuoi dati agli uffici indonesiani che servono alla tua pratica, come immigrazione, ufficio delle tasse e registro delle imprese, e al notaio, alla banca o al commercialista coinvolti. Se controlli un terreno con il nostro strumento, mandiamo la sua posizione alle mappe pubbliche del governo di Badung e del ministero delle terre (ATR/BPN).",
         },
         {
           p: "Il nostro database principale è a Singapore (Fly.io) e l'indice di ricerca negli Stati Uniti (Qdrant Cloud). Su computer nostri teniamo anche i messaggi, i documenti e il testo che ne leggiamo, una copia dell'elenco clienti e copie di sicurezza recenti. Le aziende qui sotto lavorano per noi e possono ricevere una parte dei tuoi dati:",
@@ -206,8 +206,8 @@ export const it: Policy = {
                 "Al massimo 14 mesi",
               ],
               [
-                "Copie temporanee, e bozze delle nostre risposte email",
-                "Da pochi secondi a 14 giorni",
+                "Copie temporanee, anche quelle delle bozze delle nostre risposte email",
+                "Da pochi secondi a circa 14 giorni",
               ],
               [
                 "Messaggi di passaggio nelle nostre code interne",

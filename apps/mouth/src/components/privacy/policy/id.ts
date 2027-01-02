@@ -48,7 +48,7 @@ export const id: Policy = {
             "Jawaban yang Anda berikan pada alat kami, seperti kuis visa. Jawaban itu bisa menyangkut kewarganegaraan, tanggal, pekerjaan, keluarga, keuangan, visa sebelumnya, atau sebidang tanah",
             "Data penggunaan (halaman yang dikunjungi, jenis perangkat dan peramban, sumber kunjungan), melalui Google Analytics dengan IP yang dianonimkan. Di balizero.com cookie-nya aktif secara bawaan; di portal klien cookie itu tetap nonaktif (lihat [Kebijakan Cookie](/id/cookies))",
             "Catatan kami sendiri tentang kunjungan Anda: halaman, asal kunjungan, dan kode yang dibuat dari alamat IP Anda",
-            "Alamat email Anda, jika Anda meminta pengingat atau buletin kami. Untuk buletin juga nama Anda, jika Anda memberikannya, dan topik yang Anda pilih",
+            "Alamat email Anda, jika Anda meminta pengingat atau buletin kami. Untuk buletin juga nama Anda, jika Anda memberikannya, topik yang Anda pilih, seberapa sering Anda ingin menerimanya, dan dalam bahasa apa",
             "Catatan teknis permintaan ke sistem kami, dengan alamat IP Anda",
           ],
         },
@@ -97,7 +97,7 @@ export const id: Policy = {
       title: "4. Ke Mana Data Anda Dikirim",
       blocks: [
         {
-          p: "Kami memberikan data Anda kepada kantor pemerintah Indonesia yang diperlukan prosedur Anda, seperti imigrasi, kantor pajak, dan sistem pendaftaran perusahaan, serta kepada notaris, bank, atau akuntan yang terlibat.",
+          p: "Kami memberikan data Anda kepada kantor pemerintah Indonesia yang diperlukan prosedur Anda, seperti imigrasi, kantor pajak, dan sistem pendaftaran perusahaan, serta kepada notaris, bank, atau akuntan yang terlibat. Jika Anda memeriksa sebidang tanah dengan alat kami, kami mengirim posisinya ke peta publik pemerintah Badung dan kementerian pertanahan (ATR/BPN).",
         },
         {
           p: "Basis data utama kami berada di Singapura (Fly.io) dan indeks pencarian kami di Amerika Serikat (Qdrant Cloud). Di komputer milik kami sendiri, kami juga menyimpan pesan, dokumen dan teks yang dibaca darinya, salinan daftar klien, dan salinan cadangan terbaru. Perusahaan berikut menjalankan layanan untuk kami dan dapat menerima sebagian data Anda:",
@@ -202,8 +202,8 @@ export const id: Policy = {
                 "Paling lama 14 bulan",
               ],
               [
-                "Salinan sementara, dan konsep balasan email kami",
-                "Dari beberapa detik hingga 14 hari",
+                "Salinan sementara, termasuk salinan konsep balasan email kami",
+                "Dari beberapa detik hingga sekitar 14 hari",
               ],
               [
                 "Pesan yang melewati antrean internal kami",

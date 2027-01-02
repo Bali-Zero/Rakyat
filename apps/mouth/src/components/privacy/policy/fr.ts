@@ -48,7 +48,7 @@ export const fr: Policy = {
             "Les réponses que vous donnez à nos outils, comme le quiz visa. Elles peuvent porter sur votre nationalité, des dates, votre travail, votre famille, votre argent, vos anciens visas ou un terrain",
             "Données de visite (pages vues, type d'appareil et de navigateur, provenance), par Google Analytics avec IP anonymisée. Sur balizero.com, ses cookies sont actifs par défaut ; sur le portail client, ils restent désactivés (voir la [Politique de cookies](/fr/cookies))",
             "Notre propre trace de votre visite : les pages, votre provenance et un code tiré de votre adresse IP",
-            "Votre e-mail, si vous nous demandez un rappel ou notre newsletter. Pour la newsletter, aussi votre nom, si vous le donnez, et les sujets que vous choisissez",
+            "Votre e-mail, si vous nous demandez un rappel ou notre newsletter. Pour la newsletter, aussi votre nom, si vous le donnez, les sujets que vous choisissez, la fréquence et la langue que vous voulez",
             "Traces techniques des requêtes à nos systèmes, avec votre adresse IP",
           ],
         },
@@ -97,7 +97,7 @@ export const fr: Policy = {
       title: "4. Où vont vos données",
       blocks: [
         {
-          p: "Nous donnons vos données aux administrations indonésiennes nécessaires à votre procédure, comme l'immigration, les impôts et le registre des sociétés, ainsi qu'au notaire, à la banque ou au comptable concernés.",
+          p: "Nous donnons vos données aux administrations indonésiennes nécessaires à votre procédure, comme l'immigration, les impôts et le registre des sociétés, ainsi qu'au notaire, à la banque ou au comptable concernés. Si vous vérifiez un terrain avec notre outil, nous envoyons sa position aux cartes publiques du gouvernement de Badung et du ministère des terres (ATR/BPN).",
         },
         {
           p: "Notre base de données principale est à Singapour (Fly.io) et notre index de recherche aux États-Unis (Qdrant Cloud). Sur nos propres ordinateurs, nous conservons aussi les messages, les documents et le texte que nous y lisons, une copie de la liste des clients et des copies de sauvegarde récentes. Les entreprises ci-dessous travaillent pour nous et peuvent recevoir une partie de vos données :",
@@ -205,8 +205,8 @@ export const fr: Policy = {
                 "14 mois au plus",
               ],
               [
-                "Copies temporaires, et brouillons de nos réponses par e-mail",
-                "De quelques secondes à 14 jours",
+                "Copies temporaires, y compris celles des brouillons de nos réponses par e-mail",
+                "De quelques secondes à environ 14 jours",
               ],
               [
                 "Messages de passage dans nos files d'attente internes",

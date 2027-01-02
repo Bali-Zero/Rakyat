@@ -50,7 +50,7 @@ export const en: Policy = {
             "The answers you give to our tools, such as the visa quiz. They can be about your nationality, dates, work, family, money, earlier visas or a piece of land",
             "Usage data (pages visited, device and browser type, traffic source), through Google Analytics with anonymized IP. On balizero.com its cookies are on by default; on our client portal they stay off (see our [Cookie Policy](/cookies))",
             "Our own record of your visit: the pages, where you came from, and a code made from your IP address",
-            "Your email address, if you ask us for a reminder or for our newsletter. For the newsletter also your name, if you give it, and the topics you choose",
+            "Your email address, if you ask us for a reminder or for our newsletter. For the newsletter also your name, if you give it, the topics you choose, how often you want it and in which language",
             "Technical records of requests to our systems, with your IP address",
           ],
         },
@@ -99,7 +99,7 @@ export const en: Policy = {
       title: "4. Where Your Data Goes",
       blocks: [
         {
-          p: "We give your data to the Indonesian offices your procedure needs, such as immigration, the tax office and the company registration system, and to the notary, bank or accountant involved.",
+          p: "We give your data to the Indonesian offices your procedure needs, such as immigration, the tax office and the company registration system, and to the notary, bank or accountant involved. If you check a piece of land with our tool, we send its position to the public maps of the Badung government and of the land ministry (ATR/BPN).",
         },
         {
           p: "Our main database is in Singapore (Fly.io) and our search index in the United States (Qdrant Cloud). On our own computers we also keep messages, documents and the text read from them, a copy of our client list and recent safety copies. The companies below run services for us and may receive part of your data:",
@@ -194,8 +194,8 @@ export const en: Policy = {
               ],
               ["Google Analytics data tied to a visitor", "At most 14 months"],
               [
-                "Temporary copies, and drafts of our email replies",
-                "From a few seconds to 14 days",
+                "Temporary copies, also those of our draft email replies",
+                "From a few seconds to about 14 days",
               ],
               [
                 "Messages passing through our internal queues",

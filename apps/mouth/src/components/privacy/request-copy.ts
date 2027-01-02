@@ -247,7 +247,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       sentNext:
         "La segue una persona del nostro team. Il tuo accesso ci dice già chi la chiede.",
       unsure:
-        "Non sappiamo se la tua richiesta è arrivata. Se non la trovi più in basso in questa pagina, inviala di nuovo, oppure scrivici a",
+        "Non sappiamo se la tua richiesta è arrivata. Se non la trovi qui sotto, in questa pagina, inviala di nuovo, oppure scrivici a",
       mine: "Le tue richieste",
       status: {
         received: "Ricevuta",
