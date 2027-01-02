@@ -95,7 +95,7 @@ disclosure gate.  Direct Fly execution therefore keeps working without a
 allowlist and boolean validation.
 
 AFTER APPLYING, EVICT THE CACHE: `inspect_kbli` caches its legacy KG/Qdrant payload
-under `kbli_inspect_v10_<code>` for up to 30 days, so a cured Qdrant payload is
+under `kbli_inspect_v11_<code>` for up to 30 days, so a cured Qdrant payload is
 invisible on the channel until `kbli_inspect_cache_bust.py --only <codes>
 --apply` has run.
 """

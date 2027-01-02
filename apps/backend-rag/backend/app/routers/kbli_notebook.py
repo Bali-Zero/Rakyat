@@ -430,9 +430,47 @@ def _tombstone_result(found: "KBLISearchResult") -> "KBLISearchResult":
     )
 
 
+def _resolve_bali_fields(
+    code: str,
+    payload: dict[str, Any] | None,
+    pma_disclosure: dict[str, Any],
+) -> dict[str, Any]:
+    """Return Qdrant Bali L4 fields when present, else bundled canonical.
+
+    Only falls back to canonical when the Qdrant payload is missing the Bali
+    layer or lacks ``bali_needs_review`` / ``bali_closure_url`` (the exact
+    stale pre-Sept-2026 payload shape). A malformed ``bali_status`` token or
+    non-bool ``bali_blocked`` stays fail-closed (never silently replaced).
+    """
+    if payload and _payload_value(payload, "bali_status") is not None:
+        qdrant_bali = {
+            "bali_status": _payload_value(payload, "bali_status"),
+            "bali_blocked": _payload_value(payload, "bali_blocked"),
+            "bali_needs_review": _payload_value(payload, "bali_needs_review"),
+            "bali_reason": _payload_value(payload, "bali_reason", default="") or "",
+            "bali_closure_url": _payload_value(payload, "bali_closure_url"),
+            "bali_closure_scope": _payload_value(payload, "bali_closure_scope"),
+            "bali_confidence": _payload_value(payload, "bali_confidence"),
+        }
+        if disclose_bali({**pma_disclosure, **qdrant_bali})["has_bali_l4"]:
+            return qdrant_bali
+        is_stale_incomplete = (
+            qdrant_bali["bali_needs_review"] is None
+            or (
+                qdrant_bali["bali_status"] == "CHIUSO_BALI"
+                and qdrant_bali["bali_closure_url"] is None
+            )
+        )
+        if not is_stale_incomplete:
+            return qdrant_bali
+    return get_canonical_bali_fields(code)
+
+
 def _result_from_payload(payload: dict[str, Any], score: float) -> "KBLISearchResult":
     """Build a KBLISearchResult from a flat/legacy Qdrant KBLI payload."""
     code = _payload_value(payload, "kode_kbli", "kode", "kode_kbli_2025", default="N/A")
+    pma_fields = _pma_disclosure_fields(payload)
+    bali_fields = _resolve_bali_fields(code, payload, pma_fields)
     return KBLISearchResult(
         code=code,
         title=_payload_value(payload, "judul", "title_id", default="N/A"),
@@ -442,16 +480,10 @@ def _result_from_payload(payload: dict[str, Any], score: float) -> "KBLISearchRe
         description=_official_scope(payload, code),
         score=round(score, 4),
         risk_category=_payload_value(payload, "kategori_risiko", default="Unknown"),
-        bali_status=_payload_value(payload, "bali_status"),
-        bali_blocked=_payload_value(payload, "bali_blocked"),
-        bali_needs_review=_payload_value(payload, "bali_needs_review"),
-        bali_reason=_payload_value(payload, "bali_reason", default="") or "",
-        bali_closure_url=_payload_value(payload, "bali_closure_url"),
-        bali_closure_scope=_payload_value(payload, "bali_closure_scope"),
-        bali_confidence=_payload_value(payload, "bali_confidence"),
         pma_verified_at=_payload_value(payload, "pma_verified_at")
         or get_canonical_pma_verified_at(code),
-        **_pma_disclosure_fields(payload),
+        **bali_fields,
+        **pma_fields,
     )
 
 
@@ -972,7 +1004,9 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
     # v9 separates the legacy cache payload from the new revision-bound native rows.
     # v9 -> v10 (2027-01-02): adds bali_* L4 verdict fields, pma_verified_at, and
     # canonical Usaha Besar risk preference so inspect matches balizero.com and macOS.
-    cache_key = f"kbli_inspect_v10_{code}"
+    # v10 -> v11 (2027-01-02): evicts cached v10 entries populated with null bali_*
+    # before adding the stale-Qdrant Bali canonical fallback.
+    cache_key = f"kbli_inspect_v11_{code}"
     native_fields = set(NativeScopeCoverage.model_fields)
     ttl = get_kbli_ttl(code)
 
@@ -1145,19 +1179,8 @@ async def _inspect_legacy_detail(code: str, pool: Any) -> KBLIDetail:
             canonical_besar_risk = get_canonical_besar_risk(code, require_oss_native=True)
             risk_profile = _resolve_risk_profile(canonical_besar_risk or qdrant_risk, licenses)
 
-            # Bali L4 fields: Qdrant first when present, else bundled canonical fallback.
-            if qdrant_payload and _payload_value(qdrant_payload, "bali_status"):
-                bali_fields = {
-                    "bali_status": _payload_value(qdrant_payload, "bali_status"),
-                    "bali_blocked": _payload_value(qdrant_payload, "bali_blocked"),
-                    "bali_needs_review": _payload_value(qdrant_payload, "bali_needs_review"),
-                    "bali_reason": _payload_value(qdrant_payload, "bali_reason", default="") or "",
-                    "bali_closure_url": _payload_value(qdrant_payload, "bali_closure_url"),
-                    "bali_closure_scope": _payload_value(qdrant_payload, "bali_closure_scope"),
-                    "bali_confidence": _payload_value(qdrant_payload, "bali_confidence"),
-                }
-            else:
-                bali_fields = get_canonical_bali_fields(code)
+            # Bali L4 fields: Qdrant first when valid & disclosable, else bundled canonical.
+            bali_fields = _resolve_bali_fields(code, qdrant_payload, pma_disclosure)
 
             pma_verified_at = (
                 _payload_value(qdrant_payload, "pma_verified_at") if qdrant_payload else None
