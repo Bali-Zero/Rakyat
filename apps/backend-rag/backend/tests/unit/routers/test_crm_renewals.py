@@ -38,7 +38,6 @@ def _row(**over: Any) -> dict[str, Any]:
         "document_id": 7,
         "suggested_date": None,
         "case": None,
-        "completed_case_id": None,
         **over,
     }
 

@@ -49,7 +49,6 @@ class Renewal(BaseModel):
     #: The day written in the name of that paper: a person opens it and confirms.
     suggested_date: date | None
     case: RenewalCase | None
-    completed_case_id: int | None
     #: Words ready to be read and copied by a person; nothing is sent from here.
     message: RenewalMessage | None
 

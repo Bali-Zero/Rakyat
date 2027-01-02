@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import NamedTuple
 
 import pytest
 
@@ -11,15 +10,6 @@ from backend.services.crm import renewals as mod
 from backend.services.crm.stay_dates import StayDate
 
 TODAY = date(2027, 1, 2)
-
-
-class _StayWithCase(NamedTuple):
-    state: str
-    end: date | None = None
-    label: str | None = None
-    document_id: int | None = None
-    old_date: date | None = None
-    case_id: int | None = None
 
 
 def _ends(days: int) -> StayDate:
@@ -56,27 +46,6 @@ def _ends(days: int) -> StayDate:
             True,
             True,
             None,
-        ),
-        (
-            _StayWithCase("known", TODAY + timedelta(days=30), "KITAS", 7, None, 3),  # type: ignore[arg-type]
-            False,
-            True,
-            False,
-            "leave_first",
-        ),
-        (
-            _StayWithCase("known", TODAY + timedelta(days=91), "KITAS", 7, None, 3),  # type: ignore[arg-type]
-            False,
-            True,
-            False,
-            None,
-        ),
-        (
-            _StayWithCase("known", TODAY + timedelta(days=30), "KITAS", 7, None, 3),  # type: ignore[arg-type]
-            True,
-            True,
-            False,
-            "follow_case",
         ),
         (StayDate("entry", old_date=TODAY), False, True, False, "file_stamp"),
         (StayDate("misfiled", old_date=TODAY), False, True, False, "check_document"),

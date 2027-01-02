@@ -26,10 +26,8 @@ from backend.services.crm.stay_dates import StayDate, as_paper, decide_stay, fet
 
 Action = Literal[
     "contact",  # the stay ends soon and no case is open: write to the client
-    "leave_first",  # the visa to come back with is ready: they have to leave by this day
     "follow_case",  # the stay ends soon, or has ended, and the case is under way
     "confirm",  # the day has passed and nothing on file says what happened
-    "file_permit",  # we completed the renewal: the new permit is not on file
     "file_stamp",  # arrival stamp missing (e-visa entry deadline or visit visa without ITK)
     "check_document",  # the only dated paper names another person
     "find_date",  # holds a stay permit, and no paper gives its date
@@ -47,7 +45,6 @@ _STAY_CATEGORIES = (
     "visa_extension",
 )
 _NO_DATE: dict[str, Action] = {
-    "renewed": "file_permit",
     "entry": "file_stamp",
     "misfiled": "check_document",
 }
@@ -166,7 +163,7 @@ def action_for(
             return "follow_case"
         if stay.end < today:
             return "confirm"
-        return "leave_first" if getattr(stay, "case_id", None) else "contact"
+        return "contact"
     if stay.state == "unknown":
         return "find_date" if holds_a_permit and not case_open else None
     return _NO_DATE.get(stay.state)
@@ -337,7 +334,6 @@ async def fetch_renewals(
                     "document_id": paper["id"] if paper else stay.document_id,
                     "suggested_date": day_in_name(paper["file_name"]) if paper else None,
                     "case": case and {k: case[k] for k in ("id", "status", "name")},
-                    "completed_case_id": getattr(stay, "case_id", None),
                 }
             )
     rows.sort(key=lambda r: (r["date"] or r["old_date"] or date.max, r["client_id"]))
