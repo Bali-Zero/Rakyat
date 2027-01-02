@@ -671,12 +671,14 @@ def build_client_attention(
     catalogue: Mapping[str, str] | None = None,
     today: date | None = None,
     stay: StayDate | None = None,
+    relative_stays: Mapping[int, StayDate] | None = None,
 ) -> dict[str, Any]:
     """Build ``{"attention": [...], "attention_stats": {...}}`` for one client.
 
-    ``stay`` is the answer of ``stay_dates`` for the client in person. With it the permit item tells
-    that day and no other. When no day is true there is none, but for the request of the stamp that a
-    visit visa is waiting for.
+    ``stay`` is the answer of ``stay_dates`` for the client in person, ``relative_stays`` its answers
+    for the relatives, by their id. With an answer the permit item of that person tells that day and
+    no other. When no day is true there is none, but for the request of the stamp that a visit visa
+    is waiting for.
 
     ``documents`` rows carry ``document_type``, ``file_name``, ``status``, ``expiry_date``,
     ``issue_date``, ``fiscal_year``, ``family_member_id``, ``created_at``,
@@ -711,18 +713,24 @@ def build_client_attention(
                 issue, uploaded = max(given, key=lambda g: (g[0] or date.min, g[1]))
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, issue, uploaded, None))
         permit = _person_permit_items(subject, subject_id, name, immigration, today)
-        if subject == "client" and stay is not None:
-            no_stamp = stay.state == "entry" and stay.label == VISIT_LABEL
-            day = stay.old_date if no_stamp else stay.end
+        answer = stay if subject == "client" else (relative_stays or {}).get(fm_id)
+        if answer is not None:
+            no_stamp = answer.state == "entry" and answer.label == VISIT_LABEL
+            day = answer.old_date if no_stamp else answer.end
             permit = [
                 i
                 for i in permit
-                if day and i["date"] == day.isoformat() and i["document_id"] == stay.document_id
+                if day and i["date"] == day.isoformat() and i["document_id"] == answer.document_id
             ]
-            if day and not permit:  # the card says it, or a paper that is not read here
-                bucket = STAY if stay.label in ("KITAS", "KITAP") else VISIT
-                label = stay.label or "Stay permit"
-                said = _Imm(bucket, label, None, day, None, float("-inf"), stay.document_id)
+            # A date typed on a relative has its type, so it was judged above: a KITAS that is far
+            # has no item, and is not to be asked again with no type.
+            typed = answer.document_id is None and any(
+                i.document_id is None and i.expiry == day for i in immigration
+            )
+            if day and not permit and not typed:  # the card says it, or a paper not read here
+                bucket = STAY if answer.label in ("KITAS", "KITAP") else VISIT
+                label = answer.label or "Stay permit"
+                said = _Imm(bucket, label, None, day, None, float("-inf"), answer.document_id)
                 permit = _person_permit_items(subject, subject_id, name, [said], today)
                 for item in permit:
                     item["note"] = "itk_missing" if no_stamp else None

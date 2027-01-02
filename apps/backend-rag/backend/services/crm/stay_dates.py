@@ -289,7 +289,8 @@ def decide_stay(
     today: date | None = None,
 ) -> StayDate:
     """The one rule. ``client`` has ``full_name``, ``visa_expiry_date`` and, when it can be a
-    company, ``client_type``; the documents and the cases are the client's own, not of a relative."""
+    company, ``client_type``; the documents and the cases are of that one person. For a relative
+    the date typed on the relative plays the part of the client card."""
     today = today or today_wita()
     card = _as_date(client["visa_expiry_date"])
     dated = [d for d in map(_dated, documents) if _usable(d) and d["expiry_date"]]
@@ -361,11 +362,22 @@ async def fetch_stay_dates(
     client_ids: Sequence[int] | None = None,
     *,
     today: date | None = None,
+    relatives: bool = False,
 ) -> dict[int, StayDate]:
-    """``decide_stay`` for these clients, or for every client on the books."""
+    """``decide_stay`` for these clients, or for every client on the books.
+
+    With ``relatives``, for the relatives of those clients instead, by the id of the relative.
+    """
     today = today or today_wita()
+    person, about = _whose(relatives)
     cards = await conn.fetch(
         """
+        SELECT fm.id, fm.full_name, fm.visa_expiry AS visa_expiry_date
+        FROM client_family_members fm JOIN clients c ON c.id = fm.client_id
+        WHERE c.deleted_at IS NULL AND ($1::bigint[] IS NULL OR fm.client_id = ANY($1::bigint[]))
+        """
+        if relatives
+        else """
         SELECT id, full_name, client_type, visa_expiry_date FROM clients
         WHERE deleted_at IS NULL AND ($1::bigint[] IS NULL OR id = ANY($1::bigint[]))
         """,
@@ -373,8 +385,8 @@ async def fetch_stay_dates(
     )
     documents: dict[int, list[Mapping[str, Any]]] = defaultdict(list)
     for row in await conn.fetch(
-        """
-        SELECT id, client_id, document_type, file_name, status, expiry_date,
+        f"""
+        SELECT id, {person} AS person, document_type, file_name, status, expiry_date,
                issue_date, created_at, deleted_at, is_archived,
                jsonb_build_object('raw_response', jsonb_build_object(
                    'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
@@ -384,7 +396,7 @@ async def fetch_stay_dates(
                    'holder_name', ocr_extracted_data->'raw_response'->>'holder_name'
                )) AS ocr_extracted_data
         FROM documents
-        WHERE family_member_id IS NULL
+        WHERE family_member_id {about}
           AND (expiry_date IS NOT NULL
                OR ocr_extracted_data->'raw_response'->>'permit_kind' = 'evisa')
           AND ($1::bigint[] IS NULL OR client_id = ANY($1::bigint[]))
@@ -392,26 +404,37 @@ async def fetch_stay_dates(
         """,
         client_ids,
     ):
-        documents[row["client_id"]].append(as_paper(row))
-    cases = await fetch_completed_cases(conn, client_ids, today=today)
+        documents[row["person"]].append(as_paper(row))
+    cases = await fetch_completed_cases(conn, client_ids, today=today, relatives=relatives)
     return {
         c["id"]: decide_stay(c, documents[c["id"]], cases.get(c["id"], ()), today=today)
         for c in cards
     }
 
 
+def _whose(relatives: bool) -> tuple[str, str]:
+    """The column that names the person, and what ``family_member_id`` is on their rows."""
+    return ("family_member_id", "IS NOT NULL") if relatives else ("client_id", "IS NULL")
+
+
 async def fetch_completed_cases(
-    conn: asyncpg.Connection, client_ids: Sequence[int] | None = None, *, today: date
+    conn: asyncpg.Connection,
+    client_ids: Sequence[int] | None = None,
+    *,
+    today: date,
+    relatives: bool = False,
 ) -> dict[int, list[Case]]:
     """The client's own cases that gave a stay or closed one, completed by ``today`` in Bali.
 
     An old case can have the code of its type and not its id. The KITAS of a newborn is not of the
-    parent, also when nobody linked its case to the child.
+    parent, also when nobody linked its case to the child. With ``relatives``, the cases of the
+    relatives instead, by the id of the relative.
     """
+    person, about = _whose(relatives)
     cases: dict[int, list[Case]] = defaultdict(list)
     for row in await conn.fetch(
-        """
-        SELECT p.client_id, p.id, t.code = ANY($2::text[]) AS closes,
+        f"""
+        SELECT p.{person} AS person, p.id, t.code = ANY($2::text[]) AS closes,
                t.category IN ('kitas', 'kitap') AS to_reside, t.code !~ $4 AS to_enter,
                LEAST(p.start_date::date,
                      (p.created_at AT TIME ZONE 'Asia/Makassar')::date,
@@ -422,7 +445,7 @@ async def fetch_completed_cases(
           OR (p.practice_type_id IS NULL AND t.code = p.practice_type_code)
         WHERE p.status = 'completed'
           AND (p.completion_date AT TIME ZONE 'Asia/Makassar')::date <= $3
-          AND p.family_member_id IS NULL AND t.code <> 'kitas_born'
+          AND p.family_member_id {about} AND (p.family_member_id IS NOT NULL OR t.code <> 'kitas_born')
           AND (t.code = ANY($2::text[])
                OR t.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
                                  'multiple_entry_visa', 'visa_extension'))
@@ -434,5 +457,5 @@ async def fetch_completed_cases(
         PERMIT_IN_HAND.pattern,
     ):
         case = Case(**{field: row[field] for field in Case._fields})
-        cases[row["client_id"]].append(case)
+        cases[row["person"]].append(case)
     return cases
