@@ -458,7 +458,10 @@ async def test_get_matter_detail_does_not_fetch_intelligence_for_tax_matter() ->
 
     assert r.status_code == 200
     assert r.json()["matter"]["approved_intelligence"]["available"] is False
-    mock_conn.fetch.assert_not_awaited()
+    assert not any(
+        "crm_workspace_ai_snapshots" in call.args[0]
+        for call in mock_conn.fetch.await_args_list
+    )
 
 
 # ── completed matter: the wording follows which final documents are visible ──────
@@ -632,7 +635,7 @@ def test_list_matters_route_sends_the_shared_statement_and_the_filing() -> None:
     r = TestClient(app).get("/api/portal/matters")
 
     assert r.status_code == 200
-    assert conn.fetch.await_args.args == (portal_matters.MATTERS_SQL, 42)
+    assert conn.fetch.await_args_list[0].args == (portal_matters.MATTERS_SQL, 42)
     assert r.json()["matters"][0]["filing"] == {
         "filed_on": "2026-11-20",
         "expected_by": "2026-12-02",

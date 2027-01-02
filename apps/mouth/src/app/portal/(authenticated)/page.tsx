@@ -41,6 +41,7 @@ import {
   PortalCardSkeleton,
   PortalEmptyState,
   PortalListSkeleton,
+  PracticeHeroCard,
   PracticeRecapCard,
   Term,
 } from "@/components/portal";
@@ -55,21 +56,9 @@ import {
   usePortalLoadTimeout,
 } from "@/components/portal/PortalLoadTimeout";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
-import type {
-  DashboardSummary,
-  DashboardSummaryAction,
-  LKPMDraftSummary,
-} from "@/lib/api/portal/portal.types";
-import { DeadlineBadge } from "@balizero/core";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
-import {
-  collectOverdue,
-  lkpmReadState,
-  stillUpcoming,
-  usePortalLkpmHistory,
-  type OverdueItem,
-} from "./_lib/overdue";
+import { lkpmReadState, usePortalLkpmHistory } from "./_lib/overdue";
 
 // ── R19 presentation primitives (page-local, nothing shared is restyled) ──
 const SERIF: React.CSSProperties = {
@@ -116,15 +105,15 @@ function Masthead() {
     <section>
       <div
         aria-hidden="true"
-        className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
+        className="w-14 h-[3px] rounded-sm mb-3 bg-[var(--bz-copper)]"
       />
       <h1
-        className="text-[clamp(34px,3.4vw,44px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
+        className="text-[clamp(28px,3.2vw,42px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
         style={SERIF}
       >
         Welcome back.
       </h1>
-      <p className="mt-2 text-[var(--tx-secondary)]">
+      <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
         Here is your Bali life overview.
       </p>
     </section>
@@ -156,35 +145,6 @@ function SectionHead({
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
-
-/** The documents a matter waits for, as words; "" when none is named. */
-function stillNeeded(action: DashboardSummaryAction): string {
-  return action.pending_from_client
-    .map((name) => name.replace(/_+/g, " ").trim())
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** practice status codes (inquiry / in_progress / waiting_documents) as words */
-function matterState(status: string | null, needed: string) {
-  if (needed || status === "waiting_documents")
-    return {
-      tone: "you" as PillTone,
-      label: "Needs you",
-      sentence: "Waiting for documents from you.",
-    };
-  if (status === "in_progress")
-    return {
-      tone: "ours" as PillTone,
-      label: "In progress",
-      sentence: "In progress with your team.",
-    };
-  return {
-    tone: "wait" as PillTone,
-    label: "Pending",
-    sentence: "Open with your team.",
-  };
-}
 
 /** Dashboard Tax card sub-label: WITA-day words, 0 is "Due today", never negative. */
 function taxSubLabel(
@@ -358,14 +318,12 @@ export default function PortalHomePage() {
   };
 
   return (
-    <div className="space-y-9 animate-in fade-in duration-500">
-      {/* 1 · masthead — copper rule + serif headline + the existing subtitle */}
+    <div className="space-y-8 animate-in fade-in duration-500">
+      {/* 1 · masthead — compact so the active practice sits above the fold on mobile */}
       <Masthead />
 
-      <DailyEditorialBox surface="portal" />
-
-      {/* 2 · matters: one next move + the numbered index of the others */}
-      <HeroCards
+      {/* 2 · active practices: status, next step, handler & missing docs first */}
+      <PracticeHeroCard
         summary={summary}
         lkpm={{
           status: lkpmReadState(lkpmQuery),
@@ -379,8 +337,10 @@ export default function PortalHomePage() {
         onOpenMatter={(id) => router.push(`/portal/matters/${id}`)}
       />
 
-      {/* 3 · the team's recap sentence */}
-      <PracticeRecapCard recap={summary?.recap} />
+      {/* 3 · recap sentence when no open practice hero card already shows it */}
+      {!(summary?.open_practices && summary.open_practices.length > 0) && (
+        <PracticeRecapCard recap={summary?.recap} />
+      )}
 
       {/* 4 · three status columns inside one hairline frame */}
       <section
@@ -583,7 +543,10 @@ export default function PortalHomePage() {
         )}
       </section>
 
-      {/* 8 · the words this portal uses, each with its definition */}
+      {/* 8 · daily editorial moved below client work so it never blocks the fold */}
+      <DailyEditorialBox surface="portal" />
+
+      {/* 9 · the words this portal uses, each with its definition */}
       <section aria-label="Words you'll see">
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-2 text-[13px] text-[var(--tx-secondary)]">
           <span className={EYEBROW}>Words you&apos;ll see</span>
@@ -819,398 +782,5 @@ function StatusCard({
         <StatePill tone={state.tone} label={state.label} />
       </span>
     </button>
-  );
-}
-
-// ============================================================================
-// V2 Matter-First Hero Cards — next move + numbered index
-// ============================================================================
-
-interface LkpmReadState {
-  status: "checking" | "ready" | "error";
-  history: LKPMDraftSummary[] | undefined;
-  retry: () => void;
-}
-
-function HeroCards({
-  summary,
-  lkpm,
-  retry,
-  retrying,
-  onOpenMatter,
-}: {
-  summary: DashboardSummary | undefined;
-  lkpm: LkpmReadState;
-  retry: () => void;
-  retrying: boolean;
-  onOpenMatter: (id: number | string) => void;
-}) {
-  if (!summary) return null;
-
-  const now = new Date();
-  const overdue = collectOverdue({
-    summaryDeadlines: summary.upcoming_deadlines,
-    lkpmHistory: lkpm.history ?? [],
-    now,
-  });
-  const upcoming = stillUpcoming(summary.upcoming_deadlines, now);
-  // An answer that does not say what it read proves nothing.
-  const notRead = summary.not_read ?? ALL_READINGS;
-  const deadlinesRead = !notRead.includes("upcoming_deadlines");
-
-  // "All caught up" only when nothing is late AND nothing is coming up AND
-  // everything was actually read: unknown is not the same as clear.
-  const empty =
-    lkpm.status === "ready" &&
-    notRead.length === 0 &&
-    overdue.length === 0 &&
-    summary.open_actions.length === 0 &&
-    upcoming.length === 0 &&
-    (summary.unread_messages ?? 0) === 0;
-
-  const nothingElse =
-    overdue.length === 0 &&
-    summary.open_actions.length === 0 &&
-    upcoming.length === 0 &&
-    (summary.unread_messages ?? 0) === 0;
-
-  const notReadNotice = notRead.length > 0 && (
-    <NotReadNotice notRead={notRead} retry={retry} retrying={retrying} />
-  );
-
-  if (nothingElse && !empty) {
-    return (
-      <section
-        className={cn(CARD, "space-y-4 px-6 py-8 text-center")}
-        aria-label="Your matters"
-      >
-        {notReadNotice}
-        {lkpm.status !== "ready" && (
-          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
-        )}
-      </section>
-    );
-  }
-
-  if (empty) {
-    return (
-      <section
-        className={cn(CARD, "px-6 py-8 text-center")}
-        aria-label="Your matters"
-      >
-        <h2
-          className={cn(SECTION_H2, "text-[var(--state-success)]")}
-          style={SERIF}
-        >
-          All caught up
-        </h2>
-        <p className="mt-1.5 text-sm text-[var(--tx-secondary)]">
-          Nothing overdue, no open actions, no deadlines in the next 30 days.
-        </p>
-      </section>
-    );
-  }
-
-  const total = summary.open_actions.length;
-  const [lead, ...rest] = summary.open_actions;
-
-  return (
-    <section className="space-y-5" aria-label="Your matters">
-      {notReadNotice}
-      {lkpm.status === "checking" && (
-        <LkpmUnknownNotice status="checking" retry={lkpm.retry} />
-      )}
-      {lkpm.status === "error" && (
-        <LkpmUnknownNotice status="error" retry={lkpm.retry} />
-      )}
-      {overdue.length > 0 && <OverdueBand items={overdue} />}
-
-      {lead && (
-        <article
-          className={cn(
-            CARD,
-            "grid gap-6 p-6 shadow-[0_10px_30px_rgba(29,44,59,0.045)] md:grid-cols-[1fr_auto] md:items-end md:p-7",
-          )}
-        >
-          <div>
-            <p className={EYEBROW}>
-              Your next move · matter{" "}
-              <span className="tabular-nums">{pad2(1)}</span> of{" "}
-              <span className="tabular-nums">{pad2(total)}</span>
-            </p>
-            <h2
-              className="mt-2.5 max-w-[26ch] text-[26px] leading-[1.12] tracking-[-0.02em] text-[var(--tx-pure)] md:text-[30px]"
-              style={SERIF}
-            >
-              {lead.title}
-            </h2>
-            <p className="mt-2.5 max-w-[56ch] text-[var(--tx-secondary)]">
-              {matterState(lead.status, stillNeeded(lead)).sentence}
-              {stillNeeded(lead) ? (
-                <>
-                  {" "}
-                  Still needed from you:{" "}
-                  <b className="font-semibold text-[var(--bz-copper-text)]">
-                    {stillNeeded(lead)}
-                  </b>
-                  .
-                </>
-              ) : null}
-            </p>
-            <p className="mt-3.5 flex flex-wrap gap-x-[18px] gap-y-2 text-xs text-[var(--tx-secondary)]">
-              <span>
-                Ref{" "}
-                <b className="font-semibold tabular-nums text-[var(--tx-pure)]">
-                  {lead.id}
-                </b>
-              </span>
-              {lead.type && (
-                <span>
-                  Type{" "}
-                  <b className="font-semibold text-[var(--tx-pure)]">
-                    {lead.type.replace(/[_-]+/g, " ")}
-                  </b>
-                </span>
-              )}
-            </p>
-          </div>
-          <Button
-            onClick={() => onOpenMatter(lead.id)}
-            className="h-12 rounded px-[22px] text-[13px] font-semibold tracking-[0.02em] bg-[var(--state-success)] text-white hover:bg-[var(--state-success)]/90 md:min-w-[180px]"
-          >
-            Open matter
-          </Button>
-        </article>
-      )}
-
-      {rest.length > 0 && (
-        <ol className="border-t border-[var(--bz-border)]">
-          {rest.map((a, i) => {
-            const needed = stillNeeded(a);
-            const state = matterState(a.status, needed);
-            return (
-              <li key={a.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenMatter(a.id)}
-                  className={cn(
-                    "grid w-full grid-cols-[36px_1fr] items-center gap-3 border-b border-[var(--bz-border)] py-4 text-left md:grid-cols-[44px_1fr_auto] md:gap-4",
-                    FOCUS,
-                  )}
-                >
-                  <span
-                    className="text-[26px] leading-none tabular-nums text-[var(--bz-copper-text)]"
-                    style={SERIF}
-                  >
-                    {pad2(i + 2)}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-[var(--tx-pure)]">
-                      {a.title}
-                    </span>
-                    <span className="block truncate text-[13px] text-[var(--tx-secondary)]">
-                      {needed || state.sentence}
-                    </span>
-                  </span>
-                  <span className="col-start-2 flex items-center justify-between gap-3.5 md:col-start-3 md:justify-end">
-                    <StatePill tone={state.tone} label={state.label} />
-                    <ChevronRight className="h-4 w-4 text-[var(--tx-secondary)]" />
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <span className={EYEBROW}>Deadlines · next 30 days</span>
-        {deadlinesRead && (
-          <a
-            href="/api/portal/deadlines/ical"
-            download
-            className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
-          >
-            Export iCal
-          </a>
-        )}
-      </div>
-      {upcoming.length === 0 ? (
-        <p className="text-[13px] text-[var(--tx-secondary)]">
-          {deadlinesRead
-            ? "No upcoming deadlines."
-            : NOT_READ.upcoming_deadlines}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {upcoming.slice(0, 5).map((d) => (
-            <li key={d.id} className="flex items-center gap-2.5 text-[13px]">
-              {d.due_date && <DeadlineBadge date={new Date(d.due_date)} />}
-              <span className="truncate text-[var(--tx-primary)]">
-                {d.label}
-              </span>
-            </li>
-          ))}
-          <li className="text-xs text-[var(--tx-secondary)]">
-            These dates come from our records. If one is not right, or you have
-            already renewed,{" "}
-            <a
-              href="/portal/messages"
-              className={cn(
-                "rounded-sm font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
-                FOCUS,
-              )}
-            >
-              write to your Bali Zero team
-            </a>
-            .
-          </li>
-        </ul>
-      )}
-
-      {(summary.unread_messages ?? 0) > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            window.location.href = "/portal/messages";
-          }}
-          className={cn(
-            "flex w-full items-center justify-between gap-4 border-t border-[var(--bz-border)] pt-4 text-left text-[13px] text-[var(--tx-secondary)]",
-            FOCUS,
-          )}
-        >
-          <span>
-            <b className="font-semibold tabular-nums text-[var(--tx-pure)]">
-              {summary.unread_messages}
-            </b>{" "}
-            unread from your team
-          </span>
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      )}
-    </section>
-  );
-}
-
-const NOT_READ = {
-  upcoming_deadlines: "We could not check your deadlines.",
-  open_actions: "We could not check what we need from you.",
-  unread_messages: "We could not check your messages.",
-};
-
-const ALL_READINGS = Object.keys(NOT_READ) as (keyof typeof NOT_READ)[];
-
-/** A reading that failed is said, never shown as "nothing there". */
-function NotReadNotice({
-  notRead,
-  retry,
-  retrying,
-}: {
-  notRead: NonNullable<DashboardSummary["not_read"]>;
-  retry: () => void;
-  retrying: boolean;
-}) {
-  return (
-    <div role="alert" className="text-sm text-[var(--tx-primary)]">
-      {notRead.map((name) => (
-        <p key={name}>
-          {ALL_READINGS.includes(name)
-            ? NOT_READ[name]
-            : "We could not check this right now."}
-        </p>
-      ))}
-      <button
-        type="button"
-        onClick={retry}
-        disabled={retrying}
-        className={cn(
-          "mt-2 font-semibold text-[var(--bz-copper-text)] underline disabled:opacity-60",
-          FOCUS,
-        )}
-      >
-        Try again
-      </button>
-    </div>
-  );
-}
-
-/** The filing history is not known yet or could not be read: say so. */
-function LkpmUnknownNotice({
-  status,
-  retry,
-}: {
-  status: "checking" | "error";
-  retry: () => void;
-}) {
-  if (status === "checking") {
-    return (
-      <p className="text-sm text-[var(--tx-secondary)]" role="status">
-        Checking your filings…
-      </p>
-    );
-  }
-  return (
-    <div role="alert" className="text-sm text-[var(--tx-secondary)]">
-      <p className="text-[var(--tx-primary)]">
-        We could not check your LKPM filings, so we cannot confirm whether
-        anything is overdue.
-      </p>
-      <button
-        type="button"
-        onClick={retry}
-        className={cn(
-          "mt-2 font-semibold text-[var(--bz-copper-text)] underline",
-          FOCUS,
-        )}
-      >
-        Retry
-      </button>
-    </div>
-  );
-}
-
-/** Late items, worst first. Copper = needs you; no filled danger row. */
-function OverdueBand({ items }: { items: OverdueItem[] }) {
-  const [first] = items;
-  const n = items.length;
-  return (
-    <article
-      className={cn(CARD, "border-[var(--bz-copper)] p-6 md:p-7")}
-      aria-label="Overdue"
-    >
-      <p className={EYEBROW}>
-        {n} action{n !== 1 ? "s" : ""} needed
-      </p>
-      <h2
-        className="mt-2.5 text-[26px] leading-[1.12] tracking-[-0.02em] text-[var(--tx-pure)] md:text-[30px]"
-        style={SERIF}
-      >
-        {n} action{n !== 1 ? "s" : ""} needed — {first.label} overdue
-      </h2>
-      <ul className="mt-4 flex flex-col gap-2">
-        {items.map((item) => (
-          <li key={item.id}>
-            <a
-              href={item.href}
-              className={cn(
-                "flex items-center justify-between gap-4 text-[13px] text-[var(--tx-primary)] hover:text-[var(--tx-pure)]",
-                FOCUS,
-              )}
-            >
-              <span className="min-w-0 truncate">
-                <b className="font-semibold">{item.label}</b> overdue ·{" "}
-                <span className="tabular-nums text-[var(--bz-copper-text)]">
-                  {item.daysLate} day{item.daysLate !== 1 ? "s" : ""} late
-                </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1 font-semibold text-[var(--bz-copper-text)]">
-                {item.href === "/portal/lkpm" ? "Open LKPM" : "Open"}
-                <ChevronRight className="h-4 w-4" />
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </article>
   );
 }

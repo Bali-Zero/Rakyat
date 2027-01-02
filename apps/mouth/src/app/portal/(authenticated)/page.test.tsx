@@ -762,6 +762,50 @@ describe("PortalHomePage", () => {
     },
   );
 
+  it("renders open_practices above the daily editorial box", async () => {
+    mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+    mockGetTimeline.mockResolvedValue({ entries: [] });
+    mockGetDashboardSummary.mockResolvedValue({
+      open_actions: [],
+      open_practices: [
+        {
+          id: 1791,
+          title: "New Company (PT PMA)",
+          type: "company_pt_pma",
+          category: "company",
+          status: "inquiry",
+          baton: "our_turn",
+          progress: 10,
+          pending_from_client: [],
+          missing_docs: [],
+          handler: {
+            name: "Adi Example",
+            role: "Consultant",
+            avatar_url: "/static/team/adi.jpg",
+          },
+          next_step_code: "reviewing_request",
+          next_step: "Your team is reviewing your request",
+          filing: null,
+          updated_at: "2027-01-02T00:00:00+00:00",
+        },
+      ],
+      case_officer: null,
+      upcoming_deadlines: [],
+      unread_messages: 0,
+      not_read: [],
+    });
+
+    renderWithQueryClient(<PortalHomePage />);
+
+    const matters = await screen.findByRole("region", { name: "Your matters" });
+    const editorial = screen.getByTestId("daily-editorial-box-portal");
+    expect(
+      matters.compareDocumentPosition(editorial) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(matters).getByText("Adi Example")).toBeInTheDocument();
+  });
+
   describe("Tax card sub-label (WITA day basis)", () => {
     // One day for every test, a minute before midnight in Bali.
     const NOW = new Date("2026-01-24T15:59:00Z");

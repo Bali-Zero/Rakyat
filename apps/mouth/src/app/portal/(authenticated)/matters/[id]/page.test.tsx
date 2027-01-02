@@ -214,6 +214,60 @@ describe("PortalMatterDetailPage", () => {
     // Drain guard: no hardcoded hex colors anywhere in the page output.
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it("keeps legacy pending_docs when missing_docs is present and separates optional slots", () => {
+    mockUseParams.mockReturnValue({ id: "11" });
+    mockUsePortalMatter.mockReturnValue({
+      data: {
+        id: 11,
+        title: "PT PMA Setup",
+        type: "company",
+        progress: 40,
+        pending_docs: ["Sponsor letter", "Passport copy"],
+        missing_docs: [
+          {
+            slot_id: 101,
+            document_type: "passport",
+            document_label: "Passport copy",
+            status: "pending",
+            is_required: true,
+          },
+          {
+            slot_id: 102,
+            document_type: "photo",
+            document_label: "Optional ID Photo",
+            status: "pending",
+            is_required: false,
+          },
+        ],
+        next_deadline: null,
+        next_step: "Upload documents",
+        status_label: "Waiting for documents",
+        description: "We are waiting for documents.",
+        approved_intelligence: {
+          available: false,
+          status: "pending",
+          company_name: null,
+          summary: null,
+          last_reviewed_at: null,
+          facts: [],
+          missing_items: [],
+          next_steps: [],
+        },
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+
+    render(<PortalMatterDetailPage />);
+
+    expect(screen.getByText("We need from you")).toBeInTheDocument();
+    expect(screen.getByText("Sponsor letter")).toBeInTheDocument();
+    expect(screen.getAllByText("Passport copy")).toHaveLength(1);
+    expect(screen.getByText("Optional documents")).toBeInTheDocument();
+    expect(screen.getByText("Optional ID Photo")).toBeInTheDocument();
+  });
 });
 
 describe("the next deadline of a matter", () => {

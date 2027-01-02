@@ -41,9 +41,9 @@ const deadlines = [
     description: "SPT Masa.",
   },
   {
-    id: "pb1",
-    kind: "PB1" as const,
-    title: "PB1",
+    id: "pbjt",
+    kind: "PBJT" as const,
+    title: "PBJT",
     date: "2026-05-10T00:00:00Z",
     regency: "Badung",
     description: "Hotel tax.",
@@ -79,7 +79,7 @@ describe("TaxCalendarBody R19 colour", () => {
       <TaxCalendarBody deadlines={deadlines} regencies={["Badung"]} />,
     );
     const seen = report(forbiddenRenderedColour(container));
-    for (const tab of ["PPh", "PPN", "LKPM", "PB1", "ALL"]) {
+    for (const tab of ["PPh", "PPN", "LKPM", "PBJT", "ALL"]) {
       fireEvent.click(screen.getByRole("button", { name: tab }));
       seen.push(...report(forbiddenRenderedColour(container)));
     }
