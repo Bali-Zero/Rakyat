@@ -300,7 +300,9 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
             ),
         }
         if needs_bali_verdict:
-            if payload and _payload_value(payload, "bali_status"):
+            bali: dict[str, Any] | None = None
+            qdrant_malformed = False
+            if payload and _payload_value(payload, "bali_status") is not None:
                 raw_bali = {
                     **_pma_disclosure_fields(payload),
                     "bali_blocked": _payload_value(payload, "bali_blocked"),
@@ -311,15 +313,25 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
                     "bali_closure_scope": _payload_value(payload, "bali_closure_scope"),
                     "bali_confidence": _payload_value(payload, "bali_confidence"),
                 }
-            elif canonical_bali:
-                raw_bali = {
-                    **candidate,
-                    **canonical_bali,
-                }
-            else:
-                raw_bali = None
-            if raw_bali is not None:
-                bali = disclose_bali(raw_bali)
+                qdrant_bali = disclose_bali(raw_bali)
+                if qdrant_bali["has_bali_l4"]:
+                    bali = qdrant_bali
+                else:
+                    # Only fall back to canonical for stale pre-Sept-2026 payloads
+                    # missing bali_needs_review or bali_closure_url; keep malformed
+                    # status tokens and non-bool flags fail-closed.
+                    is_stale_incomplete = (
+                        raw_bali["bali_needs_review"] is None
+                        or (
+                            raw_bali["bali_status"] == "CHIUSO_BALI"
+                            and raw_bali["bali_closure_url"] is None
+                        )
+                    )
+                    if not is_stale_incomplete:
+                        qdrant_malformed = True
+            if bali is None and not qdrant_malformed and canonical_bali:
+                bali = disclose_bali({**candidate, **canonical_bali})
+            if bali is not None:
                 candidate.update(
                     {
                         "bali_blocked": bali["bali_blocked"],

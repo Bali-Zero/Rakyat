@@ -11,6 +11,7 @@ from backend.app.routers.kbli_notebook import (
     KBLISearchResult,
     _apply_bps_disclosure,
     _official_scope,
+    _resolve_bali_fields,
     _result_from_payload,
 )
 from backend.app.routers.kbli_notebook_chat import (
@@ -329,3 +330,85 @@ async def test_fill_bali_verdicts_clears_pma_verified_at_on_downgrade() -> None:
     assert result.pma_verified_at is None
     assert result.bali_status == "CHIUSO_BALI"
     assert result.bali_blocked is True
+
+
+def test_result_from_payload_falls_back_to_canonical_when_qdrant_bali_unsourced() -> None:
+    res = _result_from_payload(
+        {
+            "kode_kbli_2025": "68111",
+            "judul": "Real Estat",
+            "pma_verification_status": "declared_gap",
+            "bali_status": "CHIUSO_BALI",
+            "bali_blocked": True,
+            "bali_needs_review": False,
+            # missing bali_closure_url -> disclose_bali rejects Qdrant tuple
+        },
+        1.0,
+    )
+    assert res.pma_status == "NOT_VERIFIED"
+    assert res.pma_verified_at is None
+    assert res.bali_status == "CHIUSO_BALI"
+    assert res.bali_blocked is True
+    assert isinstance(res.bali_closure_url, str) and res.bali_closure_url.startswith("https://")
+
+
+def test_resolve_bali_fields_fallback_and_qdrant_precedence() -> None:
+    located_pma = {
+        "pma_status": "TERBUKA",
+        "pma_max_asing": 100,
+        "pma_cap_verified": True,
+        "pma_verification_status": "located",
+        "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d)",
+        "pma_source_vintage": "2021-05-25",
+    }
+    stale_qdrant = {
+        "bali_status": "OK_or_HIGHER_RISK",
+        "bali_blocked": False,
+        # missing bali_needs_review bool -> falls back to canonical
+    }
+    fb = _resolve_bali_fields("56101", stale_qdrant, located_pma)
+    assert fb["bali_status"] == "OK_or_HIGHER_RISK"
+    assert fb["bali_blocked"] is False
+    assert isinstance(fb["bali_needs_review"], bool)
+
+    valid_qdrant = {
+        "bali_status": "BLOCCATO_DIPENDE_SCOPE",
+        "bali_blocked": False,
+        "bali_needs_review": True,
+        "bali_reason": "Valid Qdrant override",
+        "bali_closure_url": None,
+        "bali_closure_scope": None,
+        "bali_confidence": "HIGH",
+    }
+    chosen = _resolve_bali_fields("56101", valid_qdrant, located_pma)
+    assert chosen["bali_status"] == "BLOCCATO_DIPENDE_SCOPE"
+    assert chosen["bali_reason"] == "Valid Qdrant override"
+
+
+@pytest.mark.asyncio
+async def test_fill_bali_verdicts_falls_back_when_qdrant_bali_unsourced() -> None:
+    result = KBLISearchResult(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        score=1.0,
+        pma_verification_status="declared_gap",
+    )
+    stale_payload = {
+        "pma_verification_status": "declared_gap",
+        "bali_status": "CHIUSO_BALI",
+        "bali_blocked": True,
+        "bali_needs_review": False,
+        # missing bali_closure_url
+    }
+    with patch(
+        "backend.app.routers.kbli_notebook_chat._get_kbli_payload_from_qdrant",
+        new=AsyncMock(return_value=stale_payload),
+    ):
+        await _fill_bali_verdicts([result])
+
+    assert result.pma_status == "NOT_VERIFIED"
+    assert result.pma_verified_at is None
+    assert result.bali_status == "CHIUSO_BALI"
+    assert result.bali_blocked is True
+    assert isinstance(result.bali_closure_url, str) and result.bali_closure_url.startswith("https://")
