@@ -678,15 +678,21 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
         ("LOKAJE JEKAG", "Jekag Lokaje", True),
         ("JEKAG PUM LOKAJE", "Jekag Lokaje", True),  # the passport has the middle name
         ("LOKAJE/JEKAG MR", "Jekag Pum Lokaje", True),  # the ticket does not
-        ("Jékag Lokàje D12", "Jekag Lokaje", True),
-        ("LOKAJE", "Lokaje", True),
+        ("LOKAJE, JÉKAG", "Jekag Lokàje", True),
+        ("JEKAG VAN DE LOKAJE", "Jekag Lokaje", True),
         ("ZAGIK LOKAJE", "Jekag Lokaje", False),  # a relative: half of the words
         ("ZAGIK DE LOKAJE PUM", "Jekag de Lokaje Pum", False),
-        ("JEKAG LOKAJE", "Jekag", False),  # one word in common can be anybody
+        ("VAN DE LOKAJE", "Jekag van de Lokaje", False),  # the family name alone
+        ("PT LOKAJE", "PT Lokaje Zagik", False),
+        ("JEKAG LOKAJE", "Jekag", False),  # one word can be anybody
+        ("JEKAG", "Jekag", False),
         ("JEKAG LOKAJE", "Jekag L.", False),
-        ("MR JEKAG", "Mr Lokaje", False),
-        ("MR", "Mr", False),
+        ("MR JEKAG", "Mr Jekag", False),
         ("JEKA LOKAJE", "Jekag Lokaje", False),  # a misspelling or a brother
+        ("['Jekag Lokaje', 'Pum Zagik']", "Jekag Lokaje", False),  # two people
+        ("JEKAG LOKAJE", "Jekag Lokaje & Pum Zagik", False),
+        ("JEKAG AND PUM LOKAJE", "Jekag Lokaje", False),
+        ("Жекаг Локаже", "Jekag Lokaje", False),  # another alphabet
     ],
 )
 @pytest.mark.asyncio
@@ -719,9 +725,8 @@ async def test_every_gate_wants_the_whole_shorter_name(monkeypatch, document, ca
         sender_phone="0812...",
         extracted_name=document,
     )
-    assert (by_phone["concordant"], by_number["concordant"]) == (same, same)
-    # Here a name only stops: with none to read, the number and the phone are enough.
-    assert by_both["concordant"] is (same or document == "MR")
+    verdicts = (by_phone, by_number, by_both)
+    assert [v["concordant"] for v in verdicts] == [same] * 3
 
 
 @pytest.mark.asyncio

@@ -237,7 +237,7 @@ async def evaluate_concordance(
             "phone_match_count": 1,
         }
 
-    if _name_tokens(extracted_name):
+    if extracted_name:
         client_name = await conn.fetchval(
             "SELECT full_name FROM clients WHERE id = $1 AND deleted_at IS NULL",
             client_id,
@@ -478,21 +478,22 @@ _FUNNEL_MIN_DISTINCT_TYPES = int(os.getenv("INTAKE_FUNNEL_MIN_DISTINCT_TYPES", "
 
 _NAME_NOISE = re.compile(r"[^a-z0-9\s]+")
 _TITLES = frozenset({"mr", "mrs", "ms", "miss", "mstr", "dr"})
+# Words that many names share. They have to match like the others, but prove nothing.
+_COMMON_WORDS = frozenset(
+    "al bin binti cv da de del della den der di dos du el la le pma pt tbk van von".split()
+)
+# A list, a dict or "A & B": more than one person.
+_SEVERAL_NAMES = re.compile(r"[\[{&;]|\band\b", re.I)
 
 
 def _name_tokens(value: object) -> frozenset[str]:
-    """The words of a person name, lowercase and without accents.
+    """The words of a name, lowercase, without accents, titles and single letters.
 
-    Left out: single letters (initials), titles (tickets carry them) and words with a digit
-    (codes read next to the name). Order does not count: passports and tickets put the family
-    name first.
+    Order does not count: passports and tickets put the family name first.
     """
     text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
-    return frozenset(
-        word
-        for word in _NAME_NOISE.sub(" ", text.lower()).split()
-        if len(word) >= 2 and word.isalpha() and word not in _TITLES
-    )
+    words = _NAME_NOISE.sub(" ", text.lower()).split()
+    return frozenset(word for word in words if len(word) >= 2 and word not in _TITLES)
 
 
 def _extracted_subject_name(stage_output: Any) -> str | None:
@@ -519,18 +520,21 @@ def _extracted_subject_name(stage_output: Any) -> str | None:
 def _name_conflict(extracted_name: object, client_name: object) -> str | None:
     """Why the name on the document is not the client's, or None when it is.
 
-    One name must be the other, or contain it whole with at least two words: a passport adds
-    middle names to a card and a card adds them to a ticket. Half of the words was enough
-    before, and that filed relatives on each other's card, because the family name is half of a
-    short name. One word in common, a nickname or a misspelling is a question for a person.
+    One name must contain the other whole, with at least two words that tell people apart: a
+    passport adds middle names to a card, and a card adds them to a ticket. Half of the words was
+    enough before, and that filed relatives on each other's card, because the family name is half
+    of a short name. One word, several people, a nickname, a misspelling or another alphabet is a
+    question for a person.
     """
     document, client = _name_tokens(extracted_name), _name_tokens(client_name)
     if not document:
         return "document carries no extractable subject name"
     if not client:
         return "resolved client has no name to verify against"
+    if any(_SEVERAL_NAMES.search(str(name)) for name in (extracted_name, client_name)):
+        return "more than one name on the document or on the card"
     shared = document & client
-    if document == client or (len(shared) >= 2 and shared in (document, client)):
+    if shared in (document, client) and len(shared - _COMMON_WORDS) >= 2:
         return None
     return "document subject name does not match client"
 
