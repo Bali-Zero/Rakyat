@@ -96,20 +96,23 @@ class TestRunFullPulseBudget:
                 PulseAction(action_type="vacuum", target="t2", outcome="success"),
             ]
         )
-        # remaining groups should NOT be called once budget trips
-        pulse.cleanup_audit_trail = AsyncMock()
+        # the groups after it should NOT be called once the budget trips
         pulse.repair_sequences = AsyncMock()
         pulse.rebuild_invalid_indexes = AsyncMock()
         pulse.refresh_materialized_views = AsyncMock()
-        pulse.cleanup_expired_sessions = AsyncMock()
         pulse.ensure_next_partition = AsyncMock()
         pulse.cleanup_olympus_self = AsyncMock()
         pulse.autovacuum_advisor = AsyncMock()
+        # personal data past its limit leaves before any of them, whatever they spend
+        pulse.cleanup_audit_trail = AsyncMock(return_value=None)
+        pulse.cleanup_expired_sessions = AsyncMock(return_value=None)
 
         actions = await pulse.run_full_pulse()
 
         assert any(a.action_type == "budget_exceeded" for a in actions)
-        pulse.cleanup_audit_trail.assert_not_called()
+        pulse.cleanup_audit_trail.assert_awaited_once()
+        pulse.cleanup_expired_sessions.assert_awaited_once()
+        pulse.repair_sequences.assert_not_called()
         pulse.autovacuum_advisor.assert_not_called()
 
 

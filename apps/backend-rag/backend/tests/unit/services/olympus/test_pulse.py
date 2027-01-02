@@ -145,6 +145,12 @@ class TestCleanupAuditTrail:
         assert action.outcome == "success"
         assert action.detail["method"] == "delete"
         assert action.detail["rows_deleted"] == 42
+        # A slice, the oldest rows first, and only past the limit.
+        sql, days, rows = conn.execute.await_args.args
+        assert "created_at < NOW() - make_interval(days => $1)" in sql
+        assert "ORDER BY created_at LIMIT $2" in sql
+        assert rows == 50_000
+        assert isinstance(days, int)
 
     @pytest.mark.asyncio
     async def test_cleanup_failure(self, pulse, mock_pool):
