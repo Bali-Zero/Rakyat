@@ -20,9 +20,9 @@ cases and the papers of somebody else. In this order, the first that holds:
    is on the stay that they have. So such a case says nothing before the last day of that is over.
 4. ``entry``: the papers give only the last day to enter with an e-visa or with a visit visa whose
    stamp (ITK) is not on file, past or to come, and no permit followed it. That day is never an end:
-   the paper of the stay is missing. An exit given by that day was the way back in, and a permit that
-   is over gives way while the person can still enter. So does one that had more than 90 days to go
-   when a visit visa was given: nobody has two permits, and the person had left that stay.
+   the paper of the stay is missing. An exit given by that day was the way back in. When a permit is
+   on file too, ``takes_over`` tells which of the two speaks. A visit visa that waits for its stamp is
+   named before the e-visa of a KITAS.
 5. ``known``: the end of the permit that speaks, or of the stamp (ITK) that extends a visit. A stamp
    given after a KITAS or KITAP was over, or after an exit, is of a new visit, also when the visa of
    that visit is not on file.
@@ -68,10 +68,10 @@ from backend.services.crm.client_attention import (
     classify_document,
     given_after,
     given_on,
-    left_for,
     live_permit,
     read_immigration,
     says_the_end,
+    takes_over,
     to_enter_with,
     today_wita,
     visits_to_come,
@@ -137,16 +137,17 @@ def _read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
     return visits_to_come([i for i in map(read_immigration, documents) if i])
 
 
-def _speaks(
-    rows: Sequence[Mapping[str, Any]],
-) -> tuple[_Imm | None, _Imm | None]:
-    """The permit or exit that speaks, and the e-visa that the person can still enter with.
+def _speaks(rows: Sequence[Mapping[str, Any]]) -> tuple[_Imm | None, list[_Imm]]:
+    """The permit or exit that speaks, and the visas to enter with that no permit followed. First the
+    visit visas, and in each group the last day to enter that is the furthest.
 
     Somebody can extend a visit and still be about to enter with an e-visa: only a permit that is on
     file follows it, not a stamp that stands for one.
     """
     read = _read_all(rows)
-    return live_permit(read), to_enter_with([i for i in read if i.document_id])
+    entries = to_enter_with([i for i in read if i.document_id])
+    entries.sort(key=lambda i: (i.label == VISIT_LABEL, i.expiry, given_on(i), i.uploaded))
+    return live_permit(read), entries[::-1]
 
 
 def _is_a_new_visit(stamp: _Imm, live: _Imm | None, today: date) -> bool:
@@ -272,33 +273,36 @@ def decide_stay(
     misfiled = [d for d in dated if of_another(d, client)]
     papers = [d for d in dated if says_a_stay(d) and d not in misfiled]
     rows = with_a_permit(papers, today)
-    live, entry = _speaks(rows)
+    live, entries = _speaks(rows)
     if live is None and card:
-        copied = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
-        copied |= {d["expiry_date"] for d in misfiled}
-        no_stamp = entry is not None and entry.label == VISIT_LABEL
-        if card not in copied and not no_stamp and not (entry and card < today <= entry.expiry):
+        silent = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
+        silent |= {d["expiry_date"] for d in misfiled}
+        waits = any(i.label == VISIT_LABEL or card < today <= i.expiry for i in entries)
+        if card not in silent and not waits:
             return StayDate("known", card)
-    if live is None and entry is None:
+    if live is None and not entries:
         last = _last(cases)
         if last and last.closes:
             return StayDate("closed", case_id=last.id)
         rows = with_a_permit(misfiled, today)
-        if wrong := next(filter(None, _speaks(rows)), None):
+        live, entries = _speaks(rows)
+        if wrong := live or next(iter(entries), None):
             end, document_id = _end_of(wrong, rows)
             return StayDate("misfiled", None, wrong.label, document_id, end)
         return StayDate("unknown", case_id=last and last.id)
 
     # What an exit closes; an exit paper speaks for itself.
-    old = live or entry
+    old = live or entries[0]
     closed = (None, old.document_id, None)
     if old.bucket != EPO:
         closed = (old.label, *reversed(_end_of(old, rows)))
     rows = with_a_permit([*papers, *exit_papers(cases, papers)], today)
     renewals = _still_to_file(cases, rows, today)
-    live, entry = _speaks(rows)
+    live, entries = _speaks(rows)
     if live and live.bucket == EPO:
-        if entry is None or given_on(live) > entry.expiry:
+        # an exit by the last day to enter is the way back in
+        entries = [i for i in entries if given_on(live) <= i.expiry]
+        if not entries:
             last = _last(
                 c for c in cases if c.completed_on >= given_on(live) and (c.closes or c in renewals)
             )
@@ -307,16 +311,16 @@ def decide_stay(
             if all((classify_document(d) or (None,))[0] == EPO for d in papers):
                 return StayDate("unknown", case_id=last.id)  # no stay on file had a day
             return StayDate("renewed", None, *closed, last.id)
-        live = None  # the exit is the way back in with the e-visa
-
-    if live:
+    elif live:
         end, document_id = _end_of(live, rows)
-    if entry and (live is None or end < today <= entry.expiry or left_for(entry, live, end)):
-        live, end, document_id = entry, entry.expiry, entry.document_id
+        entries = [i for i in entries if takes_over(i, live, end, today)]
+
+    if entries:
+        live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
     said = next(i for i in _read_all(rows) if i.document_id == document_id)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
-    if live is entry:
+    if entries:
         return StayDate("entry", None, live.label, document_id, end)
     return StayDate("known", end, live.label, document_id)
 

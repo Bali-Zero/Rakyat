@@ -947,11 +947,31 @@ def test_with_the_stay_date_the_permit_item_tells_that_day_and_no_other() -> Non
     visa = doc(3, "visit visa", d(80), issue_date=d(-10))
     unread = doc(3, "visa", d(80), ocr_extracted_data=ocr("MULTIPLE ENTRY"))
     asks = ("Visit visa", d(80).isoformat(), 3, "itk_missing")
-    for papers in ([visa], [unread], [visa, doc(1, "kitas", d(-4), issue_date=d(-360))]):
+    ended = doc(1, "kitas", d(-4), issue_date=d(-360))
+    left, evisa = (
+        doc(1, "kitas", d(300), issue_date=d(-65)),
+        doc(2, "kitas", d(89), issue_date=d(-1)),
+    )
+    for papers in (
+        [visa],
+        [unread],
+        [visa, ended],
+        [visa, left],
+        [visa, left, evisa],
+        [visa, evisa],
+    ):
         said = decide_stay(
             {"full_name": "Sample Person", "visa_expiry_date": None}, papers, today=TODAY
         )
         assert (said.state, _permits(papers, said)) == ("entry", [asks])
+        past = [
+            {**p, "expiry_date": d(-2), "issue_date": d(-92)} if p["id"] == 3 else p for p in papers
+        ]
+        if left not in papers:  # the last day to enter goes by, and the request stays
+            said = decide_stay(
+                {"full_name": "Sample Person", "visa_expiry_date": None}, past, today=TODAY
+            )
+            assert _permits(past, said) == [("Visit visa", d(-2).isoformat(), 3, "itk_missing")]
     stamped = [visa, doc(4, "itk", d(50), issue_date=d(-3))]
     said = decide_stay(
         {"full_name": "Sample Person", "visa_expiry_date": None}, stamped, today=TODAY

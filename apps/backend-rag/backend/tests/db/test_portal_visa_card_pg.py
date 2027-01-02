@@ -136,6 +136,17 @@ def refused(monkeypatch) -> list[Any]:
         ("completed", None, [("visit visa", 300, {})], ("active", MATTER, None)),
         (None, 90, [("visit visa", 300, {})], ("none", None, None)),
         (None, None, [("visit visa", -3, {})], ("none", None, None)),
+        # nobody can enter with it any more: not told as active, whatever the matter that is completed
+        ("completed", None, [("visit visa", -1, {})], ("none", None, None)),
+        ("completed", None, [("visit visa", 0, {})], ("active", MATTER, None)),
+        # a KITAS is given to who came in with its e-visa: the matter still speaks, as before
+        ("completed", None, [("kitas", -1, {"issue_date": -91})], ("active", MATTER, None)),
+        (
+            "completed",
+            None,
+            [("kitas", -10, {"issue_date": -360}), ("visit visa", -5, {"issue_date": -95})],
+            ("none", None, None),
+        ),
         (  # the stamp of the visit before it goes on until its day
             None,
             30,
@@ -382,6 +393,7 @@ async def test_a_completed_case_another_name_and_an_old_card(
         (None, [("kitas", -30, {})], ("pending", MATTER, None), None),
         (None, [("kitas", -30, {}), ("visa", None, {})], ("pending", MATTER, None), None),
         (None, [("visa", None, {})], ("pending", MATTER, None), ("active", "visa", None)),
+        (None, [("visit visa", -1, {})], ("pending", MATTER, None), None),
         (None, [("itk", 40, {})], ("warning", "Stay permit", 40), ("active", "Stay permit", 40)),
         (None, [("kitas", 10, {}), ("epo", 20, {})], ("pending", MATTER, None), None),
     ],

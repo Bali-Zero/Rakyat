@@ -7,15 +7,15 @@ import re
 import unicodedata
 from datetime import date, datetime
 from io import BytesIO
-from threading import Lock
 from zoneinfo import ZoneInfo
 
 import pypdfium2
 from pypdf import PdfReader
 
+from backend.core.pdfium import RENDER_LOCK as _RENDER_LOCK
+
 # SHA-256 of the rendered, impersonal Ministry letterhead, verified against
 # its printed title. The title in this edition is entirely in the artwork.
-_RENDER_LOCK = Lock()  # PDFium is not thread-safe, even across documents.
 _VISIT_LETTERHEAD = "d98b715f5c95e0c3d5919fbc139e71dd00138220894831946b044292c882903e"
 _HEADERS = {
     _VISIT_LETTERHEAD: "itk",
