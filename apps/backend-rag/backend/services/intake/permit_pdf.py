@@ -30,21 +30,22 @@ async def extract(pool: asyncpg.Pool, queue_id: int) -> dict[str, Any] | None:
         return None
     try:
         page = await asyncio.to_thread(lambda: read_pdf(Path(path).read_bytes()))
-    except (OSError, ValueError) as exc:
+        doc_type = _TYPES.get(page["permit_kind"])
+        if doc_type is None:
+            return None
+        read = {
+            doc_type + "_no": page["visa_number"],
+            "name": page["holder_name"],
+            "expiry": page["expiry_date"],
+            "sponsor": page.get("sponsor"),
+            "passport_no": page["passport_number"],
+            "passport_expiry": page.get("passport_expiry"),
+            "dob": page["birth_date"],
+        }
+    except Exception as exc:
+        # Whatever a broken file does to them, the usual extraction has its turn.
         logger.info("permit_pdf: not read job=%s (%s)", queue_id, type(exc).__name__)
         return None
-    doc_type = _TYPES.get(page["permit_kind"])
-    if doc_type is None:
-        return None
-    read = {
-        doc_type + "_no": page["visa_number"],
-        "name": page["holder_name"],
-        "expiry": page["expiry_date"],
-        "sponsor": page.get("sponsor"),
-        "passport_no": page["passport_number"],
-        "passport_expiry": page.get("passport_expiry"),
-        "dob": page["birth_date"],
-    }
     return {
         "doc_type": doc_type,
         "fields": {

@@ -49,6 +49,10 @@ _BACKFILL_PROVENANCE_COLUMNS = ("passport_number", "kitas_number")
 # passport/kitas-only — see the constant above).
 _IDENTITY_FILL_ONLY_COLUMNS = ("passport_number", "kitas_number", "npwp", "nib")
 
+# The date on the card is the one of the newest document. An older paper that is sent again
+# does not bring it back, unless it is the very document that the card names.
+_NUMBER_OF_DATE = {"passport_expiry": "passport_number", "kitas_expiry_date": "kitas_number"}
+
 
 def _normalize_for_promotion(value: Any) -> str:
     """Loose identifier normaliser for the GATE-11 verified-promotion check.
@@ -300,7 +304,15 @@ async def enrich_client_from_extracted_fields(
     # of these (e.g. an older dev snapshot) just gets None for it.
     fetch_cols = [
         c
-        for c in ("full_name", "passport_number", "kitas_number", "npwp", "nib", "custom_fields")
+        for c in (
+            "full_name",
+            "passport_number",
+            "kitas_number",
+            "npwp",
+            "nib",
+            "custom_fields",
+            *_NUMBER_OF_DATE,
+        )
         if c in existing_cols
     ]
     current: dict[str, Any] = {}
@@ -329,6 +341,13 @@ async def enrich_client_from_extracted_fields(
             continue
         if column == "full_name":
             if not _name_is_better(value, current_full_name):
+                continue
+        on_card = _to_date(current.get(column)) if column in _NUMBER_OF_DATE else None
+        if on_card and value < on_card:
+            number = _NUMBER_OF_DATE[column]
+            key = next(k for k, c, _ in mapping if c == number)
+            read = _normalize_for_promotion(_unwrap(fields.get(key)) or "")
+            if not read or read != _normalize_for_promotion(current.get(number) or ""):
                 continue
         if column in _IDENTITY_FILL_ONLY_COLUMNS:
             # F1 (design doc §8): fill-only. A non-empty current value that

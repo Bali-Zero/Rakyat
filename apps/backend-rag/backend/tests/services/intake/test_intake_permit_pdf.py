@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
+import pypdfium2
 import pytest
 
+from backend.services.crm import issued_stay_fields, visa_reading
 from backend.services.intake import permit_pdf, preprocess, stages
+from backend.services.intake.validate_rules import validate_fields
 from backend.tests.unit.routers.test_issued_stay_permits import pdf
 from backend.tests.unit.services.crm.test_permit_evidence import grant, stay
 
@@ -94,6 +101,27 @@ async def test_what_they_cannot_read_goes_to_the_model_as_before(extract, data):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("breaks", [AssertionError("a filter without its program"), None])
+async def test_a_reader_that_breaks_never_stops_the_document(extract, monkeypatch, breaks):
+    page = permit_pdf.read_pdf(pdf(stay()))
+    del page["holder_name"]
+
+    def read(_data):
+        if breaks:
+            raise breaks
+        return page
+
+    monkeypatch.setattr(permit_pdf, "read_pdf", read)
+    assert (await extract(b"%PDF-"))["extraction_model"] == "model"
+
+
+@pytest.mark.asyncio
+async def test_the_fields_of_an_adult_are_valid(extract):
+    out = await extract(pdf(stay()))
+    assert (await validate_fields(out["doc_type"], out["fields"]))["rule_failures"] == []
+
+
+@pytest.mark.asyncio
 async def test_a_document_without_a_file_goes_to_the_model():
     assert await permit_pdf.extract(_Pool("kitas", None), 7) is None
 
@@ -117,6 +145,28 @@ def test_pdfium_is_never_used_by_two_threads(monkeypatch, use):
         def __exit__(self, *_):
             held.append("out")
 
-    monkeypatch.setattr(preprocess, "_RENDER_LOCK", Lock())
+    close = pypdfium2.PdfDocument.close
+
+    def closing(self, *args):
+        held.append("closed")
+        return close(self, *args)
+
+    monkeypatch.setattr(preprocess, "RENDER_LOCK", Lock())
+    monkeypatch.setattr(pypdfium2.PdfDocument, "close", closing)
     assert use(pdf(stay()), 1)
-    assert held == ["in", "out"]
+    assert held == ["in", "closed", "out"]
+
+
+def test_every_reader_waits_for_the_same_lock():
+    assert preprocess.RENDER_LOCK is issued_stay_fields._RENDER_LOCK is visa_reading._RENDER_LOCK
+
+
+def test_the_preparation_of_a_file_needs_nothing_of_the_crm():
+    """It runs in tools that have none of the settings of the application."""
+    code = (
+        "import sys, backend.services.intake.preprocess;"
+        "sys.exit(any(m.startswith('backend.services.crm') for m in sys.modules))"
+    )
+    root = Path(preprocess.__file__).parents[3]
+    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(root)}
+    assert subprocess.run([sys.executable, "-c", code], env=env, cwd=root).returncode == 0

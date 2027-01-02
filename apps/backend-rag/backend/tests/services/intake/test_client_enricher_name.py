@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -124,3 +125,46 @@ async def test_kitas_name_does_not_overwrite_real_client_name() -> None:
     sql, args = conn.execute_calls[0]
     assert "full_name =" not in sql
     assert args[0] == "2C11AB98765"
+
+
+CARD = {
+    "full_name": "Existing Client",
+    "passport_number": "X1000001",
+    "passport_expiry": date(2030, 1, 1),
+    "kitas_number": "TEST-0002",
+    "kitas_expiry_date": date(2027, 6, 1),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("doc_type", "number", "expiry", "card", "written"),
+    [
+        # An older paper, sent again.
+        ("kitas", "TEST-0001", "2025-05-14", {}, False),
+        ("kitas", None, "2025-05-14", {}, False),
+        ("kitas", "TEST-0001", "2025-05-14", {"kitas_number": None}, False),
+        ("kitas", None, "2025-05-14", {"kitas_number": None}, False),
+        ("passport", "X0000009", "2026-01-01", {}, False),
+        # The newer one, and the same one read again.
+        ("kitas", "TEST-0003", "2028-05-14", {}, True),
+        ("passport", "X2000002", "2036-01-01", {}, True),
+        ("kitas", "TEST 0002", "2026-06-01", {}, True),
+        ("passport", "x1000001", "2029-01-01", {}, True),
+        # No date yet.
+        ("kitas", "TEST-0001", "2025-05-14", {"kitas_expiry_date": None}, True),
+    ],
+)
+async def test_an_older_paper_never_brings_the_date_back(doc_type, number, expiry, card, written):
+    class Card(FakeConn):
+        async def fetchrow(self, query: str, *args: Any) -> dict[str, Any]:
+            asked = query.split("SELECT ")[1].split(" FROM ")[0].split(", ")
+            return {column: {**CARD, **card}[column] for column in asked}
+
+    conn = Card(None)
+    fields = {doc_type + "_no": {"value": number}, "expiry": {"value": expiry}}
+    out = await enrich_client_from_extracted_fields(conn, 123, doc_type, fields)
+
+    column = {"kitas": "kitas_expiry_date", "passport": "passport_expiry"}[doc_type]
+    assert (column in out) is written
+    assert any(column in query for query, _ in conn.execute_calls) is written

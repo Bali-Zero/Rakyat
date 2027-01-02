@@ -45,7 +45,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from backend.services.crm.issued_stay_fields import _RENDER_LOCK
+from backend.core.pdfium import RENDER_LOCK
 
 logger = logging.getLogger("zantara.intake.preprocess")
 
@@ -252,8 +252,7 @@ def _rasterize_pdf_sync(pdf_bytes: bytes, max_pages: int) -> list[bytes]:
         logger.warning("pypdfium2 missing, cannot rasterize PDF: %s", exc)
         return []
     try:
-        with _RENDER_LOCK:
-            pdf = pdfium.PdfDocument(pdf_bytes)
+        with RENDER_LOCK, pdfium.PdfDocument(pdf_bytes) as pdf:
             scale = PAGE_RENDER_DPI / 72.0
             out: list[bytes] = []
             n = min(len(pdf), max_pages)
@@ -283,8 +282,7 @@ def _extract_pdf_textlayer_sync(pdf_bytes: bytes, max_pages: int) -> list[str | 
         logger.warning("pypdfium2 missing, cannot extract text layer: %s", exc)
         return []
     try:
-        with _RENDER_LOCK:
-            pdf = pdfium.PdfDocument(pdf_bytes)
+        with RENDER_LOCK, pdfium.PdfDocument(pdf_bytes) as pdf:
             out: list[str | None] = []
             n = min(len(pdf), max_pages)
             for i in range(n):
