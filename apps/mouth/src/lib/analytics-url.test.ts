@@ -352,15 +352,15 @@ describe("analyticsUrlRedactScript", () => {
 
 describe("root layout wiring", () => {
   // The scrub only works if it is queued in dataLayer BEFORE gtag.js loads.
-  // @next/third-parties' <GoogleAnalytics> injects the gtag('config', …)
+  // <GoogleTag> adds @next/third-parties' gtag('config', …) after hydration,
   // whose automatic page_view is the beacon that leaked, so ordering is the
   // whole mechanism — not a style preference.
   const layout = readFileSync("src/app/layout.tsx", "utf8");
 
-  it("mounts the redact script in <head>, before <GoogleAnalytics>", () => {
+  it("mounts the redact script in <head>, before <GoogleTag>", () => {
     const scrubAt = layout.indexOf("__html: analyticsUrlRedactScript");
     const headEndsAt = layout.indexOf("</head>");
-    const gaAt = layout.indexOf("<GoogleAnalytics");
+    const gaAt = layout.indexOf("<GoogleTag ");
     expect(scrubAt).toBeGreaterThan(-1);
     expect(gaAt).toBeGreaterThan(-1);
     expect(scrubAt).toBeLessThan(headEndsAt);
