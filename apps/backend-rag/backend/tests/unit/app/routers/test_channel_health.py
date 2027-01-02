@@ -129,3 +129,23 @@ def test_channel_health_classifies_status_by_queue_depth():
         assert body["status"] == expected_status, (
             f"queue_depth={pending_count} → expected {expected_status}, got {body['status']}"
         )
+
+
+def test_quote_self_check_is_opt_in_for_whatsapp_only(monkeypatch):
+    from backend.services.integrations import wa_price_evidence
+
+    client = TestClient(_build_app_with_db_pool(_fake_pool()))
+    probe = "/api/channels/whatsapp/health?quote_check=true"
+    assert client.get(probe).json()["metadata"]["quote_check"] is True
+    assert "quote_check" not in client.get("/api/channels/whatsapp/health").json()["metadata"]
+    assert (
+        "quote_check"
+        not in client.get("/api/channels/web/health?quote_check=true").json()["metadata"]
+    )
+    # A broken guard that admits everything must not pass the controls.
+    monkeypatch.setattr(wa_price_evidence, "check_answer", lambda *_: True)
+    wa_price_evidence.quote_self_check.cache_clear()
+    try:
+        assert client.get(probe).json()["metadata"]["quote_check"] is False
+    finally:
+        wa_price_evidence.quote_self_check.cache_clear()

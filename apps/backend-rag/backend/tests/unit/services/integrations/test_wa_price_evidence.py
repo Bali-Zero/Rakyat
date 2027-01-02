@@ -1,0 +1,173 @@
+"""Synthetic evidence and quotations, not legal guidance or approved prices."""
+
+from copy import deepcopy
+
+import pytest
+
+from backend.services.integrations.wa_price_evidence import accepts_amounts
+
+ROW = {
+    "price": "750.000 IDR",
+    "notes": "USD 130,000 deposit and USD 3,000/month income",
+}
+BLOCK = {"results": {"permits": {"example": ROW}}, "search_query": "USD 3,500"}
+WIRE = {
+    "pricing_block": BLOCK,
+    "chunks": [
+        {"text": "Minimum paid-up capital: IDR 2.5 billion. Investment value: IDR 10 billion."},
+        {"text": "Bank statement of at least USD 2,000. Overstay fine: IDR 1,000,000 daily."},
+        {"text": "Gross turnover up to IDR 4.8 billion. Tax threshold IDR 60 million."},
+        {"text": "Old setup offer Rp 25.000.000. Other offer USD 750,000."},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "You need proof of income of at least USD 3,000/month.",
+        "Requires a USD 130,000 deposit.",
+        "Bank deposit required, at least USD 130,000.",
+        "Deposits of USD 130,000.",
+        "You need a minimum paid-up capital of IDR 2.5 billion.",
+        "The minimum investment value is more than Rp 10 billion.",
+        "Investasi minimum Rp 10 miliar.",
+        "Investimento minimo di IDR 10 miliardi.",
+        "You need a bank statement of at least USD 2,000.",
+        "Funds: USD 2,000.",
+        "Bank balance USD 2,000.",
+        "Saldo minimo di USD 2,000.",
+        "Rekening koran minimal USD 2,000.",
+        "Overstay fines are IDR 1,000,000 per day.",
+        "The fine for overstaying is IDR 1,000,000 per day.",
+        "Penalty: IDR 1,000,000.",
+        "Denda Rp 1 juta.",
+        "Multa di IDR 1 milione.",
+        "The final income tax rate is 0.5% for gross turnover up to IDR 4.8 billion.",
+        "- 5% up to IDR 60 million",
+    ],
+)
+def test_requirement_and_service_charge_have_independent_sources(detail):
+    assert accepts_amounts(f"Price: Rp 750.000. {detail}", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "KBLI 56101",
+        "KBLI code 56101",
+        "KBLI 56101 and 56301",
+        "KBLI 2025 code 56101",
+        "56101 (KBLI)",
+        "31.12.2026",
+        "CAP 00000",
+        "postal code 00000",
+        "+00 0000 0000 0000",
+        "+000000000000",
+    ],
+)
+def test_references_are_not_bare_prices(reference):
+    assert accepts_amounts(f"PT PMA with {reference}: Rp 750.000.", WIRE, BLOCK)
+    assert not accepts_amounts(f"PT PMA with {reference}: Rp 25.000.000.", WIRE, BLOCK)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our fee is USD 130,000.",
+        "Our fee includes a USD 130,000 deposit.",
+        "A USD 130,000 deposit is required. Our price is USD 130,000.",
+        "Our service fee is IDR 10 billion for capital registration.",
+        "You need a minimum paid-up capital of IDR 10 billion.",
+        "Our fee is USD 750,000.",
+        "The price is IDR 4.8 billion.",
+        "You need proof of income of at least USD 4,000/month.",
+        "Bank deposit USD 3,500.",
+        "Deposit USD 3,000.",
+        "Investment IDR 2.5 billion.",
+        "The price is Rp 750.000, plus a government fee of Rp 750.000.",
+        "PNBP Rp 750.000.",
+        "PT PMA setup with minimum paid-up capital of IDR 2.5 billion: Rp 25.000.000.",
+        "The price is 12 M.",
+        "Price 12m",
+        "Total 3200000",
+        "900 dollars",
+        "2,000 dollars",
+    ],
+)
+def test_reject_unsupported_or_mislabelled_amounts(text):
+    assert not accepts_amounts(text, WIRE, BLOCK)
+
+
+def test_stale_synthetic_price_chunk_cannot_authorize_money():
+    from backend.services.rag.agentic.wa_package_builder import _append_pricing_evidence_chunk
+
+    chunks = []
+    _append_pricing_evidence_chunk(chunks, BLOCK)
+    wire = {"pricing_block": BLOCK, "chunks": chunks}
+    current = deepcopy(BLOCK)
+    current["results"]["permits"]["example"]["price"] = "950.000 IDR"
+    assert not accepts_amounts("KITAS (income proof required): Rp 750.000.", wire, current)
+    chunks[0]["text"] = "Income: Rp 750.000."
+    assert not accepts_amounts("Income: Rp 750.000.", wire, current)
+
+
+def test_changed_or_missing_row_and_expired_notes():
+    for current in [
+        None,
+        {},
+        {"results": {"permits": {"renamed": ROW}}},
+        {"results": {"other": {"example": ROW}}},
+    ]:
+        assert not accepts_amounts("Price Rp 750.000", WIRE, current)
+    current = deepcopy(BLOCK)
+    current["results"]["permits"]["example"]["notes"] = "USD 4,000 income"
+    assert not accepts_amounts("Income USD 3,000", WIRE, current)
+    assert accepts_amounts("Price Rp 750.000", WIRE, current)
+    assert accepts_amounts("Do you mean 30 or 60 days in 2027?", {}, None)
+
+
+def test_total_requires_two_shown_service_rows_and_stable_tiers():
+    block = deepcopy(BLOCK)
+    block["results"]["permits"]["second"] = {"tier_range": ["850.000 IDR", "950.000 IDR"]}
+    wire = {"pricing_block": block}
+    text = "First Rp 750.000 and second Rp 850.000, total Rp 1.600.000."
+    assert accepts_amounts(text, wire, block)
+    assert not accepts_amounts(text.replace("1.600", "1.650"), wire, block)
+    assert not accepts_amounts(
+        text.replace("850.000", "750.000").replace("1.600", "1.500"), wire, block
+    )
+    current = deepcopy(block)
+    current["results"]["permits"]["second"]["tier_range"].pop()
+    assert not accepts_amounts(text, wire, current)
+
+
+def test_currency_markers_and_charges_cannot_be_hidden_by_reference_labels():
+    assert not accepts_amounts("Our price is Rp 56101 (KBLI)", WIRE, BLOCK)
+    assert not accepts_amounts("USD 130,000 deposit is our fee", WIRE, BLOCK)
+    assert accepts_amounts("Price: Rp 750,000, requires a USD 130,000 deposit.", WIRE, BLOCK)
+    assert accepts_amounts("The boat is 12 m long.", {}, None)
+
+
+def test_year_exception_is_local_and_never_covers_a_fee():
+    assert accepts_amounts("In 2027, the price is Rp 750,000.", WIRE, BLOCK)
+    assert not accepts_amounts("In 2027, our fee is 2027.", WIRE, BLOCK)
+    assert not accepts_amounts("Our fee is 2000.", WIRE, BLOCK)
+
+
+def test_live_public_service_notes_are_requirements_not_price_fields():
+    from backend.services.integrations.wa_price_evidence import check_answer
+    from backend.services.pricing.pricing_service import get_pricing_service
+    from backend.services.rag.agentic.wa_package_builder import _sanitize_pricing_block
+
+    question = "How much is a Second Home visa?"
+    block = _sanitize_pricing_block(get_pricing_service().search_service(question))
+    assert block
+    entry = next(
+        row
+        for row in block["results"]["kitas_permits"].values()
+        if "USD 130,000 deposit" in (row.get("notes") or "")
+    )
+    wire = {"pricing_block": block}
+    assert check_answer(f"Price: {entry['price']}. Requires a USD 130,000 deposit.", question, wire)
+    assert not check_answer("Our fee is USD 130,000.", question, wire)
