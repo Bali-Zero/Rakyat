@@ -17,14 +17,16 @@ class Period:
     table: str
     timestamp_column: str
     days: int
+    # Notes about a person stay while the person is active: the days run from their newest row.
+    person_column: str | None = None
 
 
 PERIODS: tuple[Period, ...] = (
     Period("garuda_voa_check_idempotency", "created_at", 90),
     Period("email_send_log", "created_at", 365),
     Period("security_audit_log", "created_at", 365),
-    Period("memory_facts", "created_at", 365),
-    Period("episodic_memories", "created_at", 365),
+    Period("memory_facts", "created_at", 365, "user_id"),
+    Period("episodic_memories", "created_at", 365, "user_id"),
 )
 
 
@@ -44,12 +46,18 @@ def _canonical(period: Period) -> Period:
 
 
 def _where(period: Period) -> str:
-    where = f'"{period.timestamp_column}" < NOW() - $1::interval'
+    where = f'"{period.table}"."{period.timestamp_column}" < NOW() - $1::interval'
     if period.table == "memory_facts":
         where += " AND source = 'system'"
     if period.table == "garuda_voa_check_idempotency":
         # Migration 286 defaults to 30 days but permits a later explicit expiry.
         where += " AND expires_at <= NOW()"
+    if person := period.person_column:
+        where += (
+            f' AND NOT EXISTS (SELECT 1 FROM "{period.table}" AS newer'
+            f' WHERE newer."{person}" = "{period.table}"."{person}"'
+            f' AND newer."{period.timestamp_column}" >= NOW() - $1::interval)'
+        )
     return where
 
 

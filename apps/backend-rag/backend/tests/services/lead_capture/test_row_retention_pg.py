@@ -46,7 +46,7 @@ async def pool():
             end = garuda.index("-- (d) Widen", start)
             await db.execute(garuda[start:end].replace("public.", f"{schema}."))
             await db.execute(
-                "CREATE TABLE memory_facts (id BIGSERIAL PRIMARY KEY, source TEXT,"
+                "CREATE TABLE memory_facts (id BIGSERIAL PRIMARY KEY, user_id TEXT NOT NULL DEFAULT 'a', source TEXT,"
                 " created_at TIMESTAMPTZ NOT NULL)"
             )
             yield db
@@ -80,13 +80,13 @@ async def test_exact_boundary_and_default_off(pool, monkeypatch) -> None:
 async def test_memory_keeps_other_sources_and_limit_keeps_newer_rows(pool, monkeypatch) -> None:
     monkeypatch.setenv("ROW_RETENTION_TABLES", "memory_facts")
     await pool.execute(
-        "INSERT INTO memory_facts (source, created_at) VALUES"
-        " ('system', NOW() - INTERVAL '370 days'),"
-        " ('system', NOW() - INTERVAL '366 days'),"
-        " ('system', NOW() - INTERVAL '364 days'),"
-        " ('team_database', NOW() - INTERVAL '400 days'),"
-        " ('other', NOW() - INTERVAL '400 days'),"
-        " (NULL, NOW() - INTERVAL '400 days')"
+        "INSERT INTO memory_facts (user_id, source, created_at) VALUES"
+        " ('a', 'system', NOW() - INTERVAL '370 days'),"
+        " ('a', 'system', NOW() - INTERVAL '366 days'),"
+        " ('b', 'system', NOW() - INTERVAL '364 days'),"
+        " ('a', 'team_database', NOW() - INTERVAL '400 days'),"
+        " ('a', 'other', NOW() - INTERVAL '400 days'),"
+        " ('a', NULL, NOW() - INTERVAL '400 days')"
     )
     period = _period("memory_facts")
     assert await retention.due(pool, period) == 2
@@ -98,6 +98,21 @@ async def test_memory_keeps_other_sources_and_limit_keeps_newer_rows(pool, monke
         5,
         6,
     ]
+
+
+async def test_notes_about_an_active_person_stay(pool, monkeypatch) -> None:
+    monkeypatch.setenv("ROW_RETENTION_TABLES", "memory_facts")
+    await pool.execute(
+        "INSERT INTO memory_facts (user_id, source, created_at) VALUES"
+        " ('active', 'system', NOW() - INTERVAL '400 days'),"
+        " ('active', 'team_database', NOW() - INTERVAL '10 days'),"
+        " ('silent', 'system', NOW() - INTERVAL '400 days')"
+    )
+    period = _period("memory_facts")
+    assert await retention.due(pool, period) == 1
+    assert await retention.purge(pool, period, 10) == 1
+    left = await pool.fetch("SELECT DISTINCT user_id FROM memory_facts")
+    assert [row["user_id"] for row in left] == ["active"]
 
 
 async def test_locked_oldest_row_does_not_hold_up_a_batch(pool, monkeypatch) -> None:
