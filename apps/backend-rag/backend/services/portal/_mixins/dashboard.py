@@ -498,7 +498,7 @@ class PortalDashboardMixin:
                         "description": f"Please upload: {', '.join(missing_docs[:3])}{'...' if len(missing_docs) > 3 else ''}",
                         "priority": "high" if item["status"] == "waiting_documents" else "medium",
                         "type": "missing_documents",
-                        "href": "/portal/documents",
+                        "href": "/portal/process",
                     },
                 )
                 action_id += 1
