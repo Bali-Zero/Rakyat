@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { Header } from "./Header";
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 vi.mock("@/lib/api", () => ({
   api: { crm: { request: vi.fn(), getExpiryAlerts: vi.fn() } },
@@ -173,9 +174,80 @@ describe("the header notification bell", () => {
 
   it("says there is nothing when the fetch succeeded empty", async () => {
     mockedExpiry.mockResolvedValue([] as never);
-    mockedRequest.mockResolvedValue([] as never);
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true") ? { pending: 0 } : [],
+    );
     openBell();
     expect(await screen.findByText("No notifications")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("WhatsApp pending work", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedExpiry.mockResolvedValue([] as never);
+  });
+
+  it("keeps the desk above a full list across read acknowledgements and a newly due older case", async () => {
+    let pending = 1;
+    const latest_at = "2026-12-15T02:00:00Z";
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true")
+        ? { pending, latest_at }
+        : Array.from({ length: 150 }, (_, i) =>
+            bellRow(i + 1, "portal_document_upload", "Document"),
+          ),
+    );
+    const client = openBell();
+    const link = await screen.findByRole("button", {
+      name: /1 conversation needs a reply/,
+    });
+    expect(screen.getByTestId("notification-list").contains(link)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    expect(
+      screen.getByLabelText("WhatsApp follow-up pending"),
+    ).toBeInTheDocument();
+    pending = 2;
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["crm", "notifications", "whatsapp"],
+      });
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /2 conversations need a reply/,
+      }),
+    );
+    expect(push).toHaveBeenCalledWith("/bot");
+    expect(
+      screen.getByLabelText("WhatsApp follow-up pending"),
+    ).toBeInTheDocument();
+  });
+
+  it("an unavailable WhatsApp count does not report other alerts as lost", async () => {
+    mockedRequest.mockImplementation(async (path) => {
+      if (path.endsWith("whatsapp?summary=true"))
+        throw new Error("Unavailable");
+      return [bellRow(1, "portal_document_upload", "A paper")];
+    });
+    openBell();
+    expect(await screen.findByText("A paper")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/WhatsApp count unavailable/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Could not load client alerts/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("a slow WhatsApp count leaves the other alerts available", async () => {
+    mockedRequest.mockImplementation(async (path) =>
+      path.endsWith("whatsapp?summary=true")
+        ? new Promise(() => {})
+        : [bellRow(1, "portal_document_upload", "Another paper")],
+    );
+    openBell();
+    expect(await screen.findByText("Another paper")).toBeInTheDocument();
   });
 });
