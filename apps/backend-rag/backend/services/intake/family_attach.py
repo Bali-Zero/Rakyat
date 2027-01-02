@@ -92,6 +92,12 @@ def passport_key(value: object) -> str:
     return number if len(number) >= 6 and len(set(number)) > 2 and re.search(r"\d", number) else ""
 
 
+def _numbers(fields: dict[str, Any]) -> list[str]:
+    """Every passport number of the paper, in the order in which they are locked."""
+    read = (routing._field_value(fields, key) for key in ("passport_no", "passport_number"))
+    return sorted({passport_key(number) for number in read} - {""})
+
+
 def names_for(doc_type: str) -> list[str]:
     if doc_type in _STAY_PERMITS:
         return list(_STAY_PERMITS)
@@ -108,13 +114,10 @@ def assess(
     """Pure: the relative this paper is about, or None and why."""
     if doc_type not in DOC_TYPES:
         return None, "not_a_family_document"
-    read = {
-        passport_key(routing._field_value(fields, key))
-        for key in ("passport_no", "passport_number")
-    } - {""}
+    read = _numbers(fields)
     if len(read) != 1:
         return None, "two_passport_numbers" if read else "no_passport_number"
-    number = read.pop()
+    number = read[0]
     owners = [r for r in relatives if passport_key(r.passport) == number]
     if not owners:
         return None, "number_of_no_relative"
@@ -138,13 +141,13 @@ def assess_card(
 ) -> tuple[Relative | None, str]:
     """Pure: the client this paper is about when its number says nothing, or None and why.
 
-    ``cards`` are the live ones with the birth date of the paper, ``numbers`` those of every card.
+    ``cards`` are the live ones with the birth date of the paper, ``numbers`` those of every card
+    and of every relative.
     """
     if doc_type not in CARD_TYPES:
         return None, "not_a_paper_of_a_person"
-    for key in ("passport_no", "passport_number"):
-        if passport_key(routing._field_value(fields, key)) in numbers:
-            return None, "a_client_card_holds_this_number"
+    if numbers & set(_numbers(fields)):
+        return None, "somebody_in_the_book_has_this_number"
     name = routing._field_value(fields, "name")
     same = [card for card in cards if not auto_attach._name_conflict(name, card.name)]
     if len(same) != 1:
@@ -186,6 +189,7 @@ async def _find(
     born = _birth_date(fields)
     if person or why not in none_has_it or a_number_decides or not born:
         return person, why
+    numbers |= {passport_key(relative.passport) for relative in relatives} - {""}
     return assess_card(_people(await conn.fetch(_CARDS, born)), numbers, doc_type, fields)
 
 
@@ -288,11 +292,8 @@ async def _file(
         relative, why = await _find(conn, doc_type, fields, by_number)
         if relative is not None:
             # The number, then the two rows: the order of every writer that takes this lock.
-            number = (
-                relative.passport if relative.id else routing._field_value(fields, "passport_no")
-            )
-            if key := passport_key(number):
-                await client_enricher.acquire_strong_id_lock(conn, "passport", key)
+            for number in [passport_key(relative.passport)] if relative.id else _numbers(fields):
+                await client_enricher.acquire_strong_id_lock(conn, "passport", number)
             await conn.execute(
                 "SELECT 1 FROM client_family_members WHERE id = $1 FOR SHARE", relative.id
             )

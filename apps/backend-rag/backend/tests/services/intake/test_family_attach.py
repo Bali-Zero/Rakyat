@@ -438,12 +438,17 @@ EVE = Relative(None, 11, "Eve Example", "TEST11111", date(1985, 3, 4), True)
         ([EVE], "ktp", paper("Eve Middle Example", None), "name_and_birth_date"),
         ([EVE], "npwp", paper("Eve Example"), "not_a_paper_of_a_person"),
         ([EVE], "birth_certificate", paper("Eve Example"), "not_a_paper_of_a_person"),
-        ([EVE], "passport", paper("Eve Example", "test 99999"), "a_client_card_holds_this_number"),
+        (
+            [EVE],
+            "passport",
+            paper("Eve Example", "test 99999"),
+            "somebody_in_the_book_has_this_number",
+        ),
         (
             [EVE],
             "passport",
             paper("Eve Example", None, passport_number="TEST99999"),
-            "a_client_card_holds_this_number",
+            "somebody_in_the_book_has_this_number",
         ),
         ([EVE], "passport", paper("Eve"), "nobody_in_the_book"),
         ([EVE], "passport", paper("Eva Example"), "nobody_in_the_book"),
@@ -511,7 +516,10 @@ async def test_the_clients_own_paper_is_filed_and_the_card_keeps_its_number(own,
         ("UPDATE clients SET date_of_birth = NULL", "nobody_in_the_book"),
         ("UPDATE clients SET deleted_at = now()", "nobody_in_the_book"),
         ("UPDATE clients SET status = 'inactive'", "client_not_live"),
-        ("UPDATE clients SET passport_number = 'TEST 54321'", "a_client_card_holds_this_number"),
+        (
+            "UPDATE clients SET passport_number = 'TEST 54321'",
+            "somebody_in_the_book_has_this_number",
+        ),
         (
             "INSERT INTO clients (full_name, date_of_birth) VALUES ('Eve Example', '1985-03-04')",
             "several_cards_with_this_name",
@@ -575,3 +583,22 @@ async def test_it_waits_for_the_gates_of_the_numbers(own, kind):
     async with own["pool"].acquire() as conn, conn.transaction():
         assert not await auto_attach._same_type_on_profile(conn, own["client"], kind)
         assert (await own["attach"]())["skipped"] == "the_card_has_one"
+
+
+async def test_the_number_of_a_relative_stops_an_identity_card_too(own):
+    await own["sql"](
+        """UPDATE document_routing_proposal SET routing = routing || '{"doc_type": "ktp"}'"""
+    )
+    await own["sql"]("UPDATE client_family_members SET passport_number = 'TEST54321'")
+    assert (await own["attach"]())["skipped"] == "somebody_in_the_book_has_this_number"
+
+
+async def test_the_other_name_of_the_number_is_locked_too(own):
+    await own["sql"](
+        """UPDATE intake_queue SET stage_output = replace(stage_output::text,
+            '"passport_no"', '"passport_number"')::jsonb"""
+    )
+    async with own["pool"].acquire() as conn, conn.transaction():
+        await client_enricher.acquire_strong_id_lock(conn, "passport", "TEST54321")
+        assert (await own["attach"]())["skipped"] == "the_book_is_changing"
+    assert (await own["attach"]())["committed"] is True
