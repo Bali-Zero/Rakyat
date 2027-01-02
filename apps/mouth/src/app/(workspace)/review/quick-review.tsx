@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -348,8 +349,9 @@ export function QuickReview({
 
   const item = editorOpen || stale ? undefined : items[0];
 
-  // The buttons that were used are gone: a keyboard goes on from the new ones.
-  useEffect(() => {
+  // The buttons that were used are gone: a keyboard goes on from the new ones. Before the page is
+  // drawn: a preview that arrives in between would leave the next document without the scroll.
+  useLayoutEffect(() => {
     const next = item?.proposal_id;
     const moved = next !== shown.current;
     shown.current = next;
