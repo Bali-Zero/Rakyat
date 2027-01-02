@@ -339,7 +339,7 @@ def test_a_second_document_of_a_type_is_said_of_its_own_card(monkeypatch, gate, 
 TABLES = """
 CREATE TEMP TABLE clients (id int, deleted_at timestamptz);
 CREATE TEMP TABLE intake_queue (id bigint, source text, received_by text, blob_hash text,
-  stage_output jsonb);
+  stage_output jsonb, created_at timestamptz);
 CREATE TEMP TABLE document_routing_proposal (id bigint, queue_id bigint, doc_index int, status text,
   entity_resolution jsonb, routing jsonb, commit_gate jsonb, created_at timestamptz);
 CREATE TEMP TABLE intake_commit_audit (id serial, proposal_id bigint, client_id int, outcome text,
@@ -378,6 +378,8 @@ INSERT INTO clients VALUES (1, NULL), (2, NULL), (3, now());
         ([("a", [1]), ("a", [1], {"filed": 1, "push": {"status": "already_delivered"}})], []),
         # It was filed on one client, taken back, and filed on another.
         ([("a", [1]), ("b", [2]), ("a", [1, 2], {"before": 1, "filed": 2})], [2, 1]),
+        # An old document that was routed again today is not a recent one.
+        ([("a", [1]), ("b", [1], {"days": 31}), ("c", [1], {"days": 2})], [1, 3]),
         # A copy in a chat this person does not see stands for nothing.
         ([("a", [1]), ("a", [1], {"received_by": "other@example.invalid"})], [1]),
     ],
@@ -394,19 +396,20 @@ def test_a_file_that_came_twice_is_shown_once(monkeypatch, copies, shown):
                 more = more[0] if more else {}
                 filed = more.get("filed")
                 await conn.execute(
-                    "INSERT INTO intake_queue VALUES ($1, 'whatsapp', $2, $3, '{}')",
+                    "INSERT INTO intake_queue VALUES ($1, 'whatsapp', $2, $3, '{}',"
+                    " now() + $4 * interval '1 second')",
                     i,
                     more.get("received_by", "staff@example.invalid"),
                     file,
+                    i - more.get("days", 0) * 86400,
                 )
                 await conn.execute(
                     "INSERT INTO document_routing_proposal"
-                    " VALUES ($1, $1, $2, $3, $4, $6, '{}', now() + $5 * interval '1 second')",
+                    " VALUES ($1, $1, $2, $3, $4, $5, '{}', now())",
                     i,
                     more.get("doc_index", 0),
                     more.get("status", "routed" if filed else "review_pending"),
                     json.dumps(entity(*(hit(c, "sender_phone") for c in clients))),
-                    i,
                     json.dumps({"doc_type": more.get("doc_type", "passport")}),
                 )
                 for client in filter(None, (more.get("before"), filed)):
