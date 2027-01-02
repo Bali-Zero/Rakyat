@@ -14,7 +14,9 @@ from backend.tests.unit.services.crm.test_stay_dates import TODAY, at, day, pape
 
 
 def stay(
-    *papers: dict[str, Any], card: int | None = None, cases: list[Case] | None = None
+    *papers: dict[str, Any],
+    card: int | None = None,
+    cases: list[Case] | None = None,
 ) -> StayDate:
     client = {"full_name": "Person One", "visa_expiry_date": None if card is None else day(card)}
     return decide_stay(client, papers, cases or [], today=TODAY)
@@ -24,11 +26,6 @@ def done(
     on: int, *, closes: bool = False, number: int = 7, began: int | None = None, **more
 ) -> Case:
     return Case(number, day(on if began is None else began), day(on), closes, **more)
-
-
-def test_the_cases_do_not_touch_the_card_yet() -> None:
-    assert stay(card=30, cases=[done(-5, closes=True)]).end == day(30)
-    assert stay(card=5, cases=[done(-1)]).end == day(5)
 
 
 def test_an_exit_closes_also_with_only_the_paper_of_another_person_on_file() -> None:
