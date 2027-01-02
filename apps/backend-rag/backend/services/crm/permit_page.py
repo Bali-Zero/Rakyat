@@ -89,12 +89,18 @@ _TITLES = {"PERMANENT STAY": "itap", "VISIT STAY": "itk", "LIMITED STAY": "itas"
 _TITLE = re.compile(
     r"(?:(?:ELECTRONIC|SINGLE|MULTIPLE) )*(PERMANENT STAY|VISIT STAY|LIMITED STAY|RE-?ENTRY) PERMIT"
 )
+# The letter at the end of an index, as in E33F2C22, C8A2B14 and B12E21. The re-entry permit has the
+# index of a stay, the end of the stay and the notes of a visit: only its number says M, as in
+# E33F2M11EB000111, and its title is artwork.
+_LETTERS = {"B": "itk", "C": "itas", "D": "itap", "E": "itk", "M": "imk"}
+_RE_ENTRY = re.compile(r"(?:[A-F][0-9]{1,3}[A-Z]?|[0-9]{3}[A-Z])?[0-9]M[0-9]{2}")
 # The captions that only a permit has.
 _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
 _HEADING = re.compile(
     r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
-    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA|NAME|NAMA|REPUBLIK|INDONESIA)\b|[0-9:]"
+    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]|"
+    r"^(?:(?:FULL )?NAME|NAMA(?: LENGKAP)?|REPUBLIK INDONESIA)$"
 )
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
@@ -169,7 +175,9 @@ def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
     names = [row for row in greeting if row]
     if rows[at].startswith("YTH"):
         # The address follows the name, and its numbers are no index. Two rows of bare words can be
-        # one name.
+        # one name. This letter prints the name once: another one is a design that nobody knows.
+        if any(re.match(r"NAMA\b", row) for row in rows):
+            return None, None
         codes = {row for row in rows[at + 1 : to] if re.fullmatch(_INDEX, row)}
         codes |= set(re.findall(_INDEX, rows[at]))
         if _name(names[1:2]) and not re.search(r",|^(?:JL|JLN|JALAN)\b", names[1]):
@@ -207,10 +215,11 @@ def parse_page(text: str) -> dict[str, str] | None:
             _PLACE_DAY.findall(notes[2]) if notes[1] else (),
             _ISSUED.findall(flat),
         )
-        # Some cards have neither title nor notes: the end of the index tells, as for the strict
-        # reader. E33F2C22 is a limited stay, C8A2B14 a visit.
-        if not kinds and (end := re.search(r"[0-9]([BC])[0-9]{2}$", page["visa_index"] or "")):
-            kinds = {"itk" if end[1] == "B" else "itas"}
+        # The index says the kind too, and has to agree with the words.
+        if end := re.search(r"[0-9]([BCDEM])[0-9]{2}$", page["visa_index"] or ""):
+            kinds.add(_LETTERS[end[1]])
+        if "imk" in kinds or _RE_ENTRY.match(page["visa_number"] or ""):
+            kinds = {"imk"}
         kind = kinds.pop() if len(kinds) == 1 else None
     else:
         name, page["visa_index"] = _visa_name(rows)
@@ -249,7 +258,8 @@ def agreed(first: dict[str, str] | None, second: dict[str, str] | None) -> dict[
 def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     """The permit that a file shows: of more permits of one passport, the last one issued.
 
-    On the same day the stay comes after its visa; two stays, or two visas, are a doubt.
+    On the same day the stay comes after its visa; two stays, or two visas, are a doubt. A re-entry
+    permit goes with a stay, and speaks only when it is alone.
     """
     if not pages or len({page["passport_number"] for page in pages}) > 1:
         raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
@@ -257,6 +267,7 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     def when(page: dict[str, str]) -> tuple[str, bool]:
         return page["issue_date"], "expiry_date" in page
 
+    pages = [page for page in pages if page["permit_kind"] != "imk"] or pages
     last = max(map(when, pages))
     found = [page for page in pages if when(page) == last]
     if any(page != found[0] for page in found):

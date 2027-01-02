@@ -339,7 +339,10 @@ async def test_what_the_archive_leaves_alone(archive, client, document):
 
 
 async def test_the_permits_that_no_reader_opened(pool, archive):
-    """The date of the card is over, the permit is new, or the queue of the intake refused it."""
+    """The date of the card is over, the permit is new, or the queue of the intake refused it.
+
+    The ITK of a case comes after its first month.
+    """
     over = "visa_expiry_date=(now() AT TIME ZONE 'Asia/Makassar')::date-1"
     await archive(1, over)
     await archive(2, created_at="now()")
@@ -349,7 +352,8 @@ async def test_the_permits_that_no_reader_opened(pool, archive):
     await pool.execute(
         "INSERT INTO crm_visa_ocr_jobs(document_id,status) VALUES(4,'review'),(5,'pending')"
     )
-    assert await archive.go() == [4, 3, 2, 1]
+    await archive(6, practice_id="7", document_type="'ITK - Extension 1'")
+    assert await archive.go() == [6, 4, 3, 2, 1]
 
 
 async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeypatch):
@@ -451,6 +455,32 @@ async def test_an_old_permit_that_changed_while_it_was_read_keeps_nothing(
     monkeypatch.setattr(jobs, "extract", page)
     await archive.go()
     assert await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") is None
+
+
+@pytest.mark.parametrize(("every", "read"), [(0, [1, 2]), (3600, [1])])
+async def test_the_archive_is_gone_through_again(pool, archive, monkeypatch, every, read):
+    """A permit that comes after the end of the first round waits for the next one."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def enter(*args, **kwargs):
+        yield pool
+
+    class Stop(asyncio.Event):
+        turns = 0
+
+        async def wait(self):
+            self.turns += 1
+            if self.turns == 3:
+                await archive(2)
+            if self.turns == 6:
+                self.set()
+
+    await archive(1)
+    monkeypatch.setattr(jobs, "_ARCHIVE_EVERY_SECONDS", every)
+    monkeypatch.setattr(jobs.asyncpg, "create_pool", enter)
+    await asyncio.wait_for(jobs.run_visa_loop("local", Stop()), timeout=3)
+    assert archive.read == read
 
 
 async def test_the_worker_reads_the_archive_when_nobody_waits(pool, archive, monkeypatch):

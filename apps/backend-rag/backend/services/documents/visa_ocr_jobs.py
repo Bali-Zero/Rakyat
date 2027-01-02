@@ -38,6 +38,8 @@ _INTAKE_TYPE = {"itk": "itk", "itas": "kitas", "itap": "itap"}
 # Move it past the deploy when the reader learns more.
 _READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
 _ENROLL_EVERY_SECONDS = 600
+# The archive is gone through again for the permits that came, or were refused, in the meantime.
+_ARCHIVE_EVERY_SECONDS = 6 * 3600
 # What the page says when it does not agree with the card: for a person, never for the card.
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
@@ -643,8 +645,8 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
 
 
 async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
-    look_again = 0.0
-    archive: int | None = 2**62
+    look_again = archive_again = 0.0
+    archive: int | None = None
     async with asyncpg.create_pool(database_url, min_size=0, max_size=1) as pool:
         while not stop.is_set():
             try:
@@ -657,6 +659,9 @@ async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
                         logger.info("Visa reading: %d permits of the intake queued", enrolled)
                         continue
                 # Nobody waits for the archive: one old permit at each idle turn.
+                if archive is None and monotonic() >= archive_again:
+                    archive_again = monotonic() + _ARCHIVE_EVERY_SECONDS
+                    archive = 2**62
                 if archive is not None:
                     archive = await read_archived_permit(pool, archive)
             except Exception as exc:
