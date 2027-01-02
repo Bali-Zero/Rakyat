@@ -310,6 +310,43 @@ describe("LKPMPage (list)", () => {
     expect(panel?.style.background).toContain("var(--state-danger) 8%");
   });
 
+  it("handles due today, 1 day remaining, and 1 day overdue", async () => {
+    const renderWithDays = (daysRemaining: number, isOverdue: boolean) => {
+      mockApiGet.mockImplementation((url: string) => {
+        if (url === "/api/v1/lkpm/history/me")
+          return Promise.resolve({ success: true, items: HISTORY });
+        if (url === "/api/v1/lkpm/deadlines")
+          return Promise.resolve({
+            success: true,
+            deadlines: [
+              {
+                quarter: "Q4",
+                year: 2026,
+                deadline: "2027-01-10T00:00:00+00:00",
+                days_remaining: daysRemaining,
+                is_overdue: isOverdue,
+              },
+            ],
+          });
+        if (url === "/api/v1/lkpm/receipts/me")
+          return Promise.resolve({ success: true, items: RECEIPTS });
+        return Promise.reject(new Error(`unexpected ${url}`));
+      });
+      return render(<LKPMPage />);
+    };
+
+    const todayView = renderWithDays(0, false);
+    expect(await screen.findByText(/due today/)).toBeInTheDocument();
+    todayView.unmount();
+
+    const oneDayView = renderWithDays(1, false);
+    expect(await screen.findByText(/1 day remaining/)).toBeInTheDocument();
+    oneDayView.unmount();
+
+    renderWithDays(-1, true);
+    expect(await screen.findByText(/overdue by 1 day\b/)).toBeInTheDocument();
+  });
+
   it("renders OSS receipt statuses and copper accents with tokens", async () => {
     await renderLoaded();
 

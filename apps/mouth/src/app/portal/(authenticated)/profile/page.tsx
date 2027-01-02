@@ -14,7 +14,7 @@
  * theme-agnostic one-off, left as-is. No hardcoded hexes.
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   User,
   Mail,
@@ -72,26 +72,13 @@ import {
   maskDateOfBirth,
   maskPassportNumber,
 } from "@/lib/portal/identity-mask";
-import { formatTemplate, usePortalCopy, type PortalCopy } from "@/lib/portal/i18n";
-
-function formatLocalizedLongSpan(days: number, copy: PortalCopy): string {
-  const whole = Math.max(0, Math.floor(days));
-  const years = Math.floor(whole / 365);
-  const months =
-    years === 0
-      ? Math.floor(whole / 30)
-      : Math.min(11, Math.floor((whole % 365) / 30));
-  const monthText = formatTemplate(
-    months === 1 ? copy.profile.spanMonthOne : copy.profile.spanMonths,
-    { n: months },
-  );
-  if (years === 0) return monthText;
-  const yearText = formatTemplate(
-    years === 1 ? copy.profile.spanYearOne : copy.profile.spanYears,
-    { n: years },
-  );
-  return months === 0 ? yearText : `${yearText} ${monthText}`;
-}
+import {
+  formatLocalizedLongSpan,
+  formatTemplate,
+  isSingularLongSpan,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 
 // ============================================================================
 // IDENTITY MASKING
@@ -210,6 +197,8 @@ export default function ProfilePage() {
   const { formatDate: formatDateLocale, formatDay: formatDayLocale } =
     usePortalDateFormat();
   const copy = usePortalCopy();
+  const copyRef = useRef(copy);
+  copyRef.current = copy;
   const formatProfileDay = (value: string | undefined | null): string =>
     language === "en"
       ? formatDate(value)
@@ -246,19 +235,20 @@ export default function ProfilePage() {
       const is403 =
         (err as Error).message === "Forbidden" ||
         (err as Error).message.includes("HTTP 403");
+      const currentCopy = copyRef.current;
       error(
-        copy.profile.toastLoadError,
+        currentCopy.profile.toastLoadError,
         is403
-          ? copy.profile.toastNeedsVerification
-          : copy.profile.toastTryLater,
+          ? currentCopy.profile.toastNeedsVerification
+          : currentCopy.profile.toastTryLater,
         is403
           ? {
-              label: copy.profile.toastContactTeam,
+              label: currentCopy.profile.toastContactTeam,
               onClick: () =>
                 window.open("https://wa.me/628213454721", "_blank"),
             }
           : {
-              label: copy.profile.toastChatTeam,
+              label: currentCopy.profile.toastChatTeam,
               onClick: () => router.push("/portal/messages"),
             },
       );
@@ -698,18 +688,36 @@ export default function ProfilePage() {
                           : "success";
                     const chipText =
                       days < 0
-                        ? formatTemplate(copy.home.expiredAgo, {
-                            n: Math.abs(days),
-                          })
+                        ? (() => {
+                            const absDays = Math.abs(days);
+                            return formatTemplate(
+                              absDays === 1
+                                ? copy.home.expiredAgoOne
+                                : copy.home.expiredAgo,
+                              { n: absDays },
+                            );
+                          })()
                         : days === 0
                           ? copy.home.expiresToday
                           : days <= 365
-                            ? formatTemplate(copy.profile.passportDaysLeft, {
-                                n: days,
-                              })
-                            : formatTemplate(copy.profile.passportSpanLeft, {
-                                span: formatLocalizedLongSpan(days, copy),
-                              });
+                            ? formatTemplate(
+                                days === 1
+                                  ? copy.profile.passportDaysLeftOne
+                                  : copy.profile.passportDaysLeft,
+                                { n: days },
+                              )
+                            : formatTemplate(
+                                isSingularLongSpan(days)
+                                  ? copy.profile.passportSpanLeftOne
+                                  : copy.profile.passportSpanLeft,
+                                {
+                                  span: formatLocalizedLongSpan(
+                                    days,
+                                    copy,
+                                    language,
+                                  ),
+                                },
+                              );
                     return (
                       <span
                         className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full font-semibold"

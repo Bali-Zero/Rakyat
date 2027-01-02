@@ -690,13 +690,18 @@ function StatusCard({
       year: "numeric",
     });
     if (daysRemaining !== null && daysRemaining !== undefined) {
-      if (daysRemaining < 0)
+      if (daysRemaining < 0) {
+        const overdueDays = Math.abs(daysRemaining);
         return {
-          text: formatTemplate(copy.home.expiredAgo, {
-            n: Math.abs(daysRemaining),
-          }),
+          text: formatTemplate(
+            overdueDays === 1
+              ? copy.home.expiredAgoOne
+              : copy.home.expiredAgo,
+            { n: overdueDays },
+          ),
           color: "text-[var(--bz-copper-text)]",
         };
+      }
       if (daysRemaining === 0)
         return {
           text: copy.home.expiresToday,
@@ -704,7 +709,10 @@ function StatusCard({
         };
       if (daysRemaining <= 90)
         return {
-          text: formatTemplate(copy.home.daysLeft, { n: daysRemaining }),
+          text: formatTemplate(
+            daysRemaining === 1 ? copy.home.daysLeftOne : copy.home.daysLeft,
+            { n: daysRemaining },
+          ),
           color: "text-[var(--bz-copper-text)]",
         };
     }

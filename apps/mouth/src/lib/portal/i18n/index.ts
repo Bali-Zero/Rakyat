@@ -117,3 +117,48 @@ export function translateNextStep(
   }
   return fallback ?? null;
 }
+
+function splitLongSpan(days: number): { years: number; months: number } {
+  const whole = Math.max(0, Math.floor(days));
+  const years = Math.floor(whole / 365);
+  const months =
+    years === 0
+      ? Math.floor(whole / 30)
+      : Math.min(11, Math.floor((whole % 365) / 30));
+  return { years, months };
+}
+
+export function isSingularLongSpan(days: number): boolean {
+  const { years, months } = splitLongSpan(days);
+  return years === 1 && months === 0;
+}
+
+export function formatLocalizedLongSpan(
+  days: number,
+  copy: PortalCopy,
+  language: Language = "en",
+): string {
+  const { years, months } = splitLongSpan(days);
+  const monthText = formatTemplate(
+    months === 1 ? copy.profile.spanMonthOne : copy.profile.spanMonths,
+    { n: months },
+  );
+  if (years === 0) return monthText;
+
+  const yearTemplate =
+    language === "ru"
+      ? (() => {
+          const cat = new Intl.PluralRules("ru").select(years);
+          if (cat === "one") return copy.profile.spanYearOne;
+          if (cat === "few") return copy.profile.spanYears;
+          return copy.profile.spanYearsMany;
+        })()
+      : years === 1
+        ? copy.profile.spanYearOne
+        : years >= 5
+          ? copy.profile.spanYearsMany
+          : copy.profile.spanYears;
+
+  const yearText = formatTemplate(yearTemplate, { n: years });
+  return months === 0 ? yearText : `${yearText} ${monthText}`;
+}

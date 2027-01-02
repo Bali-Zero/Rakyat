@@ -2,10 +2,8 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import {
-  PORTAL_GLOSSARY,
-  type PortalGlossaryTerm,
-} from "@/lib/portal/glossary";
+import { type PortalGlossaryTerm } from "@/lib/portal/glossary";
+import { usePortalCopy } from "@/lib/portal/i18n";
 import { trackPortalHelp } from "@/lib/portal-analytics";
 import { readPortalUsageContext } from "@/lib/portal-usage-context";
 
@@ -28,6 +26,7 @@ export function Term({
   children?: React.ReactNode;
   className?: string;
 }) {
+  const copy = usePortalCopy();
   const [open, setOpen] = useState(false);
   const id = useId();
   const definitionId = `term-${id}`;
@@ -84,7 +83,7 @@ export function Term({
         className="absolute left-0 top-full z-20 mt-1.5 w-64 max-w-[80vw] rounded-md border border-[var(--bz-border)] bg-[var(--bz-surface)] px-3 py-2 text-left text-xs font-normal normal-case leading-snug tracking-normal text-[var(--tx-primary)] shadow-md"
       >
         <span className="sr-only">{term}: </span>
-        {PORTAL_GLOSSARY[term]}
+        {copy.glossary[term]}
       </span>
     </span>
   );

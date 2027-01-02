@@ -35,7 +35,13 @@ import type {
   PortalDocument,
 } from "@/lib/api/portal/portal.types";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
-import { formatLongSpan } from "@/lib/utils/format-date";
+import { useLanguage } from "@/hooks/useLanguage";
+import {
+  formatLocalizedLongSpan,
+  formatTemplate,
+  isSingularLongSpan,
+  usePortalCopy,
+} from "@/lib/portal/i18n";
 
 // Day surface (concept .panel): warm-paper card, hairline warm border, soft
 // navy shadow (near-invisible on dark). Shared by every card on this page.
@@ -115,6 +121,8 @@ export default function VisaPage() {
   const router = useRouter();
   const { error: showErrorToast } = useToast();
   const { formatDate } = usePortalDateFormat();
+  const { language } = useLanguage();
+  const copy = usePortalCopy();
   const [visaInfo, setVisaInfo] = useState<VisaInfo | null>(null);
   const [needsClientSelection, setNeedsClientSelection] = useState(false);
   const [needsClientConnection, setNeedsClientConnection] = useState(false);
@@ -339,11 +347,41 @@ export default function VisaPage() {
                   visaInfo.current.daysRemaining !== null
                     ? {
                         text:
-                          visaInfo.current.daysRemaining <= 0
-                            ? `Expired ${Math.abs(visaInfo.current.daysRemaining)}d ago`
-                            : visaInfo.current.daysRemaining <= 365
-                              ? `⏰ ${visaInfo.current.daysRemaining}d left`
-                              : `${formatLongSpan(visaInfo.current.daysRemaining)} left`,
+                          visaInfo.current.daysRemaining < 0
+                            ? (() => {
+                                const absDays = Math.abs(
+                                  visaInfo.current.daysRemaining,
+                                );
+                                return formatTemplate(
+                                  absDays === 1
+                                    ? copy.home.expiredAgoOne
+                                    : copy.home.expiredAgo,
+                                  { n: absDays },
+                                );
+                              })()
+                            : visaInfo.current.daysRemaining === 0
+                              ? copy.home.expiresToday
+                              : visaInfo.current.daysRemaining <= 365
+                                ? formatTemplate(
+                                    visaInfo.current.daysRemaining === 1
+                                      ? copy.profile.passportDaysLeftOne
+                                      : copy.profile.passportDaysLeft,
+                                    { n: visaInfo.current.daysRemaining },
+                                  )
+                                : formatTemplate(
+                                    isSingularLongSpan(
+                                      visaInfo.current.daysRemaining,
+                                    )
+                                      ? copy.profile.passportSpanLeftOne
+                                      : copy.profile.passportSpanLeft,
+                                    {
+                                      span: formatLocalizedLongSpan(
+                                        visaInfo.current.daysRemaining,
+                                        copy,
+                                        language,
+                                      ),
+                                    },
+                                  ),
                         tone:
                           visaInfo.current.daysRemaining <= 0
                             ? "danger"
@@ -391,32 +429,47 @@ export default function VisaPage() {
                 }}
               />
               <div className="flex-1">
-                <div className="flex items-baseline gap-2">
-                  <span
-                    className="text-2xl font-bold font-mono"
-                    style={{
-                      color:
-                        visaInfo.current.daysRemaining <= 60
-                          ? "var(--state-danger)"
-                          : "var(--state-success)",
-                    }}
-                  >
-                    {Math.abs(visaInfo.current.daysRemaining)}
-                  </span>
-                  <span
-                    className="text-sm font-semibold"
-                    style={{
-                      color:
-                        visaInfo.current.daysRemaining <= 60
-                          ? "var(--state-danger)"
-                          : "var(--state-success)",
-                    }}
-                  >
-                    {visaInfo.current.daysRemaining <= 0
-                      ? "days since expiry"
-                      : "days remaining"}
-                  </span>
-                </div>
+                {visaInfo.current.daysRemaining === 0 ? (
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      className="text-base font-semibold"
+                      style={{ color: "var(--state-danger)" }}
+                    >
+                      {copy.home.expiresToday}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-baseline gap-2">
+                    <span
+                      className="text-2xl font-bold font-mono"
+                      style={{
+                        color:
+                          visaInfo.current.daysRemaining <= 60
+                            ? "var(--state-danger)"
+                            : "var(--state-success)",
+                      }}
+                    >
+                      {Math.abs(visaInfo.current.daysRemaining)}
+                    </span>
+                    <span
+                      className="text-sm font-semibold"
+                      style={{
+                        color:
+                          visaInfo.current.daysRemaining <= 60
+                            ? "var(--state-danger)"
+                            : "var(--state-success)",
+                      }}
+                    >
+                      {visaInfo.current.daysRemaining < 0
+                        ? Math.abs(visaInfo.current.daysRemaining) === 1
+                          ? copy.visa.daysSinceExpiryOne
+                          : copy.visa.daysSinceExpiryMany
+                        : visaInfo.current.daysRemaining === 1
+                          ? copy.visa.daysRemainingOne
+                          : copy.visa.daysRemainingMany}
+                    </span>
+                  </div>
+                )}
                 <p
                   className="text-xs mt-1"
                   style={{
@@ -428,11 +481,13 @@ export default function VisaPage() {
                       visaInfo.current.daysRemaining <= 60 ? 500 : 400,
                   }}
                 >
-                  {visaInfo.current.daysRemaining <= 0
-                    ? "Your visa has expired. Please contact us immediately."
-                    : visaInfo.current.daysRemaining <= 60
-                      ? "Your visa expires in less than 2 months. Please contact us immediately to begin renewal."
-                      : "Your visa is valid. We will notify you when renewal is needed."}
+                  {visaInfo.current.daysRemaining < 0
+                    ? copy.visa.expiredWarning
+                    : visaInfo.current.daysRemaining === 0
+                      ? copy.visa.expiresTodayWarning
+                      : visaInfo.current.daysRemaining <= 60
+                        ? copy.visa.expiringSoonWarning
+                        : copy.visa.validNote}
                 </p>
               </div>
             </div>

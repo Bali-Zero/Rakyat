@@ -63,7 +63,7 @@ export function LegalTimeline({
       title: `Revision #${aktaPerubahanNo}${capital ? ` \u2014 Capital ${capital}` : ""}`,
       body: capital
         ? `Notarial deed of amendment (akta perubahan) no. ${aktaPerubahanNo} — authorized capital updated to ${capital}.`
-        : `Notarial deed of amendment (akta perubahan) no. ${aktaPerubahanNo} filed with Kemenkumham.`,
+        : `Notarial deed of amendment (akta perubahan) no. ${aktaPerubahanNo} filed with the Ministry of Law (Kemenkum / AHU).`,
       refText: `Akta Perubahan #${aktaPerubahanNo} \u00B7 ${formatDate(aktaPerubahanDate)}`,
       refColor: "var(--state-warning)",
       accentYear: true,
@@ -96,7 +96,7 @@ export function LegalTimeline({
         : "";
     const approval = skNo
       ? isPT
-        ? ` Approval granted by the Ministry of Law and Human Rights (decree no. ${skNo}).`
+        ? ` Approval granted by the Ministry of Law (Kemenkum, formerly Kemenkumham; decree no. ${skNo}).`
         : ` Decree no. ${skNo}.`
       : "";
     entries.push({

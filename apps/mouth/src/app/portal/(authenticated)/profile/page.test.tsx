@@ -382,4 +382,25 @@ describe("ProfilePage (WS3 day pass)", () => {
       document.cookie = "bz_lang=; Max-Age=0; Path=/";
     }
   });
+
+  it("uses Russian 5+ year abbreviation, capitalized span, and genitive-safe member label", async () => {
+    try {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-02T00:00:00Z") });
+      writeLanguageCookie("ru");
+      mockGetProfile.mockResolvedValue({
+        ...PROFILE,
+        passportExpiry: "2033-01-02",
+      });
+      render(
+        <PortalLanguageProvider>
+          <ProfilePage />
+        </PortalLanguageProvider>,
+      );
+      expect(await screen.findByText(/Клиент с:/)).toBeInTheDocument();
+      expect(screen.getByText(/Осталось 6 л\./)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      document.cookie = "bz_lang=; Max-Age=0; Path=/";
+    }
+  });
 });

@@ -7,7 +7,7 @@
  * first, the rest right below them: nothing sits behind a "More" toggle. A
  * search box narrows the grid. Each tile has an info button that opens a
  * panel (Drive's details pane) saying what the document is, in plain words,
- * so a client who does not know "NIB" or "SK Kemenkumham" can still choose.
+ * so a client who does not know "NIB" or "SK Kemenkum" can still choose.
  *
  * Values are the document_type values the Vault already stores
  * (DOCUMENT_TYPE_OPTIONS); only the words shown to the client are new.
@@ -15,6 +15,12 @@
 
 import { useId, useMemo, useState } from "react";
 import { DOCUMENT_TYPE_OPTIONS } from "@/lib/types/required-documents";
+import {
+  PORTAL_COPY,
+  formatTemplate,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 
 type TypeValue = (typeof DOCUMENT_TYPE_OPTIONS)[number]["value"];
 
@@ -28,120 +34,25 @@ interface DocType {
   keywords?: string;
 }
 
-/**
- * Plain-language face of each stored type. Order inside COMMON is a
- * judgement call for visa and company clients; it is not measured from
- * upload counts.
- */
-const FACE: Record<TypeValue, Omit<DocType, "value">> = {
-  passport: {
-    label: "Passport",
-    icon: "🛂",
-    hint: "The page with your photo",
-    keywords: "paspor id",
-  },
-  photo: {
-    label: "Photo of you",
-    icon: "🤳",
-    hint: "Recent, plain background",
-    keywords: "pas foto selfie face",
-  },
-  bank_statement: {
-    label: "Bank Statement",
-    icon: "🏦",
-    hint: "Last 3 months",
-    keywords: "rekening koran bank",
-  },
-  flight_ticket: {
-    label: "Flight Ticket",
-    icon: "✈️",
-    hint: "Booking or e-ticket",
-    keywords: "tiket pesawat onward return",
-  },
-  npwp: {
-    label: "Tax ID (NPWP)",
-    icon: "🧾",
-    hint: "Indonesian tax number card",
-    keywords: "pajak tax npwp",
-  },
-  nib: {
-    label: "Business ID (NIB)",
-    icon: "🆔",
-    hint: "Company registration number",
-    keywords: "nib oss business id",
-  },
-  cv: {
-    label: "CV / Resume",
-    icon: "📝",
-    hint: "Your work history",
-    keywords: "curriculum vitae",
-  },
-  diploma: {
-    label: "Diploma / Degree",
-    icon: "🎓",
-    hint: "School or university certificate",
-    keywords: "ijazah degree",
-  },
-  employment_letter: {
-    label: "Employment Letter",
-    icon: "💼",
-    hint: "Letter from your employer",
-    keywords: "work job surat kerja",
-  },
-  police_clearance: {
-    label: "Police Clearance",
-    icon: "🛡️",
-    hint: "Criminal record check",
-    keywords: "skck background",
-  },
-  medical_certificate: {
-    label: "Medical Certificate",
-    icon: "🩺",
-    hint: "Health check result",
-    keywords: "health doctor",
-  },
-  insurance: {
-    label: "Insurance",
-    icon: "☂️",
-    hint: "Travel or health policy",
-    keywords: "asuransi",
-  },
-  hotel_booking: {
-    label: "Hotel Booking",
-    icon: "🏨",
-    hint: "Where you will stay",
-    keywords: "accommodation villa address",
-  },
-  invitation_letter: {
-    label: "Invitation Letter",
-    icon: "✉️",
-    hint: "From your sponsor or host",
-    keywords: "sponsor undangan",
-  },
-  business_license: {
-    label: "Business License",
-    icon: "📄",
-    hint: "Permit for your business",
-    keywords: "izin usaha license permit",
-  },
-  deed_of_establishment: {
-    label: "Company Deed (Akta)",
-    icon: "📜",
-    hint: "Founding deed of the company",
-    keywords: "akta pendirian deed notary",
-  },
-  sk_kemenkumham: {
-    label: "Company Approval (SK)",
-    icon: "🏛️",
-    hint: "Ministry of Law approval letter",
-    keywords: "sk kemenkumham ahu",
-  },
-  other: {
-    label: "Other",
-    icon: "📎",
-    hint: "Anything else",
-    keywords: "lain",
-  },
+const META: Record<TypeValue, { icon: string; keywords?: string }> = {
+  passport: { icon: "🛂", keywords: "paspor id" },
+  photo: { icon: "🤳", keywords: "pas foto selfie face" },
+  bank_statement: { icon: "🏦", keywords: "rekening koran bank" },
+  flight_ticket: { icon: "✈️", keywords: "tiket pesawat onward return" },
+  npwp: { icon: "🧾", keywords: "pajak tax npwp" },
+  nib: { icon: "🆔", keywords: "nib oss business id" },
+  cv: { icon: "📝", keywords: "curriculum vitae" },
+  diploma: { icon: "🎓", keywords: "ijazah degree" },
+  employment_letter: { icon: "💼", keywords: "work job surat kerja" },
+  police_clearance: { icon: "🛡️", keywords: "skck background" },
+  medical_certificate: { icon: "🩺", keywords: "health doctor" },
+  insurance: { icon: "☂️", keywords: "asuransi" },
+  hotel_booking: { icon: "🏨", keywords: "accommodation villa address" },
+  invitation_letter: { icon: "✉️", keywords: "sponsor undangan" },
+  business_license: { icon: "📄", keywords: "izin usaha license permit" },
+  deed_of_establishment: { icon: "📜", keywords: "akta pendirian deed notary" },
+  sk_kemenkumham: { icon: "🏛️", keywords: "sk kemenkum kemenkumham ahu" },
+  other: { icon: "📎", keywords: "lain" },
 };
 
 const COMMON: TypeValue[] = [
@@ -153,27 +64,43 @@ const COMMON: TypeValue[] = [
   "nib",
 ];
 
-export const DOCUMENT_TYPES: (DocType & { description: string })[] =
-  DOCUMENT_TYPE_OPTIONS.map((o) => ({
-    value: o.value,
-    description: o.description,
-    ...FACE[o.value],
-  }));
-
-const byValue = new Map(DOCUMENT_TYPES.map((t) => [t.value as string, t]));
-
-export function documentTypeLabel(value: string): string {
-  return byValue.get(value)?.label ?? "Document";
+function buildDocumentTypes(
+  copy: PortalCopy,
+): (DocType & { description: string; searchExtra: string })[] {
+  return DOCUMENT_TYPE_OPTIONS.map((o) => {
+    const localized = copy.docTypes[o.value] ?? PORTAL_COPY.en.docTypes[o.value];
+    const en = PORTAL_COPY.en.docTypes[o.value];
+    return {
+      value: o.value,
+      label: localized.label,
+      hint: localized.hint,
+      description: localized.description,
+      icon: META[o.value].icon,
+      keywords: META[o.value].keywords,
+      searchExtra: `${en.label} ${en.hint} ${en.description}`,
+    };
+  });
 }
 
-const COMMON_TYPES = COMMON.map((v) => byValue.get(v)!);
-const OTHER_TYPES = DOCUMENT_TYPES.filter(
-  (t) => !COMMON.includes(t.value) && t.value !== "other",
-);
-const OTHER = byValue.get("other")!;
+export const DOCUMENT_TYPES: (DocType & { description: string })[] =
+  buildDocumentTypes(PORTAL_COPY.en).map(
+    ({ searchExtra: _searchExtra, ...rest }) => rest,
+  );
 
-function matches(t: DocType & { description: string }, q: string) {
-  return `${t.label} ${t.hint} ${t.description} ${t.keywords ?? ""} ${t.value}`
+const enByValue = new Map(DOCUMENT_TYPES.map((t) => [t.value as string, t]));
+
+export function documentTypeLabel(value: string, copy?: PortalCopy): string {
+  if (copy && Object.prototype.hasOwnProperty.call(copy.docTypes, value)) {
+    return copy.docTypes[value as TypeValue].label;
+  }
+  return enByValue.get(value)?.label ?? (copy?.docPicker.fallbackLabel ?? "Document");
+}
+
+function matches(
+  t: DocType & { description: string; searchExtra: string },
+  q: string,
+) {
+  return `${t.label} ${t.hint} ${t.description} ${t.keywords ?? ""} ${t.searchExtra} ${t.value}`
     .toLowerCase()
     .includes(q);
 }
@@ -185,16 +112,33 @@ export default function DocumentTypePicker({
   value: string;
   onPick: (value: string) => void;
 }) {
+  const copy = usePortalCopy();
   const [query, setQuery] = useState("");
   const [infoFor, setInfoFor] = useState<string | null>(null);
   const searchId = useId();
   const q = query.trim().toLowerCase();
 
+  const allTypes = useMemo(() => buildDocumentTypes(copy), [copy]);
+  const byValue = useMemo(
+    () => new Map(allTypes.map((t) => [t.value as string, t])),
+    [allTypes],
+  );
+  const commonTypes = useMemo(
+    () => COMMON.map((v) => byValue.get(v)!),
+    [byValue],
+  );
+  const otherTypes = useMemo(
+    () =>
+      allTypes.filter((t) => !COMMON.includes(t.value) && t.value !== "other"),
+    [allTypes],
+  );
+  const otherItem = byValue.get("other")!;
+
   const groups = useMemo(() => {
-    const common = q ? COMMON_TYPES.filter((t) => matches(t, q)) : COMMON_TYPES;
-    const rest = q ? OTHER_TYPES.filter((t) => matches(t, q)) : OTHER_TYPES;
+    const common = q ? commonTypes.filter((t) => matches(t, q)) : commonTypes;
+    const rest = q ? otherTypes.filter((t) => matches(t, q)) : otherTypes;
     return { common, rest };
-  }, [q]);
+  }, [commonTypes, otherTypes, q]);
 
   const info = infoFor ? byValue.get(infoFor) : undefined;
 
@@ -227,8 +171,8 @@ export default function DocumentTypePicker({
       </button>
       <button
         type="button"
-        aria-label="More info"
-        title={`About ${t.label}`}
+        aria-label={copy.docPicker.moreInfo}
+        title={formatTemplate(copy.docPicker.aboutTitle, { label: t.label })}
         data-testid={`doc-type-info-${t.value}`}
         aria-expanded={infoFor === t.value}
         onClick={() => setInfoFor((v) => (v === t.value ? null : t.value))}
@@ -242,14 +186,14 @@ export default function DocumentTypePicker({
   return (
     <div data-testid="doc-type-picker">
       <label htmlFor={searchId} className="sr-only">
-        Search document types
+        {copy.docPicker.searchLabel}
       </label>
       <input
         id={searchId}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search, e.g. tax, akta, ticket"
+        placeholder={copy.docPicker.searchPlaceholder}
         data-testid="doc-type-search"
         className="mb-3 w-full rounded-lg border p-2 text-sm dark:bg-neutral-800"
       />
@@ -257,7 +201,9 @@ export default function DocumentTypePicker({
       {info && (
         <aside
           role="region"
-          aria-label={`About ${info.label}`}
+          aria-label={formatTemplate(copy.docPicker.aboutTitle, {
+            label: info.label,
+          })}
           data-testid="doc-type-info-panel"
           className="mb-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950"
         >
@@ -267,7 +213,7 @@ export default function DocumentTypePicker({
             </p>
             <button
               type="button"
-              aria-label="Close info"
+              aria-label={copy.docPicker.closeInfo}
               onClick={() => setInfoFor(null)}
               className="text-neutral-500 hover:text-neutral-800"
             >
@@ -284,15 +230,18 @@ export default function DocumentTypePicker({
             onClick={() => onPick(info.value)}
             className="mt-2 rounded-full bg-blue-600 px-4 py-1.5 text-xs font-medium text-white"
           >
-            This is my document
+            {copy.docPicker.chooseThis}
           </button>
         </aside>
       )}
 
       {groups.common.length > 0 && (
-        <section aria-label="Most common" data-testid="doc-type-common">
+        <section
+          aria-label={copy.docPicker.mostCommon}
+          data-testid="doc-type-common"
+        >
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-            Most common
+            {copy.docPicker.mostCommon}
           </h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {groups.common.map(tile)}
@@ -302,12 +251,12 @@ export default function DocumentTypePicker({
 
       {groups.rest.length > 0 && (
         <section
-          aria-label="All other types"
+          aria-label={copy.docPicker.allOtherTypes}
           data-testid="doc-type-rest"
           className="mt-4"
         >
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-            All other types
+            {copy.docPicker.allOtherTypes}
           </h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {groups.rest.map(tile)}
@@ -316,14 +265,14 @@ export default function DocumentTypePicker({
       )}
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {tile(OTHER)}
+        {tile(otherItem)}
       </div>
       {q && groups.common.length + groups.rest.length === 0 && (
         <p
           className="mt-2 text-sm text-neutral-500"
           data-testid="doc-type-no-match"
         >
-          No match. Choose Other and add a note.
+          {copy.docPicker.noMatch}
         </p>
       )}
     </div>

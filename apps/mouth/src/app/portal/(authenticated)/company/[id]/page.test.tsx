@@ -332,7 +332,9 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
     expect(screen.getByText("Akta #12 · 15 Mar 2020")).toBeInTheDocument();
     expect(screen.getByText("Decree no. SK-TEST-01")).toBeInTheDocument();
     expect(
-      screen.getByText(/Human Rights \(decree no\. SK-TEST-01\)/),
+      screen.getByText(
+        /Ministry of Law \(Kemenkum, formerly Kemenkumham; decree no\. SK-TEST-01\)/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText("Rp 10.000.000.000")).toBeInTheDocument();
     expect(container).toHaveTextContent("authorized capital Rp 10.000.000.000");

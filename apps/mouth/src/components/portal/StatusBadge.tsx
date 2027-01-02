@@ -1,5 +1,8 @@
+"use client";
+
 import React from "react";
 import { CheckCircle, Clock, AlertTriangle } from "lucide-react";
+import { usePortalCopy, type PortalCopy } from "@/lib/portal/i18n";
 
 /**
  * StatusBadge — shared portal status pill.
@@ -133,7 +136,12 @@ export function StatusBadge({
   status: string;
   className?: string;
 }) {
-  const config = STATUS_MAP[status.toLowerCase()] ?? STATUS_MAP.none;
+  const copy = usePortalCopy();
+  const rawKey = status.toLowerCase();
+  const key = Object.prototype.hasOwnProperty.call(STATUS_MAP, rawKey)
+    ? (rawKey as keyof PortalCopy["statuses"])
+    : "none";
+  const config = STATUS_MAP[key];
   const tone = TONE_STYLES[config.tone];
 
   return (
@@ -149,7 +157,7 @@ export function StatusBadge({
         aria-hidden="true"
         className="w-1.5 h-1.5 rounded-full bg-current shrink-0"
       />
-      {config.label}
+      {copy.statuses[key] ?? config.label}
     </div>
   );
 }

@@ -2,7 +2,13 @@
 
 import React from "react";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
-import { formatLongSpan } from "@/lib/utils/format-date";
+import { useLanguage } from "@/hooks/useLanguage";
+import {
+  formatLocalizedLongSpan,
+  formatTemplate,
+  isSingularLongSpan,
+  usePortalCopy,
+} from "@/lib/portal/i18n";
 import { deadlineDays } from "@/lib/portal/deadline-days";
 
 /**
@@ -37,17 +43,42 @@ export function CountdownChip({
   className,
 }: CountdownChipProps) {
   const { formatDay } = usePortalDateFormat();
+  const { language } = useLanguage();
+  const copy = usePortalCopy();
   const diffDays = deadlineDays(date, new Date(Date.now())) ?? NaN;
 
   if (mode === "age") {
     const ageDays = Math.abs(diffDays);
     if (ageDays < 7) return null;
+    const yearsAgo = Math.floor(ageDays / 365);
+    const monthsAgo = Math.floor(ageDays / 30);
+    const yearsAgoTemplate =
+      language === "ru"
+        ? (() => {
+            const cat = new Intl.PluralRules("ru").select(yearsAgo);
+            if (cat === "one") return copy.countdown.yearsAgoOne;
+            if (cat === "few") return copy.countdown.yearsAgo;
+            return copy.countdown.yearsAgoMany;
+          })()
+        : yearsAgo === 1
+          ? copy.countdown.yearsAgoOne
+          : yearsAgo >= 5
+            ? copy.countdown.yearsAgoMany
+            : copy.countdown.yearsAgo;
     const label =
       ageDays >= 365
-        ? `${Math.floor(ageDays / 365)}y ago`
+        ? formatTemplate(yearsAgoTemplate, { n: yearsAgo })
         : ageDays >= 30
-          ? `${Math.floor(ageDays / 30)}mo ago`
-          : `${ageDays}d ago`;
+          ? formatTemplate(
+              monthsAgo === 1
+                ? copy.countdown.monthsAgoOne
+                : copy.countdown.monthsAgo,
+              { n: monthsAgo },
+            )
+          : formatTemplate(
+              ageDays === 1 ? copy.countdown.daysAgoOne : copy.countdown.daysAgo,
+              { n: ageDays },
+            );
     return (
       <span
         suppressHydrationWarning
@@ -77,14 +108,27 @@ export function CountdownChip({
         : toneStyle("--state-success");
 
   const label = isOverdue
-    ? `${absDays}d overdue`
+    ? formatTemplate(
+        absDays === 1 ? copy.countdown.overdueOne : copy.countdown.overdue,
+        { n: absDays },
+      )
     : diffDays === 0
-      ? "today"
+      ? copy.countdown.today
       : diffDays === 1
-        ? "tomorrow"
+        ? copy.countdown.tomorrow
         : diffDays <= 365
-          ? `⏰ ${diffDays}d left`
-          : `${formatLongSpan(diffDays)} left`;
+          ? formatTemplate(
+              diffDays === 1
+                ? copy.countdown.daysLeftOne
+                : copy.countdown.daysLeft,
+              { n: diffDays },
+            )
+          : formatTemplate(
+              isSingularLongSpan(diffDays)
+                ? copy.countdown.spanLeftOne
+                : copy.countdown.spanLeft,
+              { span: formatLocalizedLongSpan(diffDays, copy, language) },
+            );
 
   return (
     <span

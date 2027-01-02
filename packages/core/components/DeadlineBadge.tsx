@@ -1,9 +1,16 @@
 import type { FC } from "react";
 import { ProgressRing } from "./ProgressRing";
 
+export interface DeadlineBadgeLabels {
+  overdue?: string;
+  today?: string;
+  inDays?: (days: number) => string;
+}
+
 export interface DeadlineBadgeProps {
   date: Date;
   windowDays?: number;
+  labels?: DeadlineBadgeLabels;
 }
 
 const MS_DAY = 86_400_000;
@@ -24,6 +31,7 @@ function witaCalendarDate(instant: Date): number {
 export const DeadlineBadge: FC<DeadlineBadgeProps> = ({
   date,
   windowDays = 30,
+  labels,
 }) => {
   const daysLeft = Math.round(
     (witaCalendarDate(date) - witaCalendarDate(new Date())) / MS_DAY,
@@ -35,19 +43,23 @@ export const DeadlineBadge: FC<DeadlineBadgeProps> = ({
 
   if (daysLeft < 0) {
     status = "danger";
-    label = "overdue";
+    label = labels?.overdue ?? "overdue";
+    percent = 0;
+  } else if (daysLeft === 0) {
+    status = "danger";
+    label = labels?.today ?? "today";
     percent = 0;
   } else if (daysLeft <= 3) {
     status = "danger";
-    label = `in ${daysLeft}d`;
+    label = labels?.inDays ? labels.inDays(daysLeft) : `in ${daysLeft}d`;
     percent = (daysLeft / windowDays) * 100;
   } else if (daysLeft <= 14) {
     status = "warn";
-    label = `in ${daysLeft}d`;
+    label = labels?.inDays ? labels.inDays(daysLeft) : `in ${daysLeft}d`;
     percent = (daysLeft / windowDays) * 100;
   } else {
     status = "ok";
-    label = `in ${daysLeft}d`;
+    label = labels?.inDays ? labels.inDays(daysLeft) : `in ${daysLeft}d`;
     percent = Math.min(100, (daysLeft / windowDays) * 100);
   }
 

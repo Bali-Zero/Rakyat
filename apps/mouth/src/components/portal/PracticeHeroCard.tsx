@@ -666,7 +666,17 @@ export function PracticeHeroCard({
         <ul className="flex flex-col gap-2">
           {upcoming.slice(0, 5).map((d) => (
             <li key={d.id} className="flex items-center gap-2.5 text-[13px]">
-              {d.due_date && <DeadlineBadge date={new Date(d.due_date)} />}
+              {d.due_date && (
+                <DeadlineBadge
+                  date={new Date(d.due_date)}
+                  labels={{
+                    overdue: copy.hero.deadlineBadge.overdue,
+                    today: copy.hero.deadlineBadge.today,
+                    inDays: (n) =>
+                      formatTemplate(copy.hero.deadlineBadge.inDays, { n }),
+                  }}
+                />
+              )}
               <span className="truncate text-[var(--tx-primary)]">
                 {d.label}
               </span>

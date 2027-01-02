@@ -284,8 +284,8 @@ export const DOCUMENT_TYPE_OPTIONS = [
   { value: "npwp", label: "NPWP", description: "Tax identification number" },
   {
     value: "sk_kemenkumham",
-    label: "SK Kemenkumham",
-    description: "Ministry of Law approval",
+    label: "SK Kemenkum (ex Kemenkumham)",
+    description: "Ministry of Law (AHU) approval",
   },
   { value: "other", label: "Other", description: "Custom document type" },
 ] as const;
