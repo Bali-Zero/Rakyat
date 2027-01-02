@@ -328,6 +328,7 @@ function prefillFromExtractedFields(
  * review_claimed | routed | rejected | dead). `routed` is the SUCCESS terminal.
  */
 const TERMINAL_STATUSES = new Set(["routed", "rejected", "dead"]);
+const STILL_SENDING = "One moment: the decision above is still being sent.";
 
 /** Human-facing label for a terminal status used in the read-only notice. */
 function terminalLabel(status: string): string {
@@ -612,7 +613,7 @@ export default function ReviewPage() {
       // A second claim would take the document away from the decision being sent.
       if (quickBusy.current) {
         setNoticeWarn(false);
-        setNotice("One moment: the decision above is still being sent.");
+        setNotice(STILL_SENDING);
         return;
       }
       setBusy(proposalId);
@@ -1361,6 +1362,8 @@ export default function ReviewPage() {
         onDecided={dropRow}
         onBusy={(sending) => {
           quickBusy.current = sending;
+          if (!sending)
+            setNotice((now) => (now === STILL_SENDING ? null : now));
         }}
       />
 

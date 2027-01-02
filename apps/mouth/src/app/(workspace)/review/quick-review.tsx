@@ -36,7 +36,7 @@ export const YES_AFTER_MS = 700;
 
 interface ReadyClient {
   client_id: number;
-  full_name: string;
+  full_name: string | null;
   phone?: string | null;
   nationality?: string | null;
 }
@@ -82,9 +82,8 @@ function cardName(client: ReadyClient, { clients }: ReadyItem): string {
   const twin = clients.some(
     (c) => c.client_id !== client.client_id && c.full_name === client.full_name,
   );
-  return twin
-    ? `${client.full_name} (card ${client.client_id})`
-    : client.full_name;
+  const name = client.full_name || "Client without a name";
+  return twin ? `${name} (card ${client.client_id})` : name;
 }
 
 async function loadText(proposalId: number): Promise<Preview> {
@@ -165,10 +164,19 @@ async function send({ item, client }: Decision): Promise<Problem | null> {
     return null;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    if (!token && /status=review_claimed/.test(message))
+    const status = /not claimable \(status=(\w+)/i.exec(message)?.[1];
+    if (status === "review_claimed")
       return say("another person has it open.", "held");
-    if (/not claimable/i.test(message) || classifyResolvedDecideError(message))
-      return say("it was already decided, by you or someone else.", "decided");
+    if (status === "review_pending")
+      return say(
+        `${not}: another person was just closing it. You can try again.`,
+        "here",
+      );
+    if (status || classifyResolvedDecideError(message))
+      return say(
+        "it no longer waits: you or someone else decided it, or a newer reading replaced it.",
+        "decided",
+      );
     logger.error(
       "quick review decision failed",
       { component: "QuickReview" },
@@ -271,8 +279,10 @@ export function QuickReview({
   }, []);
 
   // Read at the start, and again when the editor closes: it may have decided one of these.
+  // A question left open when the editor came up is not asked again behind it.
   useEffect(() => {
-    if (!editorOpen) void load();
+    if (editorOpen) setChosen(null);
+    else void load();
   }, [editorOpen, load]);
 
   useEffect(() => {

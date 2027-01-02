@@ -282,6 +282,26 @@ describe("QuickReview", () => {
     expect(button("Yes, file it")).toBeInTheDocument();
   });
 
+  it("a question left open is not asked again after the editor", async () => {
+    const shown = await show();
+    tap(/Client One/);
+    expect(screen.getByText(/File it on/)).toBeInTheDocument();
+    shown.rerender(view(true));
+    shown.rerender(view(false));
+    expect(screen.queryByText(/File it on/)).toBeNull();
+    expect(button(/Client One/)).toBeInTheDocument();
+  });
+
+  it("a card without a name is called so", async () => {
+    const nameless = { client_id: 24, full_name: null };
+    list = { total: 1, items: [{ ...FIRST, clients: [nameless] }] };
+    await show();
+    tap(/Client without a name/);
+    expect(
+      screen.getByText("File it on Client without a name's card?"),
+    ).toBeInTheDocument();
+  });
+
   it("two cards with one name show their number", async () => {
     const twin = { client_id: 23, full_name: "Client One" };
     list = { total: 1, items: [{ ...FIRST, clients: [ONE, twin] }] };
@@ -307,6 +327,7 @@ describe("QuickReview", () => {
     throw new Error(text);
   };
   const TRY_AGAIN = /the server refused it\. You can try again/;
+  const GONE = /no longer waits: you or someone else decided it/;
   const LOOK = /Look for it on the client's card in Kita/;
   it.each([
     [
@@ -326,11 +347,7 @@ describe("QuickReview", () => {
     ],
     [refuse(403, {}), TRY_AGAIN, true],
     [refuse(409, {}), TRY_AGAIN, true],
-    [
-      fail("Proposal must be review_claimed (status=routed)."),
-      /already decided, by you or someone else/,
-      false,
-    ],
+    [fail("Proposal must be review_claimed (status=routed)."), GONE, false],
     [fail("network"), LOOK, true],
     [refuse(502, {}), LOOK, true],
   ])(
@@ -370,7 +387,9 @@ describe("QuickReview", () => {
 
   it.each([
     ["review_claimed", /another person has it open/, []],
-    ["routed", /already decided, by you or someone else/, [[1]]],
+    ["review_pending", /not filed: .* You can try again/, null],
+    ["routed", GONE, [[1]]],
+    ["superseded", GONE, [[1]]],
   ])(
     "says who has it when the claim is refused (%s)",
     async (status, text, left) => {
@@ -381,8 +400,8 @@ describe("QuickReview", () => {
       list = { total: 1, items: [SECOND] };
       await file(/Client One/);
       expect(screen.getByRole("alert")).toHaveTextContent(text);
-      expect(onDecided.mock.calls).toEqual(left);
-      expect(screen.getByText(SECOND.why)).toBeInTheDocument();
+      expect(onDecided.mock.calls).toEqual(left ?? []);
+      expect(screen.getByText((left ? SECOND : FIRST).why)).toBeInTheDocument();
       expect(sent().map(([url]) => url)).toEqual(["1/claim"]);
     },
   );
