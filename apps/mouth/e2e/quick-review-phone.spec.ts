@@ -26,6 +26,19 @@ const DOCS = [
   clients: CLIENTS,
 }));
 
+// The full queue under the quick screen, as in Kita. Without it the page is too short to stay
+// at the buttons, and it would come back to the top by itself.
+const QUEUE = Array.from({ length: 15 }, (_, i) => ({
+  ...DOCS[i % DOCS.length],
+  proposal_id: i + 1,
+  decision: "NO_MATCH",
+  source: "drive",
+  status: "review_pending",
+  received_by: null,
+  entity_candidates: [],
+  extracted_fields: {},
+}));
+
 // A tall page, so that the screen has to scroll. Its width says which one it is.
 const picture = (id: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${600 + id}" height="2000">` +
@@ -63,7 +76,9 @@ async function stubApi(context: BrowserContext) {
             json: { items: waiting, total: waiting.length },
           });
         if (path === "review/queue")
-          return route.fulfill({ json: { items: [], total: 0 } });
+          return route.fulfill({
+            json: { items: QUEUE, total: QUEUE.length },
+          });
         if (path === "review/document-categories")
           return route.fulfill({ json: { items: [] } });
         const blob = /^review\/(\d+)\/blob$/.exec(path);
@@ -147,20 +162,24 @@ test("@offline quick review on a phone shows the next document after a decision"
     quick.getByText("File this passport on Ada Example's card?"),
   ).toBeVisible();
   expect(api.writes).toEqual([]);
-  await quick.getByRole("button", { name: "Yes, file it" }).tap();
+  // A tap on a button that is not ready yet is tried again with a scroll each time.
+  const yes = quick.getByRole("button", { name: "Yes, file it" });
+  await expect(yes).toBeEnabled();
+  await yes.tap();
 
   await expect(quick.getByText(DOCS[1].why)).toBeInViewport();
-  await expect(
-    quick.getByText("Done: the passport is on Ada Example's card."),
-  ).toBeInViewport();
+  const done = quick.getByText("Done: the passport is on Ada Example's card.");
+  await expect(done).toBeInViewport();
   await expect(quick.getByText("2 documents to settle")).toBeInViewport();
   await expect(title).toBeInViewport({ ratio: 1 });
   await expect(image).toHaveJSProperty("naturalWidth", 602);
   await expect(image).toBeInViewport({ ratio: 0.9 });
   // Not under the bar that stays at the top.
   const bar = await page.getByRole("banner").boundingBox();
-  const heading = await title.boundingBox();
-  expect(heading!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
+  for (const seen of [done, title])
+    expect((await seen.boundingBox())!.y).toBeGreaterThanOrEqual(
+      bar!.y + bar!.height,
+    );
   await snap("after-decision");
 
   expect(api.writes).toEqual([
