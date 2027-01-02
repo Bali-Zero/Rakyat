@@ -33,6 +33,10 @@ const ROUTE_KEY_BY_PATH: Record<string, keyof PortalCopy["header"]["routes"]> =
     "/portal/family": "family",
     "/portal/matters": "matters",
     "/portal/partner": "partner",
+    "/portal/partner/dashboard": "dashboard",
+    "/portal/partner/referrals": "referrals",
+    "/portal/partner/commissions": "commissions",
+    "/portal/partner/profile": "profile",
     "/portal/visa": "visa",
     "/portal/taxes": "taxes",
     "/portal/profile": "profile",
@@ -93,16 +97,16 @@ export function PortalHeader({
     if (Object.prototype.hasOwnProperty.call(ROUTE_KEY_BY_PATH, pathname)) {
       return copy.header.routes[ROUTE_KEY_BY_PATH[pathname]];
     }
+    // Check exact routeTitles match before parent translated prefix fallback
+    if (Object.prototype.hasOwnProperty.call(routeTitles, pathname)) {
+      return routeTitles[pathname];
+    }
     const routeKeyMatch = Object.entries(ROUTE_KEY_BY_PATH)
       .filter(
         ([route]) => route !== "/portal" && pathname.startsWith(`${route}/`),
       )
       .sort(([a], [b]) => b.length - a.length)[0];
     if (routeKeyMatch) return copy.header.routes[routeKeyMatch[1]];
-    // Check exact match first
-    if (routeTitles[pathname]) {
-      return routeTitles[pathname];
-    }
     // Check dynamic routes by specificity so /portal does not shadow /portal/*
     const match = Object.entries(routeTitles)
       .filter(([route]) => route !== "/" && pathname.startsWith(route))

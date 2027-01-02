@@ -63,7 +63,7 @@ export default function PortalMattersPage() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6 p-6">
+      <div className="space-y-6 py-2 sm:p-6">
         <MattersMasthead
           title={copy.matters.title}
           subtitle={copy.matters.subtitle}
@@ -75,7 +75,7 @@ export default function PortalMattersPage() {
 
   if (isError) {
     return (
-      <div className="space-y-6 p-6">
+      <div className="space-y-6 py-2 sm:p-6">
         <MattersMasthead
           title={copy.matters.title}
           subtitle={copy.matters.subtitle}
@@ -95,7 +95,7 @@ export default function PortalMattersPage() {
   const matters = data?.matters ?? [];
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 py-2 sm:p-6">
       <MattersMasthead
         title={copy.matters.title}
         subtitle={copy.matters.subtitle}
@@ -123,7 +123,7 @@ export default function PortalMattersPage() {
                 <Link
                   href={`/portal/matters/${m.id}`}
                   prefetch={false}
-                  className="text-[10px] uppercase tracking-widest font-bold text-[var(--bz-copper-text,var(--tx-secondary))] hover:text-[var(--tx-pure)] transition-colors"
+                  className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap text-[10px] uppercase tracking-widest font-bold text-[var(--bz-copper-text,var(--tx-secondary))] hover:text-[var(--tx-pure)] transition-colors"
                 >
                   {copy.matters.openArrow}
                 </Link>

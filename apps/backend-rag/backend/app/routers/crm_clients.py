@@ -1198,7 +1198,8 @@ async def get_client_avatar(
                 logger.error(
                     "Avatar read from Tigris failed for client %s: %s", client_id, type(e).__name__
                 )
-                raise HTTPException(status_code=502, detail="Avatar storage failed") from e
+                # Not "from e": the address of the photo is in that error, and would go to the error tracker.
+                raise HTTPException(status_code=502, detail="Avatar storage failed") from None
             if photo is None:
                 raise HTTPException(status_code=404, detail="No avatar for this client")
             return Response(
@@ -1248,7 +1249,7 @@ def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
         Key=key,
         Body=data,
         ContentType=content_type,
-        ACL="public-read",
+        ACL="private",
     )
 
 
@@ -1259,11 +1260,12 @@ async def upload_client_avatar(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Upload a client avatar to Tigris S3 and store the public URL.
+    """Upload a client avatar to Tigris S3 and store its address.
 
     Replaces the legacy path where the frontend inlined a base64 data: URI into
     avatar_url (which bloated the clients list to ~10MB). The image bytes are
-    stored object-side and avatar_url becomes a plain public https URL.
+    stored object-side and avatar_url becomes a plain https URL. The object is private:
+    the address alone shows nothing, `GET /{client_id}/avatar` reads it with our key.
 
     Access Control: admin any client; team member only their assigned ones.
     """
@@ -1302,7 +1304,8 @@ async def upload_client_avatar(
         logger.error(
             "Avatar upload to Tigris failed for client %s: %s", client_id, type(e).__name__
         )
-        raise HTTPException(status_code=502, detail="Avatar storage failed") from e
+        # "from None", as in get_client_avatar.
+        raise HTTPException(status_code=502, detail="Avatar storage failed") from None
 
     public_url = f"https://{_tigris.PUBLIC_HOST}/{key}"
 

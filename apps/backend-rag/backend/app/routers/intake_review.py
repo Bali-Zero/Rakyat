@@ -495,38 +495,74 @@ async def list_ready(
     pool: asyncpg.Pool = Depends(get_database_pool),
     limit: int = Query(20, ge=1, le=50),
 ) -> dict[str, Any]:
-    """Recent waiting documents that have a possible client, newest first, with the doubt in words.
+    """Recent waiting documents that have a possible client, with the doubt in words.
 
+    Newest first, and last the ones on which nothing was read: only the picture can tell there.
+    A file that came in several chats is shown once for the same type and possible clients, and not
+    at all when a copy of it is in Kita on one of them. ``/queue`` still has every copy.
     Same RBAC and source gate as ``/queue``. Light on purpose: one page is read, never the
     whole backlog, and no OCR text and no email address leaves this endpoint.
     """
     admin, user_email = _reviewer_identity(user)
     async with pool.acquire() as conn:
         # The recent rows first, and only then their candidates: reading the JSON of the whole
-        # backlog took 1.4 s, this takes 0.04 s.
+        # backlog took 1.4 s, this takes about 0.1 s.
         rows = await conn.fetch(
             """
             WITH recent AS MATERIALIZED (
-                SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.created_at
+                SELECT p.id, p.queue_id, p.entity_resolution, p.routing, p.commit_gate,
+                       p.created_at, q.blob_hash, p.doc_index
                 FROM document_routing_proposal p
                 JOIN intake_queue q ON q.id = p.queue_id
                 WHERE p.status = 'review_pending'
                   AND q.source = ANY($1::text[])
                   AND ($2::boolean OR lower(q.received_by) = $3)
                   AND p.created_at > now() - make_interval(days => $4)
-            ), ready AS (
-                SELECT r.*, count(*) OVER () AS total
+            ), filed AS MATERIALIZED (
+                -- The last filing of each proposal; it can have failed to reach Kita.
+                SELECT DISTINCT ON (p.id) q.blob_hash, p.doc_index, a.client_id,
+                       a.plan->'crm_push'->>'status' IN ('pushed', 'already_delivered') AS in_kita
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                JOIN intake_commit_audit a ON a.proposal_id = p.id
+                WHERE p.status IN ('routed', 'auto_routed')
+                  AND a.outcome = 'committed' AND NOT a.dry_run
+                ORDER BY p.id, a.id DESC
+            ), single AS (
+                SELECT DISTINCT ON (r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids) r.*
                 FROM recent r
-                WHERE EXISTS (
-                    SELECT 1 FROM jsonb_path_query(
+                CROSS JOIN LATERAL (
+                    SELECT array_agg(DISTINCT c.id) AS ids
+                    FROM jsonb_path_query(
                         r.entity_resolution,
                         '$.candidates[*] ? (@.table == "clients"
                            && @.id >= 1 && @.id <= $max).id',
                         jsonb_build_object('max', $6::bigint)
                     ) AS found(id)
                     JOIN clients c ON c.id = found.id::bigint AND c.deleted_at IS NULL
-                )
-                ORDER BY r.created_at DESC, r.id DESC
+                ) c
+                WHERE c.ids IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM filed f
+                    WHERE (f.blob_hash, f.doc_index) = (r.blob_hash, r.doc_index)
+                      AND f.client_id = ANY(c.ids) AND f.in_kita
+                  )
+                ORDER BY r.blob_hash, r.doc_index, r.routing->>'doc_type', c.ids,
+                         r.created_at DESC, r.id DESC
+            ), ready AS (
+                -- blank: the fields are the ones _extracted_fields would show.
+                SELECT r.*, count(*) OVER () AS total, NOT coalesce(jsonb_path_exists(
+                           CASE 'object'
+                               WHEN jsonb_typeof(r.routing->'fields')
+                                   THEN r.routing->'fields'
+                               WHEN jsonb_typeof(q.stage_output->'extract'->'fields')
+                                   THEN q.stage_output->'extract'->'fields'
+                               WHEN jsonb_typeof(q.stage_output->'route'->'fields')
+                                   THEN q.stage_output->'route'->'fields'
+                           END, '$.*.value ? (@ != null && @ != "")'), false) AS blank
+                FROM single r
+                JOIN intake_queue q ON q.id = r.queue_id
+                ORDER BY blank, r.created_at DESC, r.id DESC
                 LIMIT $5
             )
             SELECT r.*, jsonb_build_object(
@@ -536,7 +572,7 @@ async def list_ready(
                            'fields', q.stage_output->'route'->'fields')) AS stage_output
             FROM ready r
             JOIN intake_queue q ON q.id = r.queue_id
-            ORDER BY r.created_at DESC, r.id DESC
+            ORDER BY r.blank, r.created_at DESC, r.id DESC
             """,
             list(_review_source_allowlist()),
             admin,
@@ -555,13 +591,16 @@ async def list_ready(
 
     items = []
     for row, entity, routing, ids in pages:
+        # Routing looked at one card only, the one it found, and the card may have changed since.
+        gate = _as_dict(row["commit_gate"])
+        full = routing.get("client_id") if gate.get("same_type_on_profile") is True else None
         names = names_read(_extracted_fields(_as_dict(row["stage_output"]), routing))
         clients = [known[client_id] for client_id in ids if client_id in known]
         items.append(
             {
                 "proposal_id": row["id"],
                 "doc_type": routing.get("doc_type"),
-                "why": explain(entity, clients, names),
+                "why": explain(entity, clients, names, has_this_type=full),
                 "clients": [
                     {key: c[key] for key in ("client_id", "full_name", "phone", "nationality")}
                     for c in clients

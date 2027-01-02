@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { PORTAL_COPY, formatTemplate, translateNextStep } from "./index";
+import {
+  PORTAL_COPY,
+  formatTemplate,
+  localizePortalNavigation,
+  translateNextStep,
+} from "./index";
+import { partnerPortalNavigation, portalNavigation } from "@/types/navigation";
 
 function flatten(
   obj: Record<string, unknown>,
@@ -65,5 +71,38 @@ describe("portal 5-language i18n parity", () => {
     expect(formatTemplate(PORTAL_COPY.fr.hero.messageFirstName, { name: "Alex" })).toBe(
       "Écrire à Alex",
     );
+  });
+
+  it("localizes client and partner navigation sections and items without mutating hrefs or icons", () => {
+    const itClient = localizePortalNavigation(portalNavigation, PORTAL_COPY.it);
+    expect(itClient[0].items[0].title).toBe("Panoramica");
+    expect(itClient[0].items[0].href).toBe("/portal");
+    expect(itClient[0].items[0].icon).toBe("Home");
+    expect(itClient[1].title).toBe("Servizi");
+    expect(itClient[1].items[1].title).toBe("Visti");
+
+    const ruPartner = localizePortalNavigation(
+      partnerPortalNavigation,
+      PORTAL_COPY.ru,
+    );
+    expect(ruPartner[0].items.map((item) => item.title)).toEqual([
+      "Обзор",
+      "Рефералы",
+      "Комиссии",
+      "Профиль",
+    ]);
+    expect(ruPartner[0].items[1].href).toBe("/portal/partner/referrals");
+  });
+
+  it("enforces Opus wording refinements in IT and ID", () => {
+    expect(PORTAL_COPY.it.hero.pills.needsYou).toBe("Tocca a te");
+    expect(PORTAL_COPY.it.home.noDeadline).toBe("Nessuna scadenza");
+    expect(PORTAL_COPY.it.home.noneTracked).toBe("Non seguita");
+    expect(PORTAL_COPY.it.home.noneTracked).not.toBe(
+      PORTAL_COPY.it.home.noDeadline,
+    );
+    expect(PORTAL_COPY.id.home.daysLeft).toContain("hari");
+    expect(PORTAL_COPY.id.home.expiredAgo).toContain("hari");
+    expect(PORTAL_COPY.id.profile.passportDaysLeft).toContain("hari");
   });
 });
