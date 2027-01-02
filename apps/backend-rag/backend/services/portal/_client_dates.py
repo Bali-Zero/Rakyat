@@ -19,13 +19,12 @@ from backend.services.crm.client_attention import (
     classify_document,
     today_wita,
 )
-from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 from backend.services.crm.stay_dates import (
     StayDate,
     as_paper,
     decide_stay,
-    says_a_stay,
+    of_another,
     with_a_permit,
 )
 from backend.services.portal._document_visibility import (
@@ -99,7 +98,7 @@ async def _read(
     documents = [d for d in map(as_paper, rows) if _usable(d) and d["expiry_date"]]
     stay = decide_stay(card, documents, today=today)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
-    own = [d for d in documents if not (says_a_stay(d) and names_another(d, card))]
+    own = [d for d in documents if not of_another(d, card)]
     return own, card, stay
 
 

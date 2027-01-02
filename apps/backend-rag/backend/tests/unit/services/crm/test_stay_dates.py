@@ -98,6 +98,13 @@ def test_the_paper_of_another_person_gives_no_date_and_neither_does_its_copy_on_
     assert stay(theirs, name="Example Holdings", client_type="individual").state == "misfiled"
 
 
+def test_the_re_entry_permit_of_another_person_gives_no_date_to_the_card() -> None:
+    for kind in ("merp", "kitas"):
+        permit = paper(1, kind, -10, 300, holder="SOMEBODY ELSE", read_as="imk")
+        assert stay(permit, card=300).state == "unknown"
+        assert stay(permit, card=200).end == day(200)
+
+
 def test_a_stamp_of_another_person_is_named_by_its_own_day() -> None:
     theirs = paper(1, "itk", -20, 40, holder="Somebody Else")
     assert stay(theirs) == StayDate("misfiled", None, "Visit visa", 1, day(40))

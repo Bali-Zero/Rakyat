@@ -226,6 +226,15 @@ async def test_a_hidden_practice_and_another_client_give_no_date(db_tx) -> None:
         (None, [("visa", 20, OTHER_UNPLACED)], []),
         (9, [("kitas", 5, {}), ("kitas", 9, OTHER_PERSON)], [("End of stay", 5)]),
         (None, [("kitas", 5, {}), ("epo", 3, OTHER_PERSON)], [("End of stay", 5)]),
+        (None, [("visit visa", 20, OTHER_PERSON)], []),
+        # a stamp extends nobody else's visit, and an exit closes nobody else's stay
+        (None, [("visit visa", 5, {}), ("itk", 20, OTHER_PERSON)], [("Visa expiry", 5)]),
+        (20, [("itk", 20, OTHER_PERSON)], []),
+        (9, [("epo", 20, OTHER_PERSON)], [("Visa expiry", 9)]),
+        (20, [("epo", 20, OTHER_PERSON)], []),
+        # the last day to enter of their e-visa, and the day of their re-entry permit
+        (20, [("kitas", 20, {**OTHER_PERSON, "issue_date": -70})], []),
+        (20, [("merp", 20, OTHER_PERSON)], []),
         (None, [("passport", 20, OTHER_PERSON)], [("Passport expiry", 20)]),
     ],
 )
