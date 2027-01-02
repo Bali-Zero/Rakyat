@@ -16,6 +16,10 @@ by ``test_intake_writer.py`` against a schema-complete DB; this file owns the ga
 
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import date
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
 from backend.services.intake import auto_attach
@@ -446,6 +450,58 @@ async def test_try_auto_attach_noop_when_writer_off(monkeypatch):
     assert out["skipped"] == "writer_off"
 
 
+@pytest.mark.parametrize(
+    ("read", "card", "differs"),
+    [
+        ("1901-02-03", date(1902, 3, 4), True),
+        ("03/02/1901", date(1901, 2, 3), False),
+        (None, date(1901, 2, 3), False),
+        ("", date(1901, 2, 3), False),
+        ("['1901-02-03', '1902-03-04']", date(1901, 2, 3), True),  # two people, or unreadable
+        (["1901-02-03"], date(1901, 2, 3), True),
+        ("3 FEB 1901", date(1901, 2, 3), True),
+        ("1901-02-03", None, False),
+    ],
+)
+async def test_the_phone_gate_wants_the_same_birth_date_when_both_are_known(
+    monkeypatch, read, card, differs
+):
+    """A relative's document: the client's phone, a name that agrees, another birth date."""
+    for name in ("WRITER", "AUTO_ATTACH", "DIRECT_PHONE_AUTO_ATTACH"):
+        monkeypatch.setenv(f"INTAKE_{name}_ENABLED", "true")
+    fields = {"name": {"value": "JEKAG LOKAJE"}, "dob": {"value": read, "confidence": 0.9}}
+    row = {
+        "id": 7,
+        "status": "review_pending",
+        "routing": {"client_id": 42, "doc_type": "passport"},
+        "entity_resolution": {"decision": "LINK_CANDIDATE"},
+        "sender_phone": None,
+        "stage_output": {"extract": {"fields": fields}},
+    }
+    conn = MagicMock()
+    conn.execute = AsyncMock()
+    conn.fetchrow = AsyncMock(return_value=defaultdict(type(None), row))
+    conn.fetchval = AsyncMock(return_value=card)
+    conn.transaction.return_value.__aenter__ = AsyncMock()
+    conn.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+    pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    agree = AsyncMock(return_value={"concordant": True})
+    monkeypatch.setattr(auto_attach, "evaluate_direct_phone_concordance", agree)
+    monkeypatch.setattr(auto_attach, "_same_type_on_profile", AsyncMock(return_value=False))
+    planned = AsyncMock(side_effect=RuntimeError("it goes on to the filing"))
+    monkeypatch.setattr(auto_attach.intake_writer, "plan_commit", planned)
+    gate = auto_attach.try_direct_phone_auto_attach(
+        {"id": 7}, pool, sender_phone="0812", source_context={}
+    )
+    if differs:
+        assert (await gate)["skipped"] == "birth_date_differs"
+    else:
+        with pytest.raises(RuntimeError, match="goes on"):
+            await gate
+
+
 @pytest.mark.asyncio
 async def test_try_direct_phone_auto_attach_noop_when_killswitch_off(monkeypatch):
     monkeypatch.delenv("INTAKE_DIRECT_PHONE_AUTO_ATTACH_ENABLED", raising=False)
@@ -702,6 +758,8 @@ async def test_innocence_nameid_name_mismatch_abstains(monkeypatch):
         ("TE LOKAJE", "Jekag te Lokaje", False),
         ("NI WAYAN", "Ni Wayan Jekag Lokaje", False),  # a birth order, not a person
         ("NI WAYAN JEKAG", "Ni Wayan Jekag Lokaje", False),
+        ("JEKAG LOEKAJE", "Jekag Løkaje", True),
+        ("JEKAG LOKAJE", "Jekag Łokaje", True),
         ("LOKAJE PTY LTD", "Lokaje Zagik Pty Ltd", False),
         ("Жекаг Локаже", "Jekag Lokaje", False),  # another alphabet
         ("JEKAG LOKAJE Жекаг", "Jekag Lokaje", False),

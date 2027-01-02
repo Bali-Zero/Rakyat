@@ -2063,11 +2063,12 @@ async def extract_fields(
     source_page: int | None = None,
     generate_fn: GenerateFn | None = None,
 ) -> dict[str, Any]:
-    """Augment the existing extraction with independently labeled KITAS evidence."""
+    """Augment the existing extraction with what a stay permit itself states."""
     result = await _extract_base_fields(
         doc_type, ocr_text_per_page, source_page=source_page, generate_fn=generate_fn
     )
-    if result["doc_type"] != "kitas":
+    permit = result["doc_type"]
+    if permit not in {"kitas", "itap", "itk"}:
         return result
     fields = result["fields"]
     # Persisted classifier envelopes and older plain-text pages both occur here.
@@ -2075,7 +2076,9 @@ async def extract_fields(
         p.get("text") or "" if isinstance(p, dict) else str(p or "")
         for p in (ocr_text_per_page or [])
     ]
-    name, number = kitas_holder.labeled_holder(pages)
+    # The label reader knows the portal page of a KITAS. On the form of the other permits it
+    # takes the guarantor's label for the holder's.
+    name, number = kitas_holder.labeled_holder(pages) if permit == "kitas" else (None, None)
     empty = {"value": None, "confidence": 0.0, "source_page": None}
     fields["passport_no"] = empty.copy()
     fields["passport_expiry"] = empty.copy()
@@ -2093,10 +2096,16 @@ async def extract_fields(
             expiry = kitas_holder.passport_expiry(pages[name[1] - 1])
             if expiry:
                 _set_if_present(fields, "passport_expiry", (expiry, name[1]), date=True)
+    if not number and (
+        passport := kitas_holder.permit_passport(pages, str(fields["name"].get("value") or ""))
+    ):
+        _set_if_present(fields, "passport_no", passport)
+        if expiry := kitas_holder.passport_expiry(pages[0]):
+            _set_if_present(fields, "passport_expiry", (expiry, 1), date=True)
     portal_pages = [
         (page_no, page) for page_no, page in enumerate(pages, 1) if kitas_holder.portal_page(page)
     ]
-    if portal_pages:
+    if portal_pages and permit == "kitas":
         # Only explicit validity in the permit block can supply a portal's
         # permit expiry. In particular a blank validity defeats a model guess.
         explicit = [
@@ -2108,7 +2117,7 @@ async def extract_fields(
     # The two optional passport fields do not change the existing stage metric.
     result["any_low_confidence"] = any(
         fields[key]["confidence"] < _LOW_CONFIDENCE_THRESHOLD
-        for key, _, _ in DOC_TYPE_FIELDS["kitas"]
+        for key, _, _ in DOC_TYPE_FIELDS[permit]
     )
     return result
 

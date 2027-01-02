@@ -64,6 +64,7 @@ from typing import Any
 import asyncpg
 
 from backend.services.intake.enqueue import PIPELINE_VERSION
+from backend.services.intake.kitas_holder import PERMIT_DOC_TYPES
 
 logger = logging.getLogger("zantara.intake.routing")
 
@@ -1119,9 +1120,7 @@ async def resolve_entity(
     """
     dt = (doc_type or "").strip().lower()
 
-    kitas_pair = dt in {"kitas", "itas", "kitas_card"} and _field_value(
-        extracted_fields, "passport_no"
-    )
+    kitas_pair = dt in PERMIT_DOC_TYPES and _field_value(extracted_fields, "passport_no")
 
     async def _run(conn: asyncpg.Connection) -> dict[str, Any]:
         strong: list[dict[str, Any]] = []
