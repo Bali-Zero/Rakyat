@@ -7,9 +7,11 @@ holds:
    repeats it. ``misfiled``: no other paper and no card date is left.
 2. ``closed``: the last paper is an exit (a dated EPO or TSP), which closes every paper given before
    it. A permit given on that day or later comes after it.
-3. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
-   permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
-   that day was the way back in, and a permit that is over gives way while the person can still enter.
+3. ``entry``: the papers give only the last day to enter with an e-visa or with a visit visa whose
+   stamp (ITK) is not on file, past or to come, and no permit followed it. That day is never an end:
+   the paper of the stay is missing. An exit given by that day was the way back in, and a permit that
+   is over gives way while the person can still enter. So does one that had more than 90 days to go
+   when a visit visa was given: nobody has two permits, and the person had left that stay.
 4. ``known``: the end of the permit that speaks, or of the stamp (ITK) that extends a visit. A stamp
    given after a KITAS or KITAP was over, or after an exit, is of a new visit, also when the visa of
    that visit is not on file.
@@ -19,7 +21,8 @@ A file kept as a "visa" whose text kita cannot place may be of another country, 
 with. It is read, as a visit visa, only when no permit that kita can place speaks.
 
 The date on the client card is ``known`` when 2 and 4 say nothing, unless it repeats the last day to
-enter of an e-visa, or is over and the person can still enter with one.
+enter of an e-visa, or is over and the person can still enter with one. It does not speak in the
+place of a missing stamp.
 
 Nothing is stored: a new paper changes the answer at once, for every reader that asks here.
 """
@@ -39,22 +42,23 @@ from backend.services.crm.client_attention import (
     EPO,
     ITK,
     STAY,
-    VISIT,
+    VISIT_LABEL,
     _as_date,
     _Imm,
     _read,
     _usable,
     _visa_text,
-    build_client_attention,
     classify_document,
     given_after,
     given_on,
+    left_for,
     live_permit,
     read_immigration,
+    says_the_end,
     to_enter_with,
     today_wita,
+    visits_to_come,
 )
-from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX
 from backend.services.crm.paper_holder import names_another
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 
@@ -93,7 +97,7 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]]) -> list[Mapping[str, A
 
 
 def _read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
-    return [i for i in map(read_immigration, documents) if i]
+    return visits_to_come([i for i in map(read_immigration, documents) if i])
 
 
 def _speaks(
@@ -136,19 +140,8 @@ def _is_unread_visa(document: Mapping[str, Any]) -> bool:
 
 def _end_of(live: _Imm, rows: Sequence[Mapping[str, Any]]) -> tuple[date, int | None]:
     """The last day of this stay and the paper that says it; None for the client card."""
-    if live.bucket != VISIT:
-        return live.expiry, live.document_id
-    # Asked on the last day there is, the rule of kita gives the date of every stay.
-    items = build_client_attention(
-        client={},
-        family_members=[],
-        documents=rows,
-        company_links=[],
-        lkpm_reports=[],
-        today=CLIENT_DOCUMENT_DATE_MAX,
-    )["attention"]
-    item = next(i for i in items if i["kind"] == "permit")
-    return date.fromisoformat(item["date"]), item["document_id"]
+    says = says_the_end(live, _read_all(rows))
+    return says.expiry, says.document_id
 
 
 def _dated(document: Mapping[str, Any]) -> dict[str, Any]:
@@ -185,7 +178,8 @@ def decide_stay(
     if live is None and card:
         copied = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
         copied |= {d["expiry_date"] for d in misfiled}
-        if card not in copied and not (entry and card < today <= entry.expiry):
+        no_stamp = entry is not None and entry.label == VISIT_LABEL
+        if card not in copied and not no_stamp and not (entry and card < today <= entry.expiry):
             return StayDate("known", card)
     if live is None and entry is None:
         rows = with_a_permit(misfiled)
@@ -200,7 +194,7 @@ def decide_stay(
         live = None  # the exit is the way back in with the e-visa
     if live:
         end, document_id = _end_of(live, rows)
-    if entry and (live is None or end < today <= entry.expiry):
+    if entry and (live is None or end < today <= entry.expiry or left_for(entry, live, end)):
         return StayDate("entry", None, entry.label, entry.document_id, entry.expiry)
     return StayDate("known", end, live.label, document_id)
 
