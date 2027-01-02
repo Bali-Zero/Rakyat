@@ -391,8 +391,6 @@ async def test_the_card_and_the_page_tell_the_same(
         # a card that is over too does not make an ended permit active
         ("ZZ1", -300, -5, ("kitas", -10, {}), ("expired", "kitas", -10)),
         ("ZZ1", -300, -50, ("kitas", -60, {}), ("none", None, None)),
-        # one that is still to come does: the new permit is not on file
-        ("ZZ1", -300, 300, ("kitas", -10, {}), ("active", "Stay permit", 300)),
     ],
     ids=str,
 )

@@ -8,10 +8,8 @@ contract (`products/garuda-voa/contracts/openapi.yaml`) declares
 "garuda_voa.error.session_required"}` plus three privacy headers. The client
 reads `code` for its error boundary and saw `undefined`.
 
-`contract_401_envelope()` is the whole cure and it is deliberately tiny: it
-maps a path to a `(body, headers)` pair. It cannot grant access — public-ness
-is decided one step earlier in `dispatch`, exclusively by `PUBLIC_ENDPOINTS` —
-and every caller still returns 401 with `WWW-Authenticate: Bearer`.
+These tests check how `contract_401_envelope()` maps a path to a
+`(body, headers)` pair. The decision to admit a request is outside their scope.
 
 The HEADERS are contract, not decoration: `Cache-Control: no-store, private`
 is what keeps a shared cache from storing a refusal for an authenticated
@@ -103,6 +101,18 @@ _NON_STAFF_PATHS = [
 ]
 
 
+def _response_codes(doc: dict, response: dict) -> list[str]:
+    """Follow local OpenAPI response components. Unresolved references fail the check."""
+    seen = set()
+    prefix = "#/components/responses/"
+    while "$ref" in response:
+        ref = response["$ref"]
+        assert ref.startswith(prefix) and ref not in seen, f"Unsupported or cyclic 401 ref: {ref}"
+        seen.add(ref)
+        response = doc["components"]["responses"][ref.removeprefix(prefix)]
+    return response.get("x-error-codes", [])
+
+
 def _frozen_401_session_required_paths(prefix: str) -> set[str]:
     """Every path the frozen contract declares with a 401 SESSION_REQUIRED
     response under `prefix` — derived from the YAML, never typed here."""
@@ -114,15 +124,38 @@ def _frozen_401_session_required_paths(prefix: str) -> set[str]:
         for op in methods.values():
             if not isinstance(op, dict):
                 continue
-            if "SESSION_REQUIRED" in op.get("responses", {}).get("401", {}).get(
-                "x-error-codes", []
-            ):
+            response = op.get("responses", {}).get("401", {})
+            if "SESSION_REQUIRED" in _response_codes(doc, response):
                 found.add(path)
     return found
 
 
 def _frozen_staff_operation_paths() -> set[str]:
     return _frozen_401_session_required_paths("/api/visa/voa/staff/")
+
+
+def test_staff_anchor_counts_referenced_responses(tmp_path: Path, monkeypatch) -> None:
+    path = "/api/visa/voa/staff/synthetic"
+    response = {"$ref": "#/components/responses/Shared"}
+    doc = {
+        "paths": {path: {"get": {"responses": {"401": response}}}},
+        "components": {
+            "responses": {
+                "Shared": {"$ref": "#/components/responses/SignIn"},
+                "SignIn": {"x-error-codes": ["SESSION_REQUIRED"]},
+            }
+        },
+    }
+    contract = tmp_path / "openapi.yaml"
+    contract.write_text(yaml.safe_dump(doc), encoding="utf-8")
+    monkeypatch.setitem(globals(), "_CONTRACT_PATH", contract)
+    assert _frozen_staff_operation_paths() == {path}
+
+
+def test_cyclic_401_reference_fails_the_anchor() -> None:
+    response = {"$ref": "#/components/responses/Loop"}
+    with pytest.raises(AssertionError, match="cyclic"):
+        _response_codes({"components": {"responses": {"Loop": response}}}, response)
 
 
 @pytest.mark.parametrize("path", _STAFF_PATHS)
@@ -225,9 +258,7 @@ def test_privacy_headers_equal_the_frozen_contracts_anchor() -> None:
 
 
 def test_envelope_matches_the_frozen_error_catalog() -> None:
-    """The body is not a hand-typed guess either: it must equal what
-    `garuda_staff_router._ERROR_CATALOG` (itself a verbatim copy of
-    `products/garuda-voa/contracts/errors.yaml`) says SESSION_REQUIRED is.
+    """Compare the body with the staff router's SESSION_REQUIRED entry.
     Imported inside the test rather than at module scope on purpose — the
     middleware must not import a router."""
     from backend.app.routers.garuda_staff_router import _ERROR_CATALOG

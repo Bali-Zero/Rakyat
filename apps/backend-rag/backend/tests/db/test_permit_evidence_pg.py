@@ -13,6 +13,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.crm import permit_page
 from backend.services.documents import visa_ocr_jobs as jobs
 from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
 
@@ -238,7 +239,10 @@ async def archive(pool, monkeypatch):
     await pool.execute("DELETE FROM crm_visa_ocr_jobs; DELETE FROM documents; DELETE FROM clients")
     read = []
 
-    async def page(job):
+    async def page(job, reader=None):
+        # The strict reader is for the permits that wait, the tolerant one for the archive.
+        waits = job.get("attempts") is not None
+        assert reader is (None if waits else permit_page.read_archive_pdf)
         read.append(job["id"])
         return dict(STAY, holder_name="ADA EXAMPLE", entry_deadline=None)
 
@@ -279,7 +283,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
     for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
         saved = json.loads(row["ocr_extracted_data"])
         assert saved.pop("archive_reading") == dict(
-            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}"
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=2
         )
         assert saved == ({"note": "kept"} if row["id"] == 3 else {})
     assert (
@@ -334,7 +338,7 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     await archive(3)
     tried = []
 
-    async def page(job):
+    async def page(job, _reader=None):
         tried.append(job["id"])
         if job["id"] == 2:
             raise ValueError("unsupported_file")
@@ -349,10 +353,29 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     assert tried == [3, 2, 1, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
-        {**STAY, "file_id": "file-old-permit-1"},
-        {"file_id": "file-old-permit-2"},
+        {**STAY, "file_id": "file-old-permit-1", "reader": 2},
+        {"file_id": "file-old-permit-2", "reader": 2},
         None,
     ]
+
+
+async def test_a_reader_that_learned_reads_again_only_what_was_not_read(pool, archive, monkeypatch):
+    for number, was in enumerate(
+        (
+            {"file_id": "file-old-permit-1"},
+            {"file_id": "file-old-permit-2", "reader": 2},
+            {"file_id": "file-old-permit-3", "permit_kind": "itk"},
+        ),
+        1,
+    ):
+        page = json.dumps({"archive_reading": was, "note": "kept"})
+        await archive(number, ocr_extracted_data=f"'{page}'")
+    assert await archive.go() == [1]
+    assert await archive.go() == [1]
+    saved = json.loads(await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1"))
+    assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 2)
+    monkeypatch.setattr(jobs, "_ARCHIVE_READER", 3)
+    assert await archive.go() == [1, 2]
 
 
 @pytest.mark.parametrize(
@@ -369,7 +392,7 @@ async def test_an_old_permit_that_changed_while_it_was_read_keeps_nothing(
 ):
     await archive(1)
 
-    async def page(job):
+    async def page(job, _reader=None):
         await pool.execute(change)
         return dict(STAY)
 

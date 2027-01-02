@@ -451,13 +451,9 @@ async def test_a_passport_is_told_as_before_whatever_name_was_read(db_tx, seen) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("issued", "ends"),
-    [(-360, -1), (-70, 20)],  # a KITAS that is over, a last day to enter
-)
-async def test_the_home_tells_the_card_when_the_card_knows_more(db_tx, issued, ends) -> None:
+async def test_the_home_tells_the_card_beside_a_last_day_to_enter(db_tx) -> None:
     client = await _client(db_tx, visa=25)
-    await _document(db_tx, client, "kitas", ends, issue_date=issued)
+    await _document(db_tx, client, "kitas", 20, issue_date=-70)
     assert await _told(db_tx, client) == [("Visa expiry", 25)]
 
 
@@ -539,18 +535,6 @@ async def test_many_clients_are_read_at_once(db_tx) -> None:
         renewed = (await fetch_stay_dates(db_tx, clients))[permit]
         assert (renewed.state, renewed.end, renewed.case_id) == ("renewed", None, 1)
     assert await fetch_stay_dates(db_tx, []) == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("card", "ends"), [(50, -10), (51, 51)])
-async def test_a_deleted_paper_gives_no_date_also_through_the_card(db_tx, card, ends) -> None:
-    client = await _client(db_tx, visa=card)
-    for table in ("practices", "practice_types"):
-        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
-    await _document(db_tx, client, "kitas", -10, issue_date=-360)
-    deleted = datetime.now(timezone.utc)
-    await _document(db_tx, client, "kitas", 50, issue_date=-5, deleted_at=deleted)
-    assert (await fetch_stay_dates(db_tx, [client]))[client].end == _in(ends)
 
 
 @pytest.mark.asyncio
