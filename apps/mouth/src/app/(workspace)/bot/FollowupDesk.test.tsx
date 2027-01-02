@@ -167,6 +167,7 @@ it("does not infer a language or offer a copy action for a voice note", async ()
   });
   render(<FollowupDesk />);
   fireEvent.click(await screen.findByText("Review draft"));
+  expect(screen.queryByText(/text messages only/i)).not.toBeInTheDocument();
   expect(screen.getByText(/Check the language first/)).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Copy draft" }),

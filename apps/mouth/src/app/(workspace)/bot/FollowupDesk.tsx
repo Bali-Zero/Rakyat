@@ -173,8 +173,7 @@ function Results({ desk }: { desk: Desk }) {
         Automatic replies · last 30 days
       </h2>
       <p className="text-sm text-[var(--tx-secondary)]">
-        {desk.scope === "all" ? "All conversations" : "Assigned to you"} · Text
-        messages only
+        {desk.scope === "all" ? "All conversations" : "Assigned to you"}
       </p>
       <dl className="my-4 grid grid-cols-2 gap-4 border-y border-[var(--bz-border)] py-4 sm:grid-cols-4">
         {Object.entries({
