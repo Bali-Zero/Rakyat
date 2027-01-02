@@ -276,7 +276,28 @@ class TestGetClientProfile:
     async def test_profile_stay_is_none_when_client_not_in_stay_dates(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
     ) -> None:
+        from datetime import timedelta
+
         from backend.app.routers.crm_enhanced import get_client_profile
+
+        soon = date.today() + timedelta(days=30)
+        doc_row = {
+            "id": 11,
+            "document_type": "kitas",
+            "document_category": "immigration",
+            "status": "active",
+            "expiry_date": soon,
+            "issue_date": None,
+            "fiscal_year": None,
+            "fiscal_period": None,
+            "family_member_id": None,
+            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "deleted_at": None,
+            "ocr_extracted_data": None,
+        }
+
+        async def fetch(sql: str, *_args: Any) -> list[dict[str, Any]]:
+            return [doc_row] if "FROM documents d" in sql else []
 
         with (
             patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
@@ -286,13 +307,85 @@ class TestGetClientProfile:
             ),
         ):
             mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
-            mock_db_conn.fetch = AsyncMock(return_value=[])
+            mock_db_conn.fetch = AsyncMock(side_effect=fetch)
             result = await get_client_profile(
                 client_id=42, pool=mock_db_pool, current_user=admin_user
             )
 
         assert "stay" in result and result["stay"] is None
         assert result["attention_error"] is None
+        # Fail closed: raw document dates must not leak as a client permit item.
+        assert [i for i in result["attention"] if i["kind"] == "permit"] == []
+
+    @pytest.mark.asyncio
+    async def test_profile_attention_uses_stay_end_over_mismatched_document_date(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+    ) -> None:
+        from datetime import timedelta
+
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        doc_expiry = date.today() + timedelta(days=30)
+        card_expiry = date.today() + timedelta(days=50)
+        doc_row = {
+            "id": 11,
+            "document_type": "kitas",
+            "document_category": "immigration",
+            "status": "active",
+            "expiry_date": doc_expiry,
+            "issue_date": None,
+            "fiscal_year": None,
+            "fiscal_period": None,
+            "family_member_id": None,
+            "created_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "deleted_at": None,
+            "ocr_extracted_data": None,
+        }
+        stay = StayDate("known", card_expiry, "KITAS", None)
+
+        async def fetch(sql: str, *_args: Any) -> list[dict[str, Any]]:
+            return [doc_row] if "FROM documents d" in sql else []
+
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch(
+                "backend.app.routers.crm_enhanced.fetch_stay_dates",
+                new=AsyncMock(return_value={42: stay}),
+            ),
+        ):
+            mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+            mock_db_conn.fetch = AsyncMock(side_effect=fetch)
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+
+        permits = [i for i in result["attention"] if i["kind"] == "permit"]
+        assert [(i["date"], i["document_id"]) for i in permits] == [(card_expiry.isoformat(), None)]
+        assert result["stay"] == stay._asdict()
+
+    @pytest.mark.asyncio
+    async def test_profile_survives_fetch_stay_dates_failure(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+    ) -> None:
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch(
+                "backend.app.routers.crm_enhanced.fetch_stay_dates",
+                new=AsyncMock(side_effect=RuntimeError("boom")),
+            ),
+        ):
+            mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+            mock_db_conn.fetch = AsyncMock(return_value=[])
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+
+        assert result["attention"] == []
+        assert result["stay"] is None
+        assert result["attention_error"] == "attention_build_failed"
+        assert "boom" not in str(result["attention_error"])
 
     @pytest.mark.asyncio
     async def test_profile_attention_error_is_null_on_success(
