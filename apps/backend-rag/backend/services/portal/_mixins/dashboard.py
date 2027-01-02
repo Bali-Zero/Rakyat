@@ -109,8 +109,9 @@ class PortalDashboardMixin:
         """
         rows = await conn.fetch(
             f"""
-            SELECT d.id, d.document_type, d.status, d.issue_date, d.deleted_at, d.is_archived,
-                   d.expiry_date,
+            SELECT d.id, d.document_type, d.file_name, d.status, d.issue_date, d.deleted_at,
+                   d.is_archived, d.expiry_date,
+                   d.ocr_extracted_data->'raw_response'->>'permit_kind' AS permit_kind,
                    d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                    d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                    d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor

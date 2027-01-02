@@ -13,13 +13,14 @@ from typing import Any, NamedTuple
 import asyncpg
 
 from backend.services.crm.client_attention import (
+    ENTRY,
     EPO,
     ITK,
     STAY,
     VISIT,
     _usable,
     build_client_attention,
-    classify_immigration,
+    classify_document,
 )
 from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX, CLIENT_DOCUMENT_DATE_MIN
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
@@ -40,18 +41,20 @@ class Stay(NamedTuple):
 def _says(document: dict[str, Any]) -> tuple[str, Any]:
     """What a document says: the kind of paper and the date on it."""
     kind, text = (document["document_type"] or "").lower(), document["visa_type"]
-    read = classify_immigration(kind, text)
+    declared = document["permit_kind"]
+    reading = {"raw_response": {"visa_type": text, "permit_kind": declared}}
+    read = classify_document({**document, "ocr_extracted_data": reading})
     if read:
         kind = read[0]
-    elif FAMILY_MERP in permit_families(f"{kind} {text or ''}"):
+    elif declared == "imk" or FAMILY_MERP in permit_families(f"{kind} {text or ''}"):
         # It says how long one may come back, not how long one may stay.
         kind = FAMILY_MERP
     return kind, document["expiry_date"]
 
 
 def gives_no_stay(document: dict[str, Any]) -> bool:
-    """An exit permit (EPO), a re-entry permit, or a paper that was rejected."""
-    return not _usable(document) or _says(document)[0] in {EPO, FAMILY_MERP}
+    """An exit permit (EPO), a re-entry permit, an e-visa to enter with, or a rejected paper."""
+    return not _usable(document) or _says(document)[0] in {EPO, ENTRY, FAMILY_MERP}
 
 
 def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> list[dict[str, Any]]:
@@ -59,15 +62,19 @@ def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> l
 
     With no such permit kita says nothing. The client is then told, in this order: a "visa" file
     whose text kita cannot place, a stamp of the stay (ITK) alone, the visa date on the client card. The
-    card speaks last: its date can be older than a renewal, or later than the end of the stay.
+    card speaks last: its date can be older than a renewal, or later than the end of the stay. It
+    says nothing when it repeats the last day to enter of an e-visa.
     """
-    kinds = {_says(d)[0] for d in documents}
+    said = {_says(d) for d in documents}
+    kinds = {kind for kind, _ in said}
     if kinds & {STAY, VISIT, EPO}:
         return documents
     if "visa" in kinds:
         return [
             {**d, "document_type": "visit visa"} if _says(d)[0] == "visa" else d for d in documents
         ]
+    if (ENTRY, card_date) in said:
+        card_date = None
     end = CLIENT_DOCUMENT_DATE_MIN if ITK in kinds else card_date
     return [*documents, {"document_type": "visit visa", "expiry_date": end}]
 
@@ -81,8 +88,9 @@ async def _read(
     )
     rows = await conn.fetch(
         f"""
-        SELECT d.id, d.document_type, d.status, d.expiry_date, d.issue_date, d.created_at,
-               d.deleted_at, d.is_archived,
+        SELECT d.id, d.document_type, d.file_name, d.status, d.expiry_date, d.issue_date,
+               d.created_at, d.deleted_at, d.is_archived,
+               d.ocr_extracted_data->'raw_response'->>'permit_kind' AS permit_kind,
                d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor,
@@ -94,7 +102,12 @@ async def _read(
         client_id,
     )
     documents = [
-        {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}}
+        {
+            **d,
+            "ocr_extracted_data": {
+                "raw_response": {"visa_type": d["visa_type"], "permit_kind": d["permit_kind"]}
+            },
+        }
         for d in rows
         if _usable(d)
     ]
