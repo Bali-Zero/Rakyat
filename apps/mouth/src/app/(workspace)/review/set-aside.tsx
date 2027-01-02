@@ -40,6 +40,15 @@ interface ParkedPage {
   total: number;
   days: number;
   items: Parked[];
+  /** Whether the server has others after the last one it gave. */
+  more: boolean;
+}
+
+/** What happened to one document: said on its own row, also when the row has nothing else left. */
+interface Said {
+  tone: "ok" | "wait";
+  text: string;
+  left: boolean;
 }
 
 function name({ doc_type }: Parked): string {
@@ -55,40 +64,62 @@ function arrived({ created_at }: Parked): string {
     : "";
 }
 
-export function SetAside({ onBack }: { onBack: () => void }) {
+export function SetAside({
+  onBack,
+  onOpen,
+}: {
+  onBack: () => void;
+  onOpen: (proposalId: number) => void;
+}) {
   const [page, setPage] = useState<ParkedPage | null>(null);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [said, setSaid] = useState<Record<number, Said>>({});
+  const [noMore, setNoMore] = useState(false);
   const looking = useRef<number | null>(null);
   const url = useRef<string>(undefined);
+  const justLeft = useRef<number | null>(null);
+  const waiting = page?.items.filter((i) => !said[i.proposal_id]?.left) ?? [];
 
-  const read = useCallback(async (offset: number) => {
+  const read = useCallback(async (limit: number, offset: number) => {
     try {
-      const next = await api.get<ParkedPage>(
-        `/api/intake/review/parked?limit=${PAGE}&offset=${offset}`,
+      const page = await api.get<Omit<ParkedPage, "more">>(
+        `/api/intake/review/parked?limit=${limit}&offset=${offset}`,
       );
-      setPage((now) => {
-        if (!now || offset === 0) return next;
-        // A paper that arrived meanwhile moves the others down: none is shown twice.
-        const here = new Set(now.items.map((i) => i.proposal_id));
-        const more = next.items.filter((i) => !here.has(i.proposal_id));
-        return { ...next, items: [...now.items, ...more] };
-      });
+      return { ...page, more: offset + page.items.length < page.total };
     } catch (e) {
       logger.warn("set-aside list not available", {
         component: "SetAside",
         metadata: { error: String(e) },
       });
-      if (offset > 0) setSaid({ ok: false, text: "The list did not answer." });
+      return null;
     }
   }, []);
 
   useEffect(() => {
-    void read(0);
+    void read(PAGE, 0).then((first) => first && setPage(first));
   }, [read]);
+
+  // Rows taken out meanwhile move the others up, new ones move them down: the next page overlaps
+  // the last one, and when it brings nothing new the list is read again from the top.
+  const showMore = async (now: ParkedPage) => {
+    setBusy(true);
+    setNoMore(false);
+    const here = new Set(now.items.map((i) => i.proposal_id));
+    const fresh = (p: ParkedPage) =>
+      p.items.filter((i) => !here.has(i.proposal_id));
+    let next = await read(PAGE * 2, Math.max(0, waiting.length - PAGE));
+    let items = next && [...now.items, ...fresh(next)];
+    if (next && !fresh(next).length && next.total > waiting.length) {
+      next = await read(PAGE * 2, 0);
+      items = next && [...fresh(next), ...now.items];
+    }
+    if (next && items) setPage({ ...next, items });
+    else setNoMore(true);
+    setBusy(false);
+  };
 
   const drop = () => {
     if (url.current) URL.revokeObjectURL(url.current);
@@ -113,44 +144,51 @@ export function SetAside({ onBack }: { onBack: () => void }) {
       if (loaded.url) URL.revokeObjectURL(loaded.url);
       return;
     }
+    drop(); // the same document, opened twice before the first answer
     url.current = loaded.url;
     setPreview(loaded);
   };
 
   const putBack = async (item: Parked) => {
-    setBusy(true);
-    setSaid(null);
-    const gone = () => {
-      if (looking.current === item.proposal_id) void show(null);
-      setPage(
-        (now) =>
-          now && {
-            ...now,
-            total: Math.max(now.total - 1, 0),
-            items: now.items.filter((i) => i !== item),
-          },
-      );
-    };
-    try {
-      await api.post(`/api/intake/review/${item.proposal_id}/recover`, {});
-      gone();
-      setSaid({ ok: true, text: `The ${name(item)} is back in the queue.` });
+    const id = item.proposal_id;
+    const say = (tone: Said["tone"], text: string, left: boolean) =>
+      setSaid((now) => ({ ...now, [id]: { tone, text, left } }));
+    const gone = (tone: Said["tone"], text: string) => {
+      if (looking.current === id) void show(null);
+      justLeft.current = id;
+      say(tone, text, true);
+      setPage((now) => now && { ...now, total: Math.max(now.total - 1, 0) });
       onBack();
+    };
+    setBusy(true);
+    try {
+      await api.post(`/api/intake/review/${id}/recover`, {});
+      gone("ok", `The ${name(item)} is back in the queue.`);
     } catch (e) {
-      const moved = e instanceof ApiError && [404, 409].includes(e.status);
-      if (moved) gone();
-      setSaid({
-        ok: false,
-        text: moved
-          ? `The ${name(item)} is no longer set aside: somebody else already moved it.`
-          : `The ${name(item)} was not put back. Try again.`,
-      });
+      const status = e instanceof ApiError ? e.status : 0;
+      if (status === 404 || status === 409)
+        gone(
+          "wait",
+          `The ${name(item)} is no longer set aside: you or somebody else already moved it.`,
+        );
+      else if (status >= 400 && status < 500)
+        say(
+          "wait",
+          `The ${name(item)} was not put back, the server refused it. You can try again.`,
+          false,
+        );
+      else
+        say(
+          "wait",
+          "No clear answer from the server. Try again: if it was already done, this page will say so.",
+          false,
+        );
     } finally {
       setBusy(false);
     }
   };
 
-  if (!page || (page.total === 0 && !said)) return null;
+  if (!page || (page.total === 0 && !page.items.length)) return null;
   return (
     <section
       aria-label="Set aside"
@@ -175,20 +213,42 @@ export function SetAside({ onBack }: { onBack: () => void }) {
           {open ? "." : " if a document is missing."}
         </span>
       </button>
-      {said && (
-        <Notice
-          tone={said.ok ? "ok" : "wait"}
-          role={said.ok ? "status" : "alert"}
-          className="mt-3"
-        >
-          {said.text}
-        </Notice>
-      )}
       {open && (
         <>
           <ul className="mt-3 divide-y divide-[var(--bz-border)]">
             {page.items.map((item) => {
               const id = item.proposal_id;
+              const note = said[id];
+              const which = `the ${name(item)}, ${item.why} ${arrived(item)}`;
+              if (note?.left)
+                return (
+                  <li
+                    key={id}
+                    className="flex flex-wrap items-center gap-3 py-3"
+                  >
+                    <Notice
+                      tone={note.tone}
+                      role="status"
+                      className="min-w-0 flex-1 basis-60"
+                    >
+                      {note.text}
+                    </Notice>
+                    <button
+                      type="button"
+                      // The button that was pressed is gone: the keyboard goes on from here.
+                      ref={(button) => {
+                        if (!button || justLeft.current !== id) return;
+                        justLeft.current = null;
+                        button.focus();
+                      }}
+                      className={BUTTON}
+                      aria-label={`Open it: ${which}`}
+                      onClick={() => onOpen(id)}
+                    >
+                      Open it
+                    </button>
+                  </li>
+                );
               return (
                 <li key={id} className="py-3">
                   <div className="flex flex-wrap items-center gap-3">
@@ -204,7 +264,7 @@ export function SetAside({ onBack }: { onBack: () => void }) {
                       type="button"
                       className={BUTTON}
                       aria-expanded={shown === id}
-                      aria-label={`${shown === id ? "Hide" : "See"} the ${name(item)}, ${item.why}`}
+                      aria-label={`${shown === id ? "Hide" : "See it"}: ${which}`}
                       onClick={() => void show(shown === id ? null : id)}
                     >
                       {shown === id ? "Hide" : "See it"}
@@ -213,12 +273,17 @@ export function SetAside({ onBack }: { onBack: () => void }) {
                       type="button"
                       className={BUTTON}
                       disabled={busy}
-                      aria-label={`Put the ${name(item)} back in the queue, ${item.why}`}
+                      aria-label={`Put it back: ${which}`}
                       onClick={() => void putBack(item)}
                     >
                       Put it back
                     </button>
                   </div>
+                  {note && (
+                    <Notice tone={note.tone} role="alert" className="mt-3">
+                      {note.text}
+                    </Notice>
+                  )}
                   {shown === id && (
                     <div className="mt-3">
                       <DocumentPreview
@@ -236,14 +301,20 @@ export function SetAside({ onBack }: { onBack: () => void }) {
               );
             })}
           </ul>
-          {page.items.length < page.total && (
+          {page.more && (
             <button
               type="button"
               className={cn(BUTTON, "mt-3")}
-              onClick={() => void read(page.items.length)}
+              disabled={busy}
+              onClick={() => void showMore(page)}
             >
               Show more
             </button>
+          )}
+          {noMore && (
+            <Notice tone="wait" role="alert" className="mt-3">
+              The list did not answer. Try again.
+            </Notice>
           )}
         </>
       )}

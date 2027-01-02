@@ -25,16 +25,17 @@ const paper = (id: number, doc_type: string, why: string) => ({
 });
 const INVOICE = paper(1, "invoice", "One of our own invoices.");
 const PHOTO = paper(2, "unknown", "Photo of an object.");
-const LATE = paper(3, "passport", "Client One already has this document.");
+const LATE = paper(3, "passport", "Client One already has this file.");
 
 let pages: Record<string, unknown>;
 const onBack = vi.fn();
+const onOpen = vi.fn();
 const tap = (name: string | RegExp) =>
   act(async () => {
     fireEvent.click(screen.getByRole("button", { name }));
   });
 async function show() {
-  const shown = render(<SetAside onBack={onBack} />);
+  const shown = render(<SetAside onBack={onBack} onOpen={onOpen} />);
   await act(async () => {});
   return shown;
 }
@@ -46,12 +47,13 @@ describe("SetAside", () => {
       "fetch",
       vi.fn(async () => ({ ok: false, status: 410 })),
     );
-    pages = { "0": { total: 1086, days: 30, items: [INVOICE, PHOTO] } };
+    pages = { "20/0": { total: 1086, days: 30, items: [INVOICE, PHOTO] } };
     apiMock.get.mockImplementation(async (url: string) => {
-      const offset = /parked\?limit=20&offset=(\d+)/.exec(url)?.[1];
-      if (!offset) return { ocr_pages: [{ text: `Text of ${url}` }] };
-      if (!pages[offset]) throw new Error("no answer");
-      return pages[offset];
+      const asked = /parked\?limit=(\d+)&offset=(\d+)/.exec(url);
+      if (!asked) return { ocr_pages: [{ text: `Text of ${url}` }] };
+      const page = pages[`${asked[1]}/${asked[2]}`];
+      if (!page) throw new Error("no answer");
+      return page;
     });
     apiMock.post.mockResolvedValue({ status: "review_pending" });
   });
@@ -70,7 +72,7 @@ describe("SetAside", () => {
   });
 
   it("is not there when nothing was set aside or the list does not answer", async () => {
-    pages["0"] = { total: 0, days: 30, items: [] };
+    pages["20/0"] = { total: 0, days: 30, items: [] };
     expect((await show()).container).toBeEmptyDOMElement();
     pages = {};
     expect((await show()).container).toBeEmptyDOMElement();
@@ -79,11 +81,11 @@ describe("SetAside", () => {
   it("shows the document and puts it back in the queue", async () => {
     await show();
     await tap(/Set aside by the system/);
-    await tap(/See the invoice/);
+    await tap(/See it: the invoice/);
     expect(
       screen.getByText("Text of /api/intake/review/1"),
     ).toBeInTheDocument();
-    await tap(/Put the invoice back/);
+    await tap(/Put it back: the invoice/);
     expect(apiMock.post.mock.calls).toEqual([
       ["/api/intake/review/1/recover", {}],
     ]);
@@ -94,36 +96,98 @@ describe("SetAside", () => {
     expect(screen.getByText(/1,085 documents/)).toBeInTheDocument();
     expect(screen.queryByText(/Text of/)).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /See the invoice/ }),
+      screen.queryByRole("button", { name: /See it: the invoice/ }),
     ).toBeNull();
+    const openIt = screen.getByRole("button", { name: /Open it: the invoice/ });
+    expect(openIt).toHaveFocus();
+    await tap(/Open it: the invoice/);
+    expect(onOpen.mock.calls).toEqual([[1]]);
   });
 
-  it("keeps a document that was not put back, and drops one that somebody moved", async () => {
+  it("never says that it failed when it does not know", async () => {
     await show();
     await tap(/Set aside by the system/);
     apiMock.post.mockRejectedValueOnce(new ApiError("down", 503));
-    await tap(/Put the invoice back/);
+    await tap(/Put it back: the invoice/);
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "The invoice was not put back. Try again.",
+      "No clear answer from the server. Try again: if it was already done, this page will say so.",
     );
-    apiMock.post.mockRejectedValueOnce(new ApiError("not parked", 409));
-    await tap(/Put the invoice back/);
-    expect(screen.getByRole("alert")).toHaveTextContent(/already moved it/);
-    expect(
-      screen.queryByRole("button", { name: /See the invoice/ }),
-    ).toBeNull();
     expect(onBack).not.toHaveBeenCalled();
+    apiMock.post.mockRejectedValueOnce(new ApiError("not parked", 409));
+    await tap(/Put it back: the invoice/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "no longer set aside: you or somebody else already moved it",
+    );
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: /See it: the invoice/ }),
+    ).toBeNull();
+  });
+
+  it("keeps a document that the server refused to put back", async () => {
+    await show();
+    await tap(/Set aside by the system/);
+    apiMock.post.mockRejectedValueOnce(new ApiError("no", 403));
+    await tap(/Put it back: the invoice/);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The invoice was not put back, the server refused it.",
+    );
+    expect(
+      screen.getByRole("button", { name: /Put it back: the invoice/ }),
+    ).toBeEnabled();
   });
 
   it("adds the next ones without showing one twice", async () => {
-    pages["2"] = { total: 1087, days: 30, items: [PHOTO, LATE] };
+    pages["40/0"] = { total: 1087, days: 30, items: [PHOTO, LATE] };
     await show();
     await tap(/Set aside by the system/);
     await tap("Show more");
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.getByText(/Client One already has/)).toBeInTheDocument();
+    pages = {};
     await tap("Show more");
     expect(screen.getByRole("alert")).toHaveTextContent("did not answer");
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  describe("when the list moves while it is open", () => {
+    const papers = Array.from({ length: 70 }, (_, i) =>
+      paper(100 + i, "invoice", `Reason ${i}!`),
+    );
+    let set: typeof papers;
+    const seen = (those: typeof papers) => {
+      for (const p of those)
+        expect(screen.getByText(new RegExp(p.why))).toBeInTheDocument();
+    };
+    beforeEach(() => {
+      apiMock.get.mockImplementation(async (url: string) => {
+        const [, limit, offset] = /limit=(\d+)&offset=(\d+)/.exec(url)!;
+        const items = set.slice(Number(offset), Number(offset) + Number(limit));
+        return { total: set.length, days: 30, items };
+      });
+    });
+
+    it("skips none when a colleague puts some back", async () => {
+      set = papers.slice(0, 62);
+      await show();
+      await tap(/Set aside by the system/);
+      set = [...papers.slice(0, 5), ...papers.slice(8, 62)];
+      await tap("Show more");
+      await tap("Show more");
+      seen(papers.slice(0, 62));
+      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    });
+
+    it("starts again from the top when only new ones came in", async () => {
+      set = papers.slice(30);
+      await show();
+      await tap(/Set aside by the system/);
+      set = papers;
+      // The first page again, whole: nothing new below, thirty new above.
+      await tap("Show more");
+      await tap("Show more");
+      seen(papers);
+    });
   });
 });

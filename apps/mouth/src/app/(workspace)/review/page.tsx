@@ -517,12 +517,13 @@ export default function ReviewPage() {
   }, []);
 
   const loadQueue = useCallback(async () => {
-    queueLoadRef.current += 1;
+    const load = (queueLoadRef.current += 1);
     setLoading(true);
     setError(null);
     setMoreError(null);
     try {
       const res = await api.get<QueuePage>(queueUrl(QUEUE_PAGE, 0));
+      if (load !== queueLoadRef.current) return; // a later read is on its way
       const page = res.items ?? [];
       setItems(page);
       setNotLoaded(Math.max(0, (res.total ?? page.length) - page.length));
@@ -1603,7 +1604,10 @@ export default function ReviewPage() {
         </>
       )}
 
-      <SetAside onBack={() => void loadQueue()} />
+      <SetAside
+        onBack={() => void loadQueue()}
+        onOpen={(id) => void openDetail(id)}
+      />
 
       {detail && (
         <div
