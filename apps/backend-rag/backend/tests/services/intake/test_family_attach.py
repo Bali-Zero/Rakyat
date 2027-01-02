@@ -10,7 +10,8 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from backend.services.intake import crm_push, family_attach, routing
+from backend.services.intake import client_enricher, crm_push, family_attach, routing
+from backend.services.intake import writer as intake_writer
 from backend.services.intake.family_attach import Relative, assess
 
 ADA = Relative(7, 11, "Ada Marie Example", "TEST12345", date(2015, 1, 2), True)
@@ -36,6 +37,7 @@ def test_the_number_and_the_whole_name_are_the_relative(fields):
         ([ADA], set(), "ktp", paper(), "not_a_family_document"),
         ([ADA], set(), "passport", paper(number=None), "no_passport_number"),
         ([ADA], set(), "passport", paper(number="A1234"), "no_passport_number"),
+        ([ADA], set(), "passport", paper(number="UNKNOWN"), "no_passport_number"),
         ([ADA], set(), "kitas", paper(passport_number="TEST99999"), "two_passport_numbers"),
         ([ADA], set(), "passport", paper(number="TEST54321"), "number_of_no_relative"),
         ([ADA], {"TEST12345"}, "passport", paper(), "a_client_card_holds_this_number"),
@@ -131,7 +133,8 @@ async def book(tmp_path, monkeypatch):
         monkeypatch.setenv(name, "true")
     deliver = AsyncMock(return_value={"status": "pushed"})
     monkeypatch.setattr(family_attach.intake_crm_delivery, "deliver_committed_to_crm", deliver)
-    monkeypatch.setattr(routing, "_match_sender_phone", AsyncMock(return_value=[]))
+    lookup = AsyncMock(return_value={"state": "not_found"})
+    monkeypatch.setattr(crm_push, "lookup_kitas_holder", lookup)
 
     async def attach():
         return await family_attach.try_family_auto_attach({"id": proposal}, pool)
@@ -140,7 +143,25 @@ async def book(tmp_path, monkeypatch):
         async with pool.acquire() as conn:
             return await conn.fetch(query, *args)
 
-    yield {"attach": attach, "sql": sql, "client": client, "deliver": deliver, "pool": pool}
+    async def permit():
+        for table, column in (
+            ("intake_queue", "stage_output"),
+            ("document_routing_proposal", "routing"),
+        ):
+            await sql(
+                f"UPDATE {table} SET {column} ="
+                f""" replace({column}::text, '"passport"', '"itap"')::jsonb"""
+            )
+
+    yield {
+        "attach": attach,
+        "sql": sql,
+        "client": client,
+        "deliver": deliver,
+        "pool": pool,
+        "lookup": lookup,
+        "permit": permit,
+    }
     await sql(f"DROP SCHEMA {schema} CASCADE")
     await pool.close()
 
@@ -197,6 +218,14 @@ async def test_filed_under_the_relative_and_nothing_goes_on_the_client_card(book
             "'reason', jsonb_build_object('kita_holder', jsonb_build_object('state', 'exact')))",
             "a_client_holds_this_passport_in_kita",
         ),
+        *[
+            (
+                "UPDATE document_routing_proposal SET entity_resolution = jsonb_build_object("
+                f"'reason', jsonb_build_object('kita_holder', jsonb_build_object('state', '{state}')))",
+                "a_client_holds_this_passport_in_kita",
+            )
+            for state in ("name_conflict", "ambiguous", "unverified", "unavailable", "new_state")
+        ],
         (
             "WITH q AS (INSERT INTO intake_queue (instance_id, source, source_ref, blob_path,"
             " blob_hash, pipeline_version, status, intake_key) SELECT 2, source, 'two', blob_path,"
@@ -221,17 +250,19 @@ async def test_the_book_that_counts_is_the_locked_one(book, monkeypatch):
     assert (await book["attach"]())["skipped"] == "a_client_card_holds_this_number"
 
 
-@pytest.mark.parametrize("filed", ["itas", "relative:kitas"])
+@pytest.mark.parametrize("filed", ["itas", "relative:kitas", "relative:kitas_card"])
 async def test_a_stay_permit_under_another_name_is_the_same_paper(book, filed):
-    for table in ("intake_queue SET stage_output", "document_routing_proposal SET routing"):
-        await book["sql"](
-            f"UPDATE {table} = replace({table.split()[-1]}::text, '\"passport\"', '\"itap\"')::jsonb"
-        )
+    await book["permit"]()
     await book["sql"](
         "INSERT INTO documents (client_id, document_type, family_member_id)"
         f" SELECT id, '{filed}', 7 FROM clients"
     )
     assert (await book["attach"]())["skipped"] == "the_relative_has_one"
+
+
+@pytest.mark.parametrize("filed", ["e-visa", "relative:evisa"])
+def test_an_electronic_visa_is_a_visa(filed):
+    assert filed.removeprefix("relative:") in family_attach.names_for("visa")
 
 
 async def test_another_relatives_paper_of_the_type_does_not_count(book):
@@ -242,10 +273,88 @@ async def test_another_relatives_paper_of_the_type_does_not_count(book):
     assert (await book["attach"]())["committed"] is True
 
 
-async def test_a_sender_who_is_another_client_waits(book, monkeypatch):
-    other = [{"id": book["client"] + 1}]
-    monkeypatch.setattr(routing, "_match_sender_phone", AsyncMock(return_value=other))
+@pytest.mark.parametrize("column", ["phone_normalized", "phone", "whatsapp", "hint"])
+async def test_a_sender_who_is_or_may_be_another_client_waits(book, column):
+    other = (
+        await book["sql"]("INSERT INTO clients (full_name) VALUES ('Flo Sample') RETURNING id")
+    )[0]["id"]
+    await book["sql"]("UPDATE intake_queue SET sender_phone = '6281200000001'")
+    if column == "hint":
+        await book["sql"]("UPDATE intake_queue SET client_id_hint = $1", other)
+    else:
+        await book["sql"](f"UPDATE clients SET {column} = '0812 0000-0001' WHERE id = $1", other)
     assert (await book["attach"]())["skipped"] == "the_sender_is_another_client"
+
+
+async def test_the_own_client_as_sender_and_hint_does_not_wait(book):
+    await book["sql"]("UPDATE clients SET whatsapp = '+62 812 0000 0001'")
+    await book["sql"](
+        "UPDATE intake_queue SET sender_phone = '6281200000001', client_id_hint = $1",
+        book["client"],
+    )
+    assert (await book["attach"]())["committed"] is True
+
+
+async def test_what_a_person_undid_is_not_filed_again(book):
+    assert (await book["attach"]())["committed"] is True
+    key = (await book["sql"]("SELECT idempotency_key FROM intake_commit_audit"))[0][0]
+    async with book["pool"].acquire() as conn, conn.transaction():
+        await intake_writer.rollback_commit(
+            conn, client_id=book["client"], idempotency_key=key, committed_by="person"
+        )
+    assert (await book["attach"]())["skipped"] == "a_person_decided"
+
+
+async def test_a_stay_permit_kita_does_not_know_is_filed(book):
+    await book["permit"]()
+    verdict = await book["attach"]()
+    assert verdict["committed"] is True, verdict
+    book["lookup"].assert_awaited()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"state": "unavailable"},
+        {"state": "name_conflict"},
+        {"state": "ambiguous"},
+        {"state": "exact", "id": 900, "uuid": "own"},
+    ],
+    ids=lambda answer: answer["state"],
+)
+async def test_a_stay_permit_waits_unless_kita_knows_no_holder(book, answer):
+    await book["permit"]()
+    own = str((await book["sql"]("SELECT uuid FROM clients"))[0][0])
+    book["lookup"].return_value = answer | ({"uuid": own} if "uuid" in answer else {})
+    verdict = await book["attach"]()
+    assert verdict["committed"] is False, verdict
+    assert await book["sql"]("SELECT * FROM documents") == []
+    book["deliver"].assert_not_awaited()
+
+
+async def test_no_table_is_locked_while_kita_is_asked(book):
+    await book["permit"]()
+    seen = []
+
+    async def lookup(*_):
+        seen.extend(
+            await book["sql"]("SELECT 1 FROM pg_locks WHERE mode = 'ShareLock' AND relation > 0")
+        )
+        # The two rows the answer rests on are held until the paper is filed.
+        for table in ("clients", "client_family_members"):
+            with pytest.raises(asyncpg.LockNotAvailableError):
+                await book["sql"](f"SELECT 1 FROM {table} FOR UPDATE NOWAIT")
+        return {"state": "not_found"}
+
+    book["lookup"].side_effect = lookup
+    assert (await book["attach"]())["committed"] is True
+    assert seen == []
+
+
+async def test_the_number_being_written_by_another_waits(book):
+    async with book["pool"].acquire() as conn, conn.transaction():
+        await client_enricher.acquire_strong_id_lock(conn, "passport", ADA.passport)
+        assert (await book["attach"]())["skipped"] == "the_book_is_changing"
 
 
 @pytest.mark.parametrize("off", ["INTAKE_NAMEID_AUTO_ATTACH_ENABLED", "INTAKE_WRITER_ENABLED"])

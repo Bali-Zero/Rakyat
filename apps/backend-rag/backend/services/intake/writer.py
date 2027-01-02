@@ -424,15 +424,17 @@ async def _check_kitas_review_target(plan: CommitPlan, conn: asyncpg.Connection)
             return KITAS_LOOKUP_UNAVAILABLE
         if previous["state"] == "exact":
             confirmed = previous
+    # A relative's permit goes on only when Kita can be asked and knows no holder of the number.
+    relative = plan.payload.get("family_member_id") is not None
     if not all(reviewed):
-        return KITAS_EVIDENCE_CONFLICT if confirmed else None
+        return KITAS_EVIDENCE_CONFLICT if confirmed or relative else None
     current = await lookup_kitas_holder(*reviewed)
     if current["state"] == "unavailable":
         return KITAS_LOOKUP_UNAVAILABLE
     if confirmed and current != confirmed:
         return KITAS_EVIDENCE_CONFLICT
     if current["state"] != "exact":
-        return None
+        return KITAS_EVIDENCE_CONFLICT if relative and current["state"] != "not_found" else None
     # Lock the local identity through the transaction that files the document.
     selected_uuid = await conn.fetchval(
         "SELECT uuid FROM clients WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",

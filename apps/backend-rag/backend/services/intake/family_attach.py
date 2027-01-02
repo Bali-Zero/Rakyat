@@ -23,6 +23,7 @@ from typing import Any
 
 import asyncpg
 
+from backend.phone_lock import phone_core
 from backend.services.intake import auto_attach, client_enricher, routing
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
@@ -33,12 +34,16 @@ ACTOR = "system:auto-family"
 DOC_TYPES = frozenset({"passport", "itk", "kitas", "itap", "visa"})
 
 # One permit under four names: the reader calls an ITAS "itap" often enough.
-_STAY_PERMITS = ("kitas", "itas", "itap", "kitap")
+_STAY_PERMITS = ("kitas", "itas", "itap", "kitap", "kitas_card")
 _RELATIVES = """SELECT f.id, f.client_id, f.full_name, f.passport_number, f.date_of_birth,
        c.deleted_at IS NULL AND lower(coalesce(c.status, '')) NOT IN ('inactive', 'archived') AS live
 FROM client_family_members f JOIN clients c ON c.id = f.client_id"""
 # A person undid a filing of this paper, or refused these bytes.
-_A_PERSON_SAID_NO = """SELECT 1 FROM intake_commit_audit WHERE queue_id = $1 AND outcome = 'rolled_back'
+# An undo names its proposal, not its queue row.
+_A_PERSON_SAID_NO = """SELECT 1 FROM intake_commit_audit a
+LEFT JOIN document_routing_proposal p ON p.id = a.proposal_id
+LEFT JOIN intake_queue q ON q.id = p.queue_id
+WHERE a.outcome = 'rolled_back' AND (a.queue_id = $1 OR q.id = $1 OR q.blob_hash = $2)
 UNION ALL SELECT 1 FROM document_routing_proposal p JOIN intake_queue q ON q.id = p.queue_id
 WHERE q.blob_hash = $2 AND p.status = 'rejected' LIMIT 1"""
 _HAS_HASH = """SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
@@ -47,6 +52,10 @@ _SAME_BYTES = """SELECT 1 FROM documents d
 LEFT JOIN document_routing_proposal p ON p.id = d.intake_proposal_id
 LEFT JOIN intake_queue q ON q.id = p.queue_id
 WHERE d.client_id = $1 AND (d.content_hash = $2 OR q.blob_hash = $3) LIMIT 1"""
+# A live card other than the relative's that holds the sender's number in any of its three columns.
+_OTHER_SENDER = intake_crm_delivery._PHONE_DUP_OWNERS_SQL.replace(
+    "WHERE id <> $1", "WHERE id <> $1 AND deleted_at IS NULL"
+)
 _HAS_ONE = "SELECT 1 FROM documents WHERE family_member_id = $1 AND document_type = ANY($2::text[]) LIMIT 1"
 
 
@@ -61,13 +70,16 @@ class Relative:
 
 
 def passport_key(value: object) -> str:
-    """At least six characters, and not a blank such as 000000."""
+    """At least six characters and a digit, and not a blank such as 000000."""
     number = re.sub(r"[^A-Z0-9]", "", str(value or "").upper())
-    return number if len(number) >= 6 and len(set(number)) > 2 else ""
+    return number if len(number) >= 6 and len(set(number)) > 2 and re.search(r"\d", number) else ""
 
 
 def names_for(doc_type: str) -> list[str]:
-    return list(_STAY_PERMITS) if doc_type in _STAY_PERMITS else routing.names_of_type(doc_type)
+    if doc_type in _STAY_PERMITS:
+        return list(_STAY_PERMITS)
+    names = routing.names_of_type(doc_type)
+    return [*names, "e-visa"] if doc_type == "visa" else names
 
 
 def assess(
@@ -143,6 +155,8 @@ async def try_family_auto_attach(
         return skip("writer_off")
     try:
         return await _file(proposal_id, pool, skip)
+    except client_enricher.StrongIdLockBusy:
+        return skip("strong_id_lock_busy")
     except (asyncpg.LockNotAvailableError, asyncpg.DeadlockDetectedError):
         return skip("the_book_is_changing")
     except asyncpg.UndefinedTableError:
@@ -152,6 +166,17 @@ async def try_family_auto_attach(
 async def _file(
     proposal_id: int, pool: asyncpg.Pool, skip: Callable[..., dict[str, Any]]
 ) -> dict[str, Any]:
+    # The file is read before anything is locked.
+    async with pool.acquire() as conn:
+        path = await conn.fetchval(
+            "SELECT q.blob_path FROM document_routing_proposal p"
+            " JOIN intake_queue q ON q.id = p.queue_id WHERE p.id = $1",
+            proposal_id,
+        )
+    try:
+        digest = await asyncio.to_thread(_md5, path) if path else None
+    except OSError:
+        digest = None
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute("SET LOCAL lock_timeout = '5s'")
         await auto_attach._lock_queue_row(conn, proposal_id)
@@ -159,7 +184,7 @@ async def _file(
             """
             SELECT p.id, p.queue_id, p.doc_index, p.pipeline_version, p.status,
                    p.entity_resolution, p.routing, p.commit_gate,
-                   q.stage_output, q.sender_phone, q.blob_path, q.blob_hash
+                   q.stage_output, q.sender_phone, q.client_id_hint, q.blob_path, q.blob_hash
             FROM document_routing_proposal p
             JOIN intake_queue q ON q.id = p.queue_id
             WHERE p.id = $1
@@ -176,20 +201,32 @@ async def _file(
         if await conn.fetchval(_A_PERSON_SAID_NO, locked["queue_id"], locked["blob_hash"]):
             return skip("a_person_decided")
         reason = intake_writer._as_dict(locked["entity_resolution"]).get("reason")
-        if intake_writer._as_dict(reason).get("kita_holder", {}).get("state") == "exact":
+        holder = intake_writer._as_dict(reason).get("kita_holder")
+        if intake_writer._as_dict(holder).get("state") not in (None, "not_found"):
             return skip("a_client_holds_this_passport_in_kita")
         doc_type = intake_writer._as_dict(locked["routing"]).get("doc_type")
         extract = intake_writer._as_dict(locked["stage_output"]).get("extract") or {}
         fields = extract.get("fields") or {}
         relative, why = assess(*await _book(conn), doc_type, fields)
         if relative is not None:
-            # Nobody changes the book until this is filed: the answer is the one of the locked book.
-            await conn.execute("LOCK TABLE clients, client_family_members IN SHARE MODE")
+            # The number, then the two rows: the order of every writer that takes this lock.
+            await client_enricher.acquire_strong_id_lock(
+                conn, "passport", passport_key(relative.passport)
+            )
+            await conn.execute(
+                "SELECT 1 FROM client_family_members WHERE id = $1 FOR SHARE", relative.id
+            )
+            await conn.execute("SELECT 1 FROM clients WHERE id = $1 FOR SHARE", relative.client_id)
+            held = (relative.id, relative.client_id)
             relative, why = assess(*await _book(conn), doc_type, fields)
+            if relative is not None and (relative.id, relative.client_id) != held:
+                return skip("the_book_is_changing")
         if relative is None:
             return skip(why)
-        senders = await routing._match_sender_phone(conn, locked["sender_phone"])
-        if senders and relative.client_id not in {row["id"] for row in senders}:
+        core = phone_core(locked["sender_phone"])
+        if locked["client_id_hint"] not in (None, relative.client_id) or (
+            core and await conn.fetchval(_OTHER_SENDER, relative.client_id, core)
+        ):
             return skip("the_sender_is_another_client")
 
         names = names_for(doc_type)
@@ -204,9 +241,7 @@ async def _file(
             return skip("the_relative_has_one")
         if not await conn.fetchval(_HAS_HASH):
             return skip("the_book_has_no_fingerprints")
-        try:
-            digest = await asyncio.to_thread(_md5, locked["blob_path"])
-        except OSError:
+        if digest is None or locked["blob_path"] != path:
             return skip("the_file_cannot_be_read")
         if await conn.fetchval(_SAME_BYTES, relative.client_id, digest, locked["blob_hash"]):
             return skip("the_card_has_this_file")
@@ -221,6 +256,8 @@ async def _file(
             company_explicit=True,
             family_member_id=relative.id,
         )
+        if plan.payload.get("kita_holder"):
+            return skip("a_client_holds_this_passport_in_kita")
         advance = (
             {}
             if plan.blocked
