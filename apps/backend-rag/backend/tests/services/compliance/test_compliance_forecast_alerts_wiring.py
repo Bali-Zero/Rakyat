@@ -116,6 +116,7 @@ class _FakeScanResult:
         )
         self.scan_window_days = 365
         self.generated_at = "2026-07-17T00:00:00+00:00"
+        self.stay_ends = {42: None}
 
 
 def _fake_engine_class(forecasts: list[ComplianceForecast]) -> type:
@@ -143,6 +144,7 @@ async def test_forecasts_flow_into_generate_alerts_when_switch_on(monkeypatch) -
 
     fake_alerts_engine = MagicMock()
     fake_alerts_engine.generate_alerts = AsyncMock(return_value=[MagicMock(), MagicMock()])
+    fake_alerts_engine.close_untrue_stays = AsyncMock(return_value=1)
     build_mock = MagicMock(return_value=fake_alerts_engine)
     monkeypatch.setattr(
         "backend.services.compliance.alert_wiring.build_alerts_engine",
@@ -161,6 +163,8 @@ async def test_forecasts_flow_into_generate_alerts_when_switch_on(monkeypatch) -
     fake_alerts_engine.generate_alerts.assert_awaited_once()
     awaited_forecasts = fake_alerts_engine.generate_alerts.await_args.args[0]
     assert awaited_forecasts is forecasts
+    # Then the open stay alerts are held to the true days that the same scan read.
+    fake_alerts_engine.close_untrue_stays.assert_awaited_once_with({42: None})
     # 2 AlertRow-shaped objects returned by the (mocked) engine -> reflected verbatim.
     assert response["alerts_generated"] == 2
     assert "alerts_error" not in response
