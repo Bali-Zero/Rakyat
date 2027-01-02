@@ -11,19 +11,21 @@
     <text x="124" y="220" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Kirim Data</text>
     <text x="124" y="258" font-size="14" fill="#94a3b8" text-anchor="middle">= draf dibuat</text>
     <rect x="228" y="76" width="184" height="200" rx="12" fill="#ffffff" stroke="#d8d4cc"/>
-    <text x="320" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">2 · Kirim di OSS</text>
-    <text x="320" y="136" font-size="15" fill="#475372" text-anchor="middle">klik “View”,</text>
-    <text x="320" y="156" font-size="15" fill="#475372" text-anchor="middle">periksa angka, “Print”,</text>
-    <text x="320" y="176" font-size="15" fill="#475372" text-anchor="middle">kirim di OSS dengan</text>
-    <text x="320" y="196" font-size="15" fill="#475372" text-anchor="middle">akun perusahaan</text>
+    <text x="320" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">2 · Validate &amp; setuju</text>
+    <rect x="252" y="124" width="136" height="32" rx="6" fill="#ffffff" stroke="#5e7fb5"/>
+    <text x="320" y="146" font-size="15" font-weight="600" fill="#5e7fb5" text-anchor="middle">Validate</text>
+    <text x="320" y="180" font-size="14" fill="#475372" text-anchor="middle">klien: “Approve Draft”</text>
+    <text x="320" y="198" font-size="14" fill="#475372" text-anchor="middle">di portal, atau admin CRM</text>
+    <text x="320" y="230" font-size="15" font-weight="600" fill="#3f7d5c" text-anchor="middle">status: Approved</text>
     <rect x="424" y="76" width="184" height="200" rx="12" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
-    <text x="516" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">3 · Catat di Kita</text>
-    <rect x="444" y="128" width="144" height="34" rx="6" fill="#c9a96e"/>
-    <text x="516" y="151" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">Mark Submitted</text>
-    <text x="516" y="182" font-size="14" fill="#475372" text-anchor="middle">→ “Confirm”</text>
-    <rect x="444" y="196" width="144" height="34" rx="6" fill="#ffffff" stroke="#5e7fb5"/>
-    <text x="516" y="219" font-size="15" font-weight="600" fill="#5e7fb5" text-anchor="middle">Upload Receipt</text>
-    <text x="516" y="252" font-size="14" fill="#475372" text-anchor="middle">OSS Receipt Number → “Save”</text>
+    <text x="516" y="108" font-size="18" font-weight="600" fill="#16213a" text-anchor="middle">3 · OSS &amp; catat</text>
+    <text x="516" y="132" font-size="14" fill="#475372" text-anchor="middle">kirim di OSS dulu</text>
+    <rect x="444" y="144" width="144" height="32" rx="6" fill="#c9a96e"/>
+    <text x="516" y="166" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">Mark Submitted</text>
+    <text x="516" y="194" font-size="14" fill="#475372" text-anchor="middle">→ “Confirm”</text>
+    <rect x="444" y="204" width="144" height="32" rx="6" fill="#ffffff" stroke="#5e7fb5"/>
+    <text x="516" y="226" font-size="15" font-weight="600" fill="#5e7fb5" text-anchor="middle">Upload Receipt</text>
+    <text x="516" y="258" font-size="13" fill="#475372" text-anchor="middle">OSS Receipt Number → “Save”</text>
   </g>
   <text x="32" y="312" font-family="system-ui, sans-serif" font-size="17" fill="#d4845a">“Mark Submitted” hanya SETELAH laporan benar-benar terkirim di OSS.</text>
   <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>

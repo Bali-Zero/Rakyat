@@ -73,7 +73,7 @@ export const BASICS: GuideMorningItem[] = [
     detail: "Angka di lonceng = yang belum dibaca. Klik untuk melihat semuanya.",
   },
   {
-    text: "“Data requests” di menu COMPLIANCE: permintaan klien tentang data pribadinya.",
+    text: "“Data requests” di menu kiri: permintaan klien tentang data pribadinya.",
     href: "/privacy-requests",
     detail: "Klien bisa minta melihat, memperbaiki, atau menghapus datanya. Tindak lanjuti dari halaman itu.",
   },
@@ -187,14 +187,14 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "lkpm",
         title: "Siapkan dan kirim LKPM",
         steps: [
-          "Di “LKPM”, pilih kuartal dan tahun, lalu klik “Submit Data” di kanan atas dan pilih perusahaannya di kolom “Company”.",
-          "Isi angka realisasi investasi dan tenaga kerja, lalu klik “Kirim Data”. Ini membuat draf laporan.",
-          "Klik “View” untuk membuka draf, periksa angkanya, lalu “Print” kalau perlu. Kirim laporannya di OSS memakai akun perusahaan itu.",
-          "Sudah kirim di OSS? Klik “Mark Submitted” → “Confirm”, lalu “Upload Receipt”, isi “OSS Receipt Number” → “Save”.",
+          "Di “LKPM”, pilih kuartal dan tahun, klik “Submit Data” di kanan atas, pilih perusahaan di kolom “Company”, isi angka realisasi investasi dan tenaga kerja, lalu klik “Kirim Data”. Ini membuat draf laporan.",
+          "Klik “Validate” pada baris draf. Kalau valid, laporan siap untuk persetujuan; kalau belum, perbaiki angkanya mengikuti alert.",
+          "Klien menyetujui di portalnya (tombol “Approve Draft”), atau admin CRM yang menyetujui. Setelah itu statusnya “Approved”.",
+          "Kirim laporan di OSS memakai akun perusahaan. Lalu di Kita: “View” → “Mark Submitted” → “Confirm”, dan “Upload Receipt” → isi “OSS Receipt Number” → “Save”.",
         ],
         image: {
           src: "/static/panduan/lkpm-flow.svg",
-          alt: "Contoh alur LKPM: Submit Data dan Kirim Data membuat draf, View dan Print untuk kirim di OSS, lalu Mark Submitted dan Upload Receipt.",
+          alt: "Contoh alur LKPM: Kirim Data membuat draf, Validate lalu persetujuan klien atau admin menjadi Approved, kirim di OSS, Mark Submitted dan Upload Receipt.",
         },
       },
     ],
@@ -209,7 +209,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "“Mark Submitted” tidak muncul.",
-        fix: "Laporan harus berstatus “Approved” dulu. Ingat: klik “Mark Submitted” hanya SETELAH laporan benar-benar dikirim di OSS.",
+        fix: "Laporan harus berstatus “Approved” dulu: klik “Validate”, lalu klien menyetujui di portalnya (“Approve Draft”) atau admin CRM yang menyetujui. Ingat: “Mark Submitted” hanya SETELAH laporan benar-benar dikirim di OSS.",
       },
       {
         problem: "Tanggal jatuh tempo berbeda dengan catatanmu.",
@@ -227,8 +227,8 @@ export const DEPARTMENTS: GuideDepartment[] = [
         href: "/hr",
       },
       {
-        text: "Atasan: buka “My HR” — kartu “Leave to approve” menunjukkan cuti yang menunggu persetujuanmu.",
-        href: "/hr",
+        text: "Atasan: ada email “Leave Request — [nama]”? Klik link “Review in HR Dashboard” di email itu — bagian “Pending Approval” menunggu keputusanmu.",
+        href: "/hr/leave",
       },
     ],
     tasks: [
@@ -249,13 +249,13 @@ export const DEPARTMENTS: GuideDepartment[] = [
         id: "approve-leave",
         title: "Setujui cuti tim (untuk atasan)",
         steps: [
-          "Buka “My HR”, lalu kartu “Leave to approve” (admin HR: tab “Leave”). Daftar pengajuan cuti timmu ada di sana.",
+          "Buka email notifikasi cuti dan klik link “Review in HR Dashboard” (atau langsung ke /hr/leave). Bagian “Pending Approval” berisi pengajuan yang menunggu keputusanmu. Admin HR juga melihat tab “Leave” dan kartu “Leave to approve” di My HR.",
           "Periksa tanggal dan sisa cuti anggota tim terkait.",
           "Klik ikon centang (“Approve”) untuk menyetujui, atau ikon silang (“Reject”), isi “Rejection reason...”, lalu klik “Confirm”.",
         ],
         image: {
           src: "/static/panduan/leave-approve.svg",
-          alt: "Contoh pengajuan cuti fiktif Budi Contoh di My HR Leave, dengan ikon centang Approve dan silang Reject.",
+          alt: "Contoh pengajuan cuti fiktif Budi Contoh di bagian Pending Approval, dengan ikon centang Approve dan silang Reject.",
         },
       },
       {
@@ -275,7 +275,7 @@ export const DEPARTMENTS: GuideDepartment[] = [
       },
       {
         problem: "Tidak bisa “Approve”.",
-        fix: "Hanya atasan yang ditunjuk yang bisa menyetujui, dan bukan untuk permintaanmu sendiri.",
+        fix: "Hanya atasan yang ditunjuk yang bisa menyetujui, dan bukan untuk permintaanmu sendiri. Kalau bagian “Pending Approval” tidak ada, berarti tidak ada pengajuan yang menunggu keputusanmu.",
       },
       {
         problem: "Slip gaji bulan ini belum muncul.",

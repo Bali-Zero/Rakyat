@@ -1,20 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Contoh persetujuan cuti">
   <rect width="640" height="360" fill="#f4f1ea"/>
-  <text x="32" y="52" font-family="system-ui, sans-serif" font-size="26" font-weight="600" fill="#16213a">My HR · Leave — menunggu persetujuanmu</text>
-  <rect x="32" y="72" width="576" height="180" rx="12" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
-  <text x="56" y="110" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Budi Contoh — Cuti Tahunan</text>
-  <text x="56" y="140" font-family="system-ui, sans-serif" font-size="18" fill="#475372">12–14 Jan 2027 · 3 hari · sisa cuti: 9 hari</text>
-  <circle cx="416" cy="196" r="22" fill="#ffffff" stroke="#3f7d5c" stroke-width="2"/>
-  <path d="M406 196 l7 7 l14 -15" stroke="#3f7d5c" stroke-width="3" fill="none"/>
-  <text x="416" y="238" font-family="system-ui, sans-serif" font-size="14" fill="#3f7d5c" text-anchor="middle">Approve</text>
-  <circle cx="486" cy="196" r="22" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
-  <path d="M478 188 l16 16 M494 188 l-16 16" stroke="#475372" stroke-width="3"/>
-  <text x="486" y="238" font-family="system-ui, sans-serif" font-size="14" fill="#475372" text-anchor="middle">Reject</text>
-  <rect x="524" y="176" width="72" height="40" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
-  <text x="560" y="192" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">Rejection</text>
-  <text x="560" y="206" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">reason...</text>
-  <text x="56" y="196" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Ikon centang = setujui.</text>
-  <text x="56" y="220" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Ikon silang = tolak, isi alasan,</text>
-  <text x="32" y="288" font-family="system-ui, sans-serif" font-size="17" fill="#d4845a">lalu klik “Confirm”. Kamu tidak bisa menyetujui cutimu sendiri.</text>
+  <text x="32" y="52" font-family="system-ui, sans-serif" font-size="26" font-weight="600" fill="#16213a">HR Leave — Pending Approval</text>
+  <text x="32" y="80" font-family="system-ui, sans-serif" font-size="16" fill="#475372">Dari email “Leave Request”, klik link “Review in HR Dashboard”.</text>
+  <rect x="32" y="96" width="576" height="168" rx="12" fill="#ffffff" stroke="#d4845a" stroke-width="2"/>
+  <text x="56" y="132" font-family="system-ui, sans-serif" font-size="22" font-weight="600" fill="#16213a">Budi Contoh — Cuti Tahunan</text>
+  <text x="56" y="162" font-family="system-ui, sans-serif" font-size="18" fill="#475372">12–14 Jan 2027 · 3 hari · sisa cuti: 9 hari</text>
+  <circle cx="416" cy="212" r="22" fill="#ffffff" stroke="#3f7d5c" stroke-width="2"/>
+  <path d="M406 212 l7 7 l14 -15" stroke="#3f7d5c" stroke-width="3" fill="none"/>
+  <text x="416" y="252" font-family="system-ui, sans-serif" font-size="14" fill="#3f7d5c" text-anchor="middle">Approve</text>
+  <circle cx="486" cy="212" r="22" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+  <path d="M478 204 l16 16 M494 204 l-16 16" stroke="#475372" stroke-width="3"/>
+  <text x="486" y="252" font-family="system-ui, sans-serif" font-size="14" fill="#475372" text-anchor="middle">Reject</text>
+  <rect x="524" y="192" width="72" height="40" rx="6" fill="#faf8f3" stroke="#d8d4cc"/>
+  <text x="560" y="208" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">Rejection</text>
+  <text x="560" y="222" font-family="system-ui, sans-serif" font-size="11" fill="#94a3b8" text-anchor="middle">reason...</text>
+  <text x="56" y="212" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Ikon centang = setujui.</text>
+  <text x="56" y="236" font-family="system-ui, sans-serif" font-size="16" fill="#94a3b8">Ikon silang = tolak, isi alasan,</text>
+  <text x="32" y="300" font-family="system-ui, sans-serif" font-size="17" fill="#d4845a">lalu klik “Confirm”. Kamu tidak bisa menyetujui cutimu sendiri.</text>
   <text x="616" y="352" font-family="system-ui, sans-serif" font-size="13" fill="#94a3b8" text-anchor="end">CONTOH · DATA FIKTIF</text>
 </svg>

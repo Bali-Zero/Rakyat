@@ -33,8 +33,9 @@ export async function generateMetadata({
  * or three most common tasks in numbered steps with a picture, and what to
  * do when something goes wrong. Static content, rendered per request behind
  * the session gate (panduan/layout.tsx is force-dynamic), one column — a
- * phone reads it in about two minutes. An unknown slug is a real 404 via
- * notFound(), never a rendered shell.
+ * phone reads it in about two minutes. An unknown slug hits notFound() and
+ * renders the not-found UI, never a guide shell (the HTTP status under the
+ * workspace loading.tsx streaming boundary is not asserted here).
  */
 export default async function PanduanDepartmentPage({ params }: PageProps) {
   const { reparto } = await params;

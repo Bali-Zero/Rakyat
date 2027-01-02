@@ -140,7 +140,7 @@ describe("panduan department page", () => {
     },
   );
 
-  it("404s an unknown department instead of rendering a shell", async () => {
+  it("rejects an unknown department via notFound instead of rendering a shell", async () => {
     await expect(
       PanduanDepartmentPage({
         params: Promise.resolve({ reparto: "not-a-dept" }),
