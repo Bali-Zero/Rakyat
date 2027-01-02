@@ -314,6 +314,25 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
 
 
 @pytest.mark.asyncio
+async def test_a_visit_after_an_exit_that_is_only_a_case_has_the_day_of_its_stamp(db_tx) -> None:
+    client = await _client(db_tx)
+    await _document(db_tx, client, "kitas", 200, issue_date=-200)
+    await _document(db_tx, client, "itk", 20, issue_date=-10)
+    for table in ("practices", "practice_types"):
+        await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
+    await db_tx.execute(
+        "INSERT INTO practice_types (id, code, name, category)"
+        " VALUES (1, 'other_epo', 'Type', 'other')"
+    )
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
+        " VALUES (1, $1, 1, 'completed', now() - interval '40 days')",
+        client,
+    )
+    assert await _told(db_tx, client) == [("End of stay", 20)]
+
+
+@pytest.mark.asyncio
 async def test_every_type_of_case_that_gives_or_ends_a_stay_is_read(db_tx) -> None:
     client = await _client(db_tx)
     for table in ("practices", "practice_types"):

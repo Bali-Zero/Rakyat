@@ -219,8 +219,8 @@ def exit_papers(
 ) -> list[dict[str, Any]]:
     """A completed exit, as the exit paper that it gave.
 
-    It is of the day that the case was completed, unless a permit was given since the case began: that
-    one came after the exit, and the case was closed late.
+    It is of the day that the case was completed, unless a permit was given while the case was under
+    way: that one came after the exit, and the case was closed late.
     """
     given = [i.issue for i in _given(map(_as_a_visit, documents))]
     days = [

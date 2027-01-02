@@ -67,7 +67,11 @@ def test_the_case_that_gave_the_permit_does_not_renew_it() -> None:
 
 @pytest.mark.parametrize(
     ("kind", "issued", "ends", "began", "completed"),
-    [("itk", -20, 10, -25, -2), ("kitas", -100, 80, -110, -5), ("kitas", -100, 80, -100, 0)],
+    [
+        ("itk", -20, 10, -25, -2),
+        ("kitas", -100, 80, -110, -5),
+        ("kitas", -100, 80, -100, 0),
+    ],
 )
 def test_a_case_that_was_closed_late_does_not_renew_the_permit_it_gave(
     kind, issued, ends, began, completed
@@ -79,6 +83,11 @@ def test_a_case_that_was_closed_late_does_not_renew_the_permit_it_gave(
     assert stay(permit, left, cases=[case]).state == "closed"
 
 
+def test_a_kitas_case_closed_months_late_does_not_renew_the_kitas_it_gave() -> None:
+    case = done(-5, began=-200, to_reside=True)
+    assert stay(paper(1, "kitas", -180, 2), cases=[case]).end == day(2)
+
+
 def test_an_e_visa_to_enter_with_is_not_the_permit_of_its_case() -> None:
     case = done(-5, began=-110, to_reside=True)
     assert stay(paper(1, "kitas", -100, -11), cases=[case]).state == "renewed"
@@ -88,6 +97,8 @@ def test_a_visa_that_kita_cannot_place_can_be_given_after_an_exit_case() -> None
     old, visa = paper(1, "kitas", -400, 200), paper(2, "visa", -25, 5, title="MULTIPLE ENTRY")
     stamp, late_exit = paper(5, "itk", -25, 5), done(-1, closes=True, began=-35)
     assert stay(old, visa, stamp, cases=[late_exit]).document_id == 5
+    undated = paper(6, "itk", None, 40, created_at=at(-20))
+    assert stay(old, visa, undated, cases=[late_exit]).document_id == 6
     left, its_case = done(-35, closes=True, began=-40), done(-1, began=-30, number=8)
     assert stay(old, visa, stamp, cases=[left, its_case]).end == day(5)
     # Given after the e-visa, it is the stay that the person entered for.
@@ -110,6 +121,12 @@ def test_an_exit_that_was_closed_late_does_not_close_the_next_permit() -> None:
     left, case = paper(3, "epo", -60, -53), done(-3, closes=True, began=-62)
     assert stay(old, left, new, cases=[case]).end == day(355)
     assert stay(old, new, cases=[case]).end == day(355)
+    # given on the day that the case began
+    assert stay(new, cases=[case._replace(began_on=day(-10))]).end == day(355)
+    # A permit given after the case was closed says nothing of when the person left: what was filed
+    # before that day is closed.
+    kitap, stamp = paper(4, "kitap", None, 30, created_at=at(-366)), paper(5, "itk", -89, 89)
+    assert stay(kitap, stamp, cases=[done(-365, closes=True, began=-410)]).end == day(89)
     # With no issue date nothing says that the permit came after the exit.
     undated = {**new, "issue_date": None}
     assert stay(undated, cases=[case]).state == "closed"
@@ -290,6 +307,9 @@ def test_a_renewal_is_completed_after_the_middle_and_in_the_last_90_days() -> No
     assert stay(paper(1, "itk", -31, 29), cases=[done(0)]).state == "renewed"
     assert stay(kitas, cases=[done(0)]).end == day(90)
     assert stay(paper(1, "kitas", -276, 89), cases=[done(0)]).state == "renewed"
+    # of a visa to enter with for years, only the last 90 days say that it was replaced
+    assert stay(paper(1, "visit visa", -600, 90), cases=[done(0)]).state == "entry"
+    assert stay(paper(1, "visit visa", -600, 89), cases=[done(0)]).state == "renewed"
 
 
 @pytest.mark.parametrize(
