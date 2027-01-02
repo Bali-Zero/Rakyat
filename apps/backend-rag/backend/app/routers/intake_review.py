@@ -613,6 +613,78 @@ async def list_ready(
 
 
 # --------------------------------------------------------------------------- #
+# GET /parked — what the machine set aside, and why
+# --------------------------------------------------------------------------- #
+def _why_parked(status: str, gate: dict[str, Any], client: str | None) -> str:
+    """The reason in words; what is not known is said as it is, never guessed."""
+    if gate.get("own_invoice"):
+        return "One of our own invoices."
+    if reason := gate.get("parked_reason"):
+        return f"{str(reason).rstrip('.')}."
+    if status == "duplicate":
+        return f"{client or 'The client'} already has this document."
+    return "Nothing could be read on it."
+
+
+@router.get("/parked")
+async def list_parked(
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+    limit: int = Query(20, ge=1, le=50),
+    offset: int = Query(0, ge=0),
+) -> dict[str, Any]:
+    """The documents of the last days that were set aside without a person, newest arrival first.
+
+    Nobody has to look at them: the list is here so that a wrong one can be found and sent back
+    with ``/{proposal_id}/recover``. Same RBAC and source gate as ``/queue``; no OCR text and no
+    email address leaves this endpoint.
+    """
+    admin, user_email = _reviewer_identity(user)
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            WITH parked AS MATERIALIZED (
+                SELECT p.id, p.status, p.routing->>'doc_type' AS doc_type, p.commit_gate,
+                       p.routing->>'client_id' AS client_id, q.created_at
+                FROM document_routing_proposal p
+                JOIN intake_queue q ON q.id = p.queue_id
+                WHERE p.status IN ('quarantine', 'duplicate')
+                  AND q.source = ANY($1::text[])
+                  AND ($2::boolean OR lower(q.received_by) = $3)
+                  AND q.created_at > now() - make_interval(days => $4)
+            ), page AS (
+                SELECT *, count(*) OVER () AS total FROM parked
+                ORDER BY created_at DESC, id DESC
+                LIMIT $5 OFFSET $6
+            )
+            SELECT page.*, c.full_name
+            FROM page
+            LEFT JOIN clients c ON c.id::text = page.client_id AND c.deleted_at IS NULL
+            ORDER BY page.created_at DESC, page.id DESC
+            """,
+            list(_review_source_allowlist()),
+            admin,
+            user_email,
+            READY_DAYS,
+            limit,
+            offset,
+        )
+    return {
+        "total": rows[0]["total"] if rows else 0,
+        "days": READY_DAYS,
+        "items": [
+            {
+                "proposal_id": row["id"],
+                "doc_type": row["doc_type"],
+                "why": _why_parked(row["status"], _as_dict(row["commit_gate"]), row["full_name"]),
+                "created_at": _iso(row["created_at"]),
+            }
+            for row in rows
+        ],
+    }
+
+
+# --------------------------------------------------------------------------- #
 # Destination pickers (STATIC routes — registered BEFORE /{proposal_id} so the
 # int path-converter never swallows them)
 # --------------------------------------------------------------------------- #
