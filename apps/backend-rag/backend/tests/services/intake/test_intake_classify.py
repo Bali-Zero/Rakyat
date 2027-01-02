@@ -255,6 +255,40 @@ async def test_stay_permit_itap_not_passport():
     assert r["via"] == "stay_permit_override"
 
 
+_NOTE = "2.This stay permit can be extended or converted it into\npermanent stay permit."
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        # Printed title, in either language; the note is on every limited permit.
+        ("RESIDENCE PERMIT\nIZIN TINGGAL TERBATAS\nPERMIT NUMBER : X\n" + _NOTE, "itas"),
+        ("ITAS\nPERMIT NUMBER : X\n" + _NOTE, "itas"),
+        ("PERMANENT RESIDENCE PERMIT\nIZIN TINGGAL TETAP\nPERMIT NUMBER : X", "itap"),
+        ("Kartu Izin Tinggal Tetap Elektronik (e-KITAP)\nPermit Number\nX", "itap"),
+        # The notes of a permanent permit can speak of a limited one.
+        ("ITAP\nPERMIT NUMBER : X\nconverted it into\nlimited stay permit.", "itap"),
+        # No title in the text: the last class in the number.
+        ("PERMIT NUMBER : 2C2C2C22E0000000-C\n" + _NOTE, "itas"),
+        ("PERMIT NUMBER : E28A2C1300E0000000000\n" + _NOTE, "itas"),
+        ("PERMIT NUMBER : C12C42E0000000-C\n" + _NOTE, "itas"),
+        ("PERMIT NUMBER : 2D412D41EB000000-C\n" + _NOTE, "itap"),
+        ("PERMIT NUMBER : 2C2C2D41EB000000-C\nSTAY PERMIT EXPIRY : 01/01/2031", "itap"),
+        # The re-entry permit of a permanent resident is not a permanent permit.
+        ("Permit Number\n2D412M1XEB0000000\nLimited Stay", "itas"),
+        # Neither: the note alone never makes it permanent, the rest is as before.
+        ("STAY PERMIT\n" + _NOTE, "itas"),
+        ("VISIT STAY PERMIT\nPERMIT NUMBER : X\n" + _NOTE, "itk"),
+        ("KITAS/KITAP\nStay permit holders", "itap"),
+        ("VISIT STAY PERMIT\nPERMIT NUMBER : X\nconverted into\nlimited stay permit.", "itk"),
+        # Two permits in one file.
+        ("IZIN TINGGAL TERBATAS\nX\nIZIN TINGGAL TETAP\n" + _NOTE, "itap"),
+    ],
+)
+def test_the_kind_of_a_permit_is_what_it_prints_about_itself(text, kind):
+    assert cls._stay_permit_subtype(text) == kind
+
+
 @pytest.mark.asyncio
 async def test_real_passport_still_passport_innocence():
     # INNOCENCE: a genuine passport (proposal 12927 head "PASSPORT / AUSTRALIA")

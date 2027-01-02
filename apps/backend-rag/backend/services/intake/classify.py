@@ -854,20 +854,51 @@ _STAY_PERMIT_SUBTYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# A title is a line of its own, in one or two languages. In a sentence the same words say nothing
+# about the paper: every limited permit notes that it can be converted into a permanent one.
+_PERMIT_TITLES: dict[str, re.Pattern[str]] = {
+    kind: re.compile(rf"(?:(?:{words})(?: |$))+")
+    for kind, words in {
+        "itap": "izin tinggal tetap|permanent (?:stay|residence) permit|k?itap",
+        "itas": "izin tinggal terbatas|limited (?:stay|residence) permit|k?itas",
+        "itk": "izin tinggal kunjungan|visit stay permit|itk",
+    }.items()
+}
+_TITLE_EXTRAS = re.compile(r"[\W_]+|\b(?:kartu|card|elektronik|electronic|e)\b")
+# The number opens with the visa of entry and the earlier permits; the last class is the permit's
+# own: 2C is limited, 2D is permanent. Another class after it is a re-entry permit.
+_PERMIT_CLASS = re.compile(
+    r"permit\s*(?:number|index)[\s:.]*(?:[a-f]\d\d?[a-z]?)?(?:2[a-d](?:\d\d)?)*2([cd])\d\d(?!2[a-z])"
+)
+_CONVERSION_NOTE = re.compile(r"(?:extend|convert)[^.]{0,60}?(?:permanent|limited)\s+stay")
+
+
+def _printed_permit_kinds(low: str) -> set[str]:
+    """The kinds named by the titles of a lower-cased text or, without a title, by its number."""
+    lines = {" ".join(_TITLE_EXTRAS.sub(" ", line).split()) for line in low.splitlines()}
+    titles = {k for k, title in _PERMIT_TITLES.items() if any(map(title.fullmatch, lines))}
+    return titles or {"itas" if c == "c" else "itap" for c in _PERMIT_CLASS.findall(low)}
+
+
 def _stay_permit_subtype(text: str) -> str | None:
     """Return itk/itas/itap if OCR text is an izin-tinggal card, else None.
 
     Deterministic, text-only, no model. A document is a stay permit iff it
-    carries ANY :data:`_STAY_PERMIT_MARKERS` token. The subtype is then chosen
-    by :data:`_STAY_PERMIT_SUBTYPES` (most-specific family first); if a permit
-    is detected but no subtype family matches, we default to ``itas`` (the most
-    common card) -- but we NEVER fall back to passport.
+    carries ANY :data:`_STAY_PERMIT_MARKERS` token. What the permit prints about
+    itself decides the subtype. When that is missing or names two kinds,
+    :data:`_STAY_PERMIT_SUBTYPES` decides (most-specific family first) on the text
+    without the conversion note; if no subtype family matches, we default to
+    ``itas`` (the most common card) -- but we NEVER fall back to passport.
     """
     low = text.lower()
     if not any(m in low for m in _STAY_PERMIT_MARKERS):
         return None
+    low = _CONVERSION_NOTE.sub(" ", low)
+    printed = _printed_permit_kinds(low)
+    if len(printed) == 1:
+        return printed.pop()
     for subtype, markers in _STAY_PERMIT_SUBTYPES:
-        if any(m in low for m in markers):
+        if subtype in printed or any(m in low for m in markers):
             return subtype
     return "itas"
 
