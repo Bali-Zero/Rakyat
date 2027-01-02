@@ -98,3 +98,25 @@ async def test_non_text_turns_use_only_the_delivery_record(db_conn, kind, manual
         assert rows[0]["automatic"] is not manual
     bell = await db_conn.fetchrow(fixture + " SELECT * FROM (" + BELL + ") x", *args)
     assert bell["pending"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("message_error", "fall_off", "manual"),
+    [
+        ("aborted_human_takeover", "stand_down_fence_lost", True),
+        ("aborted_human_takeover_codex_drift", "stand_down_drift", True),
+        ("aborted_focus_drift", "stand_down_drift", False),
+    ],
+)
+async def test_stable_message_error_wins_over_a_late_fall_off_write(
+    db_conn, message_error, fall_off, manual
+):
+    fixture = _FIXTURE.replace("'delivered',NULL,now()", "'failed',$6::text,now()").replace(
+        "'done','support_abstain',true,NULL::timestamp,NULL::text",
+        "'failed',NULL::text,true,NULL::timestamp,$7::text",
+    )
+    args = "staff", False, sorted(TEAM_ROLES), ["owner"], "failed", message_error, fall_off
+    row = await db_conn.fetchrow(fixture + " SELECT * FROM (" + DESK + ") x", *args)
+    assert row["reason"] == ("manual" if manual else "failed")
+    assert row["automatic"] is not manual

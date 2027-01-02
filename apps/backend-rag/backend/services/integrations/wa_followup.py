@@ -54,14 +54,10 @@ WITH numbers AS (
     SELECT s.thread_id, s.client_id, s.owner_label, i.id, i.created_at, i.media_type,
            i.created_at >= now() - interval '30 days' AS recent,
            coalesce(s.last_customer_at > now() - interval '24 hours', false) AS window_open,
-           o.id IS NOT NULL AND coalesce(o.generation_fall_off_reason, '') NOT IN
-              ('aborted_human_takeover', 'aborted_human_takeover_pre_send', 'stand_down_drift')
-              AS automatic,
+           NOT handling.manual AS automatic,
            b.sent_at,
            CASE WHEN o.status='failed' THEN 'failed' ELSE b.status END AS delivery,
-           CASE WHEN o.generation_fall_off_reason IN
-                ('aborted_human_takeover', 'aborted_human_takeover_pre_send', 'stand_down_drift')
-                     OR o.id IS NULL THEN 'manual'
+           CASE WHEN handling.manual THEN 'manual'
                 WHEN o.served_by='scripted_human_handoff' THEN 'human'
                 WHEN o.served_by='support_abstain' OR o.abstained_at IS NOT NULL THEN 'uncertain'
                 WHEN o.status='failed' OR b.status='failed' THEN 'failed'
@@ -74,6 +70,16 @@ WITH numbers AS (
     LEFT JOIN wa_outbox o ON o.thread_id=i.thread_id AND o.inbound_message_id=i.id
                            AND o.needs_generation
     LEFT JOIN meta_inbox_messages b ON b.thread_id=i.thread_id AND b.id=o.message_id
+    -- A late generator may overwrite the outbox reason after takeover.
+    -- The message error distinguishes a takeover from a discarded focus.
+    CROSS JOIN LATERAL (
+        SELECT o.id IS NULL OR CASE
+            WHEN b.error='aborted_focus_drift' THEN false
+            WHEN starts_with(b.error,'aborted_human_takeover') THEN true
+            ELSE coalesce(o.generation_fall_off_reason,'') IN
+                ('aborted_human_takeover', 'aborted_human_takeover_pre_send', 'stand_down_drift')
+        END AS manual
+    ) handling
     WHERE i.direction='inbound' AND i.sender_role='customer'
       AND coalesce(i.media_type, '') NOT IN ('reaction','system')
       AND (o.id IS NOT NULL OR i.created_at >= least(now() - interval '30 days',
