@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { getAllCodes, getCode } from "@/lib/kbli-data";
+import { primaryPmaRiskEntry } from "@/lib/kbli-derive";
 import type { KBLICode } from "@/lib/kbli-types";
 import { KBLICodeJsonLd, KBLIFaqJsonLd } from "./KBLIStructuredData";
 
@@ -240,29 +241,31 @@ describe("structured data — a sourced Bali closure on an unverified national r
 // the rendered body, 6 "Menengah Rendah" — every one of them inside JSON-LD.
 // =============================================================================
 describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", () => {
-  it("guilt: a Bahasa tier reaches the JSON-LD in English, not raw", () => {
-    const code = getAllCodes().find((c) =>
-      /menengah\s+rendah/i.test(c.licensing[0]?.riskCategory ?? ""),
-    ) as KBLICode;
+  it("guilt: a Bahasa tier reaches the JSON-LD in English and selects the Besar row over Mikro licensing[0]", () => {
+    const code = getCode("56101") as KBLICode;
     expect(code).toBeDefined();
+    expect(code.licensing[0]?.riskCategory).toBe("Menengah Rendah");
+    expect(primaryPmaRiskEntry(code.licensing)?.riskCategory).toBe(
+      "Menengah Tinggi",
+    );
 
     const payload = JSON.stringify(jsonLdOf(code));
-    expect(payload).toContain("Medium-Low");
-    expect(payload).not.toMatch(/Menengah\s+Rendah/i);
+    expect(payload).toContain("Medium-High");
+    expect(payload).not.toMatch(/Menengah\s+Tinggi/i);
+    expect(payload).not.toContain("Risk: Medium-Low");
   });
 
   it("innocence: a tier the translator does not recognise is kept verbatim, never dropped", () => {
     const base = getAllCodes().find(
-      (c) => !!c.licensing[0]?.riskCategory,
+      (c) => c.licensing.length === 1 && !!c.licensing[0]?.riskCategory,
     ) as KBLICode;
     expect(base).toBeDefined();
     const exotic = {
       ...base,
       licensing: [
         { ...base.licensing[0], riskCategory: "Kategori Baru 2027" },
-        ...base.licensing.slice(1),
       ],
-    } as KBLICode;
+    } as unknown as KBLICode;
 
     const payload = JSON.stringify(jsonLdOf(exotic));
     expect(payload).toContain("Kategori Baru 2027");
@@ -271,14 +274,11 @@ describe("KBLICodeJsonLd — the risk tier is translated in the JSON-LD too", ()
 
   it("innocence: a code with no risk tier at all still falls back to Unknown", () => {
     const base = getAllCodes().find(
-      (c) => !!c.licensing[0]?.riskCategory,
+      (c) => c.licensing.length === 1 && !!c.licensing[0]?.riskCategory,
     ) as KBLICode;
     const bare = {
       ...base,
-      licensing: [
-        { ...base.licensing[0], riskCategory: undefined },
-        ...base.licensing.slice(1),
-      ],
+      licensing: [{ ...base.licensing[0], riskCategory: undefined }],
     } as unknown as KBLICode;
 
     expect(JSON.stringify(jsonLdOf(bare))).toContain("Unknown");
