@@ -8,11 +8,13 @@ by exact legal name, and a second proof must agree:
   * ``name``    the subject's legal name is this company's, whole, and no other has it;
   * ``sender``  the sender is a client with an active link to this company;
   * ``owner``   a client with an active link is named in the text, and this company is the one
-                the text names most. A new company's deed also names the company that founds it
-                and that company's director, which would otherwise be two proofs for the wrong one.
+                the text names most.
 
-Any other known company in the document, or a subject that reads as something else, and the
-document stays in review. A name that is only similar proves nothing.
+A new company's deed also names the company that founds it, that company's director signs it
+and often sends it. So a subject known by name alone must also be the company the text names
+most. Any other known company in the document, a number that a person's card holds, or a
+subject that reads as something else, and the document stays in review. A name that is only
+similar proves nothing.
 """
 
 from __future__ import annotations
@@ -30,7 +32,11 @@ import asyncpg
 from backend.services.intake import auto_attach
 from backend.services.intake import crm_delivery as intake_crm_delivery
 from backend.services.intake import writer as intake_writer
-from backend.services.intake.routing import _field_value, _match_sender_phone
+from backend.services.intake.routing import (
+    _field_value,
+    _match_person_strong,
+    _match_sender_phone,
+)
 
 logger = logging.getLogger("zantara.intake.company_attach")
 
@@ -92,14 +98,20 @@ def _named_in(text: str, known: dict[str, set[int]]) -> Counter[int]:
     return found
 
 
-def _first_word(name: str) -> str:
-    words = re.sub(r"[^A-Z0-9 ]", "", _FORM.sub(" ", _ascii(name))).split()
-    return next((word for word in words if len(word) >= 3), "")
+def _words(name: str) -> list[str]:
+    return re.sub(r"[^A-Z0-9 ]", "", _FORM.sub(" ", _ascii(name))).split()
 
 
-def _mentions(text: str) -> Counter[str]:
-    """How often the text says "PT <name>", known or not, by the first real word of the name."""
-    return Counter(word for match in _NAMED.finditer(text) if (word := _first_word(match[1])))
+def _is_named_most(text: str, target: Company, times: int) -> bool:
+    """The text says this whole name more often than any other "PT <name>", known or not."""
+    own = _words(target.name)
+    others: Counter[tuple[str, ...]] = Counter()
+    for match in _NAMED.finditer(text):
+        words = _words(match[1])
+        # The name itself, or the beginning of it: OCR cuts a line.
+        if words and own[: len(words)] != words[: len(own)]:
+            others[tuple(words[:2])] += 1
+    return times > max(others.values(), default=0)
 
 
 def assess(
@@ -120,7 +132,8 @@ def assess(
                 by_number.setdefault(number, set()).add(company.id)
 
     raw = _field_value(fields, "company_name")
-    if not raw and doc_type in _TAX_DOC_TYPES:
+    plain = not raw and doc_type in _TAX_DOC_TYPES
+    if plain:
         raw = _field_value(fields, "name")
     read = name_key(raw)
     numbers = (
@@ -129,6 +142,8 @@ def assess(
     )
     by_id = set().union(*(by_number.get(number, set()) for number in numbers if number))
     named = by_name.get(read, set()) if read else set()
+    if plain and not by_id and not _FORM.search(_ascii(raw)):
+        named = set()  # the same words without "PT" on a tax card can be a person's name
     said = _named_in(text, by_name)
 
     subjects = by_id | named
@@ -142,6 +157,12 @@ def assess(
     if by_id and read and not named and not (key.startswith(read) or read.startswith(key)):
         return None, (), "number_and_name_disagree"
 
+    # Without its number, a company is the subject only when no other one is named as often: a
+    # new company's deed names the company that founds it, and a founder's owner may send it.
+    most = _is_named_most(text, target, said[target.id])
+    if not by_id and not most and _NAMED.search(text):
+        return None, (), "another_company_is_named_as_often"
+
     proofs = []
     if by_id:
         proofs.append("number")
@@ -151,12 +172,8 @@ def assess(
         proofs.append("sender")
     words = f" {' '.join(re.sub(r'[^A-Z ]', ' ', _ascii(text)).split())} "
     people = (" ".join(re.sub(r"[^A-Z ]", " ", _ascii(name)).split()) for _, name in target.owners)
-    if any(len(name.split()) >= 2 and f" {name} " in words for name in people):
-        mentions = _mentions(text)
-        first = _first_word(target.name)
-        others = [count for word, count in mentions.items() if word != first]
-        if mentions[first] > max(others, default=0):
-            proofs.append("owner")
+    if most and any(len(name.split()) >= 2 and f" {name} " in words for name in people):
+        proofs.append("owner")
     if len(proofs) < 2:
         return None, tuple(proofs), "one_proof"
     return target, tuple(proofs), "two_proofs"
@@ -239,6 +256,9 @@ async def try_company_auto_attach(
             return skip("not_a_company_document")
         # A group member passes on other people's papers: only a direct chat says who it is.
         context = intake_writer._as_dict(locked["source_context"]) or {}
+        fields = extract.get("fields") or {}
+        if await _match_person_strong(conn, fields):
+            return skip("a_person_holds_this_number")
         sender = locked["sender_phone"] if context.get("chat_type") == "direct" else None
         senders: set[int] = set()
         if sender and not auto_attach._is_internal_sender_phone(sender):
@@ -246,7 +266,7 @@ async def try_company_auto_attach(
         company, proofs, why = assess(
             await _companies(conn),
             doc_type,
-            extract.get("fields") or {},
+            fields,
             _document_text(locked["stage_output"]),
             senders,
         )

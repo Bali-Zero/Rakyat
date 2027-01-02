@@ -48,6 +48,14 @@ def test_a_tax_card_names_its_company_under_a_plain_name():
     assert assess(BOOK, "akta_pendirian", {"name": BETA.name}, "", {22})[2] == "no_known_subject"
 
 
+def test_a_person_with_a_company_like_name_keeps_their_own_tax_card():
+    card = {"npwp_number": "999999999999999", "name": "Alfa Sample Studio"}
+    assert assess(BOOK, "npwp", card, "", {11})[2] == "no_known_subject"
+    card["name"] = "PT Alfa Sample Studio"
+    assert assess(BOOK, "npwp", card, "", {11})[:2] == (ALFA, ("name", "sender"))
+
+
+LESS_NAMED = "another_company_is_named_as_often"
 FOUNDED_BY_ALFA = (
     "AKTA PENDIRIAN PT GAMMA SAMPLE HOLDING. PT Gamma Sample Holding didirikan oleh "
     "PT ALFA SAMPLE STUDIO, diwakili ADA EXAMPLE. PT Gamma Sample Holding berkedudukan di Bali"
@@ -63,7 +71,16 @@ FOUNDED_BY_ALFA = (
         (BOOK, {}, "PT ALFA SAMPLE STUDIO, ADA EXAMPLE", {11}, "no_known_subject"),
         (BOOK, {"nib_number": NIB[:-1]}, "", {11}, "no_known_subject"),
         # The deed of a new company, read as the company that founds it.
-        (BOOK, named("PT ALFA SAMPLE STUDIO"), FOUNDED_BY_ALFA, set(), "one_proof"),
+        (BOOK, named("PT ALFA SAMPLE STUDIO"), FOUNDED_BY_ALFA, set(), LESS_NAMED),
+        (BOOK, named("PT ALFA SAMPLE STUDIO"), FOUNDED_BY_ALFA, {11}, LESS_NAMED),
+        # Another company with the same first word is another company.
+        (
+            BOOK,
+            named("PT ALFA SAMPLE STUDIO"),
+            "PT Alfa Sample Studio, ADA EXAMPLE. " + "PT Alfa Gamma Holding. " * 3,
+            {11},
+            LESS_NAMED,
+        ),
         # The same deed read right: the founder alone is known, and is not the subject.
         (BOOK, named("PT GAMMA SAMPLE HOLDING"), FOUNDED_BY_ALFA, {11}, "no_known_subject"),
         (
@@ -123,12 +140,14 @@ def gate(monkeypatch):
         deliver=AsyncMock(return_value={"status": "pushed"}),
     )
     monkeypatch.setattr(company_attach, "_companies", AsyncMock(return_value=BOOK))
+    persons = AsyncMock(return_value=[])
+    monkeypatch.setattr(company_attach, "_match_person_strong", persons)
     monkeypatch.setattr(company_attach.intake_writer, "plan_commit", calls.plan)
     monkeypatch.setattr(company_attach.intake_writer, "execute_commit", calls.commit)
     monkeypatch.setattr(
         company_attach.intake_crm_delivery, "deliver_committed_to_crm", calls.deliver
     )
-    return SimpleNamespace(row=row, conn=conn, pool=pool, plan=plan, calls=calls)
+    return SimpleNamespace(row=row, conn=conn, pool=pool, plan=plan, calls=calls, persons=persons)
 
 
 async def test_the_document_is_filed_on_the_company_and_on_no_client(gate):
@@ -167,6 +186,13 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
     gate.row.update(row)
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert (verdict["committed"], verdict["skipped"]) == (False, why)
+    gate.calls.plan.assert_not_awaited()
+
+
+async def test_a_number_that_a_person_holds_too_stays_in_review(gate):
+    gate.persons.return_value = [{"table": "clients", "id": 11, "method": "npwp"}]
+    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    assert verdict["skipped"] == "a_person_holds_this_number"
     gate.calls.plan.assert_not_awaited()
 
 
