@@ -997,11 +997,13 @@ def _classify_decision(
     }
 
 
-async def _corroborate_kitas_holder(conn, name, number, strong, decision, candidates, reason):
+async def _corroborate_kitas_holder(
+    conn, name, number, strong, decision, candidates, reason, born=None
+):
     from backend.services.intake import crm_push, kitas_holder
     from backend.services.intake.worker import TransientStageError
 
-    canonical = await crm_push.lookup_kitas_holder(name, number)
+    canonical, name = await crm_push.find_kitas_holder(conn, name, number, born)
     state = canonical["state"]
     if state == "unavailable":
         raise TransientStageError("canonical KITAS lookup unavailable")
@@ -1023,7 +1025,7 @@ async def _corroborate_kitas_holder(conn, name, number, strong, decision, candid
     rows = await conn.fetch(
         r"""SELECT id, full_name, uuid, passport_number,
             coalesce((custom_fields #>> '{identity_backfill,passport_number,verified}')::boolean,true) AS id_verified
-            FROM clients WHERE deleted_at IS NULL AND (uuid=$2::uuid OR
+            FROM clients WHERE deleted_at IS NULL AND (uuid::text=$2 OR
               upper(regexp_replace(passport_number,'[\s./-]','','g'))=$1) LIMIT 2""",
         number,
         canonical["uuid"],
@@ -1302,6 +1304,7 @@ async def resolve_entity(
                 decision,
                 candidates,
                 reason,
+                _field_value(extracted_fields, "dob"),
             )
             if reason["kita_holder"]["state"] == "exact":
                 subject_kind = "person"
