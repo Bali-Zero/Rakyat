@@ -143,7 +143,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     ],
     aturan2027: [
       "Berlaku 1 atau 2 tahun sejak tanggal terbit (tidak dibatasi jendela masuk 90 hari); maks. 180 hari tiap kedatangan.",
-      "Dapat diperpanjang 1 kali +180 hari secara onshore (maks. 360 hari berturut-turut, Permenkumham 11/2024 Pasal 95(4)).",
+      "Dapat diperpanjang 180 hari per perpanjangan secara onshore dengan batas keseluruhan izin tinggal tidak lebih dari 12 bulan (Permenkumham 11/2024 Pasal 95(4)).",
       "Alternatif tepat bagi direktur/pemegang saham PT PMA yang ditolak perpanjangan C1, namun tetap bukan izin kerja operasional.",
     ],
     dokumenKlien: [
@@ -162,7 +162,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
       "Kepmen Imipas M.IP-08.GR.01.01/2025",
       "PP 45/2024 Lampiran III.B & III.C",
     ],
-    kataKunci: ["d12", "pra investasi", "business investigation", "multiple entry", "180 hari", "360 hari"],
+    kataKunci: ["d12", "pra investasi", "business investigation", "multiple entry", "180 hari", "12 bulan"],
     verifikasi: "2 Jan 2027",
   },
   {
@@ -610,7 +610,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     aturan2027: [
       "SKTT (UU 24/2013 Pasal 20): wajib didaftarkan ke Disdukcapil dalam 14 hari sejak ITAS terbit (menghasilkan NIK 16 digit WNA; syarat kendaraan & bank).",
       "Lapor Lahir: 60 hari ke Disdukcapil (UU 24/2013 Pasal 27) & maks. 90 hari ke Kanim untuk ITAS bayi (Permenkumham 22/2023 Pasal 107(5) — Kanim Ngurah Rai menerapkan batas 60 hari). Jika orang tua peserta JKN, bayi wajib daftar BPJS Kesehatan maks. 28 hari sejak lahir agar langsung aktif tanpa masa tunggu (Perpres 117/2026 Pasal 14 & 43(6)).",
-      "SKCK WNA (Perpol 1/2026, mencabut Perpol 6/2023): pengajuan elektronik via Polri Super App + syarat kepesertaan aktif BPJS Kesehatan bagi pekerja asing >= 6 bulan (Perpres 117/2026 Pasal 1(2) & 111(3)).",
+      "SKCK WNA (Perpol 1/2026, mencabut Perpol 6/2023): pengajuan elektronik via Polri Super App + syarat kepesertaan aktif BPJS Kesehatan bagi pekerja asing >= 6 bulan (Perpol 1/2026; cakupan TKA >= 6 bln ex Perpres 117/2026 Pasal 1(2)).",
     ],
     dokumenKlien: [
       "SKTT: Paspor, e-ITAS aktif, pasfoto, Surat Domisili/Banjar + KTP pemilik properti, surat sponsor",
@@ -618,7 +618,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
       "SKCK: Paspor, KITAS/KITAP, surat sponsor, foto latar KUNING, bukti BPJS Kesehatan aktif (jika TKA >= 6 bln)",
     ],
     jebakanFatal: [
-      "Terlambat Lapor Lahir > 60 hari (Ngurah Rai) / > 90 hari (Denpasar) → panggilan BAP, biaya naik 2x lipat, risiko denda Pasal 116 hingga Rp 10 juta.",
+      "Terlambat Lapor Lahir > 60 hari (Ngurah Rai) / > 90 hari (Denpasar) → panggilan BAP, berlaku tarif keterlambatan (lihat daftar tarif live di samping), risiko denda Pasal 116 hingga Rp 10 juta.",
       "Mengira STM polisi menggantikan SKTT Disdukcapil → STM bukan SKTT dan tidak menerbitkan NIK 16 digit.",
       "Pengajuan SKCK pemegang E23 >= 6 bulan tanpa BPJS Kesehatan aktif → tertolak otomatis oleh cek interoperabilitas Polri–BPJS.",
     ],
@@ -626,7 +626,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
       "UU 24/2013 Pasal 20 & 27",
       "Permenkumham 22/2023 Pasal 107, 108, 200",
       "Perpol 1/2026 & PP 76/2020",
-      "Perpres 117/2026 Pasal 1(2), 14, 43(6), 111(3)",
+      "Perpres 117/2026 Pasal 1(2), 14, 43(6)",
     ],
     kataKunci: ["sktt", "lapor lahir", "bayi", "skck", "polri", "nik", "stm", "bpjs 28 hari", "perpres 117"],
     verifikasi: "2 Jan 2027",
@@ -649,7 +649,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     aturan2027: [
       "C18 (Uji Kemampuan TKA): maks. 90 hari, TIDAK dapat diperpanjang, dilarang terima gaji/jual jasa; wajib surat undangan uji kompetensi perusahaan.",
       "C10 (Narasumber/Pembicara MICE): awal 60 hari, bisa diperpanjang hingga 180 hari & konversi ITAS; DIPERBOLEHKAN menerima honor/imbalan pembicara.",
-      "C22A (Magang akademik) & C22B (Magang keterampilan): 60 atau 180 hari, dapat diperpanjang hingga maks. 180 hari (Permenkumham 11/2024 Pasal 95(3)), dilarang terima gaji lokal.",
+      "C22A (Magang akademik) & C22B (Magang keterampilan): 60 atau 180 hari, dapat diperpanjang 180 hari per perpanjangan hingga keseluruhan izin tinggal maks. 12 bulan (Permenkumham 11/2024 Pasal 95(6)) & dapat konversi ITAS dengan sponsor sama; dilarang terima gaji lokal.",
     ],
     dokumenKlien: [
       "Paspor berlaku min. 6 bulan, pasfoto terbaru, rekening koran 3 bulan (>= USD 2.000 untuk C10)",
@@ -663,7 +663,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     ],
     sumberHukum: [
       "Kepmen Imipas M.IP-08.GR.01.01/2025",
-      "Permenkumham 22/2023 jo. 11/2024 Pasal 95",
+      "Permenkumham 22/2023 jo. 11/2024 Pasal 95(3) & (6)",
       "imigrasi.go.id/C10, C18, C22A, C22B",
     ],
     kataKunci: ["c18", "c10", "c22", "c22a", "c22b", "work trial", "speaker", "pembicara", "magang", "internship"],
@@ -685,7 +685,7 @@ export const PLAYBOOK_SERVICES_2027: readonly PlaybookServiceCard[] = [
     aturan2027: [
       "Likuidasi PT (UU 40/2007 Pasal 142–152): RUPS pembubaran + pengumuman koran & Berita Negara dalam 30 hari (Permenkum 24 & 25/2026) + masa tunggu kreditur 60 hari (+ 60 hari bila ada sisa aset) + RUPS final + cabut NIB & LKPM akhir.",
       "Hapus NPWP Badan (UU KUP Pasal 2(6)–(9), Formulir H di CoreTax): wajib pemeriksaan pajak, batas keputusan DJP maks. 12 bulan (6 bulan untuk PKP). Alternatif sementara: status WP Nonaktif (Formulir F, PER-7/PJ/2025).",
-      "WAJIB PER-3/PJ/2026 Pasal 3(5)(b) & 4(b): PT yang bubar di tengah tahun wajib lapor SPT Tahunan Bagian Tahun Pajak (maks. 4 bulan); salah pilih Tahun Pajak penuh → dihapus CoreTax & memblokir penghapusan NPWP!",
+      "WAJIB PER-3/PJ/2026 Pasal 3(5)(b) & 4(b): PT yang bubar di tengah tahun wajib lapor SPT Tahunan Bagian Tahun Pajak (maks. 4 bulan); salah pilih Tahun Pajak penuh → dianggap tidak disampaikan & dihapus dari CoreTax (Pasal 3(6)), berisiko menghambat proses penghapusan NPWP.",
     ],
     dokumenKlien: [
       "Seluruh Akta PT, SK Kemenkum, NIB OSS, NPWP Badan, dan akun CoreTax Direktur/Likuidator",

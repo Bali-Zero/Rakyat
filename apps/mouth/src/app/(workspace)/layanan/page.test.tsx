@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { getPricingSnapshotEntry } from "@/lib/pricing-snapshot";
+import * as layout from "./layout";
 import LayananPlaybookPage from "./page";
 import { PLAYBOOK_SERVICES_2027 } from "./_lib/playbook-data";
 
 describe("Playbook Layanan 2027 (/layanan)", () => {
+  it("forces dynamic rendering so no static payload is served without a session", () => {
+    expect(layout.dynamic).toBe("force-dynamic");
+  });
+
   it("renders all 20 verified 2027 service cards", () => {
     render(<LayananPlaybookPage />);
     expect(
@@ -17,8 +22,16 @@ describe("Playbook Layanan 2027 (/layanan)", () => {
   });
 
   it("maps every referenced SKU to a real entry in bali-zero-prices.json", () => {
+    const quoteOnlyIds = PLAYBOOK_SERVICES_2027.filter(
+      (c) => c.skus.length === 0,
+    ).map((c) => c.id);
+    // Property Due Diligence is custom-quoted and has no SKU in bali-zero-prices.json
+    expect(quoteOnlyIds).toEqual(["property-dd"]);
+
+    let totalRefs = 0;
     for (const card of PLAYBOOK_SERVICES_2027) {
       for (const sku of card.skus) {
+        totalRefs += 1;
         const entry = getPricingSnapshotEntry(sku.category, sku.key);
         expect(
           entry,
@@ -26,6 +39,7 @@ describe("Playbook Layanan 2027 (/layanan)", () => {
         ).toBeDefined();
       }
     }
+    expect(totalRefs).toBeGreaterThanOrEqual(60);
   });
 
   it("filters instantly by search keyword including legacy terms and new 2026 laws", () => {
@@ -47,7 +61,12 @@ describe("Playbook Layanan 2027 (/layanan)", () => {
 
   it("filters by category pill and expands card details on click", () => {
     render(<LayananPlaybookPage />);
-    fireEvent.click(screen.getByRole("button", { name: /Pajak & CoreTax/ }));
+    const filterGroup = screen.getByRole("group", {
+      name: "Filter kategori layanan",
+    });
+    fireEvent.click(
+      within(filterGroup).getByRole("button", { name: /Pajak & CoreTax/ }),
+    );
     expect(screen.getByText(/Menampilkan 1 dari 20 layanan/)).toBeInTheDocument();
 
     const trigger = screen.getByRole("button", {
