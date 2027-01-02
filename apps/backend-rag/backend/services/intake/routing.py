@@ -1573,6 +1573,9 @@ async def _try_auto_attach_after_route(
         try_nameid_auto_attach,
     )
 
+    if await family_attach.a_person_decided(pool, proposal_id):
+        return {"skipped": "a_person_decided", "proposal_id": proposal_id}
+
     payload = {
         "id": proposal_id,
         "routing": proposal["routing"],
