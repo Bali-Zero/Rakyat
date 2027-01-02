@@ -245,7 +245,7 @@ const OBLIGATIONS: Obligation[] = [
     catalogId: null,
     title: (due) => `SPT Tahunan — Individual ${due.getUTCFullYear() - 1}`,
     description:
-      "Annual personal income tax return, due 3 months after the tax year ends (31 March).",
+      "Annual personal income tax return, due 3 months after the tax year or partial tax year ends (31 March for calendar years; PER-3/PJ/2026 art. 3-4, 2-month e-extension available under art. 5-6).",
   },
   {
     id: "spt-badan",
@@ -254,7 +254,7 @@ const OBLIGATIONS: Obligation[] = [
     catalogId: "spt_tahunan_badan",
     title: (due) => `SPT Tahunan — Badan ${due.getUTCFullYear() - 1}`,
     description:
-      "Annual corporate income tax return, due 4 months after fiscal year end (30 April for a December year end).",
+      "Annual corporate income tax return, due 4 months after fiscal year or partial tax year end (30 April for a December year end; PER-3/PJ/2026 art. 3-4, 2-month e-extension available under art. 5-6).",
   },
 ];
 
