@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import { cn } from "@/lib/utils";
@@ -20,6 +20,8 @@ import {
   RequestCard,
   type PrivacyRequest,
 } from "./_components/RequestCard";
+import { RequestSteps } from "./_components/RequestSteps";
+import { NOTHING, useSteps, type Draft } from "./_components/useSteps";
 
 /** The time now, a minute at a time: a page left open must not show yesterday's hours. */
 function useNow(): number {
@@ -29,6 +31,62 @@ function useNow(): number {
     return () => clearInterval(tick);
   }, []);
   return now;
+}
+
+/** A request this person was working on, whose card is not on the page any more. */
+function Left({
+  reference,
+  draft: { note, problem, saved },
+  more,
+  keyboard,
+  locked,
+  onRemove,
+}: {
+  reference: string;
+  draft: Draft;
+  /** There are requests further down that are not loaded. */
+  more: boolean;
+  /** The request whose card went away with the keyboard in it. */
+  keyboard: RefObject<string | null>;
+  locked: boolean;
+  onRemove: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // It goes on from here. Who was reading elsewhere is not moved.
+    if (keyboard.current !== reference) return;
+    keyboard.current = null;
+    if (document.activeElement === document.body) box.current?.focus();
+  }, [keyboard, reference]);
+  return (
+    <div ref={box} tabIndex={-1} className="outline-none">
+      <Notice
+        role={note || problem ? "alert" : "status"}
+        tone={note || problem ? "you" : "ok"}
+        className="[overflow-wrap:anywhere]"
+      >
+        <p>
+          {reference}: {problem || saved}{" "}
+          {more
+            ? "It is not among the requests shown here: look further down with Show more, or under Closed."
+            : "It is not in this list any more: look under Closed, or ask the colleague who follows it now."}
+        </p>
+        {note && (
+          <p className="mt-2 whitespace-pre-wrap">
+            {problem ? "What you wrote" : "These words were not saved"}: {note}
+          </p>
+        )}
+        <button
+          type="button"
+          className={cn(BUTTON, "mt-2")}
+          aria-disabled={locked}
+          onClick={() => !locked && onRemove()}
+        >
+          Remove {reference} from this page
+        </button>
+      </Notice>
+    </div>
+  );
 }
 
 export default function PrivacyRequestsPage() {
@@ -46,16 +104,20 @@ export default function PrivacyRequestsPage() {
 function Requests({ sub }: { sub: string }) {
   const now = useNow();
   const [state, setState] = useState<"open" | "closed">("open");
+  const { drafts, sending, locked, keep, take, remove } = useSteps(sub);
+  const keyboard = useRef<string | null>(null);
+  const filters = useRef<HTMLDivElement>(null);
   const {
     data,
     isError,
+    errorUpdateCount,
     refetch,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
   } = useInfiniteQuery({
     // By person: on a shared browser nobody is shown what was loaded for somebody else.
-    queryKey: [...PRIVACY_REQUESTS, sub, state],
+    queryKey: [...PRIVACY_REQUESTS, sub, "list", state],
     queryFn: ({ pageParam }) =>
       askPrivacyRequests<{ items: PrivacyRequest[]; more: boolean }>(
         sub,
@@ -75,7 +137,25 @@ function Requests({ sub }: { sub: string }) {
     retry: false,
     networkMode: "always",
   });
-  const requests = data?.pages.flatMap((page) => page.items);
+  // While it asks again after a failure, the query says "pending": the notice and its button stay.
+  const failed = isError || (!data && errorUpdateCount > 0);
+  // One card for each, also when a new request pushed one from a page to the next.
+  const requests = data && [
+    ...new Map(
+      data.pages
+        .flatMap((page) => page.items)
+        .map((request) => [request.reference, request]),
+    ).values(),
+  ];
+  // Closed or passed on, here or by a colleague; or pushed further down than what is loaded.
+  const left =
+    state === "open" && requests
+      ? Object.entries(drafts).filter(
+          ([reference, { note, problem, saved }]) =>
+            (problem || saved || (note && reference !== sending)) &&
+            !requests.some((request) => request.reference === reference),
+        )
+      : [];
 
   return (
     <div className="space-y-5 p-4 md:p-6">
@@ -84,7 +164,13 @@ function Requests({ sub }: { sub: string }) {
         title="Data requests"
         sub="People asking to see, correct or delete their own data. We answer within 3 x 24 hours."
       />
-      <div role="group" aria-label="Which requests" className="flex gap-2">
+      <div
+        ref={filters}
+        role="group"
+        aria-label="Which requests"
+        tabIndex={-1}
+        className="flex gap-2 outline-none"
+      >
         {(["open", "closed"] as const).map((value) => (
           <StatePill
             key={value}
@@ -95,7 +181,7 @@ function Requests({ sub }: { sub: string }) {
           />
         ))}
       </div>
-      {isError && (
+      {failed && (
         <Notice role="alert">
           Could not load the requests.{" "}
           <button
@@ -107,14 +193,28 @@ function Requests({ sub }: { sub: string }) {
           </button>
         </Notice>
       )}
-      {requests?.length === 0 && !isError && (
+      {left.map(([reference, draft]) => (
+        <Left
+          key={reference}
+          reference={reference}
+          draft={draft}
+          more={hasNextPage}
+          keyboard={keyboard}
+          locked={locked}
+          onRemove={() => {
+            remove(reference);
+            filters.current?.focus();
+          }}
+        />
+      ))}
+      {requests?.length === 0 && !failed && (
         <EmptyState>
           {state === "open"
             ? "There are no open requests for you to follow."
             : "There are no closed requests to show."}
         </EmptyState>
       )}
-      {!requests && !isError && (
+      {!requests && !failed && (
         <p role="status" className="text-sm text-[var(--tx-secondary)]">
           Loading requests…
         </p>
@@ -123,7 +223,19 @@ function Requests({ sub }: { sub: string }) {
         <ul aria-label="Data requests" className="space-y-4">
           {requests.map((request) => (
             <li key={request.reference}>
-              <RequestCard request={request} now={now} />
+              <RequestCard request={request} now={now}>
+                {!request.closed_at && (
+                  <RequestSteps
+                    request={request}
+                    draft={drafts[request.reference] ?? NOTHING}
+                    onDraft={(change) => keep(request.reference, change)}
+                    sending={sending === request.reference}
+                    locked={locked}
+                    onStep={(step) => take(request.reference, step)}
+                    keyboard={keyboard}
+                  />
+                )}
+              </RequestCard>
             </li>
           ))}
         </ul>
@@ -132,7 +244,8 @@ function Requests({ sub }: { sub: string }) {
         <button
           type="button"
           className={BUTTON}
-          disabled={isFetchingNextPage}
+          // While a step is being saved it would stop the reading that shows how the request is now.
+          disabled={isFetchingNextPage || locked}
           onClick={() => void fetchNextPage()}
         >
           Show more
