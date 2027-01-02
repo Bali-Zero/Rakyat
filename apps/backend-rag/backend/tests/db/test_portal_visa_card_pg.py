@@ -151,6 +151,16 @@ def refused(monkeypatch) -> list[Any]:
             )
             for ends, told in ((0, ("active", MATTER, None)), (-1, ("none", None, None)))
         ),
+        (  # an e-visa that the person used for a KITAS lets nobody in again
+            "completed",
+            None,
+            [
+                ("kitas", 70, {"issue_date": -20}),
+                ("kitas", -5, {"issue_date": -10}),
+                ("visit visa", -1, {"issue_date": -4}),
+            ],
+            ("none", None, None),
+        ),
         ("completed", None, [("visit visa", -1, {}), ("passport", 900, {})], ("none", None, None)),
         # a KITAS is given to who came in with its e-visa: the matter still speaks, as before
         ("completed", None, [("kitas", -1, {"issue_date": -91})], ("active", MATTER, None)),

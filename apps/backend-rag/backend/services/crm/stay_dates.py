@@ -119,10 +119,10 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[M
     visit whose visa is not on file stands for a visa given with it.
     """
     rows = list(documents)
-    live = live_permit(_read_all(rows))
+    live = live_permit(read_all(rows))
     if live is None or live.bucket == EPO:
         rows = [_as_a_visit(d) for d in rows]
-        live = live_permit(_read_all(rows))
+        live = live_permit(read_all(rows))
     stamped = [
         {**{key: d.get(key) for key in _DATES}, "document_type": "visit visa"}
         for d in rows
@@ -133,7 +133,7 @@ def with_a_permit(documents: Iterable[Mapping[str, Any]], today: date) -> list[M
     return rows + stamped
 
 
-def _read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
+def read_all(documents: Iterable[Mapping[str, Any]]) -> list[_Imm]:
     return visits_to_come([i for i in map(read_immigration, documents) if i])
 
 
@@ -144,7 +144,7 @@ def _speaks(rows: Sequence[Mapping[str, Any]]) -> tuple[_Imm | None, list[_Imm]]
     Somebody can extend a visit and still be about to enter with an e-visa: only a permit that is on
     file follows it, not a stamp that stands for one.
     """
-    read = _read_all(rows)
+    read = read_all(rows)
     entries = to_enter_with([i for i in read if i.document_id])
     entries.sort(key=lambda i: (i.label == VISIT_LABEL, i.expiry, given_on(i), i.uploaded))
     return live_permit(read), entries[::-1]
@@ -188,7 +188,7 @@ def _last(cases: Iterable[Case]) -> Case | None:
 
 def _end_of(live: _Imm, rows: Sequence[Mapping[str, Any]]) -> tuple[date, int | None]:
     """The last day of this stay and the paper that says it; None for the client card."""
-    says = says_the_end(live, _read_all(rows))
+    says = says_the_end(live, read_all(rows))
     return says.expiry, says.document_id
 
 
@@ -211,7 +211,7 @@ def of_another(document: Mapping[str, Any], client: Mapping[str, Any]) -> bool:
 def _given(rows: Iterable[Mapping[str, Any]]) -> list[_Imm]:
     """The permits and stamps with the day they were given. An e-visa to enter with is not the
     permit of a case."""
-    return [i for i in _read_all(rows) if i.issue and i.bucket not in (EPO, ENTRY)]
+    return [i for i in read_all(rows) if i.issue and i.bucket not in (EPO, ENTRY)]
 
 
 def exit_papers(
@@ -275,7 +275,7 @@ def decide_stay(
     rows = with_a_permit(papers, today)
     live, entries = _speaks(rows)
     if live is None and card:
-        silent = {i.expiry for i in _read_all(rows) if i.bucket == ENTRY}
+        silent = {i.expiry for i in read_all(rows) if i.bucket == ENTRY}
         silent |= {d["expiry_date"] for d in misfiled}
         waits = any(i.label == VISIT_LABEL or card < today <= i.expiry for i in entries)
         if card not in silent and not waits:
@@ -317,7 +317,7 @@ def decide_stay(
 
     if entries:
         live, end, document_id = entries[0], entries[0].expiry, entries[0].document_id
-    said = next(i for i in _read_all(rows) if i.document_id == document_id)
+    said = next(i for i in read_all(rows) if i.document_id == document_id)
     if case := _renewed_by((c for c in renewals if end < today or not c.to_enter), said, end):
         return StayDate("renewed", None, live.label, document_id, end, case.id)
     if entries:
