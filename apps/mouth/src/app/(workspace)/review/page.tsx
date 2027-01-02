@@ -69,6 +69,7 @@ import {
   type DocumentCategory,
 } from "./destination";
 import { QuickReview } from "./quick-review";
+import { SetAside } from "./set-aside";
 
 interface EntityCandidate {
   client_id: number;
@@ -1601,6 +1602,8 @@ export default function ReviewPage() {
           )}
         </>
       )}
+
+      <SetAside />
 
       {detail && (
         <div
