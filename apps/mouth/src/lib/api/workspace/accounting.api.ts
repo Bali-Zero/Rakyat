@@ -298,6 +298,11 @@ export interface ReconciliationInboxItem {
   recorded_strong: number;
   /** Open invoices of ANOTHER company that the transfer's panel puts at its top (the panel's own rule). Counted only on a row with no open invoice of its own company and some paid one of the amount; null: not counted on that row; absent: an older backend. */
   other_company_candidates?: number | null;
+  /** A clue from the bank or past transfers. Never a selection or a payment instruction. */
+  review?:
+    | { reason: "sender"; clients: number; set_aside: number }
+    | { reason: "refund" | "interest" }
+    | { reason: "less"; number: string };
   suggestion: MatchCandidate | null;
 }
 
