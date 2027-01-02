@@ -51,7 +51,8 @@ export function SettingsTabs() {
       <TabsList
         aria-label="Settings sections"
         role="tablist"
-        className="flex flex-wrap gap-1 border-b border-[var(--bz-border)] mb-6"
+        // The list's own fixed height would let a second row lie over the panel.
+        className="flex h-auto flex-wrap gap-1 border-b border-[var(--bz-border)] mb-6"
       >
         {TAB_IDS.map((t) => (
           <TabsTrigger

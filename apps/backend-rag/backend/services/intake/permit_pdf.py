@@ -20,7 +20,7 @@ logger = logging.getLogger("zantara.intake.permit_pdf")
 
 MODEL = "permit_pdf"
 # The printed title decides the type: the classifier takes one stay permit for another.
-_TYPES = {"itk": "itk", "itas": "kitas", "itap": "itap"}
+_TYPES = {"itk": "itk", "itas": "kitas", "itap": "itap", "imk": "merp"}
 
 
 async def extract(pool: asyncpg.Pool, queue_id: int) -> dict[str, Any] | None:

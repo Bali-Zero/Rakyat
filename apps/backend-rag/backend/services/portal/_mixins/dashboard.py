@@ -144,10 +144,30 @@ class PortalDashboardMixin:
         Name, number and sponsor go with that day only when they stand on the very paper that
         says it, filed as a visa; a stamp filed as a stamp and the client card get a generic
         name. After an end that the papers know nothing is told as current. Without a day the
-        practice is named, else a paper without a date.
+        practice is named, else a paper without a date. After a renewal whose permit is not on
+        file, a completed practice of the stay before is not named: the case that renewed it is,
+        when the client may see it.
         """
         today = today_wita()
-        end, over, paper = await fetch_stay(conn, client_id, today)
+        stay = await fetch_stay(conn, client_id, today)
+        end, over, paper = stay.end, stay.over, stay.paper
+        if (
+            stay.renewed_by is not None
+            and practice is not None
+            and practice["status"] == "completed"
+            and practice["id"] not in stay.since
+        ):
+            practice = await conn.fetchrow(
+                """
+                SELECT p.id, p.status, p.completion_date, pt.code, pt.name AS type_name
+                FROM practices p
+                JOIN practice_types pt ON pt.id = p.practice_type_id
+                  OR (p.practice_type_id IS NULL AND pt.code = p.practice_type_code)
+                WHERE p.id = $1
+                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+                """,
+                stay.renewed_by,
+            )
         is_visa_paper = paper is not None and _is_visa_family_document_type(paper["document_type"])
         if over and not (is_visa_paper and end > today - _EXPIRED_GRACE):
             end = paper = None  # else it is told as "Expired Nd ago"

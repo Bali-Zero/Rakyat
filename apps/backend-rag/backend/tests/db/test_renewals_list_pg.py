@@ -26,7 +26,8 @@ async def book(db_tx):
         CREATE TEMP TABLE practice_types (id int, code text, category text, name text);
         CREATE TEMP TABLE practices (id int, client_id int, family_member_id int,
             practice_type_id int, practice_type_code text, status text, start_date date,
-            completion_date timestamptz, created_at timestamptz DEFAULT now());
+            inquiry_date timestamptz, completion_date timestamptz,
+            created_at timestamptz DEFAULT now());
         CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
             visa_expiry date, current_visa_type text);
         CREATE TEMP TABLE documents (id int, client_id int, family_member_id int,

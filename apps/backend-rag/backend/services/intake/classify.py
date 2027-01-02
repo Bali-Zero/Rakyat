@@ -170,7 +170,9 @@ def _ocr_provider() -> str:
     if provider in {"apple_vision", "apple-vision", "vision"}:
         return "apple_vision"
     if provider in _LEGACY_CLOUD_OCR_PROVIDERS:
-        logger.warning("INTAKE_OCR_PROVIDER=%s: cloud Gemini OCR is retired; using local ollama", provider)
+        logger.warning(
+            "INTAKE_OCR_PROVIDER=%s: cloud Gemini OCR is retired; using local ollama", provider
+        )
     return "ollama"
 
 
@@ -399,7 +401,8 @@ async def _apple_vision_text(png: bytes, idx: int) -> str:
         # Reading the answer is part of the engine's work: a malformed one falls through to
         # Ollama like any other failure (CancelledError is a BaseException and still propagates).
         observations = await kitas_holder.recheck_portal_passport(
-            png, result["observations"],
+            png,
+            result["observations"],
             lambda crop: apple_vision_ocr.recognize(crop, _apple_vision_timeout()),
         )
         text = apple_vision_ocr.group_rows(observations)
@@ -501,7 +504,10 @@ async def ocr_pages(pages: list[Any]) -> list[dict[str, Any]]:
 
         # Legacy INTAKE_OCR_PROVIDER=gemini* fail-closed audit signal: cloud Gemini OCR
         # is permanently disabled; the page proceeds to the local Ollama cascade.
-        if not text and os.getenv("INTAKE_OCR_PROVIDER", "").strip().lower() in _LEGACY_CLOUD_OCR_PROVIDERS:
+        if (
+            not text
+            and os.getenv("INTAKE_OCR_PROVIDER", "").strip().lower() in _LEGACY_CLOUD_OCR_PROVIDERS
+        ):
             _note_cloud_ocr_blocked("intake.classify.ocr_pages")
 
         # (a) resolved primary: prefer response, salvage thinking (no-op for
@@ -839,7 +845,10 @@ _STAY_PERMIT_MARKERS: tuple[str, ...] = (
 # Subtype markers, most-specific first. The first family whose ANY marker is
 # present wins. itk = visit, itas = limited, itap = permanent.
 _STAY_PERMIT_SUBTYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("itap", ("izin tinggal tetap", "permanent stay", "itap", "kitap")),
+    (
+        "itap",
+        ("izin tinggal tetap", "permanent stay", "permanent residence permit", "itap", "kitap"),
+    ),
     ("itk", ("izin tinggal kunjungan", "visit stay", "itk")),
     (
         "itas",
@@ -854,18 +863,58 @@ _STAY_PERMIT_SUBTYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+# Words that say nothing of the kind of the permit. Every limited one prints that it can be converted
+# into a permanent one, and "diterbitkan" (issued) has the letters of ITK.
+_NOT_THE_KIND = re.compile(
+    r"\b(?:extend|convert)\w*[^.]{0,40}?\b(?:in)?to\s+(?:an?\s+)?(?:permanent|limited)\s+stay"
+    r"|\b\w{2,6}erbitkan\b"
+)
+# The electronic permit is a fixed form: its number opens with its index, and the last class of the
+# index is the permit's own. 2B and 2E are visits, 2C is limited, 2D is permanent.
+_E_PERMIT = re.compile(
+    r"^[^\w\n]*permit\s+number[\s:.]*([a-z\d]{5,}?)[a-z\d]{7,}\b"
+    r".{0,120}?\bpermit\s+index[\s:.]*\1(?![a-z\d])",
+    re.MULTILINE | re.DOTALL,
+)
+_INDEX_CLASS = re.compile(r"[a-z\d]*2([bcde])\d\d")
+_KIND_OF_CLASS = {"b": "itk", "e": "itk", "c": "itas", "d": "itap"}
+# The re-entry permit has the same form and the index of the stay, but another date: not a stay.
+# A stay that allows to come back says "multiple" before the same words, or ends in its own way.
+_RE_ENTRY = re.compile(r"\b(multiple\W+)?re\W?\s?entry\W+permit\W+expiry\b")
+_PERMIT_ENDS = re.compile(r"\b(?:stay|permit|date\W+of)\W+expiry\b")
+
+
+def _only_a_re_entry(low: str) -> bool:
+    """True when the one end that the sheet gives is the end of a re-entry permit."""
+    ends = list(_RE_ENTRY.finditer(low))
+    return (
+        bool(ends)
+        and not any(end[1] for end in ends)
+        and not _PERMIT_ENDS.search(_RE_ENTRY.sub(" ", low))
+    )
+
+
 def _stay_permit_subtype(text: str) -> str | None:
-    """Return itk/itas/itap if OCR text is an izin-tinggal card, else None.
+    """Return itk/itas/itap/merp if OCR text is an izin-tinggal card, else None.
 
     Deterministic, text-only, no model. A document is a stay permit iff it
-    carries ANY :data:`_STAY_PERMIT_MARKERS` token. The subtype is then chosen
-    by :data:`_STAY_PERMIT_SUBTYPES` (most-specific family first); if a permit
-    is detected but no subtype family matches, we default to ``itas`` (the most
-    common card) -- but we NEVER fall back to passport.
+    carries ANY :data:`_STAY_PERMIT_MARKERS` token. The index of an electronic
+    permit says its subtype. Without one, it is chosen by
+    :data:`_STAY_PERMIT_SUBTYPES` (most-specific family first) on the text
+    without :data:`_NOT_THE_KIND`; if a permit is detected but no subtype family
+    matches, we default to ``itas`` (the most common card) -- but we NEVER fall
+    back to passport.
     """
     low = text.lower()
     if not any(m in low for m in _STAY_PERMIT_MARKERS):
         return None
+    if _only_a_re_entry(low):
+        return "merp"
+    classes = [_INDEX_CLASS.fullmatch(index) for index in _E_PERMIT.findall(low)]
+    kinds = {found and _KIND_OF_CLASS[found[1]] for found in classes}
+    if len(kinds) == 1 and None not in kinds:
+        return kinds.pop()
+    low = _NOT_THE_KIND.sub(" ", low)
     for subtype, markers in _STAY_PERMIT_SUBTYPES:
         if any(m in low for m in markers):
             return subtype

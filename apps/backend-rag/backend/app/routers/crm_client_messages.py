@@ -23,12 +23,12 @@ from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.service_accounts import is_human_team_member
 from backend.services.crm.client_messages import (
-    FACTS_SQL,
     is_tax_service,
     kind_now,
     lead_of,
     may_send_for,
     message_key,
+    read_facts,
     supervisor_of,
     write_message,
 )
@@ -82,7 +82,7 @@ async def list_client_messages(
     admin = is_crm_admin(current_user)
     try:
         async with db_pool.acquire() as conn:
-            rows = await conn.fetch(FACTS_SQL, None)
+            rows = await read_facts(conn)
             staff = await active_staff(conn)
         oauth = _get_zoho_email_service(db_pool).oauth_service
         mailbox = await oauth.own_mailbox_state(user_id, email)

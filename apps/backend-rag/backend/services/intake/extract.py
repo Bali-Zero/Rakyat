@@ -123,6 +123,7 @@ _PAGE_LOCAL_CONTEXT_TYPES: frozenset[str] = frozenset(
         "visa",
         "itap",
         "itk",
+        "merp",
         "ktp",
         "family_card",
         "birth_certificate",
@@ -272,6 +273,12 @@ DOC_TYPE_FIELDS: dict[str, list[_FieldSpec]] = {
         ("itk_no", False, "ITK / visit stay permit number"),
         ("name", False, "full name of the holder"),
         ("expiry", False, "expiry / valid-until date (prefer YYYY-MM-DD)"),
+        ("sponsor", False, "sponsor (penjamin) name"),
+    ],
+    "merp": [
+        ("merp_no", False, "re-entry permit number (PERMIT NUMBER)"),
+        ("name", False, "full name of the holder"),
+        ("expiry", False, "RE-ENTRY PERMIT EXPIRY date (prefer YYYY-MM-DD)"),
         ("sponsor", False, "sponsor (penjamin) name"),
     ],
     "ktp": [
@@ -2068,7 +2075,7 @@ async def extract_fields(
         doc_type, ocr_text_per_page, source_page=source_page, generate_fn=generate_fn
     )
     permit = result["doc_type"]
-    if permit not in {"kitas", "itap", "itk"}:
+    if permit not in {"kitas", "itap", "itk", "merp"}:
         return result
     fields = result["fields"]
     # Persisted classifier envelopes and older plain-text pages both occur here.

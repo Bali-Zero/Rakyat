@@ -246,6 +246,7 @@ async def run_compliance_forecast(request: Request) -> dict[str, Any]:
         alerts_engine = build_alerts_engine(db_pool, pricing_service=pricing_service)
         generated_alerts = await alerts_engine.generate_alerts(result.forecasts)
         alerts_generated = len(generated_alerts)
+        await alerts_engine.close_untrue_stays(result.stay_ends)
     except Exception as exc:
         logger.exception(
             "AlertsEngine wiring failed; forecasts computed but alerts not generated/dispatched"
