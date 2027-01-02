@@ -253,7 +253,7 @@ def read_immigration(
     """
     expiry = _as_date(doc.get("expiry_date"))
     cls = classify_document(doc, catalogue)
-    if expiry is None and cls and cls[0] == ENTRY:
+    if expiry is None and cls and cls[0] in (ENTRY, VISIT):
         expiry = _as_date(_read(doc).get("entry_deadline"))
     if expiry is None or cls is None:
         return None
@@ -353,15 +353,14 @@ def takes_over(visa: _Imm, stay: _Imm, end: date, today: date) -> bool:
     """``stay`` ends on ``end``: does the visa to enter with speak in its place?
 
     The e-visa of a KITAS does while the person can still enter and the stay is over. A visit visa
-    does for good once the stay is over: somebody came in with it, and the stamp is missing. During
-    the stay it does when it was given before the last 90 days: nobody has two permits, so the
-    person had left that stay. Given in those days, it is for after the stay.
+    does for good, also when its last day to enter is past, in two cases. It was given before the
+    last 90 days of the stay: nobody has two permits, so the person had left that stay. Or the stay
+    is over and the person could still enter after it: the stamp of that visit is missing.
     """
     if visa.label != VISIT_LABEL:
         return end < today <= visa.expiry
-    if end < today:
-        return visa.expiry > end or given_after(visa, stay)
-    return given_after(visa, stay) and end - given_on(visa) > timedelta(days=STAY_URGENT_DAYS)
+    had_left = end - given_on(visa) > timedelta(days=STAY_URGENT_DAYS)
+    return (given_after(visa, stay) and had_left) or end < min(today, visa.expiry)
 
 
 def _days(target: date, today: date) -> int:
