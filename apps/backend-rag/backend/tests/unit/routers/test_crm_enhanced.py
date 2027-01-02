@@ -27,6 +27,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.crm.stay_dates import StayDate
 from backend.tests.unit.routers.visa_ocr_fixture import visa_read
 
 # ---------------------------------------------------------------------------
@@ -181,7 +182,14 @@ class TestGetClientProfile:
                 return [doc_row]
             return []
 
-        with patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()):
+        stay = StayDate("known", soon, "KITAS", 11)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch(
+                "backend.app.routers.crm_enhanced.fetch_stay_dates",
+                new=AsyncMock(return_value={42: stay}),
+            ),
+        ):
             mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
             mock_db_conn.fetch = AsyncMock(side_effect=fetch)
             result = await get_client_profile(
@@ -197,6 +205,7 @@ class TestGetClientProfile:
             ("permit", "KITAS", "urgent")
         ]
         assert result["attention_stats"] == {"expired": 0, "urgent": 1, "upcoming": 0, "done": 0}
+        assert result["stay"] == stay._asdict()
 
     @pytest.mark.asyncio
     async def test_profile_flags_only_a_live_passport_the_reader_never_reached(
@@ -259,8 +268,31 @@ class TestGetClientProfile:
 
         assert result["attention"] == []
         assert result["attention_error"] == "attention_build_failed"
+        assert result["stay"] is None
         assert "boom" not in str(result["attention_error"])
         assert "stats" in result and "expiry_alerts" in result
+
+    @pytest.mark.asyncio
+    async def test_profile_stay_is_none_when_client_not_in_stay_dates(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+    ) -> None:
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch(
+                "backend.app.routers.crm_enhanced.fetch_stay_dates",
+                new=AsyncMock(return_value={}),
+            ),
+        ):
+            mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+            mock_db_conn.fetch = AsyncMock(return_value=[])
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+
+        assert "stay" in result and result["stay"] is None
+        assert result["attention_error"] is None
 
     @pytest.mark.asyncio
     async def test_profile_attention_error_is_null_on_success(
@@ -287,7 +319,7 @@ class TestGetClientProfile:
         seen: dict[str, str] = {}
 
         async def fetch(sql: str, *_args: Any) -> list[dict[str, Any]]:
-            if "FROM practices p" in sql:
+            if "FROM practices p" in sql and "practices" not in seen:
                 seen["practices"] = sql
             return []
 

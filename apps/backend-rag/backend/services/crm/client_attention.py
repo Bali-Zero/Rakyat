@@ -47,10 +47,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
-from backend.services.compliance.lkpm_service import quarter_deadline
 from backend.services.crm.documents import is_client_document_date
 from backend.services.crm.permit_label import (
     FAMILY_EVISA,
@@ -62,6 +61,9 @@ from backend.services.crm.permit_label import (
     permit_families,
     resolve_permit_label,
 )
+
+if TYPE_CHECKING:
+    from backend.services.crm.stay_dates import StayDate
 
 WITA = ZoneInfo("Asia/Makassar")
 
@@ -475,6 +477,9 @@ def _passport_item(
 
 
 def _quarter_window(quarter: str, year: int) -> tuple[date, date] | None:
+    # Here, not above: the compliance package reads the stay dates, which read this module.
+    from backend.services.compliance.lkpm_service import quarter_deadline
+
     close = quarter_deadline(quarter, year)
     return (close.replace(day=1), close) if close else None
 
@@ -620,8 +625,12 @@ def build_client_attention(
     company_documents: Sequence[Mapping[str, Any]] = (),
     catalogue: Mapping[str, str] | None = None,
     today: date | None = None,
+    stay: StayDate | None = None,
 ) -> dict[str, Any]:
     """Build ``{"attention": [...], "attention_stats": {...}}`` for one client.
+
+    ``stay`` is the answer of ``stay_dates`` for the client in person. With it the permit item tells
+    that day and no other, and there is none when no day is true.
 
     ``documents`` rows carry ``document_type``, ``file_name``, ``status``, ``expiry_date``,
     ``issue_date``, ``fiscal_year``, ``family_member_id``, ``created_at``,
@@ -655,7 +664,15 @@ def build_client_attention(
                 given = [(i.issue, i.uploaded) for i in stamps] or [(None, _ts(None))]
                 issue, uploaded = max(given, key=lambda g: (g[0] or date.min, g[1]))
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, issue, uploaded, None))
-        items += _person_permit_items(subject, subject_id, name, immigration, today)
+        permit = _person_permit_items(subject, subject_id, name, immigration, today)
+        if subject == "client" and stay is not None:
+            permit = [i for i in permit if stay.end and i["date"] == stay.end.isoformat()]
+            if stay.end and not permit:  # the card says it, or a paper that is not read here
+                bucket = STAY if stay.label in ("KITAS", "KITAP") else VISIT
+                label = stay.label or "Visit visa"
+                said = _Imm(bucket, label, None, stay.end, None, float("-inf"), stay.document_id)
+                permit = _person_permit_items(subject, subject_id, name, [said], today)
+        items += permit
 
         passports = [d for d in mine if str(d.get("document_type") or "").lower() == "passport"]
         p = _passport_item(

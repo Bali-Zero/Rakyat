@@ -17,6 +17,7 @@ from backend.services.crm.client_attention import (
     classify_immigration,
     read_immigration,
 )
+from backend.services.crm.stay_dates import StayDate
 
 TODAY = date(2026, 11, 3)
 
@@ -886,3 +887,44 @@ def test_client_level_spt_still_closes_a_single_company() -> None:
         companies=[TWO_CO[0]],
     )
     assert states == {10: "done"}
+
+
+def _permits(documents: list[dict[str, Any]], stay: StayDate) -> list[tuple[str, str, Any]]:
+    told = build_client_attention(
+        client={"full_name": "Sample Person"},
+        family_members=[],
+        documents=documents,
+        company_links=[],
+        lkpm_reports=[],
+        today=TODAY,
+        stay=stay,
+    )
+    return [(i["label"], i["date"], i["document_id"]) for i in of_kind(told, "permit")]
+
+
+def test_with_the_stay_date_the_permit_item_tells_that_day_and_no_other() -> None:
+    paper = doc(1, "kitas", d(20))
+    day, later = d(20).isoformat(), d(60).isoformat()
+    assert _permits([paper], StayDate("known", d(20), "KITAS", 1)) == [("KITAS", day, 1)]
+    assert _permits([paper], StayDate("closed", document_id=1)) == []
+    assert _permits([paper], StayDate("entry", None, "E31A", 1, d(20))) == []
+    assert _permits([paper], StayDate("misfiled", None, "KITAS", 1, d(20))) == []
+    assert _permits([paper], StayDate("unknown")) == []
+    # the client card knows more than an ended permit
+    assert _permits([paper], StayDate("known", d(60), "KITAS")) == [("KITAS", later, None)]
+    assert _permits([], StayDate("known", d(60))) == [("Visit visa", later, None)]
+    # a stay permit far from its end asks for nothing
+    assert _permits([paper], StayDate("known", d(300), "KITAS")) == []
+
+
+def test_the_stay_of_the_client_leaves_the_family_alone() -> None:
+    told = build_client_attention(
+        client={"full_name": "Sample Person"},
+        family_members=[{"id": 5, "full_name": "Small Person"}],
+        documents=[doc(1, "kitas", d(20), family_member_id=5)],
+        company_links=[],
+        lkpm_reports=[],
+        today=TODAY,
+        stay=StayDate("closed", document_id=2),
+    )
+    assert [i["subject"] for i in of_kind(told, "permit")] == ["family_member"]
