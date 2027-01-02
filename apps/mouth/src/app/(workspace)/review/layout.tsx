@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Notice } from "@/components/workspace/r19/Notice";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
+import { isGlobalAdmin } from "@/lib/auth/owner";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 
 const messages = {
@@ -42,7 +43,7 @@ function IntakeWarning() {
     let disposed = false;
     let pending = false;
     async function refresh() {
-      if (pending || document.hidden) return;
+      if (disposed || pending || document.hidden) return;
       pending = true;
       try {
         const response = await api.get<unknown>(
@@ -53,6 +54,7 @@ function IntakeWarning() {
         if (disposed) return;
         const denied =
           error instanceof ApiError && [401, 403].includes(error.status);
+        if (denied) disposed = true;
         setLines(
           denied
             ? []
@@ -99,9 +101,11 @@ function IntakeWarning() {
 export default function ReviewLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const viewer = api.getUserProfile();
+  const supervisor =
+    isWorkspaceAdminRole(viewer?.role) || isGlobalAdmin(viewer?.email);
   return (
     <>
-      {pathname === "/review" && isWorkspaceAdminRole(viewer?.role) && (
+      {pathname === "/review" && supervisor && (
         <IntakeWarning key={viewer?.email} />
       )}
       {children}

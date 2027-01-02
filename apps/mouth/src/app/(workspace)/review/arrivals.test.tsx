@@ -10,6 +10,9 @@ const mock = vi.hoisted(() => ({
   pathname: vi.fn(),
 }));
 
+vi.mock("@/lib/auth/owner", () => ({
+  isGlobalAdmin: (email?: string) => email === "allowed@example.invalid",
+}));
 vi.mock("@/lib/api", () => ({ api: mock }));
 vi.mock("next/navigation", () => ({ usePathname: mock.pathname }));
 
@@ -58,18 +61,47 @@ describe("Intake warnings", () => {
     expect(mock.get).not.toHaveBeenCalled();
   });
 
-  it("hides denied reads and reports an unavailable check without hiding the queue", async () => {
-    mock.get
-      .mockRejectedValueOnce(new ApiError("Denied", 403))
-      .mockRejectedValueOnce(new Error());
+  it.each([
+    ["  CEO ", "a@example.invalid"],
+    ["Board Member", "a@example.invalid"],
+    ["staff", "allowed@example.invalid"],
+  ])("includes global queue supervisors with title %s", async (role, email) => {
+    mock.getUserProfile.mockReturnValue({ role, email });
+    mock.get.mockResolvedValue({ ...fresh, drive: "stale" });
     show();
-    await waitFor(() => expect(mock.get).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("status")).toBeNull();
-    act(() => window.dispatchEvent(new Event("focus")));
-    expect((await screen.findByRole("status")).textContent).toContain(
-      "Could not check",
-    );
-    expect(screen.getByText("Review queue")).toBeTruthy();
+    expect((await screen.findByRole("status")).textContent).toContain("Drive");
+  });
+
+  it.each([401, 403])(
+    "stops showing and requesting warnings on %i",
+    async (code) => {
+      mock.get
+        .mockResolvedValueOnce({ ...fresh, drive: "stale" })
+        .mockRejectedValueOnce(new ApiError("Denied", code));
+      show();
+      await screen.findByRole("status");
+      act(() => window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(mock.get).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("does not check a hidden tab and reports an unavailable check on return", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      mock.get.mockRejectedValueOnce(new Error());
+      show();
+      expect(mock.get).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect((await screen.findByRole("status")).textContent).toContain(
+        "Could not check",
+      );
+      expect(screen.getByText("Review queue")).toBeTruthy();
+    } finally {
+      hidden.mockRestore();
+    }
   });
 
   it("refreshes and clears a recovered warning without a reload", async () => {
