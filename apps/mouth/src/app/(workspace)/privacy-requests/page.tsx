@@ -30,10 +30,23 @@ function useNow(): number {
 }
 
 export default function PrivacyRequestsPage() {
+  const sub = useSessionIdentity()?.sub;
+  if (!sub)
+    return (
+      <p role="status" className="p-6 text-sm text-[var(--tx-secondary)]">
+        Sign in to see the data requests.
+      </p>
+    );
+  // Another person starts from an empty page.
+  return <Requests key={sub} sub={sub} />;
+}
+
+function Requests({ sub }: { sub: string }) {
   const queryClient = useQueryClient();
-  const sub = useSessionIdentity()?.sub ?? "";
   const now = useNow();
   const [state, setState] = useState<"open" | "closed">("open");
+  // Requests with something only this page has: words not saved yet, or why a step was refused.
+  const [held, setHeld] = useState<PrivacyRequest[]>([]);
   const {
     data,
     isError,
@@ -51,12 +64,15 @@ export default function PrivacyRequestsPage() {
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>
       last.more ? pages.reduce((n, p) => n + p.items.length, 0) : undefined,
-    enabled: sub !== "",
     // The app keeps what it has on both; a request that came in meanwhile would stay unseen.
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
   });
   const requests = data?.pages.flatMap((page) => page.items);
+  // A colleague closed it or passed it on meanwhile: the list lost it, the person must not.
+  const gone = held.filter(
+    (h) => requests && !requests.some((r) => r.reference === h.reference),
+  );
 
   return (
     <div className="space-y-5 p-4 md:p-6">
@@ -72,7 +88,10 @@ export default function PrivacyRequestsPage() {
             tone="wait"
             label={value === "open" ? "Open" : "Closed"}
             pressed={state === value}
-            onClick={() => setState(value)}
+            onClick={() => {
+              setHeld([]);
+              setState(value);
+            }}
           />
         ))}
       </div>
@@ -88,7 +107,7 @@ export default function PrivacyRequestsPage() {
           </button>
         </Notice>
       )}
-      {requests?.length === 0 && (
+      {requests?.length === 0 && !gone.length && (
         <EmptyState>
           {state === "open"
             ? "There are no open requests for you to follow."
@@ -101,13 +120,20 @@ export default function PrivacyRequestsPage() {
         </p>
       )}
       {/* Stays when a later load fails: an answer half written must not go with it. */}
-      {!!requests?.length && (
+      {requests && requests.length + gone.length > 0 && (
         <ul aria-label="Data requests" className="space-y-4">
-          {requests.map((request) => (
+          {[...gone, ...requests].map((request) => (
             <li key={request.reference}>
               <RequestCard
                 request={request}
                 now={now}
+                gone={gone.includes(request)}
+                onHold={(hold) =>
+                  setHeld((all) => [
+                    ...all.filter((h) => h.reference !== request.reference),
+                    ...(hold ? [request] : []),
+                  ])
+                }
                 onChanged={() =>
                   queryClient.invalidateQueries({ queryKey: PRIVACY_REQUESTS })
                 }

@@ -101,15 +101,22 @@ const reason = (failure: unknown) =>
 export function RequestCard({
   request: r,
   now,
+  gone,
+  onHold,
   onChanged,
 }: {
   request: PrivacyRequest;
   now: number;
+  /** It is not in the list any more: only what this person wrote or must read is left. */
+  gone: boolean;
+  /** Keep this card even if the request leaves the list. */
+  onHold: (hold: boolean) => void;
   onChanged: () => Promise<unknown>;
 }) {
   const id = useId();
   const { options: team } = useTeamMemberOptions();
   const [colleague, setColleague] = useState("");
+  const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -124,14 +131,18 @@ export function RequestCard({
     setProblem(null);
     try {
       await api.patch(`/api/crm/privacy-requests/${r.reference}`, step);
+      if (step.note) setNote("");
+      onHold(!step.note && note !== "");
       await onChanged();
       setSaved(true);
       return true;
     } catch (failure) {
       setProblem(reason(failure));
-      // Somebody else was faster: show what they did.
-      if (failure instanceof ApiError && [404, 409].includes(failure.status))
+      // Somebody else was faster: show what they did, and keep the reason on the page.
+      if (failure instanceof ApiError && [404, 409].includes(failure.status)) {
+        onHold(true);
         await onChanged();
+      }
       return false;
     } finally {
       setSaving(false);
@@ -140,17 +151,38 @@ export function RequestCard({
 
   async function answer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const note = String(new FormData(form).get("note")).trim();
-    if (note.length < 3) {
+    const words = note.trim();
+    if (words.length < 3) {
+      setSaved(false);
       setProblem("Write what you answered, or why, in a few words.");
       return;
     }
     const pressed = (event.nativeEvent as SubmitEvent)
       .submitter as HTMLButtonElement | null;
     const status = pressed?.value as "done" | "refused" | "";
-    if (await change(status ? { status, note } : { note })) form.reset();
+    await change(status ? { status, note: words } : { note: words });
   }
+
+  if (gone)
+    return (
+      <section
+        aria-label={r.reference}
+        className="space-y-3 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-4 text-sm text-[var(--tx-pure)]"
+      >
+        <h2 className="text-base font-semibold">
+          {KINDS[r.kind]} · {r.reference}
+        </h2>
+        <Notice role="alert">
+          {problem && `${problem} `}This request left your list: it was closed
+          or passed on.
+          {note && " What you wrote is below and was not saved: copy it."}
+        </Notice>
+        {note && <p className="whitespace-pre-wrap break-words">{note}</p>}
+        <button type="button" className={BUTTON} onClick={() => onHold(false)}>
+          Remove from this page
+        </button>
+      </section>
+    );
 
   return (
     <section
@@ -291,7 +323,12 @@ export function RequestCard({
             </label>
             <textarea
               id={`${id}-note`}
-              name="note"
+              value={note}
+              onChange={(event) => {
+                setNote(event.target.value);
+                onHold(event.target.value !== "");
+              }}
+              readOnly={saving}
               required
               minLength={3}
               maxLength={2000}

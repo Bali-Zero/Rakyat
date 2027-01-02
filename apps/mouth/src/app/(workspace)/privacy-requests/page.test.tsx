@@ -23,7 +23,8 @@ const { get, patch, session } = vi.hoisted(() => ({
   session: { sub: "u-1" },
 }));
 vi.mock("@/lib/auth/session-identity", () => ({
-  useSessionIdentity: () => ({ sub: session.sub, epoch: 0 }),
+  useSessionIdentity: () =>
+    session.sub ? { sub: session.sub, epoch: 0 } : null,
 }));
 vi.mock("@/lib/api", () => ({ api: { get, patch } }));
 vi.mock("@/hooks/useTeamMembers", () => ({
@@ -193,27 +194,95 @@ describe("Data requests", () => {
       "in a few words",
     );
     expect(patch).not.toHaveBeenCalled();
+    let saved = (_: unknown) => {};
+    patch.mockReturnValue(new Promise((resolve) => (saved = resolve)));
     write("Called, no answer.");
     click("Save the note");
-    await waitFor(() =>
-      expect(screen.getByLabelText(/What you answered/)).toHaveValue(""),
-    );
+    // Words typed during the save would go with the saved ones.
+    const field = screen.getByLabelText(/What you answered/);
+    await waitFor(() => expect(field).toHaveAttribute("readonly"));
+    await act(async () => saved({}));
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(field).not.toHaveAttribute("readonly");
     expect(patch).toHaveBeenCalledExactlyOnceWith(PATH, {
       note: "Called, no answer.",
     });
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    write("  ");
+    click("Save the note");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Saved.")).toBeNull();
   });
 
-  it("says why a step was refused, and shows what the other colleague did", async () => {
+  it.each([
+    [409, "This request is closed."],
+    [404, "Not found"],
+  ])(
+    "keeps the reason and the words when a colleague was faster (%i)",
+    async (status, detail) => {
+      await show(request());
+      patch.mockRejectedValue(new ApiError("no", status, { detail }));
+      get.mockResolvedValue({ items: [], more: false });
+      write("We keep your passport scan.");
+      click("Save the note");
+      await screen.findByRole("button", { name: "Remove from this page" });
+      expect(screen.getByRole("alert")).toHaveTextContent(detail);
+      expect(
+        screen.getByText("We keep your passport scan."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/no open requests/)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save the note" }),
+      ).toBeNull();
+      click("Remove from this page");
+      expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+    },
+  );
+
+  it("keeps the reason of a refused step that had no words", async () => {
     await show(request());
     patch.mockRejectedValue(
-      new ApiError("conflict", 409, { detail: "This request is closed." }),
+      new ApiError("no", 409, { detail: "This request is closed." }),
     );
-    const asked = get.mock.calls.length;
+    get.mockResolvedValue({ items: [], more: false });
     click("Start");
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    await screen.findByRole("button", { name: "Remove from this page" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
       "This request is closed.",
     );
-    expect(get.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  it("keeps half written words when the request leaves the list on its own", async () => {
+    await show(request(), request({ reference: "DR-NEXT2222" }));
+    fireEvent.change(screen.getAllByLabelText(/What you answered/)[0], {
+      target: { value: "We keep your passport scan." },
+    });
+    get.mockResolvedValue({
+      items: [request({ reference: "DR-NEXT2222" })],
+      more: false,
+    });
+    act(() => focusManager.setFocused(false));
+    act(() => focusManager.setFocused(true));
+    await screen.findByRole("button", { name: "Remove from this page" });
+    expect(screen.getByText("We keep your passport scan.")).toBeInTheDocument();
+    expect(screen.getByText(/DR-NEXT2222 ·/)).toBeInTheDocument();
+    focusManager.setFocused(undefined);
+  });
+
+  it("lets a request go once this person closed it", async () => {
+    await show(request({ identity_checked_at: hours(-1) }));
+    get.mockResolvedValue({ items: [], more: false });
+    write("Birth date corrected, told by e-mail.");
+    click("Close as done");
+    expect(await screen.findByText(/no open requests/)).toBeInTheDocument();
+    expect(screen.queryByText(/DR-7K3M9QXA/)).toBeNull();
+  });
+
+  it("asks to sign in when nobody is signed in, and asks the server nothing", () => {
+    session.sub = "";
+    open();
+    expect(screen.getByRole("status")).toHaveTextContent("Sign in");
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("keeps a half written answer when saving and loading both fail", async () => {
