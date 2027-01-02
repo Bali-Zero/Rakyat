@@ -103,12 +103,13 @@ _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
 _HEADING = re.compile(
     r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
-    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]"
+    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|NIORA)\b|[0-9:]"
 )
-# A row of only these words is no name either. It does not prove that the name before it is over.
+# A row of only these words is no name either. Below a name it does not prove that the name is over.
 _CAPTION = re.compile(r"(?:\b(?:FULL|NAME|NAMA|LENGKAP|GOVERNMENT|OF|REPUBLIK|INDONESIA)\b[ /]*)+")
-# The caption of the name of the holder, with its value; and every row that begins as one.
-_NAMED = re.compile(r"(?:(?:FULL|NAME|NAMA|LENGKAP)\b[ /]*)+:")
+# The caption of the name of the holder, with its value; and every row that begins as one. "Nama"
+# alone can be the guarantor: the cards print the holder in English too.
+_NAMED = re.compile(r"(?:FULL )?NAME(?: ?/? ?NAMA(?: LENGKAP)?)? ?:")
 _LIKE_NAMED = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
@@ -159,6 +160,9 @@ def _card_name(rows: list[str]) -> str | None:
         known.add(top)
         top += 1
     above = rows[top:at]
+    # An address is no name, and "Jalan" can be a part of one.
+    if any(_CAPTION.fullmatch(row) or row.startswith("JALAN ") for row in above):
+        return None
     captions = [i for i, row in enumerate(rows) if _LIKE_NAMED.match(row) and i not in known]
     if captions:
         row, below = (*rows, ":")[captions[0] : captions[0] + 2]
@@ -288,7 +292,8 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
 
     On the same day the stay comes after its visa; two stays, or two visas, are a doubt. A re-entry
     permit goes with a stay, and speaks only when it is alone. It prints the end of its stay: when
-    that stay is not in the file, and is issued or ends after the permit that is, there is a doubt.
+    that stay is not in the file, and is issued or ends after the permit that is (for a visa, after
+    its last day to enter), there is a doubt.
     """
     if not pages or len({page["passport_number"] for page in pages}) > 1:
         raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
@@ -303,7 +308,8 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     if any(page != found[0] for page in found):
         raise NotAPermit("two_permits_of_one_day")
     stays = {page.get("expiry_date") for page in pages}
-    since, until = found[0]["issue_date"], found[0].get("expiry_date", "9999")
+    since = found[0]["issue_date"]
+    until = found[0].get("expiry_date") or found[0]["entry_deadline"]
     for page in re_entries:
         end = page["expiry_date"]
         if end not in stays and (page["issue_date"] >= since or end > until):

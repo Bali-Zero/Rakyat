@@ -207,8 +207,12 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
             reader.latest([stay, after])
     with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
         reader.latest([stay, {**before, "expiry_date": "2027-06-01"}])
-    visa["issue_date"] = "2026-02-01"
+    visa |= {"issue_date": "2026-02-01", "entry_deadline": "2026-05-01"}
     assert reader.latest([entry, stay, visa]) == visa
+    # Without its stay, the re-entry says more than the visa when it ends after the last day to enter.
+    assert reader.latest([{**entry, "expiry_date": "2026-05-01"}, visa]) == visa
+    with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
+        reader.latest([{**entry, "expiry_date": "2026-05-02"}, visa])
 
 
 @pytest.mark.parametrize("kind", ["itk", "imk"])
@@ -269,9 +273,15 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         (OFFICE, "NIORA :", "Nama Lengkap : JOHN SAMPLE\nNIORA :"),
         (OFFICE, "DISCLAIMER", "Nama Lengkap\nJOHN SAMPLE\nDISCLAIMER"),
         (CARD, "DISCLAIMER", "Nama : JOHN SAMPLE\nDISCLAIMER"),
+        (CARD, "DISCLAIMER", "Name : JOHN SAMPLE\nDISCLAIMER"),
         (CARD, "DISCLAIMER", "Nama Pemegang : JOHN SAMPLE\nDISCLAIMER"),
         (OFFICE, "Full Name :", "Nama Pemegang : ADA MARIA EXAMPLE\nNama : PT. SAMPLE\nX :"),
         (OFFICE, "Full Name :", "Name of the sponsor :"),
+        (OFFICE, "Full Name :", "Nama Lengkap :"),
+        (OFFICE, "Full Name :", "Holder Name : ADA MARIA EXAMPLE\nNama :"),
+        (CARD, "DISCLAIMER", "Nama : ADA MARIA EXAMPLE\nDISCLAIMER"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nREPUBLIK INDONESIA"),
+        (CARD, "ADA MARIA EXAMPLE", "JALAN SAMPLE INDAH RAYA\nADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "Full Name ADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "FULL NAME OF THE HOLDER\nADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "ADA MARIA\nFull Name / Nama Lengkap :\nEXAMPLE"),
@@ -340,12 +350,15 @@ def test_a_caption_above_the_name_is_not_the_name():
 
 
 def test_the_same_name_by_its_caption_and_above_the_number():
-    assert (
-        parse_page(CARD.replace("DISCLAIMER", "Nama : ADA MARIA EXAMPLE\nDISCLAIMER")) == READ[CARD]
-    )
+    for caption in ("Name", "Full Name", "Name Nama", "Full Name / Nama Lengkap"):
+        row = f"{caption} : ADA MARIA EXAMPLE"
+        assert parse_page(CARD.replace("DISCLAIMER", f"{row}\nDISCLAIMER")) == READ[CARD]
+        assert parse_page(OFFICE.replace("Full Name : ADA MARIA EXAMPLE", row)) == READ[OFFICE]
 
 
-@pytest.mark.parametrize("first", ["ADA MARIA EXAMPLESON", "JOSEPH NAMA EXAMPLESON"])
+@pytest.mark.parametrize(
+    "first", ["ADA MARIA EXAMPLESON", "JOSEPH NAMA EXAMPLESON", "ADA JALAN EXAMPLESON"]
+)
 def test_a_long_name_goes_on_in_a_second_row(first):
     page = parse_page(CARD.replace("ADA MARIA EXAMPLE", f"{first}\nSAMPLE"))
     assert page == {**READ[CARD], "holder_name": f"{first} SAMPLE"}
