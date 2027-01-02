@@ -285,7 +285,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
     for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
         saved = json.loads(row["ocr_extracted_data"])
         assert saved.pop("archive_reading") == dict(
-            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=4
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=5
         )
         assert saved == ({"note": "kept"} if row["id"] == 3 else {})
     assert (
@@ -382,7 +382,7 @@ async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeyp
     assert saved["archive_reading"] == {
         **{k: v for k, v in READ[CARD].items() if v},
         "file_id": "file-old-permit-1",
-        "reader": 4,
+        "reader": 5,
     }
 
 
@@ -429,8 +429,8 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     assert tried == [6, 5, 4, 3, 2, 1, 6, 5, 4, 6, 5, 4, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
-        {**STAY, "file_id": "file-old-permit-1", "reader": 4},
-        {"file_id": "file-old-permit-2", "reader": 4},
+        {**STAY, "file_id": "file-old-permit-1", "reader": 5},
+        {"file_id": "file-old-permit-2", "reader": 5},
         *[None] * 4,
     ]
 
@@ -466,9 +466,9 @@ async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, ar
     for number, was in enumerate(
         (
             {"file_id": "file-old-permit-1"},
-            {"file_id": "file-old-permit-2", "reader": 3, "permit_kind": "itk"},
-            {"file_id": "file-old-permit-3", "reader": 4},
-            {"file_id": "file-old-permit-4", "reader": 4, "permit_kind": "itk"},
+            {"file_id": "file-old-permit-2", "reader": 4, "permit_kind": "itk"},
+            {"file_id": "file-old-permit-3", "reader": 5},
+            {"file_id": "file-old-permit-4", "reader": 5, "permit_kind": "itk"},
         ),
         1,
     ):
@@ -478,7 +478,7 @@ async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, ar
     assert await archive.go() == [2, 1]
     for row in await pool.fetch("SELECT ocr_extracted_data d FROM documents WHERE id<3"):
         saved = json.loads(row["d"])
-        assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 4)
+        assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 5)
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,7 @@ _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
 _ARCHIVE = "archive_reading"
 # Raise it when the archive reader learns more: what an older one read, or could not, is read again.
-_ARCHIVE_READER = 4
+_ARCHIVE_READER = 5
 
 
 def _key(value: str | None) -> str:

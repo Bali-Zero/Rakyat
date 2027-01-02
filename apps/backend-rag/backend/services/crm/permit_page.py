@@ -100,16 +100,18 @@ _RE_ENTRY_TITLE = re.compile(
 )
 # The captions that only a permit has.
 _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
-# What is printed above the name of a card and is not the name.
-_HEADING = re.compile(
-    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
-    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]"
+# The words of the headings of a card: a row with one of them is not taken for a name.
+_NOT_A_NAME = re.compile(
+    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|GOVERNMENT|ELECTRONIC|STAY|PERMIT|VISA|ITAS|ITAP|"
+    r"ITK|KEMENTERIAN|DIREKTORAT|DITJEN|IMIGRASI|KANTOR|KANIM|REPUBLIK|INDONESIA|IZIN|TINGGAL|NIORA|"
+    r"JALAN|JLN|JL|NAME|NAMA|LENGKAP)\b"
 )
-# A row of only these words is no name either. It does not prove that the name before it is over.
-_CAPTION = re.compile(r"(?:\b(?:FULL|NAME|NAMA|LENGKAP|GOVERNMENT|OF|REPUBLIK|INDONESIA)\b[ /]*)+")
-# The caption of the name of the holder, with its value; and every row that begins as one.
-_NAMED = re.compile(r"(?:(?:FULL|NAME|NAMA|LENGKAP)\b[ /]*)+:")
-_LIKE_NAMED = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
+# A row that begins as the caption of a name, and the six rows around the only one that is taken.
+_CAPTION = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
+_TABLE = [
+    *("NIORA", "PERMITNUMBER", "STAY/MULTIPLEENTRIESPERMITEXPIRY", "STAYPERMITINDEX"),
+    *("FULLNAME", "PLACE/DATEOFBIRTH"),
+]
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
 
@@ -146,29 +148,22 @@ def _name(rows: Iterable[str]) -> str | None:
 
 
 def _card_name(rows: list[str]) -> str | None:
-    """The name by its caption, or above the number of the permit: the two designs there are.
+    """The name of the holder, in the two places where every card that we have prints it.
 
-    None when it can be longer, and when another row of the page begins as a caption of a name.
+    It is all that stands above the number of the permit, or a row of a table whose rows before and
+    after it are always the same. Anything else can be a longer name or another person: None.
     """
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
-    top = at
-    while top and at - top < 5 and not _HEADING.search(rows[top - 1]):
-        top -= 1
-    known = set()
-    while top < at and _CAPTION.fullmatch(rows[top]):
-        known.add(top)
-        top += 1
-    above = rows[top:at]
-    captions = [i for i, row in enumerate(rows) if _LIKE_NAMED.match(row) and i not in known]
-    if captions:
-        row, below = (*rows, ":")[captions[0] : captions[0] + 2]
-        name = row.partition(":")[2].strip()
-        whole = (
-            len(captions) == 1 and _NAMED.match(row) and (":" in below or _HEADING.search(below))
-        )
-        return _name([name]) if whole and above in ([], [name]) else None
+    if captions := sum(map(bool, map(_CAPTION.match, rows))):
+        table = [row.partition(":") for row in rows[at - 1 : at + 5]]
+        if captions > 1 or [caption.replace(" ", "") for caption, _, _ in table] != _TABLE:
+            return None
+        return _name([table[4][2].strip()])
+    above = rows[:at]
+    if len(above) > 2 or any(map(_NOT_A_NAME.search, above)):
+        return None
     # A name goes on in a second row only when the first one is full: none seen is under 19.
-    return _name(above) if len(above) < 2 or (len(above) == 2 and len(above[0]) > 18) else None
+    return _name(above) if len(above) < 2 or len(above[0]) > 18 else None
 
 
 def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
@@ -288,7 +283,8 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
 
     On the same day the stay comes after its visa; two stays, or two visas, are a doubt. A re-entry
     permit goes with a stay, and speaks only when it is alone. It prints the end of its stay: when
-    that stay is not in the file, and is issued or ends after the permit that is, there is a doubt.
+    that stay is not in the file, and is issued or ends after the permit that is (for a visa, after
+    its last day to enter), there is a doubt.
     """
     if not pages or len({page["passport_number"] for page in pages}) > 1:
         raise NotAPermit("no_permit" if not pages else "permits_of_two_people")
@@ -303,7 +299,8 @@ def latest(pages: list[dict[str, str]]) -> dict[str, str]:
     if any(page != found[0] for page in found):
         raise NotAPermit("two_permits_of_one_day")
     stays = {page.get("expiry_date") for page in pages}
-    since, until = found[0]["issue_date"], found[0].get("expiry_date", "9999")
+    since = found[0]["issue_date"]
+    until = found[0].get("expiry_date") or found[0]["entry_deadline"]
     for page in re_entries:
         end = page["expiry_date"]
         if end not in stays and (page["issue_date"] >= since or end > until):

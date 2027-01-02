@@ -10,7 +10,7 @@ from pypdf.generic import DecodedStreamObject, NameObject
 
 from backend.services.crm import permit_page as reader
 from backend.services.crm.permit_page import NotAPermit, parse_page, read_archive_pdf
-from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
+from backend.tests.unit.routers.test_issued_stay_permits import pdf
 
 CARD = """ADA MARIA EXAMPLE
 PERMIT NUMBER : E33F2C22EA000111-C
@@ -178,7 +178,8 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
     by_index = CARD.replace(NOTE, VISIT).replace("INDEX\nE33F2C22", "INDEX\nE33F2M11")
     assert parse_page(by_index)["permit_kind"] == "imk"
     for title in ("RE-ENTRY PERMIT", "MULTIPLE RE-ENTRY PERMIT", "Izin Masuk Kembali"):
-        assert parse_page(f"{title}\n{CARD}")["permit_kind"] == "imk"
+        titled = OFFICE.replace("ELECTRONIC LIMITED STAY PERMIT", title)
+        assert parse_page(titled) == {**READ[OFFICE], "permit_kind": "imk"}
     # Filed with its stay, the stay speaks, also when the re-entry is newer.
     newer = RE_ENTRY.replace("12 January 2026", "13 January 2026")
     for other in (RE_ENTRY, newer):
@@ -207,14 +208,21 @@ def test_a_re_entry_permit_with_the_notes_of_a_visit():
             reader.latest([stay, after])
     with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
         reader.latest([stay, {**before, "expiry_date": "2027-06-01"}])
-    visa["issue_date"] = "2026-02-01"
+    visa |= {"issue_date": "2026-02-01", "entry_deadline": "2026-05-01"}
     assert reader.latest([entry, stay, visa]) == visa
+    # Without its stay, the re-entry says more than the visa when it ends after the last day to enter.
+    assert reader.latest([{**entry, "expiry_date": "2026-05-01"}, visa]) == visa
+    with pytest.raises(NotAPermit, match="re_entry_of_another_stay"):
+        reader.latest([{**entry, "expiry_date": "2026-05-02"}, visa])
 
 
 @pytest.mark.parametrize("kind", ["itk", "imk"])
 def test_a_re_entry_permit_is_not_a_stay(kind):
     """Its index is the one of a stay: the title says what it is."""
-    page = read_archive_pdf(pdf(layout(kind)))
+    titles = "IZIN TINGGAL TERBATAS ELEKTRONIK\nELECTRONIC LIMITED STAY PERMIT"
+    card = OFFICE.replace(titles, "VISIT STAY PERMIT" if kind == "itk" else "RE-ENTRY PERMIT")
+    card = card.replace("This Limited Stay Permit", "This permit").replace(": I C", ": C12B14")
+    page = read_archive_pdf(printed(card))
     assert (page["permit_kind"], page["visa_index"]) == (kind, "C12B14")
 
 
@@ -269,9 +277,19 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         (OFFICE, "NIORA :", "Nama Lengkap : JOHN SAMPLE\nNIORA :"),
         (OFFICE, "DISCLAIMER", "Nama Lengkap\nJOHN SAMPLE\nDISCLAIMER"),
         (CARD, "DISCLAIMER", "Nama : JOHN SAMPLE\nDISCLAIMER"),
+        (CARD, "DISCLAIMER", "Name : JOHN SAMPLE\nDISCLAIMER"),
         (CARD, "DISCLAIMER", "Nama Pemegang : JOHN SAMPLE\nDISCLAIMER"),
         (OFFICE, "Full Name :", "Nama Pemegang : ADA MARIA EXAMPLE\nNama : PT. SAMPLE\nX :"),
         (OFFICE, "Full Name :", "Name of the sponsor :"),
+        (OFFICE, "Full Name :", "Full Name of the sponsor :"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLES\nSAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "KANTOR IMIGRASI SAMPLE"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nSAMPLE SYNTHETIC HOLDER\nEXAMPLE"),
+        (OFFICE, "Full Name :", "Nama Lengkap :"),
+        (OFFICE, "Full Name :", "Holder Name : ADA MARIA EXAMPLE\nNama :"),
+        (CARD, "DISCLAIMER", "Nama : ADA MARIA EXAMPLE\nDISCLAIMER"),
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nREPUBLIK INDONESIA"),
+        (CARD, "ADA MARIA EXAMPLE", "JALAN SAMPLE INDAH RAYA\nADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "Full Name ADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "FULL NAME OF THE HOLDER\nADA MARIA EXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "ADA MARIA\nFull Name / Nama Lengkap :\nEXAMPLE"),
@@ -333,22 +351,83 @@ def test_two_engines_must_give_the_same_page(monkeypatch):
         read_archive_pdf(printed(CARD))
 
 
-def test_a_caption_above_the_name_is_not_the_name():
-    both = "FULL NAME / NAMA LENGKAP"
-    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA", both, "FULL NAME\nNAMA LENGKAP"):
-        assert parse_page(f"{caption}\n{CARD}") == READ[CARD]
+WORDS = """MINISTRY DIRECTORATE IMMIGRATION REPUBLIC GOVERNMENT ELECTRONIC STAY PERMIT VISA ITAS ITAP
+ITK KEMENTERIAN DIREKTORAT DITJEN IMIGRASI KANTOR KANIM REPUBLIK INDONESIA IZIN TINGGAL NIORA JALAN
+JLN JL NAME NAMA LENGKAP"""
+NEAR = [
+    *(
+        "FULL NAME",
+        "NAMA",
+        "REPUBLIK INDONESIA",
+        "FULL NAME / NAMA LENGKAP",
+        "FULL NAME\nNAMA LENGKAP",
+    ),
+    *("JALAN SAMPLE INDAH RAYA", "GEDUNG SAMPLE JALAN MERDEKA", "JL. SAMPLE INDAH RAYA"),
+    *(
+        "KANTOR IMIGRASI SAMPLE",
+        "JALAN SAMPLE NO. 8",
+        "MINISTRY OF LAW OF THE REPUBLIC",
+        "CANCELLED",
+    ),
+]
 
 
-def test_the_same_name_by_its_caption_and_above_the_number():
-    assert (
-        parse_page(CARD.replace("DISCLAIMER", "Nama : ADA MARIA EXAMPLE\nDISCLAIMER")) == READ[CARD]
-    )
+@pytest.mark.parametrize("row", NEAR)
+@pytest.mark.parametrize("name", ["ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON"])
+def test_any_other_row_near_the_name_gives_no_page(row, name):
+    """The name is all that stands above the number, or the row between its caption and the birth."""
+    for text in (CARD, OFFICE):
+        assert parse_page(text.replace("ADA MARIA EXAMPLE", name))["holder_name"] == name
+        assert parse_page(text.replace("ADA MARIA EXAMPLE", f"{name}\n{row}")) is None or (
+            text == CARD and (row, name) == ("CANCELLED", "ADA MARIA EXAMPLESON")
+        )
+    assert parse_page(f"{row}\n{CARD.replace('ADA MARIA EXAMPLE', name)}") is None
 
 
-@pytest.mark.parametrize("first", ["ADA MARIA EXAMPLESON", "JOSEPH NAMA EXAMPLESON"])
-def test_a_long_name_goes_on_in_a_second_row(first):
-    page = parse_page(CARD.replace("ADA MARIA EXAMPLE", f"{first}\nSAMPLE"))
-    assert page == {**READ[CARD], "holder_name": f"{first} SAMPLE"}
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "ADA MARIA JOSEPHA KANTOR\nEXAMPLE",
+        "ADA MARIA JOSEPHA EXAMPLE\nVISA",
+        "ADA JALAN EXAMPLESON\nSAMPLE",
+    ],
+)
+def test_a_name_is_never_cut(rows):
+    for text in (CARD, OFFICE):
+        assert parse_page(text.replace("ADA MARIA EXAMPLE", rows)) is None
+
+
+@pytest.mark.parametrize("word", WORDS.split())
+def test_a_row_with_the_word_of_a_heading_is_not_a_name(word):
+    assert parse_page(CARD.replace("MARIA", "MARIAN"))["holder_name"] == "ADA MARIAN EXAMPLE"
+    assert parse_page(CARD.replace("MARIA", word)) is None
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        *("NIORA", "Permit Number", "Stay/Multiple Entries Permit Expiry", "Stay Permit Index"),
+        *("Full Name", "Place / Date of Birth"),
+    ],
+)
+@pytest.mark.parametrize("row", ["JOHN SAMPLE", "ADA MARIA EXAMPLE JOSEPHA", "ADA", "X : ADA"])
+def test_the_table_around_the_name_is_always_the_same(caption, row):
+    assert OFFICE.count(f"\n{caption} :") == 1
+    other = parse_page(OFFICE.replace(f"\n{caption} :", f"\n{row}\n{caption} :"))
+    # Above the table there are only headings.
+    assert other == (READ[OFFICE] if caption == "NIORA" else None)
+
+
+def test_a_name_in_both_places_gives_no_page():
+    both = "Full Name : ADA MARIA EXAMPLE\nPlace / Date of Birth"
+    twice = CARD.replace("Place / Date of Birth", both)
+    assert parse_page(twice) is None
+    assert parse_page(f"ADA MARIA EXAMPLESON\n{twice}") is None
+
+
+def test_a_long_name_goes_on_in_a_second_row():
+    page = parse_page(CARD.replace("ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nSAMPLE"))
+    assert page == {**READ[CARD], "holder_name": "ADA MARIA EXAMPLESON SAMPLE"}
 
 
 def test_the_index_alone_may_be_missing():
