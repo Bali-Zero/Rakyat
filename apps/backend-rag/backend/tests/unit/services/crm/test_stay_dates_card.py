@@ -20,6 +20,8 @@ def test_a_card_still_to_come_speaks_after_a_permit_that_is_over(papers, cases) 
         assert stay(*papers, card=card, cases=cases) == StayDate("known", day(card))
     # one that is over as well adds nothing, and the permit is told as before
     assert stay(*papers, card=-1, cases=cases) == stay(*papers, cases=cases)
+    # a caller that leaves the deleted papers out cannot know whose day the card repeats
+    assert stay(*papers, card=315, cases=cases, with_deleted=False) == stay(*papers, cases=cases)
 
 
 def test_a_card_says_nothing_beside_a_permit_that_goes_on_or_an_exit() -> None:
