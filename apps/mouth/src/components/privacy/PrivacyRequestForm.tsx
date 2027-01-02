@@ -73,6 +73,7 @@ export function PrivacyRequestForm({
   onSettled?: () => void;
 }) {
   const copy = REQUEST_COPY[locale];
+  const said = portal ? { ...copy, ...copy.portal } : copy;
   const id = useId();
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [sending, setSending] = useState(false);
@@ -124,7 +125,11 @@ export function PrivacyRequestForm({
           : {
               name: text("name"),
               email: text("email") || null,
-              phone: text("phone") || null,
+              // As copied from a page or a contact: other spaces, other hyphens.
+              phone:
+                text("phone")
+                  .replace(/\s/g, " ")
+                  .replace(/\p{Pd}/gu, "-") || null,
               on_behalf_of: text("behalf"),
             }),
       });
@@ -160,7 +165,7 @@ export function PrivacyRequestForm({
         <p className="text-lg font-bold">{copy.sentTitle}</p>
         <p>{copy.sentNumber.replace("{reference}", receipt.reference)}</p>
         <p>{copy.sentDeadline.replace("{due}", due)}</p>
-        <p className="text-sm">{copy.sentNext}</p>
+        <p className="text-sm">{said.sentNext}</p>
         <button
           type="button"
           onClick={() => setReceipt(null)}
@@ -245,7 +250,7 @@ export function PrivacyRequestForm({
                 name="phone"
                 type="tel"
                 maxLength={32}
-                pattern="[0-9+\(\) .\-]{6,32}"
+                pattern="[0-9+\(\)\s.\p{Pd}]{6,32}"
                 autoComplete="tel"
                 aria-describedby={`${id}-contact`}
                 className={FOCUS}
@@ -305,7 +310,7 @@ export function PrivacyRequestForm({
 
       {problem && (
         <p role="alert" className="text-sm font-semibold">
-          {copy[problem]}
+          {said[problem]}
           {(problem === "failed" || problem === "unsure") && (
             <>
               {" "}

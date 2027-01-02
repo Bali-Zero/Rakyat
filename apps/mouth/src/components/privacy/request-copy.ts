@@ -47,6 +47,10 @@ export interface RequestCopy {
     intro: string;
     policy: string;
     readOnly: string;
+    /** Here the login has already said who is asking: nobody checks it again. */
+    sentNext: string;
+    /** The list is on the same page, so it can settle the doubt. */
+    unsure: string;
     mine: string;
     status: Record<"received" | "in_progress" | "done" | "refused", string>;
     /** `{due}` is replaced. */
@@ -83,7 +87,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Your request",
     detailsHint:
-      "Say it in your own words. If the data is about somebody else, write their name too. Please do not write passwords or card numbers.",
+      "Say it in your own words. If the data is about somebody else, write their name too. Please do not write passwords or card numbers. Up to 4,000 characters.",
     send: "Send the request",
     sending: "Sending…",
     sentTitle: "We have received your request",
@@ -105,6 +109,10 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       policy: "What we keep, why and for how long",
       readOnly:
         "You are looking at the portal as this client. Only the client can send a request from here.",
+      sentNext:
+        "A member of our team follows it. Your login already tells us who is asking.",
+      unsure:
+        "We cannot tell if your request arrived. If you do not see it in your list, please send it again, or write to us at",
       mine: "Your requests",
       status: {
         received: "Received",
@@ -144,7 +152,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Permintaan Anda",
     detailsHint:
-      "Tulis dengan kata-kata Anda sendiri. Jika datanya tentang orang lain, tulis juga namanya. Mohon jangan menulis kata sandi atau nomor kartu.",
+      "Tulis dengan kata-kata Anda sendiri. Jika datanya tentang orang lain, tulis juga namanya. Mohon jangan menulis kata sandi atau nomor kartu. Paling banyak 4.000 karakter.",
     send: "Kirim permintaan",
     sending: "Mengirim…",
     sentTitle: "Permintaan Anda sudah kami terima",
@@ -171,6 +179,10 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       policy: "Data apa yang kami simpan, mengapa dan berapa lama",
       readOnly:
         "Anda melihat portal sebagai klien ini. Hanya klien yang dapat mengirim permintaan dari sini.",
+      sentNext:
+        "Seorang anggota tim kami menanganinya. Login Anda sudah memberi tahu kami siapa yang meminta.",
+      unsure:
+        "Kami tidak tahu apakah permintaan Anda sudah sampai. Jika tidak ada di daftar Anda, silakan kirim lagi, atau tulis kepada kami di",
       mine: "Permintaan Anda",
       status: {
         received: "Diterima",
@@ -209,7 +221,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "La tua richiesta",
     detailsHint:
-      "Scrivila con parole tue. Se i dati sono di un'altra persona, scrivi anche il suo nome. Non scrivere password o numeri di carta.",
+      "Scrivila con parole tue. Se i dati sono di un'altra persona, scrivi anche il suo nome. Non scrivere password o numeri di carta. Al massimo 4.000 caratteri.",
     send: "Invia la richiesta",
     sending: "Invio in corso…",
     sentTitle: "Abbiamo ricevuto la tua richiesta",
@@ -232,6 +244,10 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       policy: "Quali dati teniamo, perché e per quanto tempo",
       readOnly:
         "Stai guardando il portale come questo cliente. Solo il cliente può inviare una richiesta da qui.",
+      sentNext:
+        "La segue una persona del nostro team. Il tuo accesso ci dice già chi la chiede.",
+      unsure:
+        "Non sappiamo se la tua richiesta è arrivata. Se non la vedi nel tuo elenco, inviala di nuovo, oppure scrivici a",
       mine: "Le tue richieste",
       status: {
         received: "Ricevuta",
@@ -270,7 +286,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Ваш запрос",
     detailsHint:
-      "Напишите своими словами. Если данные касаются другого человека, укажите и его имя. Пожалуйста, не указывайте пароли и номера карт.",
+      "Напишите своими словами. Если данные касаются другого человека, укажите и его имя. Пожалуйста, не указывайте пароли и номера карт. Не более 4000 знаков.",
     send: "Отправить запрос",
     sending: "Отправляем…",
     sentTitle: "Мы получили ваш запрос",
@@ -295,6 +311,10 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       policy: "Какие данные мы храним, зачем и как долго",
       readOnly:
         "Вы смотрите портал от имени этого клиента. Отправить запрос отсюда может только сам клиент.",
+      sentNext:
+        "Запросом занимается сотрудник нашей команды. Ваш вход в кабинет уже говорит нам, кто обращается.",
+      unsure:
+        "Мы не знаем, дошёл ли ваш запрос. Если его нет в вашем списке, отправьте его ещё раз или напишите нам на",
       mine: "Ваши запросы",
       status: {
         received: "Получен",
@@ -333,7 +353,7 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
     },
     details: "Votre demande",
     detailsHint:
-      "Écrivez-la avec vos mots. Si les données concernent une autre personne, indiquez aussi son nom. N'indiquez ni mot de passe ni numéro de carte.",
+      "Écrivez-la avec vos mots. Si les données concernent une autre personne, indiquez aussi son nom. N'indiquez ni mot de passe ni numéro de carte. 4 000 caractères au maximum.",
     send: "Envoyer la demande",
     sending: "Envoi en cours…",
     sentTitle: "Nous avons reçu votre demande",
@@ -359,6 +379,10 @@ export const REQUEST_COPY: Record<Locale, RequestCopy> = {
       policy: "Ce que nous gardons, pourquoi et combien de temps",
       readOnly:
         "Vous regardez le portail en tant que ce client. Seul le client peut envoyer une demande depuis cette page.",
+      sentNext:
+        "Une personne de notre équipe la suit. Votre connexion nous dit déjà qui la fait.",
+      unsure:
+        "Nous ne savons pas si votre demande est arrivée. Si vous ne la voyez pas dans votre liste, envoyez-la à nouveau, ou écrivez-nous à",
       mine: "Vos demandes",
       status: {
         received: "Reçue",
