@@ -80,6 +80,14 @@ describe("QuickUploadSheet", () => {
       "capture",
       "environment",
     );
+    expect(screen.getByLabelText("Take photo")).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+    expect(screen.getByLabelText("Choose file or PDF")).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
     expect(
       screen.getByRole("link", { name: "Open full Vault" }),
     ).toHaveAttribute("href", "/portal/vault?practice=1791&type=passport");

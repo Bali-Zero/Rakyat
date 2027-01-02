@@ -276,6 +276,7 @@ export function QuickUploadSheet({
             type="file"
             accept="image/*"
             capture="environment"
+            tabIndex={-1}
             className="sr-only"
             aria-label="Take photo"
             disabled={isBusy}
@@ -288,6 +289,7 @@ export function QuickUploadSheet({
             ref={fileInputRef}
             type="file"
             accept={UPLOAD_ACCEPT}
+            tabIndex={-1}
             className="sr-only"
             aria-label="Choose file or PDF"
             disabled={isBusy}
