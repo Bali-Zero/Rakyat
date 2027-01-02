@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildKbliSitemapEntries } from "@/lib/seo/sitemap-data";
 import { isR19Route } from "@/components/r19/routePolicy";
 import { classifyTwoSegmentPath } from "@/lib/blog/two-segment-gate";
-import { metadata as enIndexMetadata } from "@/app/kbli/foreign-ownership-index/page";
+import { generateMetadata as generateEnIndexMetadata } from "@/app/kbli/foreign-ownership-index/page";
 import FrenchKbliHubPage, { metadata } from "./page";
 
 vi.mock("@/i18n/ContentLangSync", () => ({ ContentLangSync: () => null }));
@@ -19,7 +19,8 @@ const EXPECTED_5WAY_KBLI_LANGUAGES = {
 };
 
 describe("/fr/kbli native French KBLI 2025 hub", () => {
-  it("exports an absolute title <= 60 chars with single Bali Zero suffix, description <= 155 chars, and 5-way reciprocal hreflang", () => {
+  it("exports an absolute title <= 60 chars with single Bali Zero suffix, description <= 155 chars, and 5-way reciprocal hreflang", async () => {
+    const enIndexMetadata = await generateEnIndexMetadata();
     const titleObj = metadata.title as { absolute?: string };
     expect(titleObj.absolute).toBeTruthy();
     expect(titleObj.absolute!.length).toBeLessThanOrEqual(60);
