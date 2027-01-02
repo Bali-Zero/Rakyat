@@ -12,10 +12,11 @@ import {
 } from "@/lib/vault/shrinkImage";
 import {
   MAX_SIZE_BYTES,
+  MAX_SIZE_MB_LABEL,
   UPLOAD_ACCEPT,
-  UPLOAD_FORMAT_LABEL,
 } from "@/lib/vault/uploadLimits";
 import { cn } from "@/lib/utils";
+import { formatTemplate, usePortalCopy } from "@/lib/portal/i18n";
 
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]";
@@ -38,6 +39,7 @@ export function QuickUploadSheet({
   onUploaded,
 }: QuickUploadSheetProps) {
   const titleId = useId();
+  const copy = usePortalCopy();
   const queryClient = useQueryClient();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -214,7 +216,7 @@ export function QuickUploadSheet({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--tx-secondary)]">
-              Upload document
+              {copy.upload.dialogEyebrow}
             </p>
             <h2
               id={titleId}
@@ -223,7 +225,9 @@ export function QuickUploadSheet({
               {documentLabel}
             </h2>
             <p className="mt-1 text-xs text-[var(--tx-secondary)]">
-              {UPLOAD_FORMAT_LABEL}
+              {formatTemplate(copy.upload.formatLabel, {
+                limit: MAX_SIZE_MB_LABEL,
+              })}
             </p>
           </div>
           <button
@@ -231,7 +235,7 @@ export function QuickUploadSheet({
             type="button"
             onClick={handleClose}
             disabled={isBusy}
-            aria-label="Close upload sheet"
+            aria-label={copy.upload.closeAria}
             className={cn(
               "inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--bz-border)] text-[var(--tx-secondary)] transition-colors hover:bg-[var(--bz-base)] hover:text-[var(--tx-pure)] disabled:opacity-50",
               FOCUS,
@@ -254,7 +258,7 @@ export function QuickUploadSheet({
                 )}
               >
                 <Camera className="h-5 w-5" aria-hidden="true" />
-                Take photo
+                {copy.upload.takePhoto}
               </button>
               <button
                 type="button"
@@ -266,7 +270,7 @@ export function QuickUploadSheet({
                 )}
               >
                 <FolderOpen className="h-5 w-5" aria-hidden="true" />
-                Choose file or PDF
+                {copy.upload.chooseFileOrPdf}
               </button>
             </>
           )}
@@ -278,7 +282,7 @@ export function QuickUploadSheet({
             capture="environment"
             tabIndex={-1}
             className="sr-only"
-            aria-label="Take photo"
+            aria-label={copy.upload.takePhoto}
             disabled={isBusy}
             onChange={(e) => {
               handleFiles(e.target.files);
@@ -291,7 +295,7 @@ export function QuickUploadSheet({
             accept={UPLOAD_ACCEPT}
             tabIndex={-1}
             className="sr-only"
-            aria-label="Choose file or PDF"
+            aria-label={copy.upload.chooseFileOrPdf}
             disabled={isBusy}
             onChange={(e) => {
               handleFiles(e.target.files);
@@ -305,7 +309,7 @@ export function QuickUploadSheet({
               className="flex items-center justify-center gap-2 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-base)] px-3 py-2.5 text-sm text-[var(--tx-primary)]"
             >
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Optimizing photo…
+              {copy.upload.optimizingPhoto}
             </p>
           )}
 
@@ -315,7 +319,7 @@ export function QuickUploadSheet({
               className="flex items-center justify-center gap-2 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-base)] px-3 py-2.5 text-sm text-[var(--tx-primary)]"
             >
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Preparing file…
+              {copy.upload.preparingFile}
             </p>
           )}
 
@@ -325,7 +329,9 @@ export function QuickUploadSheet({
               className="space-y-1.5 rounded-lg border border-[var(--bz-border)] bg-[var(--bz-base)] px-3 py-2.5"
             >
               <p className="text-sm font-medium text-[var(--tx-primary)]">
-                Uploading… {Math.round(state.progress)}%
+                {formatTemplate(copy.upload.uploading, {
+                  n: Math.round(state.progress),
+                })}
               </p>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bz-border)]">
                 <div
@@ -351,7 +357,7 @@ export function QuickUploadSheet({
                     FOCUS,
                   )}
                 >
-                  Retry upload
+                  {copy.upload.retryUpload}
                 </button>
               )}
             </div>
@@ -364,7 +370,11 @@ export function QuickUploadSheet({
                 className="flex items-center gap-2 rounded-lg border border-[var(--state-success)] bg-[var(--bz-base)] px-3 py-3 text-sm font-semibold text-[var(--state-success)]"
               >
                 <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>Document received ✓ — {state.file.name}</span>
+                <span>
+                  {formatTemplate(copy.upload.receivedPrefix, {
+                    name: state.file.name,
+                  })}
+                </span>
               </p>
               <button
                 type="button"
@@ -374,7 +384,7 @@ export function QuickUploadSheet({
                   FOCUS,
                 )}
               >
-                Done
+                {copy.upload.done}
               </button>
             </div>
           )}
@@ -399,7 +409,7 @@ export function QuickUploadSheet({
               FOCUS,
             )}
           >
-            Open full Vault
+            {copy.upload.openFullVault}
           </Link>
         </div>
       </div>

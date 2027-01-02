@@ -33,6 +33,11 @@ import { Progress } from "@/components/ui/progress";
 import type { PortalApprovedIntelligence } from "@/lib/api/portal/portal.types";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { deadlineDays } from "@/lib/portal/deadline-days";
+import {
+  formatTemplate,
+  usePortalCopy,
+  type PortalCopy,
+} from "@/lib/portal/i18n";
 
 /** 650 / 10px / 0.14em uppercase — the one label style of the concept. */
 const EYEBROW =
@@ -70,13 +75,13 @@ function formatReviewedAt(
 }
 
 /** Days of Bali to the deadline already returned — a word, never a red. */
-function formatDayCount(value: string | null): string | null {
+function formatDayCount(value: string | null, copy: PortalCopy): string | null {
   const days = deadlineDays(value);
   if (days === null) return null;
-  if (days > 1) return `${days} days`;
-  if (days === 1) return "Tomorrow";
-  if (days === 0) return "Today";
-  return "Overdue";
+  if (days > 1) return formatTemplate(copy.matters.daysCount, { n: days });
+  if (days === 1) return copy.matters.tomorrow;
+  if (days === 0) return copy.matters.today;
+  return copy.matters.overdue;
 }
 
 type StatusTone = "ours" | "ok" | "you" | "wait";
@@ -152,8 +157,10 @@ function LoadingState() {
 
 function ApprovedIntelligencePanel({
   intelligence,
+  copy,
 }: {
   intelligence: PortalApprovedIntelligence;
+  copy: PortalCopy;
 }) {
   const { formatDate } = usePortalDateFormat();
   const reviewedAt = formatReviewedAt(
@@ -170,27 +177,27 @@ function ApprovedIntelligencePanel({
           borderColor: "var(--bz-border)",
         }}
       >
-        <p className={EYEBROW}>The file · what we know for certain</p>
+        <p className={EYEBROW}>{copy.matters.fileHeading}</p>
         <h2
           className="mt-4 text-[22px] leading-[1.35] tracking-[-0.015em] text-[var(--tx-pure)]"
           style={SERIF}
         >
-          No approved summary yet
+          {copy.matters.noApprovedSummary}
         </h2>
         <p className="mt-3 max-w-[62ch] text-sm leading-7 text-[var(--tx-secondary)]">
-          Your Bali Zero team will publish a client-ready summary after review.
+          {copy.matters.noApprovedSummaryDesc}
         </p>
         <div
           className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-[var(--tx-secondary)]"
           style={{ borderColor: "var(--bz-border)" }}
         >
-          <span>Facts are checked by your team before they appear here.</span>
+          <span>{copy.matters.factsChecked}</span>
           <Link
             href="/portal/vault"
             prefetch={false}
             className="font-semibold text-[var(--bz-copper-text)]"
           >
-            Open the Vault
+            {copy.matters.openVault}
           </Link>
         </div>
       </section>
@@ -207,7 +214,7 @@ function ApprovedIntelligencePanel({
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className={EYEBROW}>The file · what we know for certain</h2>
+          <h2 className={EYEBROW}>{copy.matters.fileHeading}</h2>
           {intelligence.company_name && (
             <p className="mt-2 text-sm text-[var(--tx-secondary)]">
               {intelligence.company_name}
@@ -223,7 +230,7 @@ function ApprovedIntelligencePanel({
               aria-hidden="true"
               className="h-1.5 w-1.5 rounded-full bg-[var(--state-success)]"
             />
-            Reviewed · Bali Zero · {reviewedAt}
+            {formatTemplate(copy.matters.reviewedBadge, { date: reviewedAt })}
           </span>
         )}
       </div>
@@ -255,13 +262,13 @@ function ApprovedIntelligencePanel({
       )}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--tx-secondary)]">
-        <span>Facts are checked by your team before they appear here.</span>
+        <span>{copy.matters.factsChecked}</span>
         <Link
           href="/portal/vault"
           prefetch={false}
           className="font-semibold text-[var(--bz-copper-text)]"
         >
-          Open the Vault
+          {copy.matters.openVault}
         </Link>
       </div>
     </section>
@@ -274,6 +281,7 @@ export default function PortalMatterDetailPage() {
   const { data, isLoading, isError, refetch } = usePortalMatter(matterId);
   const loadTimeout = usePortalLoadTimeout(isLoading);
   const { formatDay } = usePortalDateFormat();
+  const copy = usePortalCopy();
   const [activeUpload, setActiveUpload] = useState<{
     documentType: string;
     documentLabel: string;
@@ -282,11 +290,14 @@ export default function PortalMatterDetailPage() {
   if (!matterId) {
     return (
       <div className="space-y-6 p-6">
-        <PortalBackButton href="/portal/matters" label="Matters" />
+        <PortalBackButton
+          href="/portal/matters"
+          label={copy.matters.backLabel}
+        />
         <Alert variant="destructive" className={ALERT_TONE}>
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Unable to load matter</AlertTitle>
-          <AlertDescription>Invalid matter id.</AlertDescription>
+          <AlertTitle>{copy.matters.unableOneTitle}</AlertTitle>
+          <AlertDescription>{copy.matters.invalidMatterId}</AlertDescription>
         </Alert>
       </div>
     );
@@ -301,17 +312,17 @@ export default function PortalMatterDetailPage() {
   if (isError || !data) {
     return (
       <div className="space-y-6 p-6">
-        <PortalBackButton href="/portal/matters" label="Matters" />
+        <PortalBackButton
+          href="/portal/matters"
+          label={copy.matters.backLabel}
+        />
         <Alert variant="destructive" className={ALERT_TONE}>
           <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Unable to load matter</AlertTitle>
-          <AlertDescription>
-            We could not verify this matter. Check your connection and try
-            again.
-          </AlertDescription>
+          <AlertTitle>{copy.matters.unableOneTitle}</AlertTitle>
+          <AlertDescription>{copy.matters.unableOneDesc}</AlertDescription>
         </Alert>
         <Button onClick={() => void refetch()} variant="outline">
-          Retry
+          {copy.matters.retry}
         </Button>
       </div>
     );
@@ -338,13 +349,13 @@ export default function PortalMatterDetailPage() {
   const deadlineText = data.next_deadline
     ? (formatReviewedAt(data.next_deadline, formatDay) ?? data.next_deadline)
     : null;
-  const dayCount = formatDayCount(data.next_deadline);
+  const dayCount = formatDayCount(data.next_deadline, copy);
 
   return (
     <div className="space-y-8 p-6">
       <PortalBackButton
         href="/portal/matters"
-        label="Matters"
+        label={copy.matters.backLabel}
         className="uppercase tracking-[0.06em] font-semibold"
       />
 
@@ -368,7 +379,9 @@ export default function PortalMatterDetailPage() {
             }
           />
         </div>
-        <p className={`${EYEBROW} mt-4 tabular-nums`}>Matter {data.id}</p>
+        <p className={`${EYEBROW} mt-4 tabular-nums`}>
+          {formatTemplate(copy.matters.matterNumber, { id: data.id })}
+        </p>
         <h1
           className="mt-2.5 max-w-[22ch] text-[clamp(34px,3.6vw,46px)] leading-[1.06] tracking-[-0.03em] text-[var(--tx-pure)]"
           style={SERIF}
@@ -381,14 +394,17 @@ export default function PortalMatterDetailPage() {
       </section>
 
       <section className="grid items-start gap-6 md:grid-cols-[1fr_300px]">
-        <ApprovedIntelligencePanel intelligence={data.approved_intelligence} />
+        <ApprovedIntelligencePanel
+          intelligence={data.approved_intelligence}
+          copy={copy}
+        />
 
         <aside
-          aria-label="Where it stands"
+          aria-label={copy.matters.whereItStands}
           className="order-first flex flex-col gap-6 md:order-none md:sticky md:top-[calc(64px+24px)]"
         >
           <div>
-            <h2 className={EYEBROW}>Progress</h2>
+            <h2 className={EYEBROW}>{copy.matters.progress}</h2>
             <p
               className="mt-2 text-[28px] leading-none tracking-[-0.02em] tabular-nums text-[var(--tx-pure)]"
               style={SERIF}
@@ -404,7 +420,7 @@ export default function PortalMatterDetailPage() {
 
           {deadlineText && (
             <div>
-              <h2 className={EYEBROW}>Next deadline</h2>
+              <h2 className={EYEBROW}>{copy.matters.nextDeadline}</h2>
               <div
                 className="mt-2 flex items-center justify-between gap-3 rounded border px-3.5 py-3"
                 style={{ borderColor: "var(--bz-border-hover)" }}
@@ -429,7 +445,7 @@ export default function PortalMatterDetailPage() {
               <HandlerStrip
                 handler={data.handler}
                 practiceId={data.id}
-                eyebrow="Your Bali Zero contact"
+                eyebrow={copy.hero.yourContact}
               />
             </div>
           )}
@@ -440,7 +456,7 @@ export default function PortalMatterDetailPage() {
             <div>
               {(requiredMissing.length > 0 || needs.length > 0) && (
                 <>
-                  <h2 className={EYEBROW}>We need from you</h2>
+                  <h2 className={EYEBROW}>{copy.matters.weNeedFromYou}</h2>
                   <ul className="mt-1.5">
                     {requiredMissing.map((doc) => (
                       <li
@@ -466,7 +482,7 @@ export default function PortalMatterDetailPage() {
                           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-copper)] px-3 text-xs font-semibold text-[var(--bz-copper-text)]"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                          Upload
+                          {copy.hero.upload}
                         </button>
                       </li>
                     ))}
@@ -488,7 +504,7 @@ export default function PortalMatterDetailPage() {
               )}
               {optionalMissing.length > 0 && (
                 <div className={requiredMissing.length > 0 || needs.length > 0 ? "mt-5" : undefined}>
-                  <h2 className={EYEBROW}>Optional documents</h2>
+                  <h2 className={EYEBROW}>{copy.matters.optionalDocuments}</h2>
                   <ul className="mt-1.5">
                     {optionalMissing.map((doc) => (
                       <li
@@ -508,7 +524,7 @@ export default function PortalMatterDetailPage() {
                           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded border border-[var(--bz-border-hover)] px-3 text-xs font-semibold text-[var(--tx-primary)]"
                         >
                           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                          Upload
+                          {copy.hero.upload}
                         </button>
                       </li>
                     ))}
@@ -521,14 +537,14 @@ export default function PortalMatterDetailPage() {
                 className="mt-3.5 flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--state-success)] text-[13px] font-semibold tracking-[0.02em] text-white"
               >
                 <Archive className="h-4 w-4" />
-                Open the Vault
+                {copy.matters.openVault}
               </Link>
             </div>
           )}
 
           {steps.length > 0 && (
             <div>
-              <h2 className={EYEBROW}>What happens next</h2>
+              <h2 className={EYEBROW}>{copy.matters.whatHappensNext}</h2>
               <ol className="mt-1.5">
                 {steps.map((item, index) => (
                   <li
@@ -572,11 +588,10 @@ export default function PortalMatterDetailPage() {
             className="text-[20px] leading-[1.2] tracking-[-0.015em] text-[var(--tx-pure)]"
             style={SERIF}
           >
-            A question about this matter?
+            {copy.matters.questionHeading}
           </p>
           <p className="mt-1.5 max-w-[56ch] text-sm leading-7 text-[var(--tx-secondary)]">
-            Your Bali Zero team answers in the messages thread, usually within
-            one working day.
+            {copy.matters.questionDesc}
           </p>
         </div>
         <Link
@@ -586,7 +601,7 @@ export default function PortalMatterDetailPage() {
           style={{ borderColor: "var(--bz-border-hover)" }}
         >
           <MessageSquare className="h-4 w-4" />
-          Message the team
+          {copy.matters.messageTeam}
         </Link>
       </section>
       {activeUpload && (

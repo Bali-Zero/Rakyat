@@ -27,6 +27,10 @@ export function localeTagFor(
       return "en-US";
     case "id":
       return "id-ID";
+    case "fr":
+      return "fr-FR";
+    case "ru":
+      return "ru-RU";
     default:
       return undefined;
   }

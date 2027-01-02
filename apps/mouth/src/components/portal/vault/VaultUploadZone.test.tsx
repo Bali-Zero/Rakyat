@@ -277,4 +277,26 @@ describe("VaultUploadZone", () => {
     resolveShrink(sized("next.jpg", 100 * 1024, "image/jpeg"));
     await waitFor(() => expect(mockUpload).toHaveBeenCalledTimes(1));
   });
+
+  it("reflects a reduced MAX_SIZE_MB_LABEL dynamically in the localized format hint", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/vault/uploadLimits", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("@/lib/vault/uploadLimits")>();
+      return {
+        ...actual,
+        MAX_SIZE_MB_LABEL: "2 MB",
+      };
+    });
+    try {
+      const { VaultUploadZone: ReducedZone } = await import("./VaultUploadZone");
+      render(<ReducedZone />);
+      expect(
+        screen.getByText("PDF, JPG, PNG, or DOCX up to 2 MB"),
+      ).toBeInTheDocument();
+    } finally {
+      vi.doUnmock("@/lib/vault/uploadLimits");
+      vi.resetModules();
+    }
+  });
 });
