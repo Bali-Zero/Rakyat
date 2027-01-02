@@ -99,9 +99,10 @@ _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
 # What is printed above the name of a card and is not the name.
 _HEADING = re.compile(
     r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
-    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]|"
-    r"^(?:(?:FULL )?NAME|NAMA(?: LENGKAP)?|REPUBLIK INDONESIA)$"
+    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|JALAN|NIORA)\b|[0-9:]"
 )
+# A row of only these words is no name either. It does not prove that the name before it is over.
+_CAPTION = re.compile(r"(?:\b(?:FULL|NAME|NAMA|LENGKAP|GOVERNMENT|OF|REPUBLIK|INDONESIA)\b[ /]*)+")
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
 
@@ -146,8 +147,10 @@ def _card_name(rows: list[str]) -> str | None:
         return _name([row.partition(":")[2].strip()]) if whole else None
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
     above: list[str] = []
-    while at and len(above) < 3 and not _HEADING.search(rows[at - 1]):
+    while at and len(above) < 3:
         at -= 1
+        if _HEADING.search(rows[at]) or _CAPTION.fullmatch(rows[at]):
+            break
         above.insert(0, rows[at])
     # A name goes on in a second row only when the first one is full: none seen is under 19.
     return _name(above) if len(above) < 2 or (len(above) == 2 and len(above[0]) > 18) else None
@@ -176,7 +179,7 @@ def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
     if rows[at].startswith("YTH"):
         # The address follows the name, and its numbers are no index. Two rows of bare words can be
         # one name. This letter prints the name once: another one is a design that nobody knows.
-        if any(re.match(r"NAMA\b", row) for row in rows):
+        if any(re.search(r"^NAMA\b|\bNAMA(?: LENGKAP)? ?:", row) for row in rows):
             return None, None
         codes = {row for row in rows[at + 1 : to] if re.fullmatch(_INDEX, row)}
         codes |= set(re.findall(_INDEX, rows[at]))

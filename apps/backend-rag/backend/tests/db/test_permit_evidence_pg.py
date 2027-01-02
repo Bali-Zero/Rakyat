@@ -239,6 +239,7 @@ async def archive(pool, monkeypatch):
     """Old permits, each on the card of a client without a date; what is read, in order."""
     await pool.execute("DELETE FROM crm_visa_ocr_jobs; DELETE FROM documents; DELETE FROM clients")
     read = []
+    monkeypatch.setattr(jobs, "_STUCK", set())
 
     async def page(job, reader=None):
         # The strict reader is for the permits that wait, the tolerant one for the archive.
@@ -389,9 +390,8 @@ async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeyp
 async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     pool, archive, monkeypatch
 ):
-    await archive(1)
-    await archive(2)
-    await archive(3)
+    for number in (1, 2, 3, 4):
+        await archive(number)
     tried = []
 
     async def page(job, _reader=None):
@@ -400,19 +400,53 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
             raise ValueError("unsupported_file")
         if job["id"] == 3:
             raise TimeoutError
+        if job["id"] == 4:
+            raise RuntimeError("drive_unavailable")
         return dict(STAY)
 
     monkeypatch.setattr(jobs, "extract", page)
     await archive.go()
-    assert tried == [3, 2, 1]
+    assert tried == [4, 3, 2, 1]
+    # Drive comes back. The reading that did not end waits for the next start of the worker.
     await archive.go()
-    assert tried == [3, 2, 1, 3]
+    assert tried == [4, 3, 2, 1, 4]
+    jobs._STUCK.clear()
+    await archive.go()
+    assert tried == [4, 3, 2, 1, 4, 4, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
         {**STAY, "file_id": "file-old-permit-1", "reader": 3},
         {"file_id": "file-old-permit-2", "reader": 3},
         None,
+        None,
     ]
+
+
+async def test_nothing_is_written_on_a_new_document_that_waits_and_is_no_permit(
+    pool, archive, monkeypatch
+):
+    """A passport filed as something else goes to its own queue when somebody corrects the type,
+    and that queue takes only a document that nobody wrote on."""
+    new = {"created_at": "now()", "ocr_status": "'pending'"}
+    await archive(1, document_type="'other'", document_category="'immigration'", **new)
+    await archive(2, **(new | {"created_at": "now()-interval '32 days'"}))
+    await archive(3, **(new | {"ocr_status": "'review'"}))
+    await archive(4, ocr_extracted_data="""'{"note":"kept"}'""", **new)
+    await archive(5, **new)
+    tried = []
+
+    async def page(job, _reader=None):
+        tried.append(job["id"])
+        if job["id"] == 5:
+            return dict(STAY)
+        raise ValueError("unsupported_file")
+
+    monkeypatch.setattr(jobs, "extract", page)
+    await archive.go()
+    await archive.go()
+    assert tried == [5, 4, 3, 2, 1, 1]
+    written = "SELECT id FROM documents WHERE ocr_extracted_data ? 'archive_reading' ORDER BY id"
+    assert [row["id"] for row in await pool.fetch(written)] == [2, 3, 4, 5]
 
 
 async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, archive):

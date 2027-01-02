@@ -40,6 +40,8 @@ _READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
 _ENROLL_EVERY_SECONDS = 600
 # The archive is gone through again for the permits that came, or were refused, in the meantime.
 _ARCHIVE_EVERY_SECONDS = 6 * 3600
+# The files that did not end in time: each one can keep a thread, so once for each process.
+_STUCK: set[int] = set()
 # What the page says when it does not agree with the card: for a person, never for the card.
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
@@ -584,9 +586,11 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     Returns the document's id, to go on below it, or None at the end of the archive.
     """
     job = await pool.fetchrow(
-        """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id
+        """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id,
+               coalesce(d.ocr_status='pending' AND d.created_at>=now()-interval '31 days'
+                 AND coalesce(d.ocr_extracted_data,'{}'::jsonb)='{}'::jsonb,false) AS waits
            FROM documents d JOIN clients c ON c.id=d.client_id
-           WHERE d.id<$1::bigint AND d.expiry_date IS NULL
+           WHERE d.id<$1::bigint AND d.id<>ALL($4::bigint[]) AND d.expiry_date IS NULL
              AND (c.visa_expiry_date IS NULL
                OR c.visa_expiry_date<(now() AT TIME ZONE 'Asia/Makassar')::date)
              AND c.deleted_at IS NULL AND lower(coalesce(c.status,'')) NOT IN ('archived','inactive')
@@ -609,6 +613,7 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
         before,
         _ARCHIVE,
         _ARCHIVE_READER,
+        list(_STUCK),
     )
     if job is None:
         return None
@@ -616,8 +621,14 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
         page = await asyncio.wait_for(extract(dict(job), read_archive_pdf), timeout=120)
         _dates(page)
     except ValueError:
+        if job["waits"]:
+            # A new passport filed as something else: its own queue takes it, when somebody
+            # corrects the type, only if nobody wrote on it.
+            return job["id"]
         page = {}  # Not a page the reader knows: once is enough.
     except Exception as exc:
+        if isinstance(exc, TimeoutError):
+            _STUCK.add(job["id"])
         logger.warning("Visa reader unavailable for the archive (%s)", type(exc).__name__)
         return job["id"]
     await pool.execute(

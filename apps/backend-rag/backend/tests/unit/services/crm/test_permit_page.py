@@ -222,10 +222,12 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
     [
         # A name that can be longer than what is read.
         (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
+        (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nNama Lengkap\nEXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "SAMPLE SYNTHETIC\nHOLDER\nCANCELLED"),
         (CARD, "ADA MARIA EXAMPLE", "SAMPLE\nSYNTHETIC HOLDER NAMED\nCANCELLED"),
         (LETTER, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
-        (LETTER, "B. DATA ORANG ASING", "B. DATA ORANG ASING\nNama Lengkap : JOHN SAMPLE"),
+        (LETTER, "B. DATA ORANG ASING", "B. DATA ORANG ASING\nNama\nJOHN SAMPLE"),
+        (LETTER, "B. DATA ORANG ASING", "B. DATA ORANG ASING\n1. Nama Lengkap : JOHN SAMPLE"),
         # A stray row near the name, or another name on the page.
         (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLE\nCANCELLED"),
         (OFFICE, "NIORA :", "Full Name : ADA EXAMPLE\nNIORA :"),
@@ -282,7 +284,7 @@ def test_two_engines_must_give_the_same_page(monkeypatch):
 
 
 def test_a_caption_above_the_name_is_not_the_name():
-    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA"):
+    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA", "FULL NAME / NAMA LENGKAP"):
         assert parse_page(f"{caption}\n{CARD}") == READ[CARD]
 
 
