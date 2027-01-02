@@ -8,7 +8,7 @@ so a reading that asks for it again fails. Invented rows only.
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
@@ -16,7 +16,8 @@ import pytest
 
 from backend.app.routers import portal_dashboard as home
 from backend.app.routers import portal_matters, portal_process_timeline
-from backend.services.crm import client_attention
+from backend.services.crm import client_attention, stay_dates
+from backend.services.portal import _client_dates
 from backend.services.portal._mixins import dashboard
 from backend.services.portal.portal_service import PortalService
 from backend.tests.db import test_portal_home_dates_pg as papers
@@ -27,6 +28,7 @@ from backend.tests.db.test_portal_home_dates_pg import (
     HIDDEN,
     OTHER_PERSON,
     RE_ENTRY,
+    READ_E_VISA,
     STAMP,
     UNPLACED,
     _client,
@@ -45,7 +47,7 @@ REJECTED = {"status": "rejected"}
 def one_day(monkeypatch) -> None:
     """One day in Bali for the rows and for the code, whatever the hour of the run."""
     day = client_attention.today_wita()
-    for module in (client_attention, dashboard, papers):
+    for module in (client_attention, stay_dates, _client_dates, dashboard, papers):
         monkeypatch.setattr(module, "today_wita", lambda: day)
 
 
@@ -70,6 +72,8 @@ async def _matter(db_tx, client: int, status: str, category: str = "visa") -> in
         await db_tx.execute(f"CREATE TEMP TABLE {table} (LIKE public.{table} INCLUDING DEFAULTS)")
     await db_tx.execute("ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible boolean")
     await db_tx.execute("ALTER TABLE practices DROP COLUMN expiry_date")
+    # production keeps the moment with its time zone, the schema of the tests without
+    await db_tx.execute("ALTER TABLE practices ALTER completion_date TYPE timestamptz")
     kind = await db_tx.fetchval(
         "INSERT INTO practice_types (code, name, category) VALUES ('ZZ1', 'Zz visa', $1)"
         " RETURNING id",
@@ -82,7 +86,7 @@ async def _matter(db_tx, client: int, status: str, category: str = "visa") -> in
         kind,
         status,
         date(2026, 1, 5),
-        date(2026, 3, 9),
+        datetime(2026, 3, 9, 4, tzinfo=timezone.utc),
     )
 
 
@@ -182,6 +186,27 @@ def refused(monkeypatch) -> list[Any]:
             [("visa", 30, E_VISA), ("epo", 31, {"issue_date": -1})],
             ("active", MATTER, None),
         ),
+        # the same e-visa as the reader of documents files it: no expiry, the day in its own field
+        (
+            "completed",
+            None,
+            [("epo", -33, {"issue_date": -40}), ("visa", None, READ_E_VISA)],
+            ("active", MATTER, None),
+        ),
+        # a KITAS that is over, and the e-visa for the next one
+        (
+            "completed",
+            None,
+            [("kitas", -40, {"issue_date": -400}), ("visa", 30, E_VISA)],
+            ("active", MATTER, None),
+        ),
+        # nobody can enter with this one any more
+        (
+            "completed",
+            None,
+            [("kitas", -10, {"issue_date": -400}), ("visa", -5, {**E_VISA, "issue_date": -95})],
+            ("expired", "kitas", -10),
+        ),
         # but not after the last day to enter, nor when a permit followed that e-visa
         (
             "completed",
@@ -200,6 +225,7 @@ def refused(monkeypatch) -> list[Any]:
             ("none", None, None),
         ),
         (None, None, [("visa", None, DECLARED_RE_ENTRY)], ("none", None, None)),
+        (None, None, [("visa", None, READ_E_VISA)], ("none", None, None)),
         # a paper of a relative, or one the client may not see, says nothing
         ("completed", None, [("kitas", 40, RELATIVE)], ("active", MATTER, None)),
         ("completed", None, [("kitas", 40, HIDDEN)], ("active", MATTER, None)),
@@ -280,6 +306,29 @@ async def test_the_card_and_the_page_tell_the_same(
         assert page["current"]["expiryDate"] == _on_the_page(days)
     if matter == "completed":
         assert [h["period"] for h in page["history"]] == ["Jan 2026 - Mar 2026"]
+    assert refused == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("card", "paper", "told"),
+    [
+        (5, ("kitas", 5, OTHER_PERSON), ("active", MATTER, None)),
+        # a card that is over too does not make an ended permit active
+        (-5, ("kitas", -10, {}), ("expired", "kitas", -10)),
+    ],
+    ids=str,
+)
+async def test_another_name_and_an_old_card(db_tx, refused, card, paper, told) -> None:
+    client = await _client(db_tx, visa=card)
+    await _matter(db_tx, client, "completed")
+    kind, ends, columns = paper
+    await _papers(db_tx, client, [(kind, ends, {"issue_date": -360, **columns})])
+
+    tile, page = await _tile_and_page(db_tx, client)
+
+    assert (tile["status"], tile["type"], tile["daysRemaining"]) == told
+    assert (page["current"] or {}).get("daysRemaining") == told[2]
     assert refused == []
 
 
