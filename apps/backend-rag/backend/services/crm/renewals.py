@@ -91,38 +91,45 @@ WHERE family_member_id IS NOT NULL AND deleted_at IS NULL
   AND client_id = ANY($1::int[])
 ORDER BY id
 """
+#: What the reader of the archive kept beside document ``d``: from its fifth version, the first
+#: that reads the whole name, and only when it read the file that the document has today (the one of
+#: ``crm_visa_ocr_file``).
+_IN_ADDRESS = "'(?:/d/|[?&]id=)([A-Za-z0-9_-]+)'"
+_ARCHIVE_PAGE = f"""CASE WHEN (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
+    AND d.ocr_extracted_data->'archive_reading'->>'file_id' = coalesce(
+        nullif(btrim(d.file_id), ''),
+        substring(d.google_drive_file_url from {_IN_ADDRESS}),
+        substring(d.file_url from {_IN_ADDRESS}))
+    THEN d.ocr_extracted_data->'archive_reading' END"""
 #: The arrival stamp of an old file is known only to the reader of the archive.
-_VISIT_DOCS_SQL = """
+_VISIT_DOCS_SQL = f"""
 SELECT id, document_type, file_name, status, expiry_date,
        issue_date, created_at, deleted_at, is_archived,
        jsonb_build_object('raw_response', jsonb_build_object(
            'visa_type', ocr_extracted_data->'raw_response'->>'visa_type',
            'permit_kind', coalesce(ocr_extracted_data->'raw_response'->>'permit_kind',
-               CASE WHEN (ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
-                    THEN ocr_extracted_data->'archive_reading'->>'permit_kind' END),
+                                   ({_ARCHIVE_PAGE})->>'permit_kind'),
            'entry_deadline', ocr_extracted_data->'raw_response'->>'entry_deadline'
        )) AS ocr_extracted_data
-FROM documents
+FROM documents d
 WHERE id = ANY($1::int[])
 """
 
-#: A permit that the reader of the archive read (its fifth version, the first that reads the whole
-#: name) is a paper to open whatever it is filed as, in the states of a document that it reads. Not a
-#: re-entry permit: the stay has its own. The day it prints only puts the papers in order.
-_UNDATED_SQL = r"""
-SELECT d.client_id, d.family_member_id, d.id, d.file_name, a.page IS NOT NULL AS was_read,
+#: A permit that the reader of the archive read is a paper to open whatever it is filed as. Not a
+#: re-entry permit, however it is named: the stay has its own. The day it prints only puts the papers
+#: in order.
+_UNDATED_SQL = rf"""
+SELECT d.client_id, d.family_member_id, d.id, d.file_name, a.page ? 'permit_kind' AS was_read,
        coalesce(a.page->>'expiry_date', a.page->>'entry_deadline') AS day_read,
        substring(coalesce(nullif(d.google_drive_file_url, ''), d.file_url) from '^https://.+') AS url
 FROM documents d
-LEFT JOIN LATERAL (
-    SELECT d.ocr_extracted_data->'archive_reading' AS page
-    WHERE d.ocr_extracted_data->'archive_reading'->>'permit_kind' IN ('evisa', 'itk', 'itas', 'itap')
-      AND d.status IN ('active', 'google_drive', 'verified')
-      AND (d.ocr_extracted_data->'archive_reading'->>'reader')::int >= 5
-) a ON TRUE
+CROSS JOIN LATERAL (SELECT coalesce({_ARCHIVE_PAGE}, '{{}}') AS page) a
 WHERE d.client_id = ANY($1::int[]) AND d.deleted_at IS NULL
   AND d.is_archived IS NOT TRUE AND d.expiry_date IS NULL
-  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M' OR a.page IS NOT NULL)
+  AND coalesce(d.status, '') NOT IN ('deleted', 'rejected')
+  AND (d.document_type ~* '\mK?ITA[SP]\M' OR d.file_name ~* '\mK?ITA[SP]\M'
+       OR a.page ? 'permit_kind')
+  AND a.page->>'permit_kind' IS DISTINCT FROM 'imk'
 ORDER BY d.created_at DESC, d.id DESC
 """
 #: "2028-02-22 ITAS ..." and "... (22-02-2028)": the immigration office files and our own carry the

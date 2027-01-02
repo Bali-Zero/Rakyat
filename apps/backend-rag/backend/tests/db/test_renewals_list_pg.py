@@ -18,6 +18,18 @@ pytestmark = pytest.mark.asyncio
 LEAD = "synthetic-lead"
 
 
+async def _files(conn) -> None:
+    """The file of every paper, the one that was read unless the reading says another."""
+    await conn.execute("""
+        UPDATE documents SET file_id = 'file-' || id
+        WHERE google_drive_file_url IS NULL AND file_url IS NULL;
+        UPDATE documents SET ocr_extracted_data = jsonb_set(
+            ocr_extracted_data, '{archive_reading,file_id}', to_jsonb(file_id))
+        WHERE ocr_extracted_data ? 'archive_reading'
+          AND NOT ocr_extracted_data->'archive_reading' ? 'file_id'
+    """)
+
+
 @pytest_asyncio.fixture
 async def book(db_tx):
     await db_tx.execute("""
@@ -31,7 +43,7 @@ async def book(db_tx):
         CREATE TEMP TABLE client_family_members (id int, client_id int, full_name text,
             visa_expiry date, current_visa_type text);
         CREATE TEMP TABLE documents (id int, client_id int, family_member_id int,
-            document_type text, file_name text, status text DEFAULT 'active',
+            document_type text, file_name text, status text DEFAULT 'active', file_id text,
             expiry_date date, issue_date date, created_at timestamptz DEFAULT now(),
             deleted_at timestamptz, is_archived bool DEFAULT false,
             ocr_extracted_data jsonb DEFAULT '{}'::jsonb, file_url text, google_drive_file_url text);
@@ -117,7 +129,7 @@ async def test_a_permit_without_a_date_is_looked_for(book) -> None:
 async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
     """Nobody has checked whose permit it is: it is a paper to open, and no day is proposed."""
     conn, client, read, _ = book
-    for number in range(1, 10):
+    for number in range(1, 16):
         await client(number)
     await conn.execute("""
         INSERT INTO documents (id, client_id, document_type, file_name, ocr_extracted_data) VALUES
@@ -140,8 +152,25 @@ async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
             (40, 8, 'visa', 'over.pdf', '{"archive_reading":
                 {"reader": 5, "permit_kind": "evisa", "entry_deadline": "2019-03-01"}}'),
             (41, 9, 'merp', 're-entry.pdf', '{"archive_reading":
-                {"reader": 5, "permit_kind": "imk", "expiry_date": "2099-03-01"}}')
+                {"reader": 5, "permit_kind": "imk", "expiry_date": "2099-03-01"}}'),
+            (42, 10, 'kitas', '2099-03-01 KITAS re-entry.pdf', '{"archive_reading":
+                {"reader": 5, "permit_kind": "imk", "expiry_date": "2099-03-01"}}'),
+            (43, 11, 'visa', 'another file now.pdf', '{"archive_reading":
+                {"reader": 5, "file_id": "old", "permit_kind": "itk"}}'),
+            (44, 12, 'kitas', '2028-02-22 ITAS new file.pdf', '{"archive_reading":
+                {"reader": 5, "file_id": "old", "permit_kind": "imk"}}'),
+            (47, 15, 'kitas', '2028-02-22 ITAS not understood.pdf', '{"archive_reading":
+                {"reader": 5}}')
     """)
+    await conn.execute("""
+        INSERT INTO documents (id, client_id, status, document_type, file_id,
+                               google_drive_file_url, file_url, ocr_extracted_data) VALUES
+            (45, 13, 'verified', 'visa', ' ', 'https://drive.test/file/d/a_1/view', 'https://x.test/?id=b-2',
+             '{"archive_reading": {"reader": 5, "file_id": "a_1", "permit_kind": "itk"}}'),
+            (46, 14, NULL, 'visa', NULL, NULL, 'https://x.test/open?id=b-2',
+             '{"archive_reading": {"reader": 5, "file_id": "b-2", "permit_kind": "itk"}}')
+    """)
+    await _files(conn)
     await conn.execute(
         "INSERT INTO practices (id, client_id, practice_type_id, status) VALUES (9, 6, 1, 'new')"
     )
@@ -152,6 +181,10 @@ async def test_a_permit_read_in_the_archive_is_opened_by_a_person(book) -> None:
         2: ("find_date", 32, None),
         7: ("find_date", 38, None),
         8: ("find_date", 39, None),
+        12: ("find_date", 44, date(2028, 2, 22)),
+        13: ("find_date", 45, None),
+        14: ("find_date", 46, None),
+        15: ("find_date", 47, date(2028, 2, 22)),
     }
 
 
@@ -164,6 +197,7 @@ async def test_the_permit_of_a_relative_read_in_the_archive_is_on_their_row(book
         VALUES (45, 1, 1, 'visa', '{"archive_reading":
             {"reader": 5, "permit_kind": "itas", "expiry_date": "2026-03-01"}}')
     """)
+    await _files(conn)
     rows = await fetch_renewals(conn, None, today=today)
     found = [(r["relative_id"], r["action"], r["document_id"], r["suggested_date"]) for r in rows]
     assert found == [(1, "find_date", 45, None)]
@@ -171,20 +205,26 @@ async def test_the_permit_of_a_relative_read_in_the_archive_is_on_their_row(book
 
 async def test_a_deleted_or_dated_paper_of_the_archive_is_not_opened(book) -> None:
     conn, client, read, today = book
-    for number in (1, 2, 3, 4, 5):
+    for number in range(1, 8):
         await client(number)
     await conn.execute(
         """
         INSERT INTO documents (id, client_id, document_type, file_name, expiry_date, deleted_at,
                                is_archived, status, ocr_extracted_data)
-        SELECT id, id, 'other', 'a.pdf', day, gone, hidden, state, '{"archive_reading":
+        SELECT id, id, type, 'a.pdf', day, gone, hidden, state, '{"archive_reading":
             {"reader": 5, "permit_kind": "itk", "expiry_date": "2026-03-01"}}'::jsonb
-        FROM (VALUES (1, NULL::date, now(), false, 'active'), (2, $1, NULL, false, 'active'),
-                     (3, NULL, NULL, true, 'active'), (4, NULL, NULL, false, 'deleted'),
-                     (5, NULL, NULL, false, 'rejected')) AS v (id, day, gone, hidden, state)
+        FROM (VALUES (1, 'other', NULL::date, now(), false, 'active'),
+                     (2, 'other', $1, NULL, false, 'active'),
+                     (3, 'other', NULL, NULL, true, 'active'),
+                     (4, 'other', NULL, NULL, false, 'deleted'),
+                     (5, 'other', NULL, NULL, false, 'rejected'),
+                     (6, 'kitas', NULL, NULL, false, 'deleted'),
+                     (7, 'kitas', NULL, NULL, false, 'rejected')
+             ) AS v (id, type, day, gone, hidden, state)
         """,
         today + timedelta(days=20),
     )
+    await _files(conn)
     assert await read() == {}
 
 
@@ -294,6 +334,10 @@ async def test_the_stamp_that_only_the_archive_reader_saw_is_a_stamp(book) -> No
                 "archive_reading": {"reader": 5, "permit_kind": "itk"}}'),
             (72, 1, 'visa', 'c.pdf', '{"archive_reading": {"reader": 5, "permit_kind": "evisa"}}'),
             (73, 1, 'visa', 'd.pdf', '{"raw_response": {"permit_kind": "itk"}}'),
-            (74, 1, 'visa', 'e.pdf', '{"archive_reading": {"reader": 4, "permit_kind": "itk"}}')
+            (74, 1, 'visa', 'e.pdf', '{"archive_reading": {"reader": 4, "permit_kind": "itk"}}'),
+            (75, 1, 'visa', 'f.pdf', '{"archive_reading":
+                {"reader": 5, "file_id": "old", "permit_kind": "itk"}}')
     """)
-    assert await _fetch_visit_docs_missing_stamp(conn, [70, 71, 72, 73, 74]) == {71, 72, 74}
+    await _files(conn)
+    missing = await _fetch_visit_docs_missing_stamp(conn, list(range(70, 76)))
+    assert missing == {71, 72, 74, 75}
