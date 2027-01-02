@@ -4,13 +4,16 @@ The person gates (``auto_attach``) never file a company document, so each waited
 This gate takes only the papers an office issues to ONE bearer and that print the bearer's own
 number: the business registration (NIB) and the tax card or letter (NPWP, SKT). It files when
 
+  * the text has the words with which the office issues that paper, and the number is printed in
+    it. Screenshots of the portal, payment slips, licences and letters quote the same number and
+    name, and are read as a NIB or an NPWP; and
   * the bearer's number is in Kita on exactly one company, and on no person; and
   * the bearer's name is that company's name, whole. A name that is cut, longer or only similar
     is another name: a parent and its subsidiary differ by one word.
 
-Anything that speaks for somebody else and the paper stays in review: a second page, a second
-number that is not this company's, another known company in the text, or a second company with
-this name. And a paper that names a
+Anything that speaks for somebody else and the paper stays in review: a second page (only a NIB
+has annexes, and the portal signs each), a second number that is not this company's, another known
+company in the text, or a second company with this name. And a paper that names a
 company, or carries a company's number, is never offered to the gates that file on a person: the
 director who sent it, or whose card holds the company's tax number, is not its bearer. That stop
 holds also when the switch of this gate is off. Deeds, decrees and company profiles
@@ -43,10 +46,16 @@ OWN_NUMBER = {"nib": "nib", "npwp": "npwp", "skt": "npwp"}
 DOC_TYPES = frozenset(OWN_NUMBER)
 NO_NUMBER, NO_COMPANY = "no_number_of_its_own", "number_in_kita_on_no_company"
 SEVERAL_COMPANIES = "number_in_kita_on_several_companies"
+NOT_THE_PAPER = "not_the_paper_itself"
 
 _FORM = re.compile(r"\b(?:P\.?\s?T\.?|PERSEROAN|TERBATAS|TBK|PMA)(?![A-Z0-9])")
 
 
+_NIB_ISSUED = re.compile(r"\bMENERBITKAN (?:NOMOR INDUK BERUSAHA(?: ?\(NIB\))?|NIB),? KEPADA\b")
+_NIB_ANNEX = re.compile(r"\bDITERBITKAN SISTEM OSS\b|\bLAMPIRAN NOMOR INDUK BERUSAHA\b")
+_NIB_PRINTED = re.compile(r"\bNOMOR INDUK BERUSAHA(?: ?\(NIB\))? ?[:;.]? ?(\d{13})\b")
+_TAX_LETTER = re.compile(r"\bSURAT KETERANGAN TERDAFTAR\W+NOMOR\W+S\W*\d+\W*KT\b")
+_TAX_CARD = re.compile(r"(?=.*\bKPP (?:PRATAMA|MADYA)\b).*\bTANGGAL TERDAFTAR\b")
 _NPWP_PRINTED = re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}\b")
 
 
@@ -98,6 +107,16 @@ def npwp_key(value: object) -> str:
     return digits if len(digits) in (15, 16) else ""
 
 
+def is_the_paper_itself(kind: str, pages: list[str]) -> bool:
+    """The office issues it in this text; a text that only quotes the number is another paper."""
+    first, *annexes = [" ".join(page.upper().split()) for page in pages] or [""]
+    if kind == "npwp":
+        return not annexes and bool(_TAX_LETTER.search(first) or _TAX_CARD.search(first))
+    return bool(_NIB_ISSUED.search(first)) and all(
+        _NIB_ANNEX.search(page) and not _NIB_ISSUED.search(page) for page in annexes
+    )
+
+
 def assess(
     companies: list[Company],
     person_npwps: set[str],
@@ -118,10 +137,10 @@ def assess(
     owners = [c for c in companies if held[c.id][kind] == number]
     if len(owners) != 1:
         return None, SEVERAL_COMPANIES if owners else NO_COMPANY
-    if len(pages) != 1 or not pages[0].strip():
-        return None, "not_one_page"
-    text, target = pages[0], owners[0]
+    text, target = "\n".join(pages), owners[0]
     words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
+    if not is_the_paper_itself(kind, pages) or number not in digits:
+        return None, NOT_THE_PAPER
     if any(key == read["npwp"] or key in digits for key in person_npwps):
         return None, "a_person_holds_this_number"
 
@@ -133,6 +152,7 @@ def assess(
         return None, "several_companies_with_this_name"
     printed = {"nib": {read["nib"]}, "npwp": {read["npwp"]}}
     printed["npwp"] |= {npwp_key(number) for number in _NPWP_PRINTED.findall(text)}
+    printed["nib"] |= set(_NIB_PRINTED.findall(" ".join(text.upper().split())))
     for other_kind, others in printed.items():
         if (own := held[target.id][other_kind]) and others - {"", own}:
             return None, "a_second_number_disagrees"

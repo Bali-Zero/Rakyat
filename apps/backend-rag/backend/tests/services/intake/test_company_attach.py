@@ -19,6 +19,19 @@ NAME_DIFFERS = "the_name_is_not_this_company_s"
 OTHER = "another_company_is_on_the_paper"
 
 
+# The words with which each office issues its paper, as the reader gives them back.
+ISSUED = {
+    "nib": f"""PERIZINAN BERUSAHA BERBASIS RISIKO
+        NOMOR INDUK BERUSAHA: {NIB}
+        Pemerintah Republik Indonesia menerbitkan Nomor Induk
+        Berusaha (NIB) kepada: 1. Nama Pelaku Usaha : PT ALFA SAMPLE STUDIO""",
+    "npwp": "KPP PRATAMA EXAMPLE 01.234.567.8-901.234 ALFA SAMPLE STUDIO Tanggal Terdaftar 01/02/2023",
+    "skt": "SURAT KETERANGAN TERDAFTAR\nNomor : S-1234/KT/KPP.000000/2023 NPWP : 01.234.567.8-901.234",
+}
+ANNEX = f"LAMPIRAN\nNOMOR INDUK BERUSAHA: {NIB} Lampiran berikut ini memuat daftar bidang usaha"
+BACK = "1. Dokumen ini diterbitkan sistem OSS berdasarkan data dari Pelaku Usaha."
+NOT_THE_PAPER = "not_the_paper_itself"
+
 REAL_PLAN = intake_writer.plan_commit
 
 
@@ -40,7 +53,7 @@ def paper(name="PT Alfa Sample Studio", **numbers):
     ],
 )
 def test_the_number_and_the_whole_name_are_the_company(doc_type, fields):
-    pages = ["PT Alfa Sample Studio, NPWP 01.234.567.8-901.234, direktur ADA EXAMPLE."]
+    pages = [f"{ISSUED[doc_type]} PT Alfa Sample Studio, NPWP 01.234.567.8-901.234, ADA EXAMPLE."]
     assert assess(BOOK, set(), doc_type, fields, pages) == (ALFA, "number_and_name")
 
 
@@ -74,29 +87,73 @@ def test_a_paper_that_names_several_companies_is_for_a_person(doc_type):
         ),
         ("npwp", paper(npwp_number=NPWP, nib_number="9" * 13), "", "a_second_number_disagrees"),
         ("nib", paper(nib_number=NIB), "NPWP 01.234.567.8-999.234", "a_second_number_disagrees"),
+        (
+            "nib",
+            paper(nib_number=NIB),
+            f" NOMOR INDUK BERUSAHA: {'9' * 13}",
+            "a_second_number_disagrees",
+        ),
         # Another company that Kita knows is in the text, by name or by number.
         ("nib", paper(nib_number=NIB), "Pemegang saham: Pt. Beta\nSample Trading", OTHER),
         ("nib", paper(nib_number=NIB), "NPWP 9876.5432.1098.7654", OTHER),
     ],
 )
 def test_any_doubt_stays_in_review(doc_type, fields, text, why):
-    assert assess(BOOK, set(), doc_type, fields, [text or "NIB"]) == (None, why)
+    assert assess(BOOK, set(), doc_type, fields, [ISSUED.get(doc_type, "") + text]) == (None, why)
 
 
-@pytest.mark.parametrize("pages", [[], [""], ["NIB", "Lampiran"], ["NIB", ""]])
-def test_only_a_paper_of_one_page_files_itself(pages):
-    fields = paper(nib_number=NIB)
-    assert assess(BOOK, set(), "nib", fields, pages) == (None, "not_one_page")
+@pytest.mark.parametrize(
+    ("doc_type", "pages"),
+    [
+        ("nib", [ISSUED["nib"], ANNEX, BACK]),
+        ("nib", [ISSUED["nib"].replace("Nomor Induk\n        Berusaha (NIB)", "NIB"), BACK]),
+        ("npwp", ["Tanggal Terdaftar 01/02/2023 NPWP16 : 0012 3456 7890 1234 KPP MADYA EXAMPLE"]),
+        ("npwp", [ISSUED["skt"]]),
+    ],
+)
+def test_the_paper_its_office_issued_files_itself(doc_type, pages):
+    fields = paper(nib_number=NIB) if doc_type == "nib" else paper(npwp_number=NPWP)
+    assert assess(BOOK, set(), doc_type, fields, pages) == (ALFA, "number_and_name")
+
+
+@pytest.mark.parametrize(
+    ("doc_type", "pages"),
+    [
+        ("nib", []),
+        ("nib", [""]),
+        # The portal on a screen, a declaration, a letter, a licence: they quote the number.
+        ("nib", [f"Detail Data Pelaku Usaha NIB {NIB} Status Dicabut"]),
+        ("nib", [f"SURAT PERNYATAAN Nomor Induk Berusaha (NIB) : {NIB}"]),
+        ("nib", [f"Lampiran : NIB. Nomor Induk Berusaha (NIB) : {NIB}"]),
+        ("nib", [f"menerbitkan Sertifikat Standar kepada: NIB {NIB}"]),
+        ("nib", [ANNEX]),
+        ("nib", [ANNEX, ISSUED["nib"]]),
+        # A page that is not an annex of this NIB.
+        ("nib", [ISSUED["nib"], ""]),
+        ("nib", [ISSUED["nib"], "Lampiran"]),
+        ("nib", [ISSUED["nib"], f"{ISSUED['nib']} {BACK}"]),
+        # The number that was read is not the one on the paper.
+        ("nib", [ISSUED["nib"].replace(NIB, "")]),
+        ("npwp", ["BUKTI PENERIMAAN NEGARA NPWP 01.234.567.8-901.234"]),
+        ("npwp", ["KPP PRATAMA EXAMPLE 01.234.567.8-901.234"]),
+        ("npwp", [ISSUED["nib"] + " 01.234.567.8-901.234"]),
+        ("npwp", [ISSUED["npwp"], BACK]),
+        ("skt", ["SURAT KETERANGAN SAKIT Nomor : 12/SKT/2026 01.234.567.8-901.234"]),
+    ],
+)
+def test_a_text_that_only_quotes_the_number_is_for_a_person(doc_type, pages):
+    fields = paper(nib_number=NIB) if doc_type == "nib" else paper(npwp_number=NPWP)
+    assert assess(BOOK, set(), doc_type, fields, pages) == (None, NOT_THE_PAPER)
 
 
 def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
     twin = Company(3, "PT Alfa Sample Studio", NIB, "")
     fields = paper(nib_number=NIB, npwp_number=NPWP)
     why = "number_in_kita_on_several_companies"
-    assert assess([*BOOK, twin], set(), "nib", fields, ["NIB"]) == (None, why)
+    assert assess([*BOOK, twin], set(), "nib", fields, [ISSUED["nib"]]) == (None, why)
     why = "a_person_holds_this_number"
-    assert assess(BOOK, {NPWP}, "nib", fields, ["NIB"]) == (None, why)
-    only_printed = paper(nib_number=NIB), ["NPWP 01.234.567.8-901.234"]
+    assert assess(BOOK, {NPWP}, "nib", fields, [ISSUED["nib"]]) == (None, why)
+    only_printed = paper(nib_number=NIB), [f"{ISSUED['nib']} NPWP 01.234.567.8-901.234"]
     assert assess(BOOK, {NPWP}, "nib", *only_printed) == (None, why)
 
 
@@ -104,7 +161,10 @@ def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
 def test_two_companies_with_one_name_are_for_a_person(name):
     other = Company(3, name, "", "")
     why = "several_companies_with_this_name"
-    assert assess([*BOOK, other], set(), "nib", paper(nib_number=NIB), ["NIB"]) == (None, why)
+    assert assess([*BOOK, other], set(), "nib", paper(nib_number=NIB), [ISSUED["nib"]]) == (
+        None,
+        why,
+    )
 
 
 def test_a_persons_tax_card_is_never_a_company_s():
@@ -120,9 +180,9 @@ def test_a_persons_tax_card_is_never_a_company_s():
 def test_a_parent_in_its_subsidiarys_name_is_not_another_company():
     parent = Company(3, "PT Alfa Sample", "", "")
     fields = paper(nib_number=NIB)
-    assert assess([*BOOK, parent], set(), "nib", fields, ["PT Alfa Sample Studio"])[0] == ALFA
+    assert assess([*BOOK, parent], set(), "nib", fields, [ISSUED["nib"]])[0] == ALFA
     longer = Company(4, "PT Alfa Sample Studio Bali", "", "")
-    text = "PT Alfa Sample Studio Bali"
+    text = f"{ISSUED['nib']} Bali"
     assert assess([*BOOK, longer], set(), "nib", fields, [text]) == (None, OTHER)
 
 
@@ -140,7 +200,7 @@ def gate(monkeypatch):
         "entity_resolution": {"decision": "LINK_CANDIDATE"},
         "stage_output": {
             "extract": {"fields": paper("PT ALFA SAMPLE STUDIO", nib_number=NIB)},
-            "classify": {"ocr_text_per_page": [{"page": 0, "text": "NIB"}]},
+            "classify": {"ocr_text_per_page": [{"page": 0, "text": ISSUED["nib"]}]},
         },
     }
     conn = AsyncMock()
@@ -190,7 +250,7 @@ async def test_the_document_is_filed_on_the_company_and_on_no_client(gate):
         ({"INTAKE_WRITER_ENABLED": ""}, {}, "writer_off"),
         ({}, {"status": "review_claimed"}, "not_review_pending"),
         ({}, {"routing": {"doc_type": "passport"}}, "not_a_company_document"),
-        ({}, {"stage_output": {"extract": {"fields": {"nib_number": NIB}}}}, "not_one_page"),
+        ({}, {"stage_output": {"extract": {"fields": {"nib_number": NIB}}}}, NOT_THE_PAPER),
     ],
 )
 async def test_nothing_is_planned_without_the_switches_or_the_proofs(
@@ -203,7 +263,7 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
     assert (verdict["committed"], verdict["skipped"]) == (False, why)
     # A switch stops the filing on the company. It does not hand the paper to the person gates.
     assert verdict.get("not_for_a_person", False) is (
-        why in ("company_killswitch_off", "not_one_page")
+        why in ("company_killswitch_off", NOT_THE_PAPER)
     )
     gate.calls.plan.assert_not_awaited()
 
