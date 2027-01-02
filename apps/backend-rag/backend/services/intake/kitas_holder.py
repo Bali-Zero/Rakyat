@@ -10,7 +10,7 @@ import secrets
 
 # The permits whose holder is confirmed in Kita, by every name the pipeline gives them.
 PERMIT_DOC_TYPES = frozenset(
-    {"kitas", "itas", "kitas_card", "itap", "kitap", "itap_card", "itk", "itk_card"}
+    {"kitas", "itas", "kitas_card", "itap", "kitap", "itap_card", "itk", "itk_card", "merp"}
 )
 
 _NAME = re.compile(r"^(?:full name|name|nama lengkap|nama)(?=$|[\s:\-])[ \t:\-]*(.*)$", re.I)

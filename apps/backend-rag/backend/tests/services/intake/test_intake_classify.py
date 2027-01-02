@@ -277,7 +277,7 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         ("PERMANENT STAY PERMIT - INDONESIA\nPERMIT NUMBER: 2C222041EB000000-C", "itap"),
         ("STAY PERMIT\nExtended on 01/01/2027\nPERMANENT STAY PERMIT\nPERMIT NUMBER: X", "itap"),
         ("PERMANENT STAY PERMIT | 2D41EB000000-C\nApplication\nLIMITED STAY PERMIT", "itap"),
-        ("PERMANENT STAY PERMIT\nDependant " + _PERMIT.format("2C22"), "itap"),
+        ("PERMANENT STAY PERMIT\nDependant " + _PERMIT.format("2C2C2C22"), "itap"),
         # The index of the electronic permit, whose title is a drawing. The foot is on every kind.
         (_PERMIT.format("2C2C2D41") + _FOOT, "itap"),
         (_PERMIT.format("2D412D41") + _FOOT, "itap"),
@@ -290,6 +290,10 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
         (_PERMIT.format("2D412M1X") + _FOOT, "itas"),
         (_PERMIT.format("2C2C2D41") + _PERMIT.format("2C2C2C22"), "itas"),
         ("PERMIT NUMBER : 2D41EB000000-C" + _FOOT, "itas"),
+        # The re-entry permit of a stay, and the sheet that prints both dates.
+        (_PERMIT.format("2D412D41").replace("STAY PERMIT E", "RE-ENTRY PERMIT E") + _FOOT, "merp"),
+        ("STAY PERMIT INDEX 2C22\nRE ENTRY PERMIT EXPIRY UNLIMITED" + _NOTE, "merp"),
+        (_PERMIT.format("2C2C2C22") + "RE-ENTRY PERMIT EXPIRY 1\nSTAY PERMIT EXPIRY 1", "itas"),
     ],
 )
 def test_the_conversion_note_is_not_the_kind_of_the_permit(text, kind):

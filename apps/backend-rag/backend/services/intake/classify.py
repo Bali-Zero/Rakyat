@@ -866,16 +866,19 @@ _NOT_THE_KIND = re.compile(
 # The electronic permit is a fixed form: its number opens with its index, and the last class of the
 # index is the permit's own. 2B and 2E are visits, 2C is limited, 2D is permanent.
 _E_PERMIT = re.compile(
-    r"^\W*permit\s+number[\s:.]*([a-z\d]{5,}?)[a-z\d]{7,}\b"
+    r"^[^\w\n]*permit\s+number[\s:.]*([a-z\d]{5,}?)[a-z\d]{7,}\b"
     r".{0,120}?\bpermit\s+index[\s:.]*\1(?![a-z\d])",
     re.MULTILINE | re.DOTALL,
 )
 _INDEX_CLASS = re.compile(r"[a-z\d]*2([bcde])\d\d")
 _KIND_OF_CLASS = {"b": "itk", "e": "itk", "c": "itas", "d": "itap"}
+# The re-entry permit has the same form and the index of the stay, but another date: not a stay.
+_RE_ENTRY = re.compile(r"\bre-?\s?entry\s+permit\s+expiry\b")
+_STAY_ENDS = re.compile(r"\bstay\s+permit\s+expiry\b")
 
 
 def _stay_permit_subtype(text: str) -> str | None:
-    """Return itk/itas/itap if OCR text is an izin-tinggal card, else None.
+    """Return itk/itas/itap/merp if OCR text is an izin-tinggal card, else None.
 
     Deterministic, text-only, no model. A document is a stay permit iff it
     carries ANY :data:`_STAY_PERMIT_MARKERS` token. The index of an electronic
@@ -888,6 +891,8 @@ def _stay_permit_subtype(text: str) -> str | None:
     low = text.lower()
     if not any(m in low for m in _STAY_PERMIT_MARKERS):
         return None
+    if _RE_ENTRY.search(low) and not _STAY_ENDS.search(low):
+        return "merp"
     classes = [_INDEX_CLASS.fullmatch(index) for index in _E_PERMIT.findall(low)]
     kinds = {found and _KIND_OF_CLASS[found[1]] for found in classes}
     if len(kinds) == 1 and None not in kinds:
