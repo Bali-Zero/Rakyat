@@ -72,6 +72,35 @@ describe("/privacy disclosures", () => {
     expect(pageText()).toContain("Art. 56 of UU PDP");
   });
 
+  it.each([
+    [
+      "the newsletter",
+      /for a reminder or for our newsletter/,
+      /Newsletter subscriptions, also after/,
+    ],
+    [
+      "who applies for a job",
+      /your answers to our tests/,
+      /Job applications, test answers/,
+    ],
+    [
+      "our partners",
+      /the clients you send us and what we pay you/,
+      /the data of our partners/,
+    ],
+    [
+      "the client portal",
+      /when you read our messages/,
+      /Accounts of our client portal/,
+    ],
+  ])(
+    "says what we collect about %s, and that it has no end date yet",
+    (_, what, kept) => {
+      expect(pageText()).toMatch(what);
+      expect(pageText()).toMatch(kept);
+    },
+  );
+
   it("does not promise what the systems do not do", () => {
     // Each of these was on the page until January 2027 and had nothing behind it. Google Analytics
     // keeps data tied to a visitor for 14 months at most on a standard property.

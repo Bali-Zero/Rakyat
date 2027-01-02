@@ -47,19 +47,31 @@ export const en: Policy = {
         { h: "When you use our website" },
         {
           list: [
-            "The answers you give to our tools, such as the visa quiz",
+            "The answers you give to our tools, such as the visa quiz. They can be about your nationality, dates, work, family, money, earlier visas or a piece of land",
             "Usage data (pages visited, device and browser type, traffic source), through Google Analytics with anonymized IP. On balizero.com its cookies are on by default; on our client portal they stay off (see our [Cookie Policy](/cookies))",
             "Our own record of your visit: the pages, where you came from, and a code made from your IP address",
-            "Your email address, if you ask us for a reminder",
+            "Your email address, if you ask us for a reminder or for our newsletter. For the newsletter also your name, if you give it, and the topics you choose",
             "Technical records of requests to our systems, with your IP address",
           ],
         },
         {
           p: "We use these to give you an answer, to see which pages are useful and to keep our systems safe.",
         },
+        { h: "When you use our client portal" },
+        {
+          p: "Your sign-in details (of a password or PIN we keep only a code, not the password itself), your language, how you want to be notified and when you read our messages.",
+        },
+        { h: "When you apply to work with us" },
+        {
+          p: "Your name, your application and your answers to our tests. For some tests also how you took them: the time, attempts to paste text and whether you left the page.",
+        },
+        { h: "When you are our partner" },
+        {
+          p: "Who you are, your contacts, company, tax and bank details, the clients you send us and what we pay you.",
+        },
         { h: "Where the data comes from" },
         {
-          p: "From you, or from somebody who writes for you, such as a family member, your company or a partner. Documents we obtain for you, such as a visa, come from the office that issues them.",
+          p: "From you, or from somebody who writes for you, such as a family member, your company or a partner. Documents we obtain for you, such as a visa, come from the office that issues them. We also collect news and legal texts that are public and may name people.",
         },
         { h: "Children" },
         {
@@ -72,10 +84,10 @@ export const en: Policy = {
       blocks: [
         {
           list: [
-            "**Contract, and what you ask us before one (UU PDP Art. 20(2)(b)):** to prepare and follow your visa, company, tax or property procedure, to write to you about it and to be paid for it, and to give you the result of Visa Oracle, our visa tool, when you ask for it",
-            "**Explicit consent (UU PDP Art. 20(2)(a)):** where the law asks for it, such as for data of children and personal financial information, and for the reminders you ask for",
+            "**Contract, and what you ask us before one (UU PDP Art. 20(2)(b)):** to prepare and follow your visa, company, tax or property procedure, to write to you about it and to be paid for it, and to give you the result of Visa Oracle, our visa tool, when you ask for it; to run our client portal; to look at your application to work with us; to follow our agreement when you are our partner",
+            "**Explicit consent (UU PDP Art. 20(2)(a)):** where the law asks for it, such as for data of children and personal financial information, and for the reminders and the newsletter you ask for",
             "**Legal obligation (UU PDP Art. 20(2)(c)):** to keep tax records as Indonesian tax law requires",
-            "**Legitimate interest (UU PDP Art. 20(2)(f)):** to answer you before you are a client, to check the answers of our AI, to see how our website is used, to keep our systems safe and to improve our service",
+            "**Legitimate interest (UU PDP Art. 20(2)(f)):** to answer you before you are a client, to check the answers of our AI, to see how our website is used, to see how a job test was taken, to collect public news and legal texts, to keep our systems safe and to improve our service",
           ],
         },
         {
@@ -119,7 +131,11 @@ export const en: Policy = {
                 "Documents our team stores there",
                 "Outside Indonesia",
               ],
-              ["Cloudflare", "Carries scans between our systems", "Worldwide"],
+              [
+                "Cloudflare",
+                "Carries scans between our systems and delivers our videos",
+                "Worldwide",
+              ],
               [
                 "Anthropic (Claude), OpenAI (ChatGPT)",
                 "AI that answers and reads text",
@@ -150,6 +166,9 @@ export const en: Policy = {
       title: "5. How Long We Keep It",
       blocks: [
         {
+          p: "We use your data as long as we need it for what you asked: while we work for you, until you unsubscribe from the newsletter, until we have answered your job application. This is how long we keep it:",
+        },
+        {
           table: {
             head: ["Data", "How long"],
             rows: [
@@ -174,7 +193,10 @@ export const en: Policy = {
                 "365 days",
               ],
               ["Google Analytics data tied to a visitor", "At most 14 months"],
-              ["Temporary copies", "From a few seconds to 7 days"],
+              [
+                "Temporary copies, and drafts of our email replies",
+                "From a few seconds to 14 days",
+              ],
               [
                 "Messages passing through our internal queues",
                 "7 days in the queue that prepares answers, and 30 days after reading in the queue that passes events on. The other queues have no period yet",
@@ -197,6 +219,10 @@ export const en: Policy = {
             "The copy of our client list on our own computers, and old working copies",
             "The answers you give to the Visa on Arrival check",
             "Questions put to our AI assistant, with its answers and notes",
+            "Newsletter subscriptions, also after you unsubscribe",
+            "Job applications, test answers and the data of our partners",
+            "Accounts of our client portal and the choices made there",
+            "The news and legal texts we collected",
             "Our records of emails sent, sign-ins, requests about personal data and changes to a file",
           ],
         },

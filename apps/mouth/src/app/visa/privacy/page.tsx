@@ -21,7 +21,7 @@ export default function PrivacyPage() {
         Privacy Policy — Bali Zero — Visa
       </h1>
       <p className="text-sm mb-10" style={{ color: "var(--text-secondary)" }}>
-        Last updated: December 2026
+        Last updated: January 2027
       </p>
 
       <section className="mb-8">

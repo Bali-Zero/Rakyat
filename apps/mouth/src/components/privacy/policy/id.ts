@@ -45,19 +45,31 @@ export const id: Policy = {
         { h: "Saat Anda memakai situs web kami" },
         {
           list: [
-            "Jawaban yang Anda berikan pada alat kami, seperti kuis visa",
+            "Jawaban yang Anda berikan pada alat kami, seperti kuis visa. Jawaban itu bisa menyangkut kewarganegaraan, tanggal, pekerjaan, keluarga, keuangan, visa sebelumnya, atau sebidang tanah",
             "Data penggunaan (halaman yang dikunjungi, jenis perangkat dan peramban, sumber kunjungan), melalui Google Analytics dengan IP yang dianonimkan. Di balizero.com cookie-nya aktif secara bawaan; di portal klien cookie itu tetap nonaktif (lihat [Kebijakan Cookie](/id/cookies))",
             "Catatan kami sendiri tentang kunjungan Anda: halaman, asal kunjungan, dan kode yang dibuat dari alamat IP Anda",
-            "Alamat email Anda, jika Anda meminta pengingat",
+            "Alamat email Anda, jika Anda meminta pengingat atau buletin kami. Untuk buletin juga nama Anda, jika Anda memberikannya, dan topik yang Anda pilih",
             "Catatan teknis permintaan ke sistem kami, dengan alamat IP Anda",
           ],
         },
         {
           p: "Kami memakainya untuk memberi Anda jawaban, mengetahui halaman mana yang berguna, dan menjaga keamanan sistem kami.",
         },
+        { h: "Saat Anda memakai portal klien kami" },
+        {
+          p: "Data login Anda (untuk kata sandi atau PIN kami hanya menyimpan sebuah kode, bukan kata sandinya), bahasa Anda, cara Anda ingin diberi tahu, dan kapan Anda membaca pesan kami.",
+        },
+        { h: "Saat Anda melamar kerja kepada kami" },
+        {
+          p: "Nama Anda, lamaran Anda, dan jawaban Anda pada tes kami. Untuk beberapa tes juga cara Anda mengerjakannya: waktunya, upaya menempelkan teks, dan apakah Anda meninggalkan halaman.",
+        },
+        { h: "Saat Anda menjadi mitra kami" },
+        {
+          p: "Identitas, kontak, perusahaan, data pajak, dan data bank Anda, klien yang Anda kirim kepada kami, dan pembayaran kami kepada Anda.",
+        },
         { h: "Dari mana data itu berasal" },
         {
-          p: "Dari Anda, atau dari orang yang menghubungi kami untuk Anda, seperti anggota keluarga, perusahaan Anda, atau mitra. Dokumen yang kami uruskan untuk Anda, seperti visa, berasal dari kantor yang menerbitkannya.",
+          p: "Dari Anda, atau dari orang yang menghubungi kami untuk Anda, seperti anggota keluarga, perusahaan Anda, atau mitra. Dokumen yang kami uruskan untuk Anda, seperti visa, berasal dari kantor yang menerbitkannya. Kami juga mengumpulkan berita dan teks hukum yang terbuka untuk umum dan mungkin menyebut nama orang.",
         },
         { h: "Anak" },
         {
@@ -70,10 +82,10 @@ export const id: Policy = {
       blocks: [
         {
           list: [
-            "**Pemenuhan kewajiban perjanjian, dan permintaan Anda sebelum perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya, serta untuk memberi Anda hasil Visa Oracle, alat visa kami, ketika Anda memintanya",
-            "**Persetujuan yang sah secara eksplisit (Pasal 20 ayat (2) huruf a UU PDP):** jika diwajibkan hukum, misalnya untuk data anak dan data keuangan pribadi, serta untuk pengingat yang Anda minta",
+            "**Pemenuhan kewajiban perjanjian, dan permintaan Anda sebelum perjanjian (Pasal 20 ayat (2) huruf b UU PDP):** untuk menyiapkan dan mengurus prosedur visa, perusahaan, pajak, atau properti Anda, menghubungi Anda tentang hal itu, dan menerima pembayarannya, serta untuk memberi Anda hasil Visa Oracle, alat visa kami, ketika Anda memintanya; untuk menjalankan portal klien kami; untuk menilai lamaran kerja Anda; untuk menjalankan perjanjian kami jika Anda mitra kami",
+            "**Persetujuan yang sah secara eksplisit (Pasal 20 ayat (2) huruf a UU PDP):** jika diwajibkan hukum, misalnya untuk data anak dan data keuangan pribadi, serta untuk pengingat dan buletin yang Anda minta",
             "**Pemenuhan kewajiban hukum (Pasal 20 ayat (2) huruf c UU PDP):** untuk menyimpan catatan pajak sesuai hukum pajak Indonesia",
-            "**Pemenuhan kepentingan yang sah lainnya (Pasal 20 ayat (2) huruf f UU PDP):** untuk menjawab Anda sebelum menjadi klien, memeriksa jawaban AI kami, mengetahui bagaimana situs web kami dipakai, menjaga keamanan sistem kami, dan meningkatkan layanan kami",
+            "**Pemenuhan kepentingan yang sah lainnya (Pasal 20 ayat (2) huruf f UU PDP):** untuk menjawab Anda sebelum menjadi klien, memeriksa jawaban AI kami, mengetahui bagaimana situs web kami dipakai, melihat bagaimana tes kerja dikerjakan, mengumpulkan berita dan teks hukum yang terbuka untuk umum, menjaga keamanan sistem kami, dan meningkatkan layanan kami",
           ],
         },
         {
@@ -123,7 +135,7 @@ export const id: Policy = {
               ],
               [
                 "Cloudflare",
-                "Mengantarkan pindaian antarsistem kami",
+                "Mengantarkan pindaian antarsistem kami dan menayangkan video kami",
                 "Seluruh dunia",
               ],
               [
@@ -156,6 +168,9 @@ export const id: Policy = {
       title: "5. Berapa Lama Kami Menyimpannya",
       blocks: [
         {
+          p: "Kami memakai data Anda selama diperlukan untuk hal yang Anda minta: selama kami bekerja untuk Anda, sampai Anda berhenti berlangganan buletin, sampai kami menjawab lamaran kerja Anda. Lama penyimpanannya:",
+        },
+        {
           table: {
             head: ["Data", "Berapa lama"],
             rows: [
@@ -186,7 +201,10 @@ export const id: Policy = {
                 "Data Google Analytics yang terkait dengan pengunjung",
                 "Paling lama 14 bulan",
               ],
-              ["Salinan sementara", "Dari beberapa detik hingga 7 hari"],
+              [
+                "Salinan sementara, dan konsep balasan email kami",
+                "Dari beberapa detik hingga 14 hari",
+              ],
               [
                 "Pesan yang melewati antrean internal kami",
                 "7 hari di antrean yang menyiapkan jawaban, dan 30 hari setelah dibaca di antrean yang meneruskan kejadian. Antrean lainnya belum memiliki jangka waktu",
@@ -209,6 +227,10 @@ export const id: Policy = {
             "Salinan daftar klien di komputer kami sendiri, dan salinan kerja lama",
             "Jawaban Anda pada pemeriksaan Visa on Arrival",
             "Pertanyaan kepada asisten AI kami beserta jawaban dan catatannya",
+            "Langganan buletin, juga setelah Anda berhenti berlangganan",
+            "Lamaran kerja, jawaban tes, dan data mitra kami",
+            "Akun portal klien kami dan pilihan yang dibuat di sana",
+            "Berita dan teks hukum yang kami kumpulkan",
             "Catatan kami tentang email yang terkirim, login, permintaan tentang data pribadi, dan perubahan berkas",
           ],
         },

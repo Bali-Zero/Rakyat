@@ -45,19 +45,31 @@ export const it: Policy = {
         { h: "Quando usi il nostro sito" },
         {
           list: [
-            "Le risposte che dai ai nostri strumenti, come il quiz sui visti",
+            "Le risposte che dai ai nostri strumenti, come il quiz sui visti. Possono riguardare nazionalità, date, lavoro, famiglia, denaro, visti precedenti o un terreno",
             "Dati di utilizzo (pagine visitate, tipo di dispositivo e browser, provenienza), tramite Google Analytics con IP anonimizzato. Su balizero.com i suoi cookie sono attivi per impostazione predefinita; nel portale clienti restano spenti (vedi la [Cookie Policy](/it/cookies))",
             "Il nostro registro della tua visita: le pagine, da dove arrivi e un codice ricavato dal tuo indirizzo IP",
-            "La tua email, se ci chiedi un promemoria",
+            "La tua email, se ci chiedi un promemoria o la nostra newsletter. Per la newsletter anche il nome, se ce lo dai, e gli argomenti che scegli",
             "Registri tecnici delle richieste ai nostri sistemi, con il tuo indirizzo IP",
           ],
         },
         {
           p: "Li usiamo per darti una risposta, per capire quali pagine sono utili e per proteggere i nostri sistemi.",
         },
+        { h: "Quando usi il nostro portale clienti" },
+        {
+          p: "I tuoi dati di accesso (di una password o di un PIN teniamo solo un codice, non la password), la tua lingua, come vuoi ricevere gli avvisi e quando leggi i nostri messaggi.",
+        },
+        { h: "Quando ti candidi per lavorare con noi" },
+        {
+          p: "Il tuo nome, la candidatura e le risposte alle nostre prove. Per alcune prove anche come le hai svolte: il tempo, i tentativi di incollare testo e se hai lasciato la pagina.",
+        },
+        { h: "Quando sei un nostro partner" },
+        {
+          p: "Chi sei, i tuoi contatti, i dati dell'azienda, fiscali e bancari, i clienti che ci mandi e quanto ti paghiamo.",
+        },
         { h: "Da dove arrivano i dati" },
         {
-          p: "Da te, o da chi scrive per te, come un familiare, la tua azienda o un partner. I documenti che otteniamo per te, come un visto, arrivano dall'ufficio che li rilascia.",
+          p: "Da te, o da chi scrive per te, come un familiare, la tua azienda o un partner. I documenti che otteniamo per te, come un visto, arrivano dall'ufficio che li rilascia. Raccogliamo anche notizie e testi di legge pubblici, che possono nominare persone.",
         },
         { h: "Minori" },
         {
@@ -70,10 +82,10 @@ export const it: Policy = {
       blocks: [
         {
           list: [
-            "**Contratto, e ciò che ci chiedi prima (art. 20(2)(b) UU PDP):** per preparare e seguire la tua pratica di visto, società, tasse o immobili, per scriverti a riguardo e per essere pagati, e per darti il risultato di Visa Oracle, il nostro strumento per i visti, quando lo chiedi",
-            "**Consenso esplicito (art. 20(2)(a) UU PDP):** dove la legge lo chiede, come per i dati dei minori e le informazioni finanziarie personali, e per i promemoria che ci chiedi",
+            "**Contratto, e ciò che ci chiedi prima (art. 20(2)(b) UU PDP):** per preparare e seguire la tua pratica di visto, società, tasse o immobili, per scriverti a riguardo e per essere pagati, e per darti il risultato di Visa Oracle, il nostro strumento per i visti, quando lo chiedi; per far funzionare il portale clienti; per valutare la tua candidatura; per seguire il nostro accordo se sei un partner",
+            "**Consenso esplicito (art. 20(2)(a) UU PDP):** dove la legge lo chiede, come per i dati dei minori e le informazioni finanziarie personali, e per i promemoria e la newsletter che ci chiedi",
             "**Obbligo di legge (art. 20(2)(c) UU PDP):** per conservare i documenti fiscali come richiede la legge fiscale indonesiana",
-            "**Interesse legittimo (art. 20(2)(f) UU PDP):** per risponderti prima che tu sia cliente, per controllare le risposte della nostra AI, per capire come viene usato il sito, per proteggere i nostri sistemi e per migliorare il servizio",
+            "**Interesse legittimo (art. 20(2)(f) UU PDP):** per risponderti prima che tu sia cliente, per controllare le risposte della nostra AI, per capire come viene usato il sito, per vedere come è stata svolta una prova di lavoro, per raccogliere notizie e testi di legge pubblici, per proteggere i nostri sistemi e per migliorare il servizio",
           ],
         },
         {
@@ -123,7 +135,7 @@ export const it: Policy = {
               ],
               [
                 "Cloudflare",
-                "Trasporta le scansioni tra i nostri sistemi",
+                "Trasporta le scansioni tra i nostri sistemi e trasmette i nostri video",
                 "Tutto il mondo",
               ],
               [
@@ -160,6 +172,9 @@ export const it: Policy = {
       title: "5. Per quanto tempo li teniamo",
       blocks: [
         {
+          p: "Usiamo i tuoi dati finché servono per ciò che hai chiesto: mentre lavoriamo per te, finché non ti cancelli dalla newsletter, finché non abbiamo risposto alla tua candidatura. Ecco per quanto li teniamo:",
+        },
+        {
           table: {
             head: ["Dati", "Per quanto"],
             rows: [
@@ -190,7 +205,10 @@ export const it: Policy = {
                 "Dati di Google Analytics legati a un visitatore",
                 "Al massimo 14 mesi",
               ],
-              ["Copie temporanee", "Da pochi secondi a 7 giorni"],
+              [
+                "Copie temporanee, e bozze delle nostre risposte email",
+                "Da pochi secondi a 14 giorni",
+              ],
               [
                 "Messaggi di passaggio nelle nostre code interne",
                 "7 giorni nella coda che prepara le risposte e 30 giorni dopo la lettura nella coda che inoltra gli eventi. Le altre code non hanno ancora una durata",
@@ -213,6 +231,10 @@ export const it: Policy = {
             "La copia dell'elenco clienti sui nostri computer e le vecchie copie di lavoro",
             "Le risposte al controllo del visto all'arrivo",
             "Le domande alla nostra assistente AI, con le sue risposte e i suoi appunti",
+            "Le iscrizioni alla newsletter, anche dopo la cancellazione",
+            "Le candidature, le risposte alle prove e i dati dei nostri partner",
+            "Gli account del portale clienti e le scelte fatte lì",
+            "Le notizie e i testi di legge che abbiamo raccolto",
             "I registri delle email inviate, degli accessi, delle richieste sui dati personali e delle modifiche alle schede",
           ],
         },

@@ -45,19 +45,31 @@ export const fr: Policy = {
         { h: "Quand vous utilisez notre site" },
         {
           list: [
-            "Les réponses que vous donnez à nos outils, comme le quiz visa",
+            "Les réponses que vous donnez à nos outils, comme le quiz visa. Elles peuvent porter sur votre nationalité, des dates, votre travail, votre famille, votre argent, vos anciens visas ou un terrain",
             "Données de visite (pages vues, type d'appareil et de navigateur, provenance), par Google Analytics avec IP anonymisée. Sur balizero.com, ses cookies sont actifs par défaut ; sur le portail client, ils restent désactivés (voir la [Politique de cookies](/fr/cookies))",
             "Notre propre trace de votre visite : les pages, votre provenance et un code tiré de votre adresse IP",
-            "Votre e-mail, si vous nous demandez un rappel",
+            "Votre e-mail, si vous nous demandez un rappel ou notre newsletter. Pour la newsletter, aussi votre nom, si vous le donnez, et les sujets que vous choisissez",
             "Traces techniques des requêtes à nos systèmes, avec votre adresse IP",
           ],
         },
         {
           p: "Nous les utilisons pour vous donner une réponse, savoir quelles pages sont utiles et protéger nos systèmes.",
         },
+        { h: "Quand vous utilisez notre portail client" },
+        {
+          p: "Vos données de connexion (d'un mot de passe ou d'un code PIN, nous ne gardons qu'une empreinte, pas le mot de passe), votre langue, la façon dont vous voulez être prévenu et le moment où vous lisez nos messages.",
+        },
+        { h: "Quand vous postulez chez nous" },
+        {
+          p: "Votre nom, votre candidature et vos réponses à nos tests. Pour certains tests, aussi la façon dont vous les avez passés : le temps, les essais de coller du texte et si vous avez quitté la page.",
+        },
+        { h: "Quand vous êtes notre partenaire" },
+        {
+          p: "Qui vous êtes, vos contacts, les données de votre société, vos données fiscales et bancaires, les clients que vous nous envoyez et ce que nous vous payons.",
+        },
         { h: "D'où viennent les données" },
         {
-          p: "De vous, ou de quelqu'un qui écrit pour vous, comme un proche, votre entreprise ou un partenaire. Les documents que nous obtenons pour vous, comme un visa, proviennent de l'administration qui les délivre.",
+          p: "De vous, ou de quelqu'un qui écrit pour vous, comme un proche, votre entreprise ou un partenaire. Les documents que nous obtenons pour vous, comme un visa, proviennent de l'administration qui les délivre. Nous recueillons aussi des actualités et des textes de loi publics, qui peuvent nommer des personnes.",
         },
         { h: "Enfants" },
         {
@@ -70,10 +82,10 @@ export const fr: Policy = {
       blocks: [
         {
           list: [
-            "**Contrat, et ce que vous nous demandez avant (art. 20(2)(b) UU PDP) :** pour préparer et suivre votre procédure de visa, de société, d'impôts ou d'immobilier, vous écrire à ce sujet et être payés, et pour vous donner le résultat de Visa Oracle, notre outil de visa, quand vous le demandez",
-            "**Consentement explicite (art. 20(2)(a) UU PDP) :** quand la loi le demande, comme pour les données des enfants et les informations financières personnelles, et pour les rappels que vous demandez",
+            "**Contrat, et ce que vous nous demandez avant (art. 20(2)(b) UU PDP) :** pour préparer et suivre votre procédure de visa, de société, d'impôts ou d'immobilier, vous écrire à ce sujet et être payés, et pour vous donner le résultat de Visa Oracle, notre outil de visa, quand vous le demandez ; pour faire fonctionner notre portail client ; pour étudier votre candidature ; pour suivre notre accord si vous êtes notre partenaire",
+            "**Consentement explicite (art. 20(2)(a) UU PDP) :** quand la loi le demande, comme pour les données des enfants et les informations financières personnelles, et pour les rappels et la newsletter que vous demandez",
             "**Obligation légale (art. 20(2)(c) UU PDP) :** pour garder les documents fiscaux comme l'exige la loi fiscale indonésienne",
-            "**Intérêt légitime (art. 20(2)(f) UU PDP) :** pour vous répondre avant que vous soyez client, contrôler les réponses de notre IA, comprendre comment notre site est utilisé, protéger nos systèmes et améliorer notre service",
+            "**Intérêt légitime (art. 20(2)(f) UU PDP) :** pour vous répondre avant que vous soyez client, contrôler les réponses de notre IA, comprendre comment notre site est utilisé, voir comment un test d'embauche a été passé, recueillir des actualités et des textes de loi publics, protéger nos systèmes et améliorer notre service",
           ],
         },
         {
@@ -123,7 +135,7 @@ export const fr: Policy = {
               ],
               [
                 "Cloudflare",
-                "Transporte les scans entre nos systèmes",
+                "Transporte les scans entre nos systèmes et diffuse nos vidéos",
                 "Monde entier",
               ],
               [
@@ -155,6 +167,9 @@ export const fr: Policy = {
     {
       title: "5. Combien de temps nous les gardons",
       blocks: [
+        {
+          p: "Nous utilisons vos données tant qu'elles servent à ce que vous avez demandé : pendant que nous travaillons pour vous, jusqu'à ce que vous vous désabonniez de la newsletter, jusqu'à ce que nous ayons répondu à votre candidature. Voici combien de temps nous les gardons :",
+        },
         {
           table: {
             head: ["Données", "Durée"],
@@ -189,7 +204,10 @@ export const fr: Policy = {
                 "Données Google Analytics liées à un visiteur",
                 "14 mois au plus",
               ],
-              ["Copies temporaires", "De quelques secondes à 7 jours"],
+              [
+                "Copies temporaires, et brouillons de nos réponses par e-mail",
+                "De quelques secondes à 14 jours",
+              ],
               [
                 "Messages de passage dans nos files d'attente internes",
                 "7 jours dans la file qui prépare les réponses, et 30 jours après lecture dans celle qui transmet les événements. Les autres files n'ont pas encore de durée",
@@ -212,6 +230,10 @@ export const fr: Policy = {
             "La copie de la liste de nos clients sur nos propres ordinateurs, et les anciennes copies de travail",
             "Vos réponses au contrôle du visa à l'arrivée",
             "Les questions posées à notre assistante IA, avec ses réponses et ses notes",
+            "Les abonnements à la newsletter, même après votre désabonnement",
+            "Les candidatures, les réponses aux tests et les données de nos partenaires",
+            "Les comptes de notre portail client et les choix faits là",
+            "Les actualités et les textes de loi que nous avons recueillis",
             "Nos registres des e-mails envoyés, des connexions, des demandes sur les données personnelles et des modifications d'un dossier",
           ],
         },
