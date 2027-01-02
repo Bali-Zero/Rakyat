@@ -5,7 +5,7 @@ from io import BytesIO
 
 import pytest
 from PIL import Image
-from pypdf import PdfReader, PdfWriter, Transformation
+from pypdf import PageObject, PdfReader, PdfWriter, Transformation
 from pypdf.generic import DecodedStreamObject, NameObject
 
 from backend.services.crm import permit_page as reader
@@ -179,6 +179,7 @@ def test_a_re_entry_permit_is_not_a_stay(kind):
         (OFFICE, "I C", "2C12", "2C12"),
         (OFFICE, " I C", "", ""),
         (CARD, "INDEX\nE33F2C22\n", "INDEX\n", ""),
+        (CARD, "INDEX\nE33F2C22\n", "INDEX\nE28A 2C11\n", "E28A 2C11"),
         # The number of the house is not an index.
         (LETTER, "SAMPLE VILLAS 8", "SAMPLE VILLAS B12", "C314"),
         (LETTER, "Yth, C314\nADA MARIA EXAMPLE", "Yth,\nADA MARIA EXAMPLE\nJL. SAMPLE\n123", ""),
@@ -207,7 +208,14 @@ def test_the_index_is_an_index_or_is_missing(text, old, new, index):
         # A name that can be longer than what is read.
         (OFFICE, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
         (CARD, "ADA MARIA EXAMPLE", "SAMPLE SYNTHETIC\nHOLDER\nCANCELLED"),
+        (CARD, "ADA MARIA EXAMPLE", "SAMPLE\nSYNTHETIC HOLDER NAMED\nCANCELLED"),
         (LETTER, "ADA MARIA EXAMPLE", "ADA MARIA\nEXAMPLE"),
+        # A stray row near the name, or another name on the page.
+        (CARD, "ADA MARIA EXAMPLE", "ADA MARIA EXAMPLE\nCANCELLED"),
+        (OFFICE, "NIORA :", "Full Name : ADA EXAMPLE\nNIORA :"),
+        (VISA, "Name : ADA MARIA", "Name : JOHN"),
+        (VISA, "ADA MARIA EXAMPLE\nE33F", "ADA MARIA EXAMPLE\nCANCELLED\nE33F"),
+        (VISA, "Name : ADA MARIA Reference No.", "Reference No."),
         # Two days of issue.
         (CARD, "Kab. Sample, ", "DATE OF ISSUE : 11/01/2026\nKab. Sample, "),
         (VISA, "27/02/2025", "27/02/2025\nDate of issue : 28/02/2025\nJakarta, 26/02/2025"),
@@ -246,17 +254,34 @@ def test_a_permit_is_not_issued_tomorrow(monkeypatch):
     assert parse_page(CARD) == READ[CARD]
 
 
-def test_two_readings_must_give_the_same_page(monkeypatch):
-    real, seen = reader.parse_page, []
+def test_two_engines_must_give_the_same_page(monkeypatch):
+    real = PageObject.extract_text
 
-    def second_sees_another_day(text):
-        page = real(text)
-        seen.append(text)
-        return {**page, "expiry_date": "2027-02-05"} if page and len(seen) > 1 else page
+    def reads_another_day(self, *args, **kwargs):
+        return real(self, *args, **kwargs).replace("04/02/2027", "05/02/2027")
 
-    monkeypatch.setattr(reader, "parse_page", second_sees_another_day)
-    with pytest.raises(NotAPermit):
+    monkeypatch.setattr(PageObject, "extract_text", reads_another_day)
+    with pytest.raises(NotAPermit, match="unread_permit"):
         read_archive_pdf(printed(CARD))
+
+
+def test_a_caption_above_the_name_is_not_the_name():
+    for caption in ("FULL NAME", "NAMA", "REPUBLIK INDONESIA"):
+        assert parse_page(f"{caption}\n{CARD}") == READ[CARD]
+
+
+def test_a_long_name_goes_on_in_a_second_row():
+    page = parse_page(CARD.replace("ADA MARIA EXAMPLE", "ADA MARIA EXAMPLESON\nSAMPLE"))
+    assert page == {**READ[CARD], "holder_name": "ADA MARIA EXAMPLESON SAMPLE"}
+
+
+@pytest.mark.parametrize(
+    ("index", "kind"), [("C8A2B14", "itk"), ("E33F2C22", "itas"), ("E33F", None)]
+)
+def test_without_title_and_notes_the_index_tells_the_kind(index, kind):
+    notes = CARD.partition("DISCLAIMER:\n")[2].partition("Kab.")[0]
+    page = parse_page(CARD.replace(notes, "").replace("INDEX\nE33F2C22", f"INDEX\n{index}"))
+    assert (page and page["permit_kind"]) == kind
 
 
 def test_the_index_alone_may_be_missing():
@@ -276,10 +301,24 @@ def test_more_permits_in_a_file():
 
 
 def test_a_permit_that_is_not_read_can_be_the_newest():
-    unread = CARD.replace("Passport Number : 45000001", "Passport Number :")
-    for pages in ((OLDER, unread), (unread, OLDER)):
-        with pytest.raises(NotAPermit, match="unread_permit"):
-            read_archive_pdf(sheets(*map(printed, pages)))
+    for old, new in (
+        ("Passport Number : 45000001", "Passport Number :"),
+        ("STAY PERMIT EXPIRY", "DATE OF EXPIRY"),
+    ):
+        unread = CARD.replace(old, new)
+        for pages in ((OLDER, unread), (unread, OLDER)):
+            with pytest.raises(NotAPermit, match="unread_permit"):
+                read_archive_pdf(sheets(*map(printed, pages)))
+
+
+def test_a_visa_and_the_stay_that_it_gave_on_the_same_day():
+    visa = VISA.replace("770000001", "45000001").replace("27/02/2025", "12/01/2026")
+    visa = visa.replace("27/05/2025", "12/04/2026")
+    for pages in ((visa, CARD), (CARD, visa)):
+        assert read_archive_pdf(sheets(*map(printed, pages))) == READ[CARD]
+    assert read_archive_pdf(sheets(printed(CARD), printed(CARD))) == READ[CARD]
+    with pytest.raises(NotAPermit, match="one_day"):
+        read_archive_pdf(sheets(printed(CARD), printed(CARD.replace("04/02/2027", "05/02/2027"))))
 
 
 def test_a_file_too_long_is_not_read(monkeypatch):
@@ -290,9 +329,14 @@ def test_a_file_too_long_is_not_read(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("at", "side", "read"), [(0, 0.5, True), (0, 1, False), (0.8, 3, True), (-0.2, 1.2, False)]
+    ("places", "side", "read"),
+    [
+        *(([0], 0.5, True), ([0], 1, False), ([0.8], 3, True), ([-0.2], 1.2, False)),
+        # A scan in strips.
+        ([0, 0.4], 0.6, False),
+    ],
 )
-def test_the_text_under_a_picture_of_the_page_is_not_read(at, side, read):
+def test_the_text_under_a_picture_of_the_page_is_not_read(places, side, read):
     """Small pictures, as a crest or a photograph, are on every permit; some go over the edge."""
     writer = PdfWriter()
     page = writer.add_page(PdfReader(BytesIO(printed(CARD))).pages[0])
@@ -300,9 +344,10 @@ def test_the_text_under_a_picture_of_the_page_is_not_read(at, side, read):
     picture = BytesIO()
     size = (round(width * side), round(height * side))
     Image.new("RGB", size, "white").save(picture, "PDF", resolution=72)
-    page.merge_transformed_page(
-        PdfReader(picture).pages[0], Transformation().translate(width * at, height * at)
-    )
+    for at in places:
+        page.merge_transformed_page(
+            PdfReader(picture).pages[0], Transformation().translate(width * at, height * at)
+        )
     out = BytesIO()
     writer.write(out)
     if read:

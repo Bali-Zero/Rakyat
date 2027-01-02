@@ -42,8 +42,8 @@ _ENROLL_EVERY_SECONDS = 600
 _REFUSED = "refused_reading"
 # What an old permit says: for who decides the client's date.
 _ARCHIVE = "archive_reading"
-# Raise it when the archive reader learns more: what it could not read before is read again.
-_ARCHIVE_READER = 2
+# Raise it when the archive reader learns more: what an older one read, or could not, is read again.
+_ARCHIVE_READER = 3
 
 
 def _key(value: str | None) -> str:
@@ -574,7 +574,7 @@ async def enroll_intake_permits(pool: Any) -> int:
 
 
 async def read_archived_permit(pool: Any, before: int) -> int | None:
-    """Read one old permit of a client whose date nobody knows, and keep what it says beside it.
+    """Read one old permit of a client whose date is unknown or over, and keep what it says beside.
 
     Nothing of the card or of the document changes: an old permit cannot tell if a newer one is
     still unread. Who decides the client's date finds here the file that was read, the name, the
@@ -584,22 +584,25 @@ async def read_archived_permit(pool: Any, before: int) -> int | None:
     job = await pool.fetchrow(
         """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id
            FROM documents d JOIN clients c ON c.id=d.client_id
-           WHERE d.id<$1::bigint AND d.expiry_date IS NULL AND c.visa_expiry_date IS NULL
+           WHERE d.id<$1::bigint AND d.expiry_date IS NULL
+             AND (c.visa_expiry_date IS NULL
+               OR c.visa_expiry_date<(now() AT TIME ZONE 'Asia/Makassar')::date)
              AND c.deleted_at IS NULL AND lower(coalesce(c.status,'')) NOT IN ('archived','inactive')
              -- A permit that a person verified says its date as well as any other.
              AND d.status IN ('active','google_drive','verified')
              AND crm_visa_ocr_candidate(jsonb_populate_record(
                  d,'{"status":"active","verified_at":null,"verified_by":null}'::jsonb))
-             -- The intake's permits have their own queue, and the renewals list shows the
-             -- permits of a case that nobody read for their first month: all wait for it.
-             AND coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%'
-             AND d.created_at<now()-interval '31 days'
+             -- The intake's permits have their own queue, and come here when it refused them.
+             AND (coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%' OR EXISTS (
+               SELECT 1 FROM crm_visa_ocr_jobs j WHERE j.document_id=d.id AND j.status='review'))
+             -- The renewals list shows the ITK of a case that nobody read for its first month.
+             AND (d.practice_id IS NULL OR upper(btrim(d.document_type)) NOT LIKE 'ITK%'
+               OR d.created_at<now()-interval '31 days')
              AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
              -- "Completed, with data" has a meaning for others: it is not ours to make.
              AND (d.ocr_extracted_data IS NOT NULL OR d.ocr_status IS DISTINCT FROM 'completed')
              AND (d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
-               OR (NOT d.ocr_extracted_data->$2::text ? 'permit_kind'
-                 AND coalesce((d.ocr_extracted_data->$2::text->>'reader')::int,1)<$3))
+               OR coalesce((d.ocr_extracted_data->$2::text->>'reader')::int,1)<$3)
            ORDER BY d.id DESC LIMIT 1""",
         before,
         _ARCHIVE,

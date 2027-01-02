@@ -16,6 +16,7 @@ import pytest_asyncio
 from backend.services.crm import permit_page
 from backend.services.documents import visa_ocr_jobs as jobs
 from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
+from backend.tests.unit.services.crm.test_permit_page import CARD, READ, printed
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -246,6 +247,7 @@ async def archive(pool, monkeypatch):
         read.append(job["id"])
         return dict(STAY, holder_name="ADA EXAMPLE", entry_deadline=None)
 
+    real = jobs.extract
     monkeypatch.setattr(jobs, "extract", page)
 
     async def add(number, client="", **columns):
@@ -266,7 +268,7 @@ async def archive(pool, monkeypatch):
             pass
         return read
 
-    add.go, add.read = go, read
+    add.go, add.read, add.extract = go, read, real
     return add
 
 
@@ -283,7 +285,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
     for row in await pool.fetch("SELECT id,ocr_extracted_data FROM documents"):
         saved = json.loads(row["ocr_extracted_data"])
         assert saved.pop("archive_reading") == dict(
-            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=2
+            STAY, holder_name="ADA EXAMPLE", file_id=f"file-old-permit-{row['id']}", reader=3
         )
         assert saved == ({"note": "kept"} if row["id"] == 3 else {})
     assert (
@@ -307,7 +309,7 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
 @pytest.mark.parametrize(
     ("client", "document"),
     [
-        ("visa_expiry_date='2027-06-01'", {}),
+        ("visa_expiry_date=(now() AT TIME ZONE 'Asia/Makassar')::date", {}),
         ("status='archived'", {}),
         ("status='inactive'", {}),
         ("deleted_at=now()", {}),
@@ -320,14 +322,64 @@ async def test_an_old_permit_is_read_beside_the_document(pool, archive):
         ("", {"ocr_extracted_data": "'[]'"}),
         ("", {"ocr_status": "'completed'"}),
         # The renewals list shows it until somebody reads it.
-        ("", {"practice_id": "7", "created_at": "now()-interval '30 days'"}),
-        ("", {"created_at": "now()-interval '30 days'"}),
+        (
+            "",
+            {
+                "practice_id": "7",
+                "document_type": "'ITK - Extension 1'",
+                "created_at": "now()-interval '30 days'",
+            },
+        ),
     ],
 )
 async def test_what_the_archive_leaves_alone(archive, client, document):
     await archive(1, client, **document)
     await archive(2, practice_id="7")
     assert await archive.go() == [2]
+
+
+async def test_the_permits_that_no_reader_opened(pool, archive):
+    """The date of the card is over, the permit is new, or the queue of the intake refused it."""
+    over = "visa_expiry_date=(now() AT TIME ZONE 'Asia/Makassar')::date-1"
+    await archive(1, over)
+    await archive(2, created_at="now()")
+    await archive(3, created_at="now()", practice_id="7")
+    for number in (4, 5):
+        await archive(number, intake_idempotency_key=f"'ik:{number}'", created_at="now()")
+    await pool.execute(
+        "INSERT INTO crm_visa_ocr_jobs(document_id,status) VALUES(4,'review'),(5,'pending')"
+    )
+    assert await archive.go() == [4, 3, 2, 1]
+
+
+async def test_the_archive_is_read_by_the_tolerant_reader(pool, archive, monkeypatch):
+    """From the file on Drive to the page: the strict reader refuses this one."""
+    data = printed(f"{CARD}\nA NOTE THAT NOBODY KNOWS")
+    monkeypatch.setattr(jobs, "extract", archive.extract)
+    with pytest.raises(ValueError):
+        jobs.read_pdf(data)
+
+    class Drive:
+        async def get_file_metadata(self, file_id, **_):
+            return {
+                "id": file_id,
+                "trashed": False,
+                "mimeType": "application/pdf",
+                "size": len(data),
+            }
+
+        async def download_file_content(self, _):
+            return data
+
+    monkeypatch.setattr(jobs, "ServiceAccountDriveService", Drive)
+    await archive(1)
+    await archive.go()
+    saved = json.loads(await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1"))
+    assert saved["archive_reading"] == {
+        **{k: v for k, v in READ[CARD].items() if v},
+        "file_id": "file-old-permit-1",
+        "reader": 3,
+    }
 
 
 async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
@@ -353,29 +405,29 @@ async def test_an_unreadable_permit_is_tried_once_and_an_unreachable_one_again(
     assert tried == [3, 2, 1, 3]
     saved = "SELECT ocr_extracted_data->'archive_reading' FROM documents ORDER BY id"
     assert [r[0] and json.loads(r[0]) for r in await pool.fetch(saved)] == [
-        {**STAY, "file_id": "file-old-permit-1", "reader": 2},
-        {"file_id": "file-old-permit-2", "reader": 2},
+        {**STAY, "file_id": "file-old-permit-1", "reader": 3},
+        {"file_id": "file-old-permit-2", "reader": 3},
         None,
     ]
 
 
-async def test_a_reader_that_learned_reads_again_only_what_was_not_read(pool, archive, monkeypatch):
+async def test_a_reader_that_learned_reads_again_what_an_older_one_read(pool, archive):
     for number, was in enumerate(
         (
             {"file_id": "file-old-permit-1"},
-            {"file_id": "file-old-permit-2", "reader": 2},
-            {"file_id": "file-old-permit-3", "permit_kind": "itk"},
+            {"file_id": "file-old-permit-2", "reader": 2, "permit_kind": "itk"},
+            {"file_id": "file-old-permit-3", "reader": 3},
+            {"file_id": "file-old-permit-4", "reader": 3, "permit_kind": "itk"},
         ),
         1,
     ):
         page = json.dumps({"archive_reading": was, "note": "kept"})
         await archive(number, ocr_extracted_data=f"'{page}'")
-    assert await archive.go() == [1]
-    assert await archive.go() == [1]
-    saved = json.loads(await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1"))
-    assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 2)
-    monkeypatch.setattr(jobs, "_ARCHIVE_READER", 3)
-    assert await archive.go() == [1, 2]
+    assert await archive.go() == [2, 1]
+    assert await archive.go() == [2, 1]
+    for row in await pool.fetch("SELECT ocr_extracted_data d FROM documents WHERE id<3"):
+        saved = json.loads(row["d"])
+        assert (saved["note"], saved["archive_reading"]["reader"]) == ("kept", 3)
 
 
 @pytest.mark.parametrize(
@@ -421,7 +473,8 @@ async def test_the_worker_reads_the_archive_when_nobody_waits(pool, archive, mon
     await archive(3)
     monkeypatch.setattr(jobs.asyncpg, "create_pool", enter)
     await asyncio.wait_for(jobs.run_visa_loop("local", Stop()), timeout=3)
-    assert archive.read == [2, 3, 1]
+    # The queue of the intake first; what it refuses comes back with the archive.
+    assert archive.read == [2, 3, 2, 1]
 
 
 @pytest.mark.parametrize("member", [False, True])
