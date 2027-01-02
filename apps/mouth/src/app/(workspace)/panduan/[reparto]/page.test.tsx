@@ -4,11 +4,8 @@ import { fileURLToPath } from "node:url";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import PanduanIndexPage from "../page";
-import PanduanDepartmentPage, {
-  dynamicParams,
-  generateMetadata,
-  generateStaticParams,
-} from "./page";
+import PanduanDepartmentPage, { generateMetadata } from "./page";
+import { dynamic as panduanDynamic } from "../layout";
 import { BASICS, DEPARTMENTS, getDepartment } from "../_lib/content";
 
 vi.mock("next/link", () => ({
@@ -109,11 +106,11 @@ describe("panduan index page", () => {
 });
 
 describe("panduan department page", () => {
-  it("serves exactly the known departments statically", () => {
-    expect(dynamicParams).toBe(false);
-    expect(generateStaticParams()).toEqual(
-      DEPARTMENTS.map((d) => ({ reparto: d.slug })),
-    );
+  it("stays behind the session gate: the section is force-dynamic, never prerendered", () => {
+    // The build guard (scripts/lib/prerendered-workspace-baseline.mjs) fails
+    // on any NEW prerendered (workspace) route. The guide's layout must keep
+    // the whole section per-request, like messages/ and privacy-requests/.
+    expect(panduanDynamic).toBe("force-dynamic");
   });
 
   it.each(DEPARTMENTS.map((d) => [d.slug, d.title] as const))(

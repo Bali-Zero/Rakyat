@@ -8,16 +8,10 @@ import {
   NumberedList,
   SERIF,
 } from "@/components/workspace/r19";
-import { DEPARTMENTS, getDepartment } from "../_lib/content";
+import { getDepartment } from "../_lib/content";
 
 interface PageProps {
   params: Promise<{ reparto: string }>;
-}
-
-export const dynamicParams = false;
-
-export function generateStaticParams(): { reparto: string }[] {
-  return DEPARTMENTS.map((dept) => ({ reparto: dept.slug }));
 }
 
 export async function generateMetadata({
@@ -37,8 +31,10 @@ export async function generateMetadata({
 /**
  * One department's guide page: what to do every morning, how to do the two
  * or three most common tasks in numbered steps with a picture, and what to
- * do when something goes wrong. Static content, server-rendered, one column
- * — a phone reads it in about two minutes.
+ * do when something goes wrong. Static content, rendered per request behind
+ * the session gate (panduan/layout.tsx is force-dynamic), one column — a
+ * phone reads it in about two minutes. An unknown slug is a real 404 via
+ * notFound(), never a rendered shell.
  */
 export default async function PanduanDepartmentPage({ params }: PageProps) {
   const { reparto } = await params;

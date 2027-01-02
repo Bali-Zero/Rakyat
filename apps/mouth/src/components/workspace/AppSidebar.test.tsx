@@ -637,6 +637,7 @@ describe("AppSidebar per-member rail", () => {
     "https://knowledge.balizero.com",
     "https://mail.zoho.com/zm/",
     "/hr",
+    "/panduan",
     "/settings",
   ];
 
