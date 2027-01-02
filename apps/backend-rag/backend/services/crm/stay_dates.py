@@ -14,7 +14,7 @@ cases and the papers of somebody else. In this order, the first that holds:
    true. The permit of a case is on file when one was given since it began: a case closed late does
    not renew the permit it gave. For a KITAS or KITAP case, the visit visas and stamps given before it
    was completed are of the visit that it replaces. An e-visa to enter with is no permit. Near the
-   end: in the second half of the paper, for a KITAS or KITAP also in its last 90 days.
+   end: after the middle of the paper, for a KITAS or KITAP also less than 90 days before its end.
 4. ``entry``: the papers give only the last day to enter with an e-visa, past or to come, and no
    permit followed it. That day is never an end: the paper of the stay is missing. An exit given by
    that day was the way back in, and a permit that is over gives way while the person can still enter.
@@ -27,6 +27,9 @@ cases and the papers of somebody else. In this order, the first that holds:
 A file kept as a "visa" whose text kita cannot place may be of another country, or an e-visa to enter
 with. It is read, as a visit visa, only when no permit that kita can place speaks: only then can it be
 the permit of a case too.
+
+A case that the client may not see counts like a paper that they may not see: it can silence a date
+that is no longer true, and nothing of it is told.
 
 The date on the client card is ``known`` when no permit, stamp or exit paper speaks, unless it repeats
 the last day to enter of an e-visa, or is over and the person can still enter with one. The cases do

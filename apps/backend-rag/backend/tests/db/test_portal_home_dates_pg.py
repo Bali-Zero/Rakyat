@@ -258,8 +258,9 @@ async def test_a_permit_of_somebody_else_says_nothing(db_tx, card, documents, to
         ("kitas", "any", -300, [("End of stay", 5)]),  # the case that gave this very permit
     ],
 )
+@pytest.mark.parametrize("seen", [True, False])  # a case that the client may not see counts too
 async def test_a_completed_case_newer_than_the_permit_silences_it(
-    db_tx, category, code, completed, told
+    db_tx, category, code, completed, told, seen
 ) -> None:
     client = await _client(db_tx)
     await _document(db_tx, client, "kitas", 5, issue_date=-360)
@@ -273,10 +274,12 @@ async def test_a_completed_case_newer_than_the_permit_silences_it(
         category,
     )
     await db_tx.execute(
-        "INSERT INTO practices (id, client_id, practice_type_id, status, completion_date)"
-        " VALUES (1, $1, 1, 'completed', $2)",
+        "INSERT INTO practices"
+        " (id, client_id, practice_type_id, status, completion_date, client_visible)"
+        " VALUES (1, $1, 1, 'completed', $2, $3)",
         client,
         datetime.now(timezone.utc) + timedelta(days=completed),
+        seen,
     )
     assert await _told(db_tx, client) == told
 
