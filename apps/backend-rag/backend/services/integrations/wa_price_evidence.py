@@ -120,18 +120,14 @@ def _normalize(text: str) -> tuple[str, set[int]]:
             or re.search(rf"{_CURRENCY}\s*$", left, re.I)
             or re.match(rf"\s*{_CURRENCY}", right, re.I)
         )
-        if (
-            not money
-            and m[3] == "m"
-            and (
-                m[2]
-                or re.search(r"\b(?:valid for|validity|duration|selama|valido per)\s*$", left, re.I)
-                or re.match(r"\s*(?:from|away|long|wide|high|tall|dari|da)\b", right, re.I)
-            )
+        if not money and (
+            (m[2] and m[3] == "m")
+            or re.search(r"\b(?:valid for|validity|duration|selama|valido per)\s*$", left, re.I)
+            or re.match(r"\s*(?:from|away|long|wide|high|tall|dari|da)\b", right, re.I)
         ):
             return m[0]
         short.add(m.start() + shift)
-        expanded = m[1] + " million "
+        expanded = m[1] + " million" + (" " if right[:1].isalpha() else "")
         shift += len(expanded) - len(m[0])
         return expanded
 
@@ -146,7 +142,8 @@ def _references(text: str) -> set[int]:
         if m["year"] and (
             _QUOTED.search(left)
             or _CHARGE.match(right.lstrip())
-            or left.rstrip().endswith(("+", "="))
+            or left.rstrip().endswith(("+", "=", "×"))
+            or right.lstrip().startswith(("+", "=", "×"))
             or text.strip(" .") == m[0]
         ):
             if not re.match(r"\s*(?:official )?price list\b", right, re.I):
@@ -160,8 +157,12 @@ def _role(left: str, right: str) -> str | None:
     before, after = _BEFORE.search(left), _AFTER.match(right)
     if not (before or after or _BRACKET.search(left)):
         return None
-    prefix = _BOUNDARY.split(left.rstrip(" :"))[-1]
-    suffix = _BOUNDARY.split(re.split(r"[:(]", right, maxsplit=1)[0], maxsplit=1)[0]
+    # Do not lose a fee label to punctuation inside its own requirement
+    # phrase. On the right, only a separate amount can own the next charge.
+    prefix = re.split(r"[.;!?\n]", left[: before.start()] if before else left)[-1]
+    suffix = re.split(r"[;!?\n]|\.(?!\d)", right, maxsplit=1)[0]
+    if _CURRENCY_AMOUNT_RE.search(suffix) or re.search(r"\b\d{4,}\b", suffix):
+        suffix = _BOUNDARY.split(re.split(r"[:(]", suffix, maxsplit=1)[0], maxsplit=1)[0]
     if _CHARGE.search(prefix) or _CHARGE.search(suffix):
         return None
     if before and after and before.lastgroup != after.lastgroup:
@@ -221,19 +222,27 @@ _BREAK = re.compile(r"[.!?]\s|\b(?:alternatively|oppure|alternatif)\b", re.I)
 
 
 def _total_positions(text: str, prices: list[_Occurrence]) -> dict[int, tuple[int, int]]:
-    totals = {}
-    for i in range(2, len(prices)):
-        first, second, third = prices[i - 2 : i + 1]
+    """Consume each equation once. A later option cannot rebind its result."""
+    totals: dict[int, tuple[int, int]] = {}
+    start = 0
+    while start + 2 < len(prices):
+        first, second, third = prices[start : start + 3]
+        before = text[prices[start - 1].end if start else 0 : first.start]
+        prefix = re.split(r"[;\n]|[.!?]\s", before)[-1]
+        middle = text[first.end : second.start]
         gap = text[second.end : third.start]
-        if _BREAK.search(text[first.end : second.start]) or _BREAK.search(gap):
+        if _BREAK.search(middle) or _BREAK.search(gap):
+            start += 1
             continue
-        prefix = text[prices[i - 3].end if i > 2 else 0 : first.start]
-        if _SUM.search(gap) or (
-            _HEADING.search(prefix) and re.search(r"\b(?:is|è|adalah)\s*$", gap, re.I)
-        ):
-            totals[i] = (i - 2, i - 1)
+        heading = _HEADING.search(prefix) and re.search(r"\b(?:is|è|adalah)\s*$", gap, re.I)
+        if _SUM.search(gap) or heading:
+            totals[start + 2] = (start, start + 1)
         elif _SUM.search(prefix) and re.search(r"\+|\bplus\b", gap, re.I):
-            totals[i - 2] = (i - 1, i)
+            totals[start] = (start + 1, start + 2)
+        else:
+            start += 1
+            continue
+        start += 3
     return totals
 
 

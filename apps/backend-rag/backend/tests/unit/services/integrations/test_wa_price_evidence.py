@@ -551,3 +551,36 @@ def test_an_unquoted_alternative_cannot_supply_the_requirement():
     wire = {"pricing_block": block}
     assert not accepts_amounts("Rp 750.000. Deposit: USD 50,000.", wire, block)
     assert accepts_amounts("Rp 850.000. Deposit: USD 50,000.", wire, block)
+
+
+@pytest.mark.parametrize("stop", ["\n", "; ", ". ", " — alternatively, "])
+def test_disjoint_equations_cannot_rebind_the_previous_result(stop):
+    rows = {str(v): {"price": f"Rp {v}"} for v in (750000, 850000, 2300000, 950000)}
+    block = {"results": {"examples": rows}}
+    wire = {"pricing_block": block}
+    text = "Rp 750000 + Rp 850000 = Rp 1600000" + stop + "Rp 2300000 + Rp 950000 = Rp 3250000."
+    assert accepts_amounts(text, wire, block)
+    assert not accepts_amounts(text.replace("1600000", "3250000"), wire, block)
+    assert not accepts_amounts(text.replace("3250000", "1600000"), wire, block)
+
+
+def test_total_heading_stops_at_sentence_boundary():
+    rows = {str(v): {"price": f"Rp {v}"} for v in (750000, 850000, 2300000)}
+    block = {"results": {"examples": rows}}
+    text = "Here is the total for your visa. B1 VOA is Rp 750000, extension is Rp 850000, and C1 is Rp 2300000."
+    assert accepts_amounts(text, {"pricing_block": block}, block)
+    assert not accepts_amounts(text.replace("2300000", "1600000"), {"pricing_block": block}, block)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Our fee: bank deposit required, at least USD 130,000.",
+        "Price: minimum deposit, USD 130,000.",
+        "USD 130,000 deposit: our fee.",
+        "2000 + Rp 750.000.",
+        "2000 = Rp 750.000.",
+    ],
+)
+def test_local_punctuation_cannot_hide_a_charge(text):
+    assert not accepts_amounts(text, WIRE, BLOCK)
