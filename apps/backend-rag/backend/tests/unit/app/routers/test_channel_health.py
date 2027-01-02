@@ -149,3 +149,14 @@ def test_quote_self_check_is_opt_in_for_whatsapp_only(monkeypatch):
         assert client.get(probe).json()["metadata"]["quote_check"] is False
     finally:
         wa_price_evidence.quote_self_check.cache_clear()
+
+
+def test_requirement_control_has_no_default_or_other_channel_payload():
+    client = TestClient(_build_app_with_db_pool(_fake_pool()))
+    route = "/api/channels/whatsapp/health"
+    assert "requirement_check" not in client.get(route).json()["metadata"]
+    assert client.get(route + "?quote_check=true").json()["metadata"]["requirement_check"] is True
+    assert (
+        "requirement_check"
+        not in client.get("/api/channels/web/health?quote_check=true").json()["metadata"]
+    )
