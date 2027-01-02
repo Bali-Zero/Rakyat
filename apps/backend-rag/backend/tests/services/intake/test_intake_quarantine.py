@@ -164,7 +164,7 @@ def test_one_type_has_every_name_the_reader_and_the_crm_give_it():
         assert crm == "other" or crm in names_of_type(reader)
     # And a name the reader turns into another one, when a card can have it.
     for name, reader in extract._DOC_TYPE_ALIASES.items():
-        if name in {*closed_taxonomy.COMPLETE_DOCUMENT_CATEGORY_MAP, "kitap", "kitas_card", "oss"}:
+        if name in {*closed_taxonomy.COMPLETE_DOCUMENT_CATEGORY_MAP, "evisa", "kitap", "kitas_card", "oss"}:
             assert name in names_of_type(reader)
 
 

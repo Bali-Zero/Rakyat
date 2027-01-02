@@ -50,9 +50,12 @@ async def search_kbli(q: str = Query(..., min_length=2)) -> dict[str, Any]:
         )
 
         matching_zones = set()
-        for res in results:
-            text = res.get("text", "")
-            matches = _ZONE_CODE_PATTERN.findall(text)
+        items = results.get("results", []) if isinstance(results, dict) else (results or [])
+        for res in items:
+            if not isinstance(res, dict):
+                continue
+            text = res.get("text") or res.get("document") or ""
+            matches = _ZONE_CODE_PATTERN.findall(str(text))
             for m in matches:
                 matching_zones.add(m.upper())
 

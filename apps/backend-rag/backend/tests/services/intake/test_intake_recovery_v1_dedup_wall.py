@@ -29,6 +29,7 @@ from backend.services.intake.enqueue import enqueue
 from backend.services.intake.routing import (
     _pipeline_version_suppressed,
     client_already_has_blob,
+    client_already_has_doc_type,
     route_stage,
 )
 
@@ -381,6 +382,11 @@ async def test_the_same_file_is_known_under_the_other_name_of_its_type(pool, cli
         for doc_type, known in (("kitas", True), ("itap", False)):
             found = await client_already_has_blob(conn, client["id"], doc_type, blob_hash)
             assert found is known
+        # On somebody else's card it proves nothing: that one could be the wrong filing.
+        other = client["id"] + 1
+        assert await client_already_has_blob(conn, other, "kitas", blob_hash) is False
+        assert await client_already_has_doc_type(conn, client["id"], "kitas") is True
+        assert await client_already_has_doc_type(conn, other, "kitas") is False
 
 
 @pytest.mark.asyncio
