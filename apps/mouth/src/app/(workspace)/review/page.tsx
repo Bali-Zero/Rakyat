@@ -68,6 +68,7 @@ import {
   inferDestinationFromDocType,
   type DocumentCategory,
 } from "./destination";
+import { QuickReview } from "./quick-review";
 
 interface EntityCandidate {
   client_id: number;
@@ -586,6 +587,12 @@ export default function ReviewPage() {
   useEffect(() => {
     void loadCategories();
   }, [loadCategories]);
+
+  const dropRow = useCallback(
+    (id: number) =>
+      setItems((prev) => prev.filter((p) => p.proposal_id !== id)),
+    [],
+  );
 
   // ── Open: detail FIRST, claim only when claimable, seed the panel ────────
   //
@@ -1337,6 +1344,10 @@ export default function ReviewPage() {
             {notice}
           </Notice>
         ))}
+
+      <div hidden={detail !== null}>
+        <QuickReview onOpen={(id) => void openDetail(id)} onDecided={dropRow} />
+      </div>
 
       {loading ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">Loading…</p>
