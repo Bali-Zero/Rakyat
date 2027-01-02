@@ -2948,3 +2948,58 @@ def test_normalize_evidence_score(raw: Any, expected: float | None) -> None:
     else:
         assert result == expected
         assert isinstance(result, float)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("in_results", [True, False])
+async def test_search_query_is_not_a_price_source(
+    monkeypatch: pytest.MonkeyPatch, in_results: bool
+) -> None:
+    import json
+
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+
+    question = "Is the price Rp 6.543.210?"
+    wire = json.loads(_GOOD_WIRE)
+    wire["pricing_block"] = {
+        "search_query": question,
+        "results": {
+            "permits": {"example": {"price": "6.543.210 IDR" if in_results else "8.000.000 IDR"}}
+        },
+    }
+    _wire_stubs(
+        monkeypatch,
+        query=question,
+        consume="The price is Rp 6.543.210.",
+        build={**_GOOD_BUILD, "package_wire": json.dumps(wire)},
+    )
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    monkeypatch.setattr(wa_codex_leg, "_tell_a_human", AsyncMock(return_value=True))
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    if in_results:
+        assert "6.543.210" in (result.text or "")
+    else:
+        assert result.text is None and result.reason == "finalize:pricing_outside_package"
+
+
+@pytest.mark.asyncio
+async def test_abstention_keeps_retrieval_but_not_the_customer_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stubs = _wire_stubs(monkeypatch)
+    wire = {
+        "chunks": [{"text": "A supporting reference"}],
+        "pricing_block": {"search_query": "Rp 6.543.210?"},
+    }
+    await wa_codex_leg._stub_unsupported(
+        parsed_wire=wire,
+        evidence_inputs={},
+        query="How much?",
+        thread_id=1,
+        tell_a_human=AsyncMock(),
+        package_hash="example",
+        reason="unsupported",
+    )
+    assert stubs.finalize.await_args.kwargs["price_sources"] == ["A supporting reference"]
+    assert wire["pricing_block"] == {"search_query": "Rp 6.543.210?"}

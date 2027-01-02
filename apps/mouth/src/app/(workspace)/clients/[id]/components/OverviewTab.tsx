@@ -8,6 +8,7 @@ import type {
   AttentionItem,
   ClientProfile,
   ClientDocument,
+  ClientStay,
   ClientCompanyLink,
   FamilyMember,
   Interaction,
@@ -122,8 +123,9 @@ export function overviewLedgerCount(
   activePractices: ClientProfile["practices"],
   attentionError: string | null | undefined,
   day: string,
+  stay?: ClientStay | null,
 ): number {
-  const ledger = buildLedger(attention, documents, dayToInstant(day));
+  const ledger = buildLedger(attention, documents, dayToInstant(day), stay);
   const shown = ledger.rows.length + ledger.more.length > 0 || !!attentionError;
   // + the always-rendered Family & companies section.
   return (shown ? 1 : 0) + (activePractices.length > 0 ? 1 : 0) + 1;
@@ -245,6 +247,7 @@ export function OverviewTab({
   onOpenTab = () => {},
   onOpenRemoved,
   day: dayProp,
+  stay,
 }: {
   client: ClientProfile["client"];
   stats: ClientProfile["stats"];
@@ -285,12 +288,14 @@ export function OverviewTab({
   onOpenRemoved?: () => void;
   /** The card's day (`YYYY-MM-DD`, the payload's `as_of`). */
   day?: string;
+  /** `ClientProfile.stay`: the server's one end of stay. */
+  stay?: ClientStay | null;
 }) {
   // The card's day (the payload's `as_of`) is the only day: the instant below
   // is its 00:00 WITA, so every derivation agrees with the server's ledger.
   const day = resolveCardDay(dayProp);
   const now = dayToInstant(day);
-  const ledger = buildLedger(attention, documents, now);
+  const ledger = buildLedger(attention, documents, now, stay);
   const attentionTotal = ledger.rows.length + ledger.more.length;
 
   const outstanding = outstandingAmount([
@@ -424,6 +429,7 @@ export function OverviewTab({
             clientId={clientId}
             onOpenRemoved={onOpenRemoved}
             day={day}
+            stay={stay}
           />
         </div>
       </div>

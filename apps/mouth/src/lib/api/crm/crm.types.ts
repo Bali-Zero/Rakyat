@@ -656,6 +656,17 @@ export interface AttentionStats {
   done: number;
 }
 
+export interface ClientStay {
+  state: "known" | "renewed" | "closed" | "entry" | "misfiled" | "unknown";
+  /** Set only when the state is "known". */
+  end: string | null;
+  label: string | null;
+  document_id: number | null;
+  old_date: string | null;
+  /** Added by the completed-renewal rule; absent on the base 5-field payload. */
+  case_id?: number | null;
+}
+
 export interface ClientProfile {
   client: Client;
   family_members: FamilyMember[];
@@ -693,6 +704,8 @@ export interface ClientProfile {
    *  (there is no `expiry_alerts` fallback). When the backend fails to build the
    *  list it returns `[]` with zeroed stats and `attention_error` set. */
   attention?: AttentionItem[];
+  /** The one end of stay the portal and Renewals tell. Absent on an older backend. */
+  stay?: ClientStay | null;
   attention_stats?: AttentionStats;
   /** `"attention_build_failed"` when the backend could not compute `attention`,
    *  `null` on success; absent on an older backend. */

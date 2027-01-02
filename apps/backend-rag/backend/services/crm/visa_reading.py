@@ -20,15 +20,43 @@ from backend.services.crm.issued_stay_fields import (
 from backend.services.crm.issued_visa_fields import business_today, normalized, parse_layout
 from backend.services.crm.permit_label import catalogue_index, permit_families
 
-# Only the invariant text of the printed legal notes and office imprint.
-# Check them separately, leaving the variable issue date in a typed slot.
-_STAY_NOTES = "e88b5a6dc6ce2bb20c592292841014b20bd9798b90cd65b112119ea87cfb0ff0"
-_STAY_OFFICE = "ac60b786a08842bb606c82f44116e2a301728294a5df7725e60d6616ac814517"
+# The printed legal notes, one digest per exact wording (list numbers aside): they
+# differ by permit type and year. The variable issue date stays in a typed slot.
+_STAY_NOTES = {
+    "862e450ad199594d88bcaf0f79bbcb543442c8c517f9c7662dc969b9ed3e9d4d",  # pragma: allowlist secret
+    "34ff16977dd1b500cf7de9ddf39d02f5fdd120ffedc50318f9371a881b4316b5",  # pragma: allowlist secret
+    "e78cef9957146d36e99ca57e4681ee0655f09da428dde646eda4beffb527b434",  # pragma: allowlist secret
+    "c08ea46298972c9a3e3cf88becb31a9c807eb83bb5a6d7cb98cb0a4ae2b54b6f",  # pragma: allowlist secret
+    "ee00d413a37624ee0aa59d54fe08e8361e8b8e69ac36c3355ec4c4bb71a38f41",  # pragma: allowlist secret
+    "155ca89b4d76e07b16ac5c14941831c21e76314d3806b706504e088d5eb09899",  # pragma: allowlist secret
+    "a238327987df9ebe8c52901a937b3f5ffd2265c55f6328cb9f2107a85c4bd351",  # pragma: allowlist secret
+    "d5e0fb4d8fb4c0cb671921a0488baef023d8d190a9a1638b547219e85df6e30b",  # pragma: allowlist secret
+    "da9f491de9051bc360d10aa66b93d0b0ad3cc6d07da464cf328a5079d00891f7",  # pragma: allowlist secret
+    "583268c293d54b3868df18f28b6c644410b3c2bd2c0c61bc4c2a7df40af10a23",  # pragma: allowlist secret
+    "7f2bc2d919ad93f7c47784cc1a2894961a8b13af14eb03ea4f653ee9d1bd5218",  # pragma: allowlist secret
+    "5750781e30595f05edd46c7334e6a084a9d1d24b93e70c26e80d7c49a9f5bbd5",  # pragma: allowlist secret
+}
+_STAY_OFFICE = r"KANTOR IMIGRASI KELAS I{1,3}(?: KHUSUS)?(?: NON)?(?: TPI)?(?: [A-Z]+){1,3}"
+_OFFICE_ADDRESSES = {
+    "JALAN PERUMAHAN TAMAN JIMBARAN NO. 1 MUMBUL",
+    "JL. D.I. PANJAITAN NO. 3, NITI MANDALA RENON DENPASAR",
+    "JL. SERIRIT - SINGARAJA DESA PEMARON",
+    "JL. UDAYANA NO.2 MATARAM",
+    "JL. TMP. TARUNA NO. 10 TANGERANG",
+    "JL. KHOTIB SULAIMAN NO. 50 BELANTI TIMUR",
+    "JL. MESJID RAYA HBM SORONG",
+    "ADI SUCIPTO KEL. PENFUI KEC. MAULAFA - KOTA KUPANG",
+    "JL. WARUNG BUNCIT RAYA NO 207 JAKARTA SELATAN",
+    "JL. SEKAR PUTIH TIMUR RT 04 RW 03 KEL. TONATAN",
+    "JL.PERJUANGAN RT02 RW 01 TELUK PUCUNG KEC.BEKASI UTARA KOTA BEKASI",
+}
 _GRANT_NOTES = "f9225ad852d3b52fa9f16fc5712d2dec3acd0107c29df2afd650f6a8b36e1683"
 
 _ID = r"[A-Z0-9][A-Z0-9./-]{4,39}"
 _DATE = r"(?:\d{2}[/-]\d{2}[/-]\d{4}|\d{4}-\d{2}-\d{2})"
 _PLACE = r"[A-Z][A-Z .'-]{0,79}"
+_BIRTHPLACE = r"[A-Z][A-Z ,.'-]{0,79}"
+_STAMP = rf"({_PLACE}), ?(\d{{1,2}} [A-Z]+ \d{{4}}|\d{{2}}-\d{{2}}-\d{{4}})"
 _NAME = r"[^\W\d_]+"
 _WORDS = rf"{_NAME}(?:[ ,.'-]+{_NAME})*\.?"
 _INDEX = r"(?:[A-E][0-9]{1,2}[A-Z]?|F[14])(?: ?2[A-Z][0-9]{0,2})?"
@@ -55,6 +83,12 @@ def _digest(rows: list[str]) -> str:
     return hashlib.sha256(" ".join(rows).encode()).hexdigest()
 
 
+def _notes_digest(rows: list[str]) -> str:
+    # List numbers land on different rows between editions of the same wording.
+    bare = (re.sub(r"^[1-9]\.(?!\d) ?", "", row) for row in rows)
+    return _digest([row for row in bare if row])
+
+
 class _Rows:
     """Consume each row once, including both halves of a translated column pair."""
 
@@ -74,6 +108,14 @@ class _Rows:
 
     def field(self, label: str, value: str) -> str:
         return self.take(rf"(?:{label}) ?: ?({value})")[1]
+
+    def pair(self, label: str, translation: str, value: str) -> str:
+        """A labelled value; one edition prints it on the translation row instead."""
+        if self.optional(rf"(?:{label})"):
+            return self.field(translation, value)
+        found = self.field(label, value)
+        self.optional(rf"(?:{translation})")
+        return found
 
     def next_is(self, prefix: str | tuple[str, ...]) -> bool:
         return bool(self.lines and self.lines[0].startswith(prefix))
@@ -140,39 +182,47 @@ def _check(fields: dict[str, str] | None, **expected: str) -> None:
 def _stay_details(rows: _Rows, issue: str | None) -> dict[str, str]:
     details = {}
     if rows.next_is("PASSPORT EXPIRY"):
-        details["passport_expiry"] = _date(rows.field("PASSPORT EXPIRY", _DATE)).isoformat()
-        rows.optional("TANGGAL HABIS BERLAKU PASPOR")
+        value = rows.pair("PASSPORT EXPIRY", "TANGGAL HABIS BERLAKU PASPOR", _DATE)
+        details["passport_expiry"] = _date(value).isoformat()
     if rows.next_is("NATIONALITY"):
         _text(rows.field("NATIONALITY", _WORDS))
         rows.optional("KEBANGSAAN")
     if rows.next_is("GENDER"):
-        rows.field("GENDER", r"MALE|FEMALE|M|F|X")
-        rows.optional("JENIS KELAMIN")
+        rows.pair("GENDER", "JENIS KELAMIN", r"MALE|FEMALE|M|F|X")
     if rows.next_is("ADDRESS"):
-        address = _text(rows.field("ADDRESS", r".+"), address=True)
-        if extra := rows.optional(r"(?:ADDRESS|ALAMAT) ([^:].*)"):
-            address = f"{address} {_text(extra[1], address=True)}"
-        else:
-            rows.optional("ALAMAT")
+        # A long address may wrap around its own label: value, label row, value.
+        above = rows.optional(r"ADDRESS ([^:].*)")
+        parts = [above[1]] if above else []
+        parts.append(rows.field("ADDRESS", r".+"))
+        if below := rows.optional(r"(?:ADDRESS|ALAMAT) ([^:].*)"):
+            parts.append(below[1])
+        elif not rows.optional("ALAMAT|ADDRESS") and above:
+            province = r"(?:BALI|TIMUR|BARAT|TENGAH|SELATAN|UTARA)(?:, KAB\. [A-Z]+)?"
+            if last := rows.optional(rf"(?:[A-Z]+,? )?{province}"):
+                parts.append(last[0])
+        address = " ".join(_text(part, address=True) for part in parts)
         details["permit_address"] = _text(address, address=True)
     if rows.next_is("OCCUPATION"):
-        _text(rows.field("OCCUPATION", r".+"))
-        rows.optional("JABATAN|PEKERJAAN")
+        _text(rows.pair("OCCUPATION", "JABATAN|PEKERJAAN", r".+"))
     if rows.next_is("GUARANTOR"):
-        value = _text(rows.field("GUARANTOR", r".+"))
+        value = _text(rows.pair("GUARANTOR", "PENJAMIN", r".+"))
         if value != "-":
             details["sponsor"] = value
-        rows.optional("PENJAMIN")
     if rows.next_is("ACTIVITY"):
-        _text(rows.field("ACTIVITY", r"[A-Z -]+ ?}?").rstrip(" }"))
-        rows.optional("AKTIVITAS|KEGIATAN")
+        activity = rows.pair("ACTIVITY", "AKTIVITAS|KEGIATAN", r"[A-Z ,&-]+ ?}?")
+        _text(activity.rstrip(" }"))
     if rows.next_is("DISCLAIMER"):
         rest = list(rows.lines)
-        _require(len(rest) >= 5 and _digest(rest[-3:]) == _STAY_OFFICE)
-        _require(_digest(rest[:-4]) == _STAY_NOTES)
-        rows.lines = deque([rest[-4]])
+        at = next((i for i, row in enumerate(rest) if re.fullmatch(_STAMP, row)), 0)
+        _require(at and _notes_digest(rest[:at]) in _STAY_NOTES)
+        # Office name, sometimes printed twice, then sometimes its street.
+        office = rest[at + 1 :]
+        _require(office and re.fullmatch(_STAY_OFFICE, office[0]))
+        street = office[2 if office[1:2] == office[:1] else 1 :]
+        _require(len(street) <= 1 and set(street) <= _OFFICE_ADDRESSES)
+        rows.lines = deque([rest[at]])
     if issue is None:
-        stamp = rows.optional(rf"({_PLACE}), ?(\d{{1,2}} [A-Z]+ \d{{4}}|\d{{2}}-\d{{2}}-\d{{4}})")
+        stamp = rows.optional(_STAMP)
         if stamp:
             _text(stamp[1])
             issue = stamp[2]
@@ -197,35 +247,46 @@ def _stay(rows: _Rows, data: bytes) -> dict[str, str]:
     else:
         # On the artwork-only edition the independent reader checks the rendered letterhead.
         name = rows.take(_WORDS)[0]
+        if len(name) >= 20 and (surname := rows.optional(_WORDS)):  # a long name wraps
+            name = f"{name} {surname[0]}"
     _text(name)
     stay = parse_stay_pdf(data, for_crm=True)
     if not stay:
         raise ValueError("unsupported_stay_layout")
     kind = stay["kind"]
-    _require(printed == kind if printed else kind in {"itk", "imk"})
+    _require(printed == kind if printed else kind in {"itk", "imk", "itas"})
     label = "RE-ENTRY" if kind == "imk" else "STAY"
     number = rows.field(rf"(?:{label} )?PERMIT NUMBER", _ID)
     multiple = r"MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
     combined = rows.next_is(("STAY/", "STAY /"))
+    fused = ""  # one edition runs the index label onto the expiry row
     if combined:
         _require(kind == "itas")
         expiry = rows.field(r"STAY ?/ ?" + multiple, _DATE)
     else:
-        expiry = rows.field(rf"{label} PERMIT EXPIRY|PERMIT EXPIRY|DATE OF EXPIRY", _DATE)
+        expiry, _, fused = rows.field(
+            rf"{label} PERMIT EXPIRY|PERMIT EXPIRY|DATE OF EXPIRY",
+            rf"{_DATE}(?: STAY PERMIT INDEX)?",
+        ).partition(" ")
     reentry = {}
-    if kind == "itas":
+    if kind == "itas" and (combined or rows.next_is("MULTIPLE")):
         until = _date(expiry if combined else rows.field(multiple, _DATE)).isoformat()
         _check(stay, reentry_expiry_date=until)
         reentry["reentry_expiry_date"] = until
     index_label = r"(?:STAY|RE-ENTRY) PERMIT INDEX" if kind == "imk" else "STAY PERMIT INDEX"
-    if rows.optional(index_label):
+    if fused or rows.optional(index_label):
         index = rows.take(_INDEX)[0]
     else:
         index = rows.field(index_label, _INDEX)
     if rows.next_is("PLACE"):
-        place, birth = rows.take(rf"PLACE ?/ ?DATE OF BIRTH ?: ?({_PLACE}) / ({_DATE})").groups()
-        _text(place)
-        rows.optional("TEMPAT / TANGGAL LAHIR")
+        born = rows.pair(
+            r"PLACE ?/ ?DATE OF BIRTH",
+            "TEMPAT / TANGGAL LAHIR",
+            rf"(?:(?:{_BIRTHPLACE}|-) / )?{_DATE}",  # some print no birthplace
+        )
+        place, _, birth = born.rpartition(" / ")
+        if place:
+            _text(place)
     else:
         birth = rows.field("DATE OF BIRTH", _DATE)
         rows.optional("TANGGAL LAHIR")

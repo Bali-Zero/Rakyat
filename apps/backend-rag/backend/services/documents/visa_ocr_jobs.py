@@ -6,7 +6,8 @@ import asyncio
 import hashlib
 import logging
 import re
-from datetime import date
+from datetime import UTC, date, datetime
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -22,12 +23,23 @@ from backend.services.crm.permit_authority import (
     later_record,
     summary_agrees,
 )
-from backend.services.crm.permit_label import catalogue_index
+from backend.services.crm.permit_label import catalogue_index, declared_permit_kind
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = logging.getLogger(__name__)
+
+# The type the intake gives to each kind of permit.
+_INTAKE_TYPE = {"itk": "itk", "itas": "kitas", "itap": "itap"}
+# From this moment the permits of the intake that were refused before it are read again, once.
+# Move it past the deploy when the reader learns more.
+_READER_LEARNED = datetime(2027, 1, 2, 16, tzinfo=UTC)
+_ENROLL_EVERY_SECONDS = 600
+# What the page says when it does not agree with the card: for a person, never for the card.
+_REFUSED = "refused_reading"
+# What an old permit says: for who decides the client's date.
+_ARCHIVE = "archive_reading"
 
 
 def _key(value: str | None) -> str:
@@ -108,7 +120,10 @@ async def claim(
 
 
 async def extract(job: dict[str, Any]) -> dict[str, Any]:
-    drive = await asyncio.to_thread(ServiceAccountDriveService)
+    try:
+        drive = await asyncio.to_thread(ServiceAccountDriveService)
+    except ValueError as exc:
+        raise RuntimeError("drive_unavailable") from exc  # Not the file's fault: try again.
     file_id = job["file_id"]
     meta = await drive.get_file_metadata(file_id, checksums=True)
     mime = meta.get("mimeType")
@@ -274,12 +289,16 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     }
     code = index_for(raw, catalogue)
     printed = catalogue_index(str(raw.get("visa_index") or ""), catalogue)
-    if (
-        not code
-        or not printed
-        or not document_agrees(doc["document_type"], kind, printed, catalogue)
-    ):
+    label = doc["document_type"]
+    if not code or not printed:
         return "review", False
+    if not document_agrees(label, kind, printed, catalogue):
+        # A type the intake guessed gives way to the page, when its title and its index say the
+        # same: an E index is a residence, every other one a visit.
+        guessed = doc["guessed"] and {kind, declared_permit_kind(label)} <= _INTAKE_TYPE.keys()
+        if not guessed or (kind == "itk") == code.startswith("E"):
+            return "review", False
+        label = _INTAKE_TYPE[kind]
     for prior in (old, previous):
         if any(
             prior.get(key) is not None and not isinstance(prior[key], str)
@@ -328,18 +347,23 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         },
     }
     combined["permit_kind"] = kind
+    if raw.get("holder_name"):
+        combined["holder_name"] = raw["holder_name"]
     payload = {**old, "raw_response": combined, "auto_triggered": not manual}
+    payload.pop(_REFUSED, None)
     await conn.execute(
         """UPDATE documents SET ocr_status=CASE WHEN intake_proposal_id IS NOT NULL AND
            ocr_status='completed' THEN ocr_status ELSE $1 END,ocr_extracted_data=$2::text::jsonb,
            issue_date=coalesce(issue_date,$3),expiry_date=coalesce(expiry_date,$4),
-           ocr_completed_at=coalesce(ocr_completed_at,now()),updated_at=now() WHERE id=$5 AND client_id=$6""",
+           ocr_completed_at=coalesce(ocr_completed_at,now()),document_type=$7,
+           updated_at=now() WHERE id=$5 AND client_id=$6""",
         status,
         to_jsonb(payload),
         issue,
         expiry,
         doc["id"],
         doc["client_id"],
+        label,
     )
     if (
         member is not None
@@ -378,6 +402,37 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     return status, result == "UPDATE 1"
 
 
+async def _keep_refused(conn: Any, doc: Any, raw: dict[str, Any]) -> None:
+    """Keep the page beside the document: whose permit it is, and its dates, can tell why."""
+    old = from_jsonb(doc["ocr_extracted_data"])
+    if old is None:
+        old = {}
+    if not isinstance(old, dict) or not isinstance(old.get("raw_response", {}), dict):
+        return
+    number = await conn.fetchval(
+        "SELECT passport_number FROM client_family_members WHERE id=$1 AND client_id=$2"
+        if doc["family_member_id"]
+        else "SELECT passport_number FROM clients WHERE $1::int IS NULL AND id=$2",
+        doc["family_member_id"],
+        doc["client_id"],
+    )
+    own = bool(_key(number)) and _key(number) == _key(raw.get("passport_number"))
+    kept = {**old, _REFUSED: {k: v for k, v in raw.items() if v}}
+    said = dict(old.get("raw_response", {}))
+    if _REFUSED in old:
+        said.pop("holder_name", None)  # It came from the refused reading that this one replaces.
+    # With the holder's own passport number, another name is a spelling or a nickname.
+    if raw.get("holder_name") and not own:
+        said["holder_name"] = raw["holder_name"]
+    if said != old.get("raw_response", {}):
+        kept["raw_response"] = said
+    await conn.execute(
+        "UPDATE documents SET ocr_extracted_data=$2::text::jsonb,updated_at=now() WHERE id=$1",
+        doc["id"],
+        to_jsonb(kept),
+    )
+
+
 async def finish(
     pool: Any, job: dict[str, Any], raw: dict[str, Any] | None = None, *, retry: bool = False
 ) -> tuple[str, bool]:
@@ -385,6 +440,11 @@ async def finish(
         doc = await conn.fetchrow(
             """SELECT id,client_id,family_member_id,document_type,content_hash,issue_date,expiry_date,
                ocr_extracted_data,ocr_status,crm_visa_ocr_file(d) AS file_id,crm_visa_ocr_needed(d) AS needed,
+               -- The intake names the file by the type it guessed and by what it noted: another
+               -- type, or another name, is a person's. After one reading nothing is a guess.
+               coalesce(intake_idempotency_key LIKE 'ik:%' AND starts_with(notes,'intake:')
+                   AND file_name=document_type||'-'||substr(notes,8)
+                   AND NOT coalesce(ocr_extracted_data ? 'auto_triggered',false),false) AS guessed,
                crm_visa_ocr_snapshot(d) AS snapshot
                FROM documents d WHERE id=$1 AND crm_visa_ocr_candidate(d) AND crm_visa_ocr_bound(d) FOR UPDATE""",
             job["id"],
@@ -412,6 +472,8 @@ async def finish(
             status = "pending"
         elif writable and raw:
             status, updated = await _apply(conn, doc, raw, job["manual"])
+            if status == "review":
+                await _keep_refused(conn, doc, raw)
         if writable and status == "review":
             await conn.execute(
                 """UPDATE documents SET ocr_status='review',ocr_completed_at=now()
@@ -486,13 +548,99 @@ async def process_one(
     }
 
 
+async def enroll_intake_permits(pool: Any) -> int:
+    """Queue the permits filed by the intake that were never queued, or refused by an older reader."""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """INSERT INTO crm_visa_ocr_jobs AS j (document_id,requested_snapshot)
+            SELECT d.id,CASE WHEN crm_visa_ocr_needed(d) THEN NULL ELSE crm_visa_ocr_snapshot(d) END
+            FROM documents d LEFT JOIN crm_visa_ocr_jobs seen ON seen.document_id=d.id
+            WHERE d.intake_idempotency_key LIKE 'ik:%' AND crm_visa_ocr_candidate(d)
+              AND ((seen.document_id IS NULL AND crm_visa_ocr_needed(d))
+                OR (seen.status='review' AND seen.available_at<$1 AND $1<=now()))
+            ON CONFLICT(document_id) DO UPDATE SET status='pending',attempts=0,available_at=now(),
+                requested_snapshot=excluded.requested_snapshot
+            WHERE j.status='review' AND j.available_at<$1
+            RETURNING document_id""",
+            _READER_LEARNED,
+        )
+    return len(rows)
+
+
+async def read_archived_permit(pool: Any, before: int) -> int | None:
+    """Read one old permit of a client whose date nobody knows, and keep what it says beside it.
+
+    Nothing of the card or of the document changes: an old permit cannot tell if a newer one is
+    still unread. Who decides the client's date finds here the file that was read, the name, the
+    number and the dates, and still has to check that the permit is this client's.
+    Returns the document's id, to go on below it, or None at the end of the archive.
+    """
+    job = await pool.fetchrow(
+        """SELECT d.id,d.client_id,d.content_hash,crm_visa_ocr_file(d) AS file_id
+           FROM documents d JOIN clients c ON c.id=d.client_id
+           WHERE d.id<$1::bigint AND d.expiry_date IS NULL AND c.visa_expiry_date IS NULL
+             AND c.deleted_at IS NULL AND lower(coalesce(c.status,'')) NOT IN ('archived','inactive')
+             -- A permit that a person verified says its date as well as any other.
+             AND d.status IN ('active','google_drive','verified')
+             AND crm_visa_ocr_candidate(jsonb_populate_record(
+                 d,'{"status":"active","verified_at":null,"verified_by":null}'::jsonb))
+             -- The intake's permits have their own queue, and the renewals list shows the
+             -- permits of a case that nobody read for their first month: all wait for it.
+             AND coalesce(d.intake_idempotency_key,'') NOT LIKE 'ik:%'
+             AND d.created_at<now()-interval '31 days'
+             AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
+             -- "Completed, with data" has a meaning for others: it is not ours to make.
+             AND (d.ocr_extracted_data IS NOT NULL OR d.ocr_status IS DISTINCT FROM 'completed')
+             AND d.ocr_extracted_data->$2::text->>'file_id' IS DISTINCT FROM crm_visa_ocr_file(d)
+           ORDER BY d.id DESC LIMIT 1""",
+        before,
+        _ARCHIVE,
+    )
+    if job is None:
+        return None
+    try:
+        page = await asyncio.wait_for(extract(dict(job)), timeout=120)
+        _dates(page)
+    except ValueError:
+        page = {}  # Not a page the reader knows: once is enough.
+    except Exception as exc:
+        logger.warning("Visa reader unavailable for the archive (%s)", type(exc).__name__)
+        return job["id"]
+    await pool.execute(
+        """UPDATE documents d SET ocr_extracted_data=
+               coalesce(d.ocr_extracted_data,'{}'::jsonb)||jsonb_build_object($2::text,$3::text::jsonb)
+           WHERE d.id=$1 AND d.client_id=$4 AND crm_visa_ocr_file(d)=$5
+             AND d.content_hash IS NOT DISTINCT FROM $6
+             AND coalesce(jsonb_typeof(d.ocr_extracted_data),'object')='object'
+             AND NOT EXISTS (SELECT 1 FROM crm_visa_ocr_jobs j WHERE j.document_id=d.id
+                             AND j.status IN ('pending','leased'))""",
+        job["id"],
+        _ARCHIVE,
+        to_jsonb({"file_id": job["file_id"], **{k: v for k, v in page.items() if v}}),
+        job["client_id"],
+        job["file_id"],
+        job["content_hash"],
+    )
+    return job["id"]
+
+
 async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
+    look_again = 0.0
+    archive: int | None = 2**62
     async with asyncpg.create_pool(database_url, min_size=0, max_size=1) as pool:
         while not stop.is_set():
             try:
                 result = await process_one(pool)
                 if result["status"] != "not_claimed":
                     continue
+                if monotonic() >= look_again:
+                    look_again = monotonic() + _ENROLL_EVERY_SECONDS
+                    if enrolled := await enroll_intake_permits(pool):
+                        logger.info("Visa reading: %d permits of the intake queued", enrolled)
+                        continue
+                # Nobody waits for the archive: one old permit at each idle turn.
+                if archive is not None:
+                    archive = await read_archived_permit(pool, archive)
             except Exception as exc:
                 logger.warning("CRM visa OCR cycle failed (%s)", type(exc).__name__)
             try:

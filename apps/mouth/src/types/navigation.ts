@@ -40,6 +40,7 @@ export const navigation: NavSection[] = [
       { title: "Clients", href: "/clients" },
       { title: "Process", href: "/process" },
       { title: "Messages", href: "/messages" },
+      { title: "WhatsApp assistant", href: "/bot" },
     ],
   },
   {
@@ -177,6 +178,7 @@ export const routeTitles: Record<string, string> = {
   "/process": "Process",
   "/process/new": "New Process",
   "/messages": "Client messages",
+  "/bot": "WhatsApp assistant",
   "/second-home": "Second Home",
   "/second-home/new": "New Second Home Case",
   "/review": "Document Review",

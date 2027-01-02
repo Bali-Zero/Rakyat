@@ -4,16 +4,21 @@ Same query as `lex_v1.search`, but through a dedicated bounded worker pool and a
 read-only Qdrant client; the Voyage client is built per call. Nothing here runs unless
 `agentic.lex_scope` allows the request. `LEGAL_LEX_V1_RERANK` picks what orders the hits: `off`
 serves Qdrant's RRF order; `merge` reorders a larger RRF pool by a weighted merge of the dense
-and word ranks, with no rerank call; `on` has Voyage `rerank-3` order that pool under a fixed
-instruction (the embedding still reads the bare question), and any failure of that call serves
-the pool in RRF order.
+and word ranks, with no rerank call; `own` has our own reranker, a service on our hardware behind
+`LEGAL_LEX_V1_RERANK_URL`, reorder the head of the merged pool; `on` has Voyage `rerank-3` order the
+RRF pool under a fixed instruction (the embedding still reads the bare question). Any failure of a
+rerank call serves the pool in the order it had.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import logging
 import math
+import re
+import ssl
 import threading
 import time
 from collections import defaultdict
@@ -21,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any, Literal
 
+import certifi
 import httpx
 from qdrant_client import models
 
@@ -60,6 +66,15 @@ RERANK_INSTRUCTION = (
 # article nDCG@10 0.452 against 0.407 (76 with an article label).
 MERGE_WEIGHTS = (4.0, 1.0)
 MERGE_K = 10
+# `own`: the service reads the first OWN_DEPTH hits of the merged pool, each cut at OWN_CHARS, and
+# answers their new order; the hits behind them keep their places. The time limit only interrupts
+# waiting, so little runs on the event loop around it: the certificates are read once in a process,
+# on a thread of their own, and the answer is taken unencoded and up to OWN_ANSWER_BYTES.
+OWN_DEPTH = 30
+OWN_CHARS = 2400
+OWN_TIMEOUT_SECONDS = 3.5
+OWN_ANSWER_BYTES = 4096  # thirty places are about 100 bytes
+_OWN_TLS_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lex-own-tls")
 
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lex-v1")
 _SLOTS = threading.BoundedSemaphore(2)
@@ -209,15 +224,16 @@ async def served_search(
         pool = await io(_merged, cfg, request, where, size)
         logger.info("legal_lex_v1 rerank=merge pool=%d", len(pool))
         return _format(pool[:limit])
-    pool = await io(_query, cfg, request, where, size)
-    return _format(await _reranked(question, pool, limit, cfg, deadline=deadline))
+    own = mode == "own"
+    pool = await io(_merged if own else _query, cfg, request, where, size)
+    return _format(await _reranked(question, pool, limit, cfg, deadline=deadline, own=own))
 
 
-def rerank_mode(cfg: Any) -> Literal["off", "merge", "on"]:
-    """`LEGAL_LEX_V1_RERANK`: `off`, `merge` or `on`; any other value serves `off`, logged once."""
+def rerank_mode(cfg: Any) -> Literal["off", "merge", "own", "on"]:
+    """`LEGAL_LEX_V1_RERANK`: `off`, `merge`, `own` or `on`; anything else serves `off`, logged once."""
     global _rerank_warned
     value = str(cfg.legal_lex_v1_rerank).strip().lower()
-    if value in ("off", "merge", "on"):
+    if value in ("off", "merge", "own", "on"):
         return value  # type: ignore[return-value]
     if not _rerank_warned:
         _rerank_warned = True
@@ -237,16 +253,90 @@ def _rerank_order(response: httpx.Response, size: int) -> list[int]:
     return [row["index"] for row in ranked]
 
 
+async def _paid_order(question: str, pool: list, cfg: Any) -> list[int]:
+    async with _provider(cfg) as api:
+        response = await api.post(
+            "rerank",
+            json={
+                "query": RERANK_INSTRUCTION + question,
+                "documents": [(hit.payload or {}).get("text", "") for hit in pool],
+                "model": RERANK_MODEL,
+                "top_k": len(pool),
+                "return_documents": False,
+                "truncation": True,
+            },
+        )
+    return _rerank_order(response, len(pool))
+
+
+@functools.cache
+def _own_tls() -> ssl.SSLContext:
+    """Certifi's roots, all read here: nothing from the environment and nothing left for later."""
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    tls.load_verify_locations(certifi.where())
+    return tls
+
+
+def _own_client(cfg: Any, tls: ssl.SSLContext) -> httpx.AsyncClient:
+    url, token = cfg.legal_lex_v1_rerank_url, cfg.legal_lex_v1_rerank_token
+    if not url or token is None:
+        raise lex_v1.LexError("own reranker is not configured")
+    bearer = token.get_secret_value().strip()
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]+", bearer):  # the HTTP library quotes a bad header
+        raise lex_v1.LexError("own reranker has a malformed token")
+    return httpx.AsyncClient(  # golden-rule-10-exempt: the caller enters it with async with
+        base_url=url,
+        headers={
+            "Authorization": "Bearer " + bearer,
+            "Accept-Encoding": "identity",
+        },
+        timeout=OWN_TIMEOUT_SECONDS,
+        follow_redirects=False,
+        verify=tls,
+        trust_env=False,  # a proxy would read certificates of its own
+    )
+
+
+async def _own_order(question: str, pool: list, cfg: Any) -> list[int]:
+    head = pool[:OWN_DEPTH]
+    texts = [(hit.payload or {}).get("text", "")[:OWN_CHARS] for hit in head]
+    tls = await asyncio.get_running_loop().run_in_executor(_OWN_TLS_POOL, _own_tls)
+    body = b""
+    async with (
+        _own_client(cfg, tls) as api,
+        api.stream(
+            "POST", "/v1/rerank", json={"question": question, "documents": texts}
+        ) as response,
+    ):
+        response.raise_for_status()
+        if "content-encoding" in response.headers:
+            raise ValueError("encoded answer")
+        async for part in response.aiter_bytes():
+            body += part
+            if len(body) > OWN_ANSWER_BYTES:
+                raise ValueError("answer too long")
+    order = json.loads(body)["order"]
+    if any(type(i) is not int for i in order) or sorted(order) != list(range(len(head))):
+        raise ValueError("not an order of the passages sent")
+    return order + list(range(len(head), len(pool)))
+
+
 async def _reranked(
-    question: str, pool: list, limit: int, cfg: Any, *, deadline: float | None = None
+    question: str,
+    pool: list,
+    limit: int,
+    cfg: Any,
+    *,
+    deadline: float | None = None,
+    own: bool = False,
 ) -> list:
-    """The `limit` pool hits `rerank-3` ranks highest; the pool's RRF head on any failure."""
+    """The `limit` pool hits the reranker puts first; the head of the pool as it came on any failure."""
     if len(pool) <= 1:
         logger.info("legal_lex_v1 rerank=skipped pool=%d moved=0 ms=0", len(pool))
         return pool[:limit]
     start = time.monotonic()
     try:
-        timeout = RERANK_TIMEOUT_SECONDS
+        timeout = OWN_TIMEOUT_SECONDS if own else RERANK_TIMEOUT_SECONDS
         if deadline is not None:
             remaining = deadline - asyncio.get_running_loop().time() - _RERANK_RETURN_MARGIN
             if remaining <= 0:
@@ -254,19 +344,7 @@ async def _reranked(
                 return pool[:limit]
             timeout = min(timeout, remaining)
         async with asyncio.timeout(timeout):
-            async with _provider(cfg) as api:
-                response = await api.post(
-                    "rerank",
-                    json={
-                        "query": RERANK_INSTRUCTION + question,
-                        "documents": [(hit.payload or {}).get("text", "") for hit in pool],
-                        "model": RERANK_MODEL,
-                        "top_k": len(pool),
-                        "return_documents": False,
-                        "truncation": True,
-                    },
-                )
-        order = _rerank_order(response, len(pool))
+            order = await (_own_order if own else _paid_order)(question, pool, cfg)
     except Exception as error:
         ms = round((time.monotonic() - start) * 1000)
         logger.warning("legal_lex_v1 rerank failed: %s", type(error).__name__)
@@ -275,5 +353,6 @@ async def _reranked(
     ms = round((time.monotonic() - start) * 1000)
     chosen = [pool[i] for i in order][:limit]
     moved = sum(1 for i, hit in enumerate(chosen) if hit is not pool[i])
-    logger.info("legal_lex_v1 rerank=ok pool=%d moved=%d ms=%d", len(pool), moved, ms)
+    done = "own" if own else "ok"
+    logger.info("legal_lex_v1 rerank=%s pool=%d moved=%d ms=%d", done, len(pool), moved, ms)
     return chosen

@@ -142,6 +142,23 @@ describe("ReviewPage queue longer than one page", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [2, "2 documents in the queue."],
+    [1, "1 document in the queue."],
+    [73, "73 documents in the queue."],
+  ])(
+    "only counts when no loaded row is the viewer's (%i in the queue)",
+    async (total, heading) => {
+      getUserProfileMock.mockReturnValue({ email: VIEWER, role: "admin" });
+      serveQueue({
+        items: rows(1, Math.min(total, 50), "other@example.test"),
+        total,
+      });
+      render(<ReviewPage />);
+      expect(await screen.findByText(heading)).toBeInTheDocument();
+    },
+  );
+
   it("counts only what is shown for an admin who owns every loaded row", async () => {
     getUserProfileMock.mockReturnValue({ email: VIEWER, role: "admin" });
     serveQueue({ items: rows(1, 50), total: 73 });
