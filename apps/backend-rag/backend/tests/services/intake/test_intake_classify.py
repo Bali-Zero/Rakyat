@@ -306,6 +306,9 @@ _FOOT = "\n4. This Electronic Limited Stay Permit is generated automatically"
             "itap",
         ),
         ("STAY/MULTIPLE ENTRIES PERMIT EXPIRY 1" + _FOOT + "\nRE-ENTRY PERMIT EXPIRY 1", "itas"),
+        ("STAY PERMIT INDEX 2C22\nSTAY PERMIT\nEXPIRY 1\nRE-ENTRY PERMIT EXPIRY 1", "itas"),
+        ("STAY PERMIT INDEX 2C22\nSTAY/MULTIPLE\nRE-ENTRY PERMIT\nEXPIRY 1" + _FOOT, "itas"),
+        ("STAY PERMIT INDEX 2C22\n| RE-ENTRY PERMIT\nEXPIRY : 1" + _NOTE, "merp"),
     ],
 )
 def test_the_conversion_note_is_not_the_kind_of_the_permit(text, kind):

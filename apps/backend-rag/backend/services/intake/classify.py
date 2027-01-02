@@ -879,13 +879,19 @@ _E_PERMIT = re.compile(
 _INDEX_CLASS = re.compile(r"[a-z\d]*2([bcde])\d\d")
 _KIND_OF_CLASS = {"b": "itk", "e": "itk", "c": "itas", "d": "itap"}
 # The re-entry permit has the same form and the index of the stay, but another date: not a stay.
-# A stay that allows to come back prints both words in one line, and ends in many ways.
-_RE_ENTRY = re.compile(r"^[^\w\n]*re-?\s?entry\s+permit\s+expiry\b", re.M)
-_STAY_ENDS = re.compile(
-    r"\bstay\b[^\n]{0,40}\bexpiry\b|\bmultiple\s+(?:entries|re-?\s?entry)\s+permit\s+expiry\b"
-    r"|^[^\w\n]*(?:permit\s+expiry|date\s+of\s+expiry)\b",
-    re.M,
-)
+# A stay that allows to come back says "multiple" before the same words, or ends in its own way.
+_RE_ENTRY = re.compile(r"\b(multiple\W+)?re\W?\s?entry\W+permit\W+expiry\b")
+_PERMIT_ENDS = re.compile(r"\b(?:stay|permit|date\W+of)\W+expiry\b")
+
+
+def _only_a_re_entry(low: str) -> bool:
+    """True when the one end that the sheet gives is the end of a re-entry permit."""
+    ends = list(_RE_ENTRY.finditer(low))
+    return (
+        bool(ends)
+        and not any(end[1] for end in ends)
+        and not _PERMIT_ENDS.search(_RE_ENTRY.sub(" ", low))
+    )
 
 
 def _stay_permit_subtype(text: str) -> str | None:
@@ -902,7 +908,7 @@ def _stay_permit_subtype(text: str) -> str | None:
     low = text.lower()
     if not any(m in low for m in _STAY_PERMIT_MARKERS):
         return None
-    if _RE_ENTRY.search(low) and not _STAY_ENDS.search(low):
+    if _only_a_re_entry(low):
         return "merp"
     classes = [_INDEX_CLASS.fullmatch(index) for index in _E_PERMIT.findall(low)]
     kinds = {found and _KIND_OF_CLASS[found[1]] for found in classes}
