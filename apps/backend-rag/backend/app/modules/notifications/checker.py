@@ -10,7 +10,7 @@ Scheduling:
 
 import logging
 import random
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from backend.app.modules.notifications.models import (
     AlertStatus,
@@ -23,6 +23,7 @@ from backend.app.modules.notifications.templates import (
     format_template,
     get_template,
 )
+from backend.services.crm.client_attention import today_wita
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +38,9 @@ class ExpiryChecker:
     VISA_CRITICAL_DAYS = 60  # ~2 months
     VISA_EMERGENCY_DAYS = 7  # last-chance multi-channel alert
 
-    def __init__(self) -> None:
-        self.today = (
-            datetime.now(tz=timezone.utc)
-            .replace(tzinfo=None)
-            .replace(hour=0, minute=0, second=0, microsecond=0)
-        )
+    def __init__(self, *, today: date | None = None) -> None:
+        as_of = today or today_wita()
+        self.today = datetime(as_of.year, as_of.month, as_of.day)
 
     def check_all_clients(self, clients: list[ClientInfo]) -> list[ClientAlert]:
         """Check all clients and return list of alerts to send."""
@@ -114,9 +112,9 @@ class ExpiryChecker:
             return None
 
         expiry = client.visa_expiry.replace(tzinfo=None)
-        days_until = (expiry - self.today).days
+        days_until = (expiry.date() - self.today.date()).days
 
-        if expiry < self.today:
+        if days_until <= 0:
             alert_type = AlertType.VISA_EXPIRED
         elif days_until <= self.VISA_EMERGENCY_DAYS:
             alert_type = AlertType.VISA_EMERGENCY

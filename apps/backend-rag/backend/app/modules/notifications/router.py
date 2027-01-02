@@ -12,7 +12,7 @@ Endpoints:
 
 import html
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -35,6 +35,8 @@ from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.internal_api_auth import verify_internal_api_key
 from backend.app.utils.log_safety import describe_error, error_location
 from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.crm.client_attention import today_wita
+from backend.services.crm.stay_dates import fetch_open_cases, fetch_stay_dates
 from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import redirect_recipients, split_recipients
@@ -110,30 +112,26 @@ class SendEmailResponse(BaseModel):
     delivery_uncertain: bool = False
 
 
-async def get_clients_from_db(pool, client_id: int | None = None) -> list[ClientInfo]:
-    """Fetch clients from database.
+async def get_clients_from_db(
+    pool,
+    client_id: int | None = None,
+    *,
+    today: date | None = None,
+) -> list[ClientInfo]:
+    """Fetch active non-deleted clients with their visa expiry from the single stay rule.
 
-    Ground truth (2026-08-08, information_schema on live `clients`): there is
-    no `preferred_language`/`language`/`lang`/`locale` column on this table at
-    all — `COALESCE(c.preferred_language, ...)` raised
-    ``asyncpg.UndefinedColumnError``. Same established default used elsewhere
-    in this codebase for the identical gap (lkpm_ready_pack.py: "Default to
-    English — preferred_language column may not exist"). There is also no
-    `is_active` boolean — the live status column is `status` (character
-    varying: 'lead' | 'active' | 'prospect' | 'inactive'); a notifications
-    sweep for expiring passports/visas/birthdays is scoped to clients Bali
-    Zero is actively serving, i.e. `status = 'active'`.
+    The client card columns and raw immigration document rows are never combined here:
+    ``fetch_stay_dates`` decides the true end of the stay (so visit visas without an
+    arrival stamp, closed stays, misfiled papers and unknown stays yield ``None``), and
+    ``fetch_open_cases`` silences clients whose next stay or exit practice is under way.
+    Passport and birthday checks remain unaffected when ``visa_expiry`` is ``None``.
 
-    Ground truth (2026-08-08, prove-live post-#3822/#3827): the query was
-    missing a soft-delete filter — 1238 rows came back from a `status =
-    'active'` scan against 741 actually-active (non-deleted) clients. The
-    497-row gap is soft-deleted clients (`deleted_at IS NOT NULL`) whose
-    `status` was never flipped off 'active'. Without this filter, the first
-    real daily sweep (APScheduler cron, 09:00 WITA) would have emailed alerts
-    to ~497 ex-clients. `deleted_at` exists on the live `clients` table.
+    Ground truth (2026-08-08, information_schema on live ``clients``): there is no
+    ``preferred_language``/``is_active`` column — the live status column is ``status``
+    and soft-deleted rows carry ``deleted_at IS NOT NULL``.
     """
     async with pool.acquire() as conn:
-        if client_id:
+        if client_id is not None:
             rows = await conn.fetch(
                 """
                 SELECT
@@ -144,18 +142,8 @@ async def get_clients_from_db(pool, client_id: int | None = None) -> list[Client
                     c.assigned_to as team_leader_email,
                     c.date_of_birth,
                     c.passport_expiry,
-                    c.passport_number,
-                    v.expiry_date as visa_expiry,
-                    v.visa_type
+                    c.passport_number
                 FROM clients c
-                LEFT JOIN (
-                    SELECT DISTINCT ON (client_id)
-                        client_id, expiry_date, document_type as visa_type
-                    FROM documents
-                    WHERE document_category = 'immigration'
-                    AND expiry_date IS NOT NULL
-                    ORDER BY client_id, expiry_date DESC
-                ) v ON v.client_id = c.id
                 WHERE c.id = $1 AND c.status = 'active' AND c.deleted_at IS NULL
                 """,
                 client_id,
@@ -171,27 +159,32 @@ async def get_clients_from_db(pool, client_id: int | None = None) -> list[Client
                     c.assigned_to as team_leader_email,
                     c.date_of_birth,
                     c.passport_expiry,
-                    c.passport_number,
-                    v.expiry_date as visa_expiry,
-                    v.visa_type
+                    c.passport_number
                 FROM clients c
-                LEFT JOIN (
-                    SELECT DISTINCT ON (client_id)
-                        client_id, expiry_date, document_type as visa_type
-                    FROM documents
-                    WHERE document_category = 'immigration'
-                    AND expiry_date IS NOT NULL
-                    ORDER BY client_id, expiry_date DESC
-                ) v ON v.client_id = c.id
                 WHERE c.status = 'active' AND c.deleted_at IS NULL
                 """,
             )
 
+        if not rows:
+            return []
+
+        as_of = today or today_wita()
+        client_ids = [row["id"] for row in rows]
+        stays = await fetch_stay_dates(conn, client_ids, today=as_of)
+        open_cases = await fetch_open_cases(conn, client_ids)
+
         clients = []
         for row in rows:
             client_data = dict(row)
+            stay = stays.get(client_data["id"])
+            if stay is not None and stay.end is not None and client_data["id"] not in open_cases:
+                client_data["visa_expiry"] = datetime(stay.end.year, stay.end.month, stay.end.day)
+                client_data["visa_type"] = stay.label
+            else:
+                client_data["visa_expiry"] = None
+                client_data["visa_type"] = None
             # Convert string dates to datetime
-            for field in ["date_of_birth", "passport_expiry", "visa_expiry"]:
+            for field in ["date_of_birth", "passport_expiry"]:
                 if client_data.get(field) and isinstance(client_data[field], str):
                     client_data[field] = datetime.fromisoformat(client_data[field])
             clients.append(ClientInfo(**client_data))
@@ -211,8 +204,9 @@ async def run_expiry_check(
     Requires authentication.
     """
     try:
-        # Fetch clients
-        clients = await get_clients_from_db(pool, request.client_id)
+        # Fetch clients and check using one Bali day (WITA)
+        today = today_wita()
+        clients = await get_clients_from_db(pool, request.client_id, today=today)
 
         if not clients:
             return CheckResponse(
@@ -223,7 +217,7 @@ async def run_expiry_check(
             )
 
         # Run check
-        checker = ExpiryChecker()
+        checker = ExpiryChecker(today=today)
         alerts = checker.check_all_clients(clients)
 
         # Store alerts in database
