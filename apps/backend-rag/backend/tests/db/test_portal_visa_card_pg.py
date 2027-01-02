@@ -398,6 +398,61 @@ async def test_a_completed_case_another_name_and_an_old_card(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("category", "completed", "seen", "told"),
+    [
+        # a newer case renewed the stay: it is named, not the visa matter of before
+        ("kitas", -2, True, "ext_x - Zz extension"),
+        ("kitas", -2, None, "ext_x - Zz extension"),
+        ("kitas", -2, False, None),  # the client may not see it, and the older one is not told
+        # a visa matter completed that day or later is not of the stay before
+        ("visa", -40, True, MATTER),
+        ("visa", -41, True, "ext_x - Zz extension"),
+    ],
+    ids=str,
+)
+async def test_after_a_renewal_an_older_matter_is_not_the_active_one(
+    db_tx, refused, category, completed, seen, told
+) -> None:
+    client = await _client(db_tx)
+    matter = await _matter(db_tx, client, "completed")
+    await db_tx.execute(
+        "INSERT INTO practice_types (code, name, category) VALUES ('ext_x', 'Zz extension', $1)",
+        "kitas" if category == "kitas" else "visa_extension",
+    )
+    # the renewal: completed 40 days ago, on an old case that has the code of its type only
+    await db_tx.execute(
+        "INSERT INTO practices (client_id, practice_type_code, status, client_visible,"
+        " start_date, completion_date, created_at)"
+        " VALUES ($1, 'ext_x', 'completed', $2, $3, $4, now() - interval '1 day')",
+        client,
+        seen,
+        _in(-60),
+        datetime(*_in(-40).timetuple()[:3], 4, tzinfo=timezone.utc),
+    )
+    if category == "visa":  # the visa matter is the one completed near the renewal
+        await db_tx.execute(
+            "UPDATE practices SET completion_date = $1, start_date = $2 WHERE id = $3",
+            datetime(*_in(completed).timetuple()[:3], 4, tzinfo=timezone.utc),
+            _in(-60),
+            matter,
+        )
+    await _papers(db_tx, client, [("kitas", 5, {"issue_date": -360})])
+
+    tile, page = await _tile_and_page(db_tx, client)
+
+    assert tile["type"] == told
+    assert tile["status"] == ("none" if told is None else "active")
+    assert (page["current"] or {}).get("type") == told
+    assert refused == []
+
+    # one that is still open is current whatever was renewed
+    await db_tx.execute("UPDATE practices SET status = 'in_progress' WHERE id = $1", matter)
+    tile, _ = await _tile_and_page(db_tx, client)
+    assert (tile["type"], tile["status"]) == (MATTER, "pending")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("hidden", [{"client_visible": False}, {"is_archived": True}], ids=str)
 async def test_the_card_does_not_tell_the_day_of_a_paper_that_the_client_may_not_see(
     db_tx, refused, hidden
