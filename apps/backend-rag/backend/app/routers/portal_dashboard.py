@@ -3,7 +3,8 @@ Portal Dashboard Summary Router.
 
 V2 matter-first dashboard: 3 hero sections returned in a single call.
 - `open_actions`: practices that need client input (missing docs or waiting status)
-- `upcoming_deadlines`: end of stay and passport of the client within 30 days
+- `upcoming_deadlines`: end of stay and passport of the client within 30 days; an end of
+  stay that nothing gives, or one that passed in the last 30 days, is listed with no `due_date`
 - `unread_messages`: count from portal_messages (team_to_client, read_at IS NULL)
 
 Each data source is wrapped in try/except so a single missing table or column
@@ -242,9 +243,13 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
     """Permit and passport of the client within 30 days, by the rule of `_client_dates`."""
     deadlines = []
     for item in await fetch_client_dates(conn, client_id):
-        if not 0 <= item["days"] <= 30:
+        if item["days"] is not None and not 0 <= item["days"] <= 30:
             continue
-        if item["kind"] == "passport":
+        if item["days"] is None:
+            kind, label = "visa", "End of stay: date not confirmed"
+            if item.get("note") == "date_passed":
+                label = "End of stay: the date on our records has passed"
+        elif item["kind"] == "passport":
             kind, label = "passport", "Passport expiry"
         else:
             kind = "visa"
@@ -258,7 +263,8 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
 async def _fetch_deadlines(
     conn: asyncpg.Connection, client_id: int, not_read: set[str]
 ) -> list[dict[str, Any]]:
-    """Permit and passport of the client within 30 days, the first to come on top.
+    """Permit and passport of the client within 30 days, the first to come on top and an end
+    of stay without a date last.
 
     The date of a matter is not a deadline: `practices.expiry_date` is not read off a document.
     """
@@ -269,7 +275,7 @@ async def _fetch_deadlines(
         # The type only: the text can echo a date of the client.
         logger.warning("client expiry fetch failed: %s", type(e).__name__)
         not_read.add("upcoming_deadlines")
-    return sorted(deadlines, key=lambda d: d["due_date"])
+    return sorted(deadlines, key=lambda d: (d["due_date"] is None, d["due_date"] or ""))
 
 
 async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int, not_read: set[str]) -> int:
@@ -333,7 +339,8 @@ async def summary(
         if not not_read:
             recap = await build_recap(
                 open_actions=open_actions,
-                upcoming_deadlines=deadlines,
+                # the recap names the next deadline: one without a day is not next
+                upcoming_deadlines=[d for d in deadlines if d["due_date"]],
                 unread_messages=unread,
                 client_name=client.get("name"),
                 polish=False,

@@ -6,7 +6,7 @@ One rule for the home, the visa card and the Visa page: `services/crm/stay_dates
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -22,6 +22,7 @@ from backend.services.crm.client_attention import (
 )
 from backend.services.crm.permit_label import FAMILY_MERP, permit_families
 from backend.services.crm.stay_dates import (
+    Case,
     StayDate,
     as_paper,
     decide_stay,
@@ -44,6 +45,8 @@ class Stay(NamedTuple):
     end: date | None  # the day it ends or ended, when the client may be told
     over: bool  # the papers say that it is over, told or not
     paper: dict[str, Any] | None  # the client's paper that says the day; None for the client card
+    renewed_by: int | None = None  # the completed case that renewed it, its permit not on file
+    since: frozenset[int] = frozenset()  # that case and the ones completed no earlier
 
 
 def _says(document: dict[str, Any]) -> tuple[str, Any]:
@@ -67,9 +70,9 @@ def gives_no_stay(document: dict[str, Any]) -> bool:
 
 async def _read(
     conn: asyncpg.Connection, client_id: int, today: date
-) -> tuple[list[dict[str, Any]], dict[str, Any], StayDate, list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any], StayDate, list[Case]]:
     """The live dated documents of the client, the client card, when the stay ends, and our
-    completed exit cases."""
+    completed cases."""
     card = dict(
         await conn.fetchrow(
             "SELECT full_name, client_type, visa_expiry_date, passport_expiry"
@@ -106,7 +109,7 @@ async def _read(
     stay = decide_stay(card, documents, cases, today=today)
     # A permit of somebody else gives no date here, and is no proof that the client knows one.
     own = [d for d in documents if not of_another(d, card)]
-    return own, card, stay, exit_papers(cases, [d for d in own if says_a_stay(d)])
+    return own, card, stay, cases
 
 
 async def fetch_client_dates(
@@ -115,12 +118,15 @@ async def fetch_client_dates(
     """Permit and passport of the client, as items of the rule of the kita client card.
 
     The latest live document wins and an ITK sets the end of a visit. A date is told when a
-    document that the client may see says it.
+    document that the client may see says it. A stay whose end nothing gives is a permit without
+    a date: no date is not no deadline. So is one that ended in the last 30 days, noted as
+    `date_passed`: we hold no exit record, so it is not told as late.
     """
     today = today or today_wita()
-    documents, card, stay, exits = await _read(conn, client_id, today)
+    documents, card, stay, cases = await _read(conn, client_id, today)
     papers = documents
     if stay.document_id is not None:
+        exits = exit_papers(cases, [d for d in papers if says_a_stay(d)])
         papers = with_a_permit([*papers, *exits], today)
     elif stay.end:  # the card speaks: the papers that it overrules do not
         papers = [d for d in papers if not classify_document(d) and d["document_type"] != "visa"]
@@ -140,7 +146,21 @@ async def fetch_client_dates(
     ]
     said = {_says(d) for d in documents if d["shown"]}
     hidden = {d["id"] for d in documents if _says(d) not in said}
-    return [item for item in items if item["document_id"] not in hidden]
+    told = [item for item in items if item["document_id"] not in hidden]
+    # A company has no stay, whatever is filed under it.
+    unknown = stay.state in ("entry", "renewed", "misfiled") or (
+        stay.state == "unknown" and stay.case_id is not None
+    )
+    passed = (
+        stay.state == "known"
+        and stay.document_id is not None
+        and timedelta(0) < today - stay.end <= timedelta(days=30)
+        and _says(next(d for d in documents if d["id"] == stay.document_id)) in said
+    )
+    if (unknown or passed) and card["client_type"] != "company":
+        note = "date_passed" if passed else None
+        told.append({"kind": "permit", "date": None, "days": None, "note": note})
+    return told
 
 
 async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> Stay:
@@ -149,7 +169,11 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
     Nothing is told while the papers are behind: an exit, a renewal we completed whose permit is not
     on file yet, a last day to enter, a paper of somebody else.
     """
-    documents, _, stay, _ = await _read(conn, client_id, today)
+    documents, _, stay, cases = await _read(conn, client_id, today)
+    if stay.state == "renewed":
+        renewed_on = next(c.completed_on for c in cases if c.id == stay.case_id)
+        since = frozenset(c.id for c in cases if c.completed_on >= renewed_on)
+        return Stay(None, False, None, stay.case_id, since)
     if stay.end is None:
         # A visit visa that nobody can enter with any more proves no stay of today, when there is no
         # other visa that the person can still enter with: one that a permit followed was used.
