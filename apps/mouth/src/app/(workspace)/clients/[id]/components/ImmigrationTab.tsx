@@ -638,7 +638,7 @@ export function ImmigrationTab({
 
           <div className="mt-4 flex flex-wrap items-end gap-7">
             {parseCalendarDate(actualVisa.issue_date) &&
-              stay?.state !== "closed" && (
+              (!stay || stay.state === "known") && (
                 <div>
                   <Numeral
                     n={Math.max(
