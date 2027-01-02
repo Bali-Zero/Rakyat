@@ -45,6 +45,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from backend.services.crm.issued_stay_fields import _RENDER_LOCK
+
 logger = logging.getLogger("zantara.intake.preprocess")
 
 # ---------------------------------------------------------------------------
@@ -250,16 +252,17 @@ def _rasterize_pdf_sync(pdf_bytes: bytes, max_pages: int) -> list[bytes]:
         logger.warning("pypdfium2 missing, cannot rasterize PDF: %s", exc)
         return []
     try:
-        pdf = pdfium.PdfDocument(pdf_bytes)
-        scale = PAGE_RENDER_DPI / 72.0
-        out: list[bytes] = []
-        n = min(len(pdf), max_pages)
-        for i in range(n):
-            pil_image = pdf[i].render(scale=scale).to_pil()
-            buf = io.BytesIO()
-            pil_image.save(buf, format="PNG")
-            out.append(buf.getvalue())
-        return out
+        with _RENDER_LOCK:
+            pdf = pdfium.PdfDocument(pdf_bytes)
+            scale = PAGE_RENDER_DPI / 72.0
+            out: list[bytes] = []
+            n = min(len(pdf), max_pages)
+            for i in range(n):
+                pil_image = pdf[i].render(scale=scale).to_pil()
+                buf = io.BytesIO()
+                pil_image.save(buf, format="PNG")
+                out.append(buf.getvalue())
+            return out
     except Exception as exc:
         logger.warning("pypdfium2 rasterize failed: %s", exc)
         return []
@@ -280,19 +283,20 @@ def _extract_pdf_textlayer_sync(pdf_bytes: bytes, max_pages: int) -> list[str | 
         logger.warning("pypdfium2 missing, cannot extract text layer: %s", exc)
         return []
     try:
-        pdf = pdfium.PdfDocument(pdf_bytes)
-        out: list[str | None] = []
-        n = min(len(pdf), max_pages)
-        for i in range(n):
-            try:
-                textpage = pdf[i].get_textpage()
-                txt = textpage.get_text_range() or ""
-            except Exception as exc:
-                logger.debug("text-layer extract failed on page %d: %r", i, exc)
-                txt = ""
-            dense = len("".join(txt.split()))
-            out.append(txt if dense >= TEXTLAYER_MIN_CHARS else None)
-        return out
+        with _RENDER_LOCK:
+            pdf = pdfium.PdfDocument(pdf_bytes)
+            out: list[str | None] = []
+            n = min(len(pdf), max_pages)
+            for i in range(n):
+                try:
+                    textpage = pdf[i].get_textpage()
+                    txt = textpage.get_text_range() or ""
+                except Exception as exc:
+                    logger.debug("text-layer extract failed on page %d: %r", i, exc)
+                    txt = ""
+                dense = len("".join(txt.split()))
+                out.append(txt if dense >= TEXTLAYER_MIN_CHARS else None)
+            return out
     except Exception as exc:
         logger.warning("pypdfium2 text-layer extract failed: %s", exc)
         return []
