@@ -290,3 +290,53 @@ async def test_the_scheduler_grace_keeps_the_dashboard_month_to_date_count(
     assert main_api._LEAD_INTENTS_PURGE_GRACE >= timedelta(days=31 + 7), (
         "grace must cover a month-old row plus its 7-day TTL or the widget count shrinks"
     )
+
+
+@pytest.mark.asyncio
+async def test_a_tick_closes_dead_broker_jobs_and_removes_the_ones_older_than_seven_days(
+    lead_pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await lead_pool.execute("CREATE TABLE broker_jobs (LIKE public.broker_jobs INCLUDING ALL)")
+    await lead_pool.execute(
+        "CREATE TABLE wa_broker_gauge (LIKE public.wa_broker_gauge INCLUDING ALL)"
+    )
+    await lead_pool.execute(
+        "INSERT INTO broker_jobs (outbox_id, thread_id, state, package, result_text,"
+        " package_hash, thread_epoch, deadline_at, created_at, completed_at) VALUES"
+        " (1, 1, 'consumed', NULL, NULL, 'h', 1, NOW() - INTERVAL '8 days',"
+        "  NOW() - INTERVAL '8 days', NULL),"
+        " (2, 1, 'failed', NULL, NULL, 'h', 1, NOW() - INTERVAL '8 days',"
+        "  NOW() - INTERVAL '8 days', NULL),"
+        " (3, 1, 'consumed', NULL, NULL, 'h', 1, NOW() - INTERVAL '6 days',"
+        "  NOW() - INTERVAL '6 days', NULL),"
+        " (4, 1, 'completed_pending_consume', '{}'::jsonb, 'synthetic reply', 'h', 1,"
+        "  NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 day'),"
+        " (5, 1, 'offered', '{}'::jsonb, NULL, 'h', 1, NOW() + INTERVAL '1 hour', NOW(), NULL)"
+    )
+
+    await _run_one_tick(lead_pool, monkeypatch)
+
+    rows = await lead_pool.fetch(
+        "SELECT outbox_id, state, package IS NULL AND result_text IS NULL AS empty"
+        " FROM broker_jobs ORDER BY outbox_id"
+    )
+    assert [tuple(r) for r in rows] == [
+        (3, "consumed", True),
+        (4, "expired", True),
+        (5, "offered", False),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_broker_cleaning_that_fails_does_not_stop_the_other_purges(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def boom(_pool: object) -> None:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr("backend.services.integrations.wa_broker.expire_stale_jobs", boom)
+    with caplog.at_level("WARNING"):
+        calls = await _run_one_tick_fake(monkeypatch, always=0)
+
+    assert calls == 1
+    assert "broker-jobs purge tick failed: RuntimeError" in caplog.text

@@ -65,6 +65,7 @@ describe("AuthApi", () => {
         {
           method: "POST",
           body: JSON.stringify({ email: "test@example.com", pin: "1234" }),
+          redirectOnUnauthorized: false,
         },
         90000,
       );

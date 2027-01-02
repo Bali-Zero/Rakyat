@@ -30,6 +30,7 @@ import {
   EnhancedArticleJsonLd,
   BreadcrumbJsonLd,
 } from "@/components/seo";
+import { filterVisibleFaqItems } from "@/lib/seo/visible-faq";
 import {
   LOCALE_HUB_HOME_LABEL,
   type HubLocale,
@@ -350,6 +351,8 @@ export async function renderArticlePage({
     );
   }
 
+  const visibleFaq = filterVisibleFaqItems(article.content, article.faq);
+
   return (
     <>
       {/* Declares the language this page's BODY was served in, and holds
@@ -357,8 +360,8 @@ export async function renderArticlePage({
           chrome's and can legitimately differ. See i18n/content-locale.ts. */}
       <ContentLangSync locale={contentLocale} />
       <BreadcrumbJsonLd items={breadcrumbItems} />
-      {articleProps && article?.faq?.length ? (
-        <ArticleWithFAQJsonLd {...articleProps} faq={article.faq} />
+      {articleProps && visibleFaq.length > 0 ? (
+        <ArticleWithFAQJsonLd {...articleProps} faq={visibleFaq} />
       ) : articleProps ? (
         <EnhancedArticleJsonLd {...articleProps} />
       ) : null}

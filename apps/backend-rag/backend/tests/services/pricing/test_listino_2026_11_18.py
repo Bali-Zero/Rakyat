@@ -84,6 +84,10 @@ def _digest(doc: dict) -> str:
         row = doc["services"]["kitas_permits"][key]
         row["price"] = old
         row.pop("verified_on", None)
+    # The visa codes of these rows were added on 2027-01-01; pinned whole by test_visa_codes_in_the_list.py.
+    for key, row in doc["services"]["kitas_permits"].items():
+        if key.startswith(("Working KITAS", "Investor KITAS", "Spouse", "Dependent")):
+            row.pop("keywords", None)
     # The NPWP row names its KITAS case since 2026-11-28 (the digest reads its old name and text); pinned by test_tax_catalogue_2026_11_28.py.
     npwp = doc["services"]["consultant_services"]["NPWP Personal + Coretax Activation"]
     npwp["name"] = "NPWP Personal + Coretax Activation"

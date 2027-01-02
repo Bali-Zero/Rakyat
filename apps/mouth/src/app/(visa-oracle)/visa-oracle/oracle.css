@@ -1632,6 +1632,22 @@ html[data-oracle-theme-bootstrap="dark"]
     white-space: nowrap;
   }
 }
+/* Replace the saved-until row in the sticky header, even after scrolling. */
+.oracle-save-notice {
+  flex: 1 0 100%;
+  margin: 0;
+  min-width: 0;
+  color: var(--oracle-ink);
+  background: var(--oracle-bg);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.oracle-save-notice strong {
+  color: var(--atlas-copper);
+}
 .oracle-saved-interview {
   display: flex;
   align-items: center;

@@ -661,22 +661,15 @@ async def _send_magic_link_email(to_email: str, name: str | None, link_url: str)
     Returns True on success; never raises (a send failure must not change the
     enumeration-safe HTTP response).
     """
-    import html
     import os
 
     import httpx
 
-    # The name is client-controlled text: shown as text, never as markup.
-    greeting = f"Hello {html.escape(name)}," if name else "Hello,"
-    html_body = (
-        f"{greeting}<br><br>"
-        "Use the secure link below to sign in to your Bali Zero client portal. "
-        f"This link works once and expires in 15 minutes.<br><br>"
-        f'<a href="{link_url}">Sign in to my.balizero.com</a><br><br>'
-        "If you didn't request this, you can safely ignore this email — your "
-        "account stays protected.<br><br>"
-        "— Bali Zero"
-    )
+    from backend.services.portal.magic_link_service import MAGIC_LINK_TTL_MINUTES
+    from backend.services.portal.portal_mail import sign_in_email
+
+    # The name is client-controlled text: the renderer shows it as text, never as markup.
+    html_body = sign_in_email(name, link_url, MAGIC_LINK_TTL_MINUTES)
     api_url = os.getenv(
         "INTERNAL_EMAIL_API_URL",
         "https://nuzantara-rag.fly.dev/api/notifications/send-email",

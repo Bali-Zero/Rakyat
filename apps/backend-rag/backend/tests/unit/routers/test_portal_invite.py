@@ -64,7 +64,7 @@ async def test_send_portal_invite_email_uses_internal_brevo_adapter() -> None:
     assert mock_sender.await_count == 1
     kwargs = mock_sender.await_args.kwargs
     assert kwargs["to"] == "client@example.com"
-    assert kwargs["subject"] == "Welcome to Bali Zero Client Portal"
+    assert kwargs["subject"] == "Your Bali Zero portal is ready"
     assert kwargs["raise_on_failure"] is True
     assert kwargs["email_type"] == "portal_invitation"
     assert kwargs["pool"] is db_pool
@@ -95,7 +95,9 @@ async def test_invite_email_body_is_brand_compliant() -> None:
         )
 
     body = mock_sender.await_args.kwargs["body"]
-    assert "Activate My Portal" in body
+    assert "Open my portal" in body
+    assert "Choose a" not in body, "the invitation asks for no PIN"
+    assert body.count("<a href=") == 1
     assert "72 hours" in body
     assert "https://balizero.com/assets/logo/balizero-logo-circle.png" in body
     assert "<style" not in body

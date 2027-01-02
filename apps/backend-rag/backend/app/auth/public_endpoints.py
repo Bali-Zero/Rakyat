@@ -936,6 +936,14 @@ _VISA_ORACLE = (
         "Public tax calendar — anonymous, stateless catalog projection, rate-limited 30/min",
         match="exact",
     ),
+    PublicEndpoint(
+        "/api/public/privacy-requests",
+        Category.CLIENT_PORTAL,
+        "A person's request about their own data (PP 33/2026, Art. 21: an easy channel, client or not). "
+        "Writes one request for the team, never says whether the person is a client, rate-limited 10/min",
+        match="exact",
+        methods=("POST",),
+    ),
     # Visa Check v1 homepage funnel (routers/visa_check.py, mounted at /api/visa).
     # Anonymous, no PII (nationality/purpose/budget only), rate-limited per-IP
     # by RateLimitMiddleware via the "/api/" bucket (120 req/min). The hash IS

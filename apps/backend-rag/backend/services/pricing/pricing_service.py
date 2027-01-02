@@ -66,6 +66,9 @@ _SEARCH_NOISE_WORDS = frozenset(
 
 _WORD_RE = re.compile(r"\w+")
 
+# A visa code among the keywords of a row ("E28A"). Clients ask by it, and the names of some rows do not hold theirs.
+_VISA_CODE = re.compile(r"[A-F]\d{1,2}[A-Z]?")
+
 # The only remainders that let a row word (or curated keyword) of 4+ characters stand for a
 # longer query token: plural/inflection/derivation endings (EN, ID, IT). "kitasnya" ~ "kitas",
 # "pensionati" ~ "pension"; "freelance" !~ "free", "coretax" !~ "core".
@@ -1122,6 +1125,13 @@ class PricingService:
                     duration = data.get("duration", "")
                     duration_str = f" — {duration}" if duration else ""
                     label = data.get("name", name) if name in _KEY_KEPT_AFTER_RENAME else name
+                    codes = [
+                        k
+                        for k in data.get("keywords") or []
+                        if _VISA_CODE.fullmatch(k) and k not in label
+                    ]
+                    if codes:
+                        label += f" [{', '.join(codes)}]"
                     lines.append(f"- {label}: {display}{duration_str}")
                 else:
                     lines.append(f"- {name}: {data}")
