@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { usePortalPreferences } from "@/hooks/usePortal";
-import { writeLanguageCookie } from "@/hooks/useLanguage";
+import { useLanguage, writeLanguageCookie } from "@/hooks/useLanguage";
 import { Language } from "@/lib/schemas/settings";
 
 const LABELS: Record<Language, string> = {
@@ -14,8 +14,10 @@ const LABELS: Record<Language, string> = {
 };
 
 /**
- * Language radiogroup backed by the same `client_preferences` row for both
- * reads and writes. The shared cross-subdomain cookie is updated only after
+ * Language radiogroup: it shows the language on screen and saves a choice in
+ * `client_preferences`. The saved value alone can differ from the screen (every
+ * account starts with "en", and the shared cookie comes first), and then the
+ * person could not pick the language it names. The cookie is updated only after
  * the backend confirms the change, so the control never claims that an
  * unpersisted selection was saved.
  */
@@ -27,6 +29,7 @@ export function LanguageSettings() {
     isUpdating,
     updatePreferences,
   } = usePortalPreferences();
+  const { language: shownLanguage } = useLanguage();
   const [pendingLanguage, setPendingLanguage] = useState<Language | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">(
     "idle",
@@ -44,9 +47,7 @@ export function LanguageSettings() {
     );
   }
 
-  const parsed = Language.safeParse(preferences.language);
-  const storedLanguage: Language = parsed.success ? parsed.data : "en";
-  const current = pendingLanguage ?? storedLanguage;
+  const current = pendingLanguage ?? shownLanguage;
 
   const selectLanguage = (language: Language): void => {
     if (isUpdating || language === current) return;

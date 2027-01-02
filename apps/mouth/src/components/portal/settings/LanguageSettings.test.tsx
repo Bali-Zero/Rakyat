@@ -28,6 +28,7 @@ describe("LanguageSettings", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     document.cookie = "bz_lang=; Max-Age=0; Path=/";
   });
 
@@ -42,22 +43,39 @@ describe("LanguageSettings", () => {
     expect(screen.getByLabelText(/Русский/)).toBeInTheDocument();
   });
 
-  it("reads the persisted portal preference rather than the auth profile", () => {
-    usePortalPreferencesMock.mockReturnValue({
-      data: {
-        language: "it",
-        timezone: "Asia/Jakarta",
-      },
-      error: null,
-      isLoading: false,
-      isUpdating: false,
-      updatePreferences,
-    });
+  it.each([
+    ["en", "it", null, "Italiano", "English"],
+    ["it", "it", "en", "English", "Italiano"],
+    ["it", "en", "fr", "Français", "Italiano"],
+  ])(
+    "saved %s, browser %s, cookie %s: shows %s and can pick %s",
+    (saved, browser, cookie, shown, other) => {
+      vi.spyOn(window.navigator, "language", "get").mockReturnValue(browser);
+      if (cookie) document.cookie = `bz_lang=${cookie}; Path=/`;
+      updatePreferences.mockImplementation((_update, options) => {
+        options.onSuccess();
+      });
+      usePortalPreferencesMock.mockReturnValue({
+        data: { language: saved, timezone: "Asia/Jakarta" },
+        error: null,
+        isLoading: false,
+        isUpdating: false,
+        updatePreferences,
+      });
 
-    render(<LanguageSettings />);
-    expect(screen.getByLabelText(/Italiano/)).toBeChecked();
-    expect(screen.getByLabelText(/English/)).not.toBeChecked();
-  });
+      render(<LanguageSettings />);
+      expect(screen.getByLabelText(shown)).toBeChecked();
+      fireEvent.click(screen.getByLabelText(other));
+
+      const picked = other === "English" ? "en" : "it";
+      expect(updatePreferences).toHaveBeenCalledWith(
+        { language: picked },
+        expect.anything(),
+      );
+      expect(document.cookie).toContain(`bz_lang=${picked}`);
+      expect(screen.getByLabelText(other)).toBeChecked();
+    },
+  );
 
   it("persists a selection before updating the shared cookie", () => {
     updatePreferences.mockImplementation((_update, options) => {

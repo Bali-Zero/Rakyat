@@ -159,7 +159,9 @@ function useLanguageState(active: boolean = true): UseLanguageResult {
           return;
         }
         const parsed = Language.safeParse(prefs?.language);
-        if (parsed.success) {
+        // Every account is created with "en", so a saved "en" is not a choice
+        // and must not replace the language of the person's own browser.
+        if (parsed.success && parsed.data !== "en") {
           writeLanguageCookie(parsed.data);
           setLanguageState(parsed.data);
           if (typeof document !== "undefined" && document.documentElement) {

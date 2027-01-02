@@ -203,8 +203,10 @@ describe("useLanguage — hook", () => {
 
     await waitFor(() =>
       expect(
-        queryClient.getQueryData<{ language: string }>(["portal", "preferences"])
-          ?.language,
+        queryClient.getQueryData<{ language: string }>([
+          "portal",
+          "preferences",
+        ])?.language,
       ).toBe("ru"),
     );
 
@@ -219,27 +221,38 @@ describe("useLanguage — hook", () => {
     ).toBe("ru");
   });
 
-  it("aligns missing-cookie fallback to backend preference instead of disagreeing with navigator.language", async () => {
-    Object.defineProperty(window.navigator, "language", {
-      value: "fr-FR",
-      configurable: true,
-    });
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    vi.mocked(api.portal.getPreferences).mockResolvedValue({
-      language: "en",
-      timezone: "Asia/Jakarta",
-    } as never);
-    const wrapper = ({ children }: { children: React.ReactNode }) =>
-      React.createElement(
-        QueryClientProvider,
-        { client: queryClient },
-        React.createElement(PortalLanguageProvider, null, children),
-      );
+  it.each([
+    ["it", "a saved choice wins over the browser", "it", "it"],
+    ["en", "the default every account starts with does not", "fr", null],
+  ])(
+    "no cookie, saved %s: %s",
+    async (saved, _why, expected, expectedCookie) => {
+      Object.defineProperty(window.navigator, "language", {
+        value: "fr-FR",
+        configurable: true,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      vi.mocked(api.portal.getPreferences).mockResolvedValue({
+        language: saved,
+        timezone: "Asia/Jakarta",
+      } as never);
+      const wrapper = ({ children }: { children: React.ReactNode }) =>
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(PortalLanguageProvider, null, children),
+        );
 
-    const { result } = renderHook(() => useLanguage(), { wrapper });
-    await waitFor(() => expect(result.current.language).toBe("en"));
-    expect(readLanguageCookie()).toBe("en");
-  });
+      const { result } = renderHook(() => useLanguage(), { wrapper });
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(["portal", "preferences"]),
+        ).toBeDefined(),
+      );
+      await waitFor(() => expect(result.current.language).toBe(expected));
+      expect(readLanguageCookie()).toBe(expectedCookie);
+    },
+  );
 });
