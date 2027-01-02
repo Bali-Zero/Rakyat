@@ -547,7 +547,9 @@ async def test_no_page_of_the_portal_asks_for_the_date_of_a_matter(
     service = PortalService(pool)
     who = {"client_id": client, "email": "person.one@example.test"}
 
-    assert await home._fetch_deadlines(db_tx, client, set()) == []
+    deadlines = await home._fetch_deadlines(db_tx, client, set())
+    # a completed visa matter is a stay of ours whose end nothing gives: listed with no day
+    assert [d["due_date"] for d in deadlines] == ([None] if category == "visa" else [])
     await service.get_tax_overview(client, current_user=who)
     listed = await portal_matters.list_matters(client=who, pool=pool)
     assert [m["next_deadline"] for m in listed["matters"]] == [None]

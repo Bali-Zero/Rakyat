@@ -70,6 +70,36 @@ async def test_deadlines_are_the_clients_own_sorted_and_no_matters() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_end_of_stay_without_a_date_is_last_and_not_the_next_deadline(
+    monkeypatch,
+) -> None:
+    from backend.app.routers import portal_dashboard
+
+    due = (today_wita() + timedelta(days=20)).isoformat()
+    items = [
+        {"kind": "permit", "date": None, "days": None},
+        {"kind": "passport", "date": due, "days": 20},
+    ]
+    monkeypatch.setattr(portal_dashboard, "fetch_client_dates", AsyncMock(return_value=items))
+    recap = AsyncMock(return_value=None)
+    monkeypatch.setattr(portal_dashboard, "build_recap", recap)
+    for name in ("_fetch_open_actions", "_fetch_open_practices"):
+        monkeypatch.setattr(portal_dashboard, name, AsyncMock(return_value=[]))
+    monkeypatch.setattr(portal_dashboard, "fetch_client_case_officer", AsyncMock(return_value=None))
+    monkeypatch.setattr(portal_dashboard, "_fetch_unread_count", AsyncMock(return_value=0))
+    conn = AsyncMock()
+    pool = AsyncMock()
+    pool.acquire = lambda: conn
+    conn.__aenter__.return_value = conn
+
+    body = await portal_dashboard.summary(client={"client_id": 42}, pool=pool)
+
+    assert [d["due_date"] for d in body["upcoming_deadlines"]] == [due, None]
+    assert body["not_read"] == []
+    assert recap.await_args.kwargs["upcoming_deadlines"] == body["upcoming_deadlines"][:1]
+
+
+@pytest.mark.asyncio
 async def test_deadlines_graceful_on_missing_column() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry_date' does not exist")

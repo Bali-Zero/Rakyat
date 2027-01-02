@@ -115,7 +115,8 @@ async def fetch_client_dates(
     """Permit and passport of the client, as items of the rule of the kita client card.
 
     The latest live document wins and an ITK sets the end of a visit. A date is told when a
-    document that the client may see says it.
+    document that the client may see says it. A stay whose end nothing gives is a permit without
+    a date: no date is not no deadline.
     """
     today = today or today_wita()
     documents, card, stay, exits = await _read(conn, client_id, today)
@@ -140,7 +141,14 @@ async def fetch_client_dates(
     ]
     said = {_says(d) for d in documents if d["shown"]}
     hidden = {d["id"] for d in documents if _says(d) not in said}
-    return [item for item in items if item["document_id"] not in hidden]
+    told = [item for item in items if item["document_id"] not in hidden]
+    # A company has no stay, whatever is filed under it.
+    unknown = stay.state in ("entry", "renewed", "misfiled") or (
+        stay.state == "unknown" and stay.case_id is not None
+    )
+    if unknown and card["client_type"] != "company":
+        told.append({"kind": "permit", "date": None, "days": None})
+    return told
 
 
 async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> Stay:
