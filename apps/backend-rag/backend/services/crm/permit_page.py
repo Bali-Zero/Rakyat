@@ -100,17 +100,13 @@ _RE_ENTRY_TITLE = re.compile(
 )
 # The captions that only a permit has.
 _LOOKS = re.compile(r"PERMIT (?:EXPIRY|NUMBER)|\bVISA NO\.|NOMOR E-?VISA")
-# What is printed above the name of a card and is not the name.
-_HEADING = re.compile(
-    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLIC|PERMIT|IZIN|TINGGAL|ITAS|ITAP|ITK|VISA|"
-    r"KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|NIORA)\b|[0-9:]"
+# What can be printed near the name of a card and is not the name.
+_NOT_A_NAME = re.compile(
+    r"\b(?:MINISTRY|DIRECTORATE|IMMIGRATION|REPUBLI[CK]|INDONESIA|GOVERNMENT|PERMIT|IZIN|TINGGAL|ITAS|"
+    r"ITAP|ITK|VISA|KEMENTERIAN|DIREKTORAT|KANTOR|KANIM|NIORA|JALAN|JLN?|NAME|NAMA|LENGKAP)\b"
 )
-# A row of only these words is no name either. Below a name it does not prove that the name is over.
-_CAPTION = re.compile(r"(?:\b(?:FULL|NAME|NAMA|LENGKAP|GOVERNMENT|OF|REPUBLIK|INDONESIA)\b[ /]*)+")
-# The caption of the name of the holder, with its value; and every row that begins as one. "Nama"
-# alone can be the guarantor: the cards print the holder in English too.
-_NAMED = re.compile(r"(?:FULL )?NAME(?: ?/? ?NAMA(?: LENGKAP)?)? ?:")
-_LIKE_NAMED = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
+# A row that begins as the caption of a name.
+_CAPTION = re.compile(r"(?:FULL )?(?:NAME|NAMA)\b")
 _NAME = re.compile(r"[^\W\d_]+(?:[ ,.'’`-]+[^\W\d_]+)*\.?")
 
 
@@ -147,32 +143,25 @@ def _name(rows: Iterable[str]) -> str | None:
 
 
 def _card_name(rows: list[str]) -> str | None:
-    """The name by its caption, or above the number of the permit: the two designs there are.
+    """The name of the holder, in the two places where every card that we have prints it.
 
-    None when it can be longer, and when another row of the page begins as a caption of a name.
+    It is all that stands above the number of the permit, or it follows "Full Name :" and has the
+    place of birth below. Anything else near it, or a second caption of a name, can be a longer name
+    or another person: None.
     """
     at = next((i for i, row in enumerate(rows) if re.match(r"(?:STAY )?PERMIT NUMBER", row)), 0)
-    top = at
-    while top and at - top < 5 and not _HEADING.search(rows[top - 1]):
-        top -= 1
-    known = set()
-    while top < at and _CAPTION.fullmatch(rows[top]):
-        known.add(top)
-        top += 1
-    above = rows[top:at]
-    # An address is no name, and "Jalan" can be a part of one.
-    if any(_CAPTION.fullmatch(row) or row.startswith("JALAN ") for row in above):
-        return None
-    captions = [i for i, row in enumerate(rows) if _LIKE_NAMED.match(row) and i not in known]
+    captions = [i for i, row in enumerate(rows) if _CAPTION.match(row)]
     if captions:
-        row, below = (*rows, ":")[captions[0] : captions[0] + 2]
-        name = row.partition(":")[2].strip()
-        whole = (
-            len(captions) == 1 and _NAMED.match(row) and (":" in below or _HEADING.search(below))
-        )
-        return _name([name]) if whole and above in ([], [name]) else None
+        row, below = (*rows, "")[captions[0] : captions[0] + 2]
+        # Two rows or less over the number are a name too.
+        whole = len(captions) == 1 and at > 2 and re.match(r"PLACE ?/ ?DATE OF BIRTH\b", below)
+        caption, _, name = row.partition(":")
+        return _name([name.strip()]) if whole and caption.strip() == "FULL NAME" else None
+    above = rows[:at]
+    if len(above) > 2 or any(map(_NOT_A_NAME.search, above)):
+        return None
     # A name goes on in a second row only when the first one is full: none seen is under 19.
-    return _name(above) if len(above) < 2 or (len(above) == 2 and len(above[0]) > 18) else None
+    return _name(above) if len(above) < 2 or len(above[0]) > 18 else None
 
 
 def _visa_name(rows: list[str]) -> tuple[str | None, str | None]:
