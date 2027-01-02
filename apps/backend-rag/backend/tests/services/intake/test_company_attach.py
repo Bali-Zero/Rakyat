@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import asyncpg
 import pytest
 
 from backend.services.intake import auto_attach, company_attach, routing
@@ -39,7 +40,7 @@ def paper(name="PT Alfa Sample Studio", **numbers):
     ],
 )
 def test_the_number_and_the_whole_name_are_the_company(doc_type, fields):
-    pages = ["", "PT Alfa Sample Studio, direktur ADA EXAMPLE. PT Alfa Sample Studio.", " "]
+    pages = ["PT Alfa Sample Studio, NPWP 01.234.567.8-901.234, direktur ADA EXAMPLE."]
     assert assess(BOOK, set(), doc_type, fields, pages) == (ALFA, "number_and_name")
 
 
@@ -72,6 +73,7 @@ def test_a_paper_that_names_several_companies_is_for_a_person(doc_type):
             "a_second_number_disagrees",
         ),
         ("npwp", paper(npwp_number=NPWP, nib_number="9" * 13), "", "a_second_number_disagrees"),
+        ("nib", paper(nib_number=NIB), "NPWP 01.234.567.8-999.234", "a_second_number_disagrees"),
         # Another company that Kita knows is in the text, by name or by number.
         ("nib", paper(nib_number=NIB), "Pemegang saham: Pt. Beta\nSample Trading", OTHER),
         ("nib", paper(nib_number=NIB), "NPWP 9876.5432.1098.7654", OTHER),
@@ -81,7 +83,7 @@ def test_any_doubt_stays_in_review(doc_type, fields, text, why):
     assert assess(BOOK, set(), doc_type, fields, [text or "NIB"]) == (None, why)
 
 
-@pytest.mark.parametrize("pages", [[], [""], ["NIB", "Lampiran"]])
+@pytest.mark.parametrize("pages", [[], [""], ["NIB", "Lampiran"], ["NIB", ""]])
 def test_only_a_paper_of_one_page_files_itself(pages):
     fields = paper(nib_number=NIB)
     assert assess(BOOK, set(), "nib", fields, pages) == (None, "not_one_page")
@@ -94,6 +96,15 @@ def test_a_number_on_two_companies_or_on_a_person_stays_in_review():
     assert assess([*BOOK, twin], set(), "nib", fields, ["NIB"]) == (None, why)
     why = "a_person_holds_this_number"
     assert assess(BOOK, {NPWP}, "nib", fields, ["NIB"]) == (None, why)
+    only_printed = paper(nib_number=NIB), ["NPWP 01.234.567.8-901.234"]
+    assert assess(BOOK, {NPWP}, "nib", *only_printed) == (None, why)
+
+
+@pytest.mark.parametrize("name", ["PT Alfa Sample Studio", "PT. ALFA SAMPLE STUDIO (PMA)"])
+def test_two_companies_with_one_name_are_for_a_person(name):
+    other = Company(3, name, "", "")
+    why = "several_companies_with_this_name"
+    assert assess([*BOOK, other], set(), "nib", paper(nib_number=NIB), ["NIB"]) == (None, why)
 
 
 def test_a_persons_tax_card_is_never_a_company_s():
@@ -129,7 +140,7 @@ def gate(monkeypatch):
         "entity_resolution": {"decision": "LINK_CANDIDATE"},
         "stage_output": {
             "extract": {"fields": paper("PT ALFA SAMPLE STUDIO", nib_number=NIB)},
-            "classify": {"ocr_text_per_page": [{"page": 0, "text": "NIB"}, " ", None]},
+            "classify": {"ocr_text_per_page": [{"page": 0, "text": "NIB"}]},
         },
     }
     conn = AsyncMock()
@@ -190,6 +201,27 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
     gate.row.update(row)
     verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
     assert (verdict["committed"], verdict["skipped"]) == (False, why)
+    # A switch stops the filing on the company. It does not hand the paper to the person gates.
+    assert verdict.get("not_for_a_person", False) is (
+        why in ("company_killswitch_off", "not_one_page")
+    )
+    gate.calls.plan.assert_not_awaited()
+
+
+async def test_the_book_that_counts_is_the_locked_one(gate, monkeypatch):
+    moved = [Company(1, ALFA.name, "", NPWP), Company(2, BETA.name, NIB, "")]
+    books = AsyncMock(side_effect=[(BOOK, set()), (moved, set())])
+    monkeypatch.setattr(company_attach, "_book", books)
+    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    assert (verdict["skipped"], verdict["not_for_a_person"]) == (NAME_DIFFERS, True)
+    assert "LOCK TABLE companies, clients" in gate.conn.execute.await_args.args[0]
+    gate.calls.plan.assert_not_awaited()
+
+
+async def test_a_book_that_stays_busy_leaves_the_paper_in_review(gate):
+    gate.conn.execute.side_effect = asyncpg.LockNotAvailableError("busy")
+    verdict = await company_attach.try_company_auto_attach({"id": 5}, gate.pool)
+    assert (verdict["skipped"], verdict["not_for_a_person"]) == ("the_book_is_changing", True)
     gate.calls.plan.assert_not_awaited()
 
 
@@ -205,6 +237,10 @@ async def test_nothing_is_planned_without_the_switches_or_the_proofs(
         ("npwp", paper("Example", npwp_number="9" * 15), set(), True),
         ("npwp", {"npwp_number": NPWP, "name": "Ada Example"}, set(), True),
         ("npwp", {"npwp_number": NPWP, "name": "Alfa Sample Studio"}, {NPWP}, True),
+        ("npwp", {"npwp_number": "9" * 15, "name": "ALFA SAMPLE STUDIO"}, set(), True),
+        # These two are only ever a company's.
+        ("nib", {"nib_number": "9" * 13, "name": "Ada Example"}, set(), True),
+        ("skt", {"name": "Ada Example"}, set(), True),
     ],
 )
 async def test_what_a_company_holds_is_not_offered_to_a_person(

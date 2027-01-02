@@ -9,9 +9,11 @@ number: the business registration (NIB) and the tax card or letter (NPWP, SKT). 
     is another name: a parent and its subsidiary differ by one word.
 
 Anything that speaks for somebody else and the paper stays in review: a second page, a second
-number that is not this company's, or another known company in the text. And a paper that names a
+number that is not this company's, another known company in the text, or a second company with
+this name. And a paper that names a
 company, or carries a company's number, is never offered to the gates that file on a person: the
-director who sent it, or whose card holds the company's tax number, is not its bearer. Deeds, decrees and company profiles
+director who sent it, or whose card holds the company's tax number, is not its bearer. That stop
+holds also when the switch of this gate is off. Deeds, decrees and company profiles
 are not here on purpose. They name founders, shareholders and counterparties, often more than
 the company they are about, and no rule on the text told them apart safely.
 """
@@ -22,6 +24,7 @@ import logging
 import os
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -44,6 +47,9 @@ SEVERAL_COMPANIES = "number_in_kita_on_several_companies"
 _FORM = re.compile(r"\b(?:P\.?\s?T\.?|PERSEROAN|TERBATAS|TBK|PMA)(?![A-Z0-9])")
 
 
+_NPWP_PRINTED = re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d[-.]\d{3}\.\d{3}\b")
+
+
 @dataclass(frozen=True)
 class Company:
     id: int
@@ -53,7 +59,7 @@ class Company:
 
 
 def enabled() -> bool:
-    """Armed together with strong-id auto-attach; ``false`` switches off this gate alone."""
+    """Armed together with strong-id auto-attach; ``false`` stops the filing, not the reading."""
     own = os.environ.get("INTAKE_COMPANY_AUTO_ATTACH_ENABLED", "").strip().lower()
     return auto_attach.auto_attach_enabled() and own not in {"0", "false", "no", "off"}
 
@@ -65,11 +71,17 @@ def name_words(value: object) -> str:
     return " ".join(re.sub(r"[^A-Z0-9]", " ", plain).split())
 
 
-def names_a_company(fields: dict[str, Any]) -> bool:
-    """The paper itself says that its bearer is a company."""
-    return bool(
+def may_be_a_persons(
+    companies: list[Company], doc_type: str | None, why: str, fields: dict[str, Any]
+) -> bool:
+    """Only a tax number that no company holds, on a paper that names no company."""
+    if doc_type != "npwp" or why not in (NO_NUMBER, NO_COMPANY):
+        return False
+    name = str(_field_value(fields, "name") or "")
+    return not (
         name_words(_field_value(fields, "company_name"))
-        or re.search(rf"{_FORM.pattern}|\bCV\b", str(_field_value(fields, "name") or "").upper())
+        or re.search(rf"{_FORM.pattern}|\bCV\b", name.upper())
+        or name_words(name) in {name_words(c.name) for c in companies} - {""}
     )
 
 
@@ -106,22 +118,25 @@ def assess(
     owners = [c for c in companies if held[c.id][kind] == number]
     if len(owners) != 1:
         return None, SEVERAL_COMPANIES if owners else NO_COMPANY
-    if read["npwp"] and read["npwp"] in person_npwps:
-        return None, "a_person_holds_this_number"
-    written = [page for page in pages if page.strip()]
-    if len(written) != 1:
+    if len(pages) != 1 or not pages[0].strip():
         return None, "not_one_page"
-    text, target = written[0], owners[0]
+    text, target = pages[0], owners[0]
+    words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
+    if any(key == read["npwp"] or key in digits for key in person_npwps):
+        return None, "a_person_holds_this_number"
 
     names = {name_words(_field_value(fields, key)) for key in ("company_name", "name")} - {""}
     own_name = name_words(target.name)
     if names != {own_name}:
         return None, "the_name_is_not_this_company_s"
-    for other_kind, other in read.items():
-        if other and held[target.id][other_kind] not in ("", other):
+    if [name_words(c.name) for c in companies].count(own_name) > 1:
+        return None, "several_companies_with_this_name"
+    printed = {"nib": {read["nib"]}, "npwp": {read["npwp"]}}
+    printed["npwp"] |= {npwp_key(number) for number in _NPWP_PRINTED.findall(text)}
+    for other_kind, others in printed.items():
+        if (own := held[target.id][other_kind]) and others - {"", own}:
             return None, "a_second_number_disagrees"
 
-    words, digits = f" {name_words(text)} ", re.sub(r"[^0-9]", "", text)
     for company in companies:
         if company.id == target.id:
             continue
@@ -158,8 +173,9 @@ async def try_company_auto_attach(
 ) -> dict[str, Any]:
     """File one waiting company document, or say why not. Never raises for a benign skip.
 
-    The evidence is read again inside the transaction that files, under a lock on the proposal:
-    what the router saw earlier is not trusted. The writer checks the company once more.
+    The evidence is read again inside the transaction that files, under a lock on the proposal
+    and, for a paper that is about to be filed, on the book: what the router saw earlier is not
+    trusted. ``not_for_a_person`` tells the router not to offer the paper to the other gates.
     Reversible with the writer's ``rollback_commit``.
     """
     proposal_id = dict(proposal)["id"]
@@ -168,11 +184,17 @@ async def try_company_auto_attach(
         logger.info("company_auto_attach.skip proposal=%s reason=%s", proposal_id, why)
         return {"committed": False, "skipped": why, "proposal_id": proposal_id, **more}
 
-    if not enabled():
-        return skip("company_killswitch_off")
     if not intake_writer.writer_enabled():
         return skip("writer_off")
+    try:
+        return await _file(proposal_id, pool, skip)
+    except asyncpg.LockNotAvailableError:
+        return skip("the_book_is_changing", not_for_a_person=True)
 
+
+async def _file(
+    proposal_id: int, pool: asyncpg.Pool, skip: Callable[..., dict[str, Any]]
+) -> dict[str, Any]:
     async with pool.acquire() as conn, conn.transaction():
         locked = await conn.fetchrow(
             """
@@ -194,13 +216,19 @@ async def try_company_auto_attach(
         doc_type = (intake_writer._as_dict(locked["routing"]) or {}).get("doc_type")
         if doc_type not in DOC_TYPES:
             return skip("not_a_company_document")
+        fields, pages = extract.get("fields") or {}, _pages(locked["stage_output"])
         companies, person_npwps = await _book(conn)
-        fields = extract.get("fields") or {}
-        company, why = assess(
-            companies, person_npwps, doc_type, fields, _pages(locked["stage_output"])
-        )
+        company, why = assess(companies, person_npwps, doc_type, fields, pages)
+        if company is not None and not enabled():
+            return skip("company_killswitch_off", not_for_a_person=True)
+        if company is not None:
+            # Nobody changes a card until this is filed: the answer is the one of the locked book.
+            await conn.execute("SET LOCAL lock_timeout = '5s'")
+            await conn.execute("LOCK TABLE companies, clients IN SHARE MODE")
+            companies, person_npwps = await _book(conn)
+            company, why = assess(companies, person_npwps, doc_type, fields, pages)
         if company is None:
-            a_person_s = why in (NO_NUMBER, NO_COMPANY) and not names_a_company(fields)
+            a_person_s = may_be_a_persons(companies, doc_type, why, fields)
             return skip(why, not_for_a_person=not a_person_s)
         plan = await intake_writer.plan_commit(
             locked,
