@@ -293,6 +293,11 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
         candidate = {
             **result.model_dump(),
             **(_pma_disclosure_fields(payload) if payload else {}),
+            "pma_verified_at": (
+                (_payload_value(payload, "pma_verified_at") if payload else None)
+                or result.pma_verified_at
+                or get_canonical_pma_verified_at(result.code)
+            ),
         }
         if needs_bali_verdict:
             if payload and _payload_value(payload, "bali_status"):
@@ -339,6 +344,7 @@ async def _fill_bali_verdicts(results: list["KBLISearchResult"]) -> None:
         # result to ``declared_gap`` cannot leave previously attached Bali or
         # editorial claims on the mutable response object.
         result.expert_legal = disclosed.expert_legal
+        result.pma_verified_at = disclosed.pma_verified_at
         result.bali_status = disclosed.bali_status
         result.bali_blocked = disclosed.bali_blocked
         result.bali_needs_review = disclosed.bali_needs_review

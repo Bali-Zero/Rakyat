@@ -661,7 +661,12 @@ def _apply_bps_disclosure(
     bps_risk = _payload_value(bps_payload, "kategori_risiko")
     if bps_risk and candidate.risk_category in (None, "", "Unknown"):
         update["risk_category"] = bps_risk
-    return candidate.model_copy(update=update)
+    update["pma_verified_at"] = (
+        _payload_value(bps_payload, "pma_verified_at")
+        or candidate.pma_verified_at
+        or get_canonical_pma_verified_at(candidate.code)
+    )
+    return KBLISearchResult(**{**candidate.model_dump(), **update})
 
 
 async def _search_kbli_qdrant(query_embedding: list[float], limit: int) -> list[dict]:

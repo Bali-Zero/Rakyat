@@ -9,6 +9,7 @@ import pytest
 from backend.app.routers.kbli_notebook import (
     KBLIDetail,
     KBLISearchResult,
+    _apply_bps_disclosure,
     _official_scope,
     _result_from_payload,
 )
@@ -250,3 +251,81 @@ def test_kbli_search_result_withholds_pma_verified_at_when_unverified() -> None:
     )
     assert verified.pma_verdict_verified is True
     assert verified.pma_verified_at == "2027-01-02"
+
+
+def test_apply_bps_disclosure_clears_pma_verified_at_on_downgrade_and_sets_on_upgrade() -> None:
+    bali_68111 = get_canonical_bali_fields("68111")
+    verified = KBLISearchResult(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        score=1.0,
+        pma_status="TERBUKA",
+        pma_max_asing=100,
+        pma_cap_verified=True,
+        pma_verification_status="located",
+        pma_official_basis="Perpres 10/2021 Pasal 3(1)(d)",
+        pma_source_vintage="2021-05-25",
+        pma_verified_at="2027-01-02",
+        **bali_68111,
+    )
+    downgraded = _apply_bps_disclosure(verified, {"pma_verification_status": "declared_gap"})
+    assert downgraded.pma_status == "NOT_VERIFIED"
+    assert downgraded.pma_verdict_verified is False
+    assert downgraded.pma_verified_at is None
+    assert downgraded.bali_status == "CHIUSO_BALI"
+    assert downgraded.bali_blocked is True
+
+    unverified = KBLISearchResult(
+        code="56101",
+        title="Restoran",
+        description="Test",
+        score=1.0,
+        pma_verification_status="declared_gap",
+    )
+    assert unverified.pma_verified_at is None
+    upgraded = _apply_bps_disclosure(
+        unverified,
+        {
+            "pma_status": "TERBUKA",
+            "pma_max_asing": 100,
+            "pma_cap_verified": True,
+            "pma_verification_status": "located",
+            "pma_official_basis": "Perpres 10/2021 Pasal 3(1)(d)",
+            "pma_source_vintage": "2021-05-25",
+        },
+    )
+    assert upgraded.pma_verdict_verified is True
+    assert upgraded.pma_verified_at == "2027-01-02"
+
+
+@pytest.mark.asyncio
+async def test_fill_bali_verdicts_clears_pma_verified_at_on_downgrade() -> None:
+    bali_68111 = get_canonical_bali_fields("68111")
+    result = KBLISearchResult(
+        code="68111",
+        title="Real Estat",
+        description="Test",
+        score=1.0,
+        pma_status="TERBUKA",
+        pma_max_asing=100,
+        pma_cap_verified=True,
+        pma_verification_status="located",
+        pma_official_basis="Perpres 10/2021 Pasal 3(1)(d)",
+        pma_source_vintage="2021-05-25",
+        pma_verified_at="2027-01-02",
+    )
+    assert result.pma_verdict_verified is True
+    assert result.bali_blocked is None
+
+    with patch(
+        "backend.app.routers.kbli_notebook_chat._get_kbli_payload_from_qdrant",
+        new=AsyncMock(return_value={"pma_verification_status": "declared_gap", **bali_68111}),
+    ):
+        await _fill_bali_verdicts([result])
+
+    assert result.pma_status == "NOT_VERIFIED"
+    assert result.pma_verdict_verified is False
+    assert result.pma_verified_at is None
+    assert result.bali_status == "CHIUSO_BALI"
+    assert result.bali_blocked is True
