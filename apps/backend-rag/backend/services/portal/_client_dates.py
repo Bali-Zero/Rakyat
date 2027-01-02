@@ -6,7 +6,7 @@ One rule for the home, the visa card and the Visa page: `services/crm/stay_dates
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -120,7 +120,8 @@ async def fetch_client_dates(
 
     The latest live document wins and an ITK sets the end of a visit. A date is told when a
     document that the client may see says it. A stay whose end nothing gives is a permit without
-    a date: no date is not no deadline.
+    a date: no date is not no deadline. So is one that ended in the last 30 days, noted as
+    `date_passed`: we hold no exit record, so it is not told as late.
     """
     today = today or today_wita()
     documents, card, stay, cases = await _read(conn, client_id, today)
@@ -151,8 +152,15 @@ async def fetch_client_dates(
     unknown = stay.state in ("entry", "renewed", "misfiled") or (
         stay.state == "unknown" and stay.case_id is not None
     )
-    if unknown and card["client_type"] != "company":
-        told.append({"kind": "permit", "date": None, "days": None})
+    passed = (
+        stay.state == "known"
+        and stay.document_id is not None
+        and timedelta(0) < today - stay.end <= timedelta(days=30)
+        and _says(next(d for d in documents if d["id"] == stay.document_id)) in said
+    )
+    if (unknown or passed) and card["client_type"] != "company":
+        note = "date_passed" if passed else None
+        told.append({"kind": "permit", "date": None, "days": None, "note": note})
     return told
 
 

@@ -100,6 +100,23 @@ async def test_an_end_of_stay_without_a_date_is_last_and_not_the_next_deadline(
 
 
 @pytest.mark.asyncio
+async def test_a_date_that_passed_is_told_without_a_day_or_a_number(monkeypatch) -> None:
+    from backend.app.routers import portal_dashboard
+
+    item = {"kind": "permit", "date": None, "days": None, "note": "date_passed"}
+    monkeypatch.setattr(portal_dashboard, "fetch_client_dates", AsyncMock(return_value=[item]))
+
+    assert await _fetch_deadlines(AsyncMock(), 42, set()) == [
+        {
+            "id": "visa-42",
+            "label": "End of stay: the date on our records has passed",
+            "due_date": None,
+            "kind": "visa",
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_deadlines_graceful_on_missing_column() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry_date' does not exist")

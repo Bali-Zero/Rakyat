@@ -626,3 +626,35 @@ async def test_an_end_of_stay_that_nobody_knows_is_not_no_deadline(
         "kind": "visa",
     }
     assert [d for d in told if not d["due_date"]] == ([item] if undated else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("card", "paper", "kind", "passed"),
+    [
+        (None, ("kitas", -1, {}), "individual", True),
+        (None, ("itk", -30, {}), "individual", True),
+        (None, ("kitas", -31, {}), "individual", False),
+        (None, ("kitas", 0, {}), "individual", False),  # ends today: not over
+        (None, ("kitas", -1, HIDDEN), "individual", False),
+        (None, ("kitas", -1, {}), "company", False),
+        (-1, None, "individual", False),  # the client card alone: no paper says it
+    ],
+    ids=str,
+)
+async def test_a_stay_just_over_is_told_without_a_day(db_tx, card, paper, kind, passed) -> None:
+    client = await _client(db_tx, visa=card)
+    await db_tx.execute("UPDATE clients SET client_type = $1 WHERE id = $2", kind, client)
+    if paper:
+        type_, ends, columns = paper
+        await _document(db_tx, client, type_, ends, **columns)
+
+    told = await home._fetch_client_deadlines(db_tx, client)
+
+    item = {
+        "id": f"visa-{client}",
+        "label": "End of stay: the date on our records has passed",
+        "due_date": None,
+        "kind": "visa",
+    }
+    assert [d for d in told if not d["due_date"]] == ([item] if passed else [])
